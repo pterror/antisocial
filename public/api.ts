@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { Action, Outcome } from "../src/actions.ts";
 import type { Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing } from "../src/views.ts";
+import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
 
 export type { Thing, Typed };
 
@@ -27,7 +28,7 @@ let source: EventSource | null = null;
 /** Re-render whatever reads the world when the device's replica changes. */
 export function watch(device: string): void {
   source?.close();
-  source = new EventSource(`/api/events?device=${encodeURIComponent(device)}`);
+  source = new EventSource(`/api/events?device=${encodeURIComponent(device)}&api=${String(UI_API.speaks)}`);
   let queued = false;
   source.onmessage = () => {
     if (queued) return;
@@ -58,15 +59,30 @@ export function useVersion(): number {
   return v;
 }
 
+let updateRequired = (): void => undefined;
+
+/** What to do when the server no longer speaks this UI's API: take the build it serves now. */
+export function onUpdateRequired(fn: () => void): void {
+  updateRequired = fn;
+}
+
+function answer(res: Response): Response {
+  if (res.status === UPDATE_REQUIRED) {
+    updateRequired();
+    throw new Error("this page is older than its server; updating");
+  }
+  return res;
+}
+
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path);
+  const res = await fetch(path).then(answer);
   const body = (await res.json()) as T | { error: string };
   if (!res.ok) throw new Error((body as { error: string }).error);
   return body as T;
 }
 
 const q = (s: Session, extra: Record<string, string | number>): string => {
-  const p = new URLSearchParams({ device: s.device, as: s.as });
+  const p = new URLSearchParams({ device: s.device, as: s.as, api: String(UI_API.speaks) });
   for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
   return p.toString();
 };
@@ -96,7 +112,7 @@ export function useLoad<T>(path: string | null): Loaded<T> {
 }
 
 export const paths = {
-  devices: () => "/api/devices",
+  devices: () => `/api/devices?api=${String(UI_API.speaks)}`,
   view: (s: Session, scope: string, depth = 1) => `/api/view?${q(s, { scope, depth })}`,
   project: (s: Session, fn: string, args: Record<string, string | number>, depth = 1) => `/api/project?${q(s, { fn, depth, ...args })}`,
   blob: (s: Session, scope: string, prop: string) => `/api/blob?${q(s, { scope, prop })}`,
@@ -123,7 +139,7 @@ export function announce(message: string): void {
 
 /** Send a generic action as the session's being. Refusals are shown, not thrown. */
 export async function act(s: Session, action: Action): Promise<Outcome> {
-  const res = await fetch(`/api/act?${q(s, {})}`, { method: "POST", body: JSON.stringify(action) });
+  const res = await fetch(`/api/act?${q(s, {})}`, { method: "POST", body: JSON.stringify(action) }).then(answer);
   const body = (await res.json()) as Outcome | { error: string };
   const out: Outcome = "error" in body ? { ok: false, reason: body.error } : body;
   if (!out.ok) notify(out.reason);

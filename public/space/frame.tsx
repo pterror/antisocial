@@ -22,7 +22,9 @@ const theme = new CSSStyleSheet();
 /** Loads the stylesheet every space starts from. Called once before the first space is drawn. */
 export async function loadSpaceSheet(): Promise<void> {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(await (await fetch("/space.css")).text());
+  const href = document.querySelector<HTMLLinkElement>("link[data-space-css]")?.href;
+  if (href === undefined) throw new Error("the page doesn't name its space stylesheet (link[data-space-css])");
+  sheet.replaceSync(await (await fetch(href)).text());
   base = sheet;
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
 }

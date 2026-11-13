@@ -5,6 +5,7 @@
 import { ActionError, parseAction, perform } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { LinkError } from "./link.ts";
+import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
 import { backlinks, chain, feed, graph, here, items, mutual, page, view, type Projection } from "./views.ts";
@@ -159,6 +160,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
 
   return async (req) => {
     const url = new URL(req.url);
+    const speaks = Number(url.searchParams.get("api") ?? 1);
+    if (!(speaks >= UI_API.oldest && speaks <= UI_API.speaks)) return json({ error: "update required", api: UI_API }, UPDATE_REQUIRED);
     try {
       return await route(req, url);
     } catch (e) {

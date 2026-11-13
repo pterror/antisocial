@@ -169,6 +169,7 @@ async function typeSource(page: Page, css: string): Promise<void> {
 }
 
 const stopped: { page: Page | null } = { page: null };
+const expected = { updateRequired: false };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
@@ -182,7 +183,8 @@ async function main(): Promise<void> {
   page.on("request", (r) => requests.push(r.url()));
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
-    if (m.type() === "error") problems.push(`console: ${m.text()}`);
+    // The 426 the last step answers on purpose is logged by the browser itself.
+    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426"))) problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
   await waitDeep(page, `.item`);
@@ -609,6 +611,24 @@ async function main(): Promise<void> {
 
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await shot(page, "98-phone-width");
+
+  // The server answers that this UI's API is too old: the page takes the server's build and reloads.
+  {
+    await page.setViewport({ width: 1400, height: 900 });
+    const cdp = await page.createCDPSession();
+    let refused = 0;
+    expected.updateRequired = true;
+    cdp.on("Fetch.requestPaused", (e) => {
+      if (refused++ === 0) void cdp.send("Fetch.fulfillRequest", { requestId: e.requestId, responseCode: 426, body: btoa(JSON.stringify({ error: "update required", api: { speaks: 0, oldest: 0 } })) });
+      else void cdp.send("Fetch.continueRequest", { requestId: e.requestId });
+    });
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/view*" }, { urlPattern: "*/api/project*" }] });
+    const reloaded = page.waitForNavigation({ timeout: 8000 }).then(() => true, () => false);
+    for (const tab of await page.$$("[data-tab]")) await tab.click();
+    const ok = await reloaded;
+    await cdp.send("Fetch.disable");
+    await check("a page told its API is too old reloads into the server's build", ok && refused > 0);
+  }
 
   await browser.close();
 }

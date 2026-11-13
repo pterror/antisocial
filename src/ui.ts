@@ -48,23 +48,35 @@ export async function buildUi(): Promise<UiFiles> {
 }
 
 /**
- * Answers for the UI's own paths, or null for any other. The service worker is given the build's
- * hash, so a new build is a new worker and the browser replaces the old one (see public/pwa/sw.js).
+ * Answers for the UI's own paths, or null for any other. Assets are served under content-addressed
+ * names (`/app.<hash>.js`), which the page and the service worker name, so a worker's cache holds one
+ * build exactly; the worker is given the build's hash, so a new build is a new worker (see
+ * public/pwa/sw.js).
  */
 export function uiRoutes(ui: UiFiles, version: string): (url: URL) => Response | null {
-  const build = `${version}+${Bun.hash(ui.appJs + ui.chromeCss + ui.spaceCss + ui.indexHtml).toString(36)}`;
-  const sw = ui.serviceWorker.replace("__BUILD__", build);
+  const hash = (s: string) => Bun.hash(s).toString(36);
+  const app = `/app.${hash(ui.appJs)}.js`;
+  const chrome = `/chrome.${hash(ui.chromeCss)}.css`;
+  const space = `/space.${hash(ui.spaceCss)}.css`;
+  const index = ui.indexHtml.replaceAll("/app.js", app).replaceAll("/chrome.css", chrome).replaceAll("/space.css", space);
+  const indexPath = `/index.${hash(index)}.html`;
+  const build = `${version}+${hash(index)}`;
+  const shell = ["/", app, chrome, space, "/manifest.webmanifest"];
+  const sw = ui.serviceWorker.replaceAll("__BUILD__", build).replaceAll("__SHELL__", JSON.stringify(shell)).replaceAll("__INDEX__", indexPath);
   const typed = (body: string, type: string, cache = "no-cache") => new Response(body, { headers: { "content-type": type, "cache-control": cache } });
+  const immutable = "public, max-age=31536000, immutable";
   return (url) => {
     switch (url.pathname) {
       case "/":
-        return typed(ui.indexHtml, "text/html; charset=utf-8");
-      case "/app.js":
-        return typed(ui.appJs, "text/javascript");
-      case "/chrome.css":
-        return typed(ui.chromeCss, "text/css");
-      case "/space.css":
-        return typed(ui.spaceCss, "text/css");
+        return typed(index, "text/html; charset=utf-8");
+      case indexPath:
+        return typed(index, "text/html; charset=utf-8", immutable);
+      case app:
+        return typed(ui.appJs, "text/javascript", immutable);
+      case chrome:
+        return typed(ui.chromeCss, "text/css", immutable);
+      case space:
+        return typed(ui.spaceCss, "text/css", immutable);
       case "/manifest.webmanifest":
         return typed(ui.manifest, "application/manifest+json");
       case "/sw.js":
