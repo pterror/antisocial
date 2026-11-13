@@ -8,6 +8,8 @@ import { onNotice, useLoad, useThing, watch, type Devices, type Session } from "
 import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
 import { Show } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
+import { usePrefs } from "./sites.tsx";
+import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
 
 function Inspector(props: { s: Session; scope: string }) {
   const t = useThing(props.s, props.scope, 2);
@@ -40,7 +42,7 @@ function App() {
     setAs(first.beings[0]?.id ?? "");
     watch(first.device);
   }, [devices, device]);
-  if (devices.state !== "ready" || device === "" || as === "") return <div class="muted pad">Loading…</div>;
+  if (devices.state !== "ready" || device === "" || as === "") return <p class="loading">Loading…</p>;
   const state = browsers.get(device) ?? newBrowser();
   const switchDevice = (name: string) => {
     // The persona changes with the device in one step: no request goes out as someone the new device holds no key for.
@@ -62,6 +64,7 @@ function App() {
         onDevice={switchDevice}
         inspector={(scope) => <Inspector s={s} scope={scope} />}
       />
+      <ThemeOf s={s} />
       <KeyOverlays />
       {notice !== null && (
         <div class="toast" role="status">
@@ -72,5 +75,15 @@ function App() {
   );
 }
 
+/** Applies the viewer's client theme, kept in their prefs, to the page and every space. */
+function ThemeOf(props: { s: Session }) {
+  const prefs = usePrefs(props.s);
+  useEffect(() => {
+    setTheme(prefs.theme);
+  }, [prefs.theme]);
+  return null;
+}
+
+await loadSpaceSheet();
 const root = document.getElementById("app");
 if (root) render(<App />, root);

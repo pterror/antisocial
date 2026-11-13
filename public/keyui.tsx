@@ -59,7 +59,7 @@ export function KeySettings() {
     <main class="settings-page">
       <header>
         <h1>Keyboard shortcuts</h1>
-        <p class="muted">Click a shortcut to record a new one. Taking a key another command has asks first. Changes stay in this browser.</p>
+        <p class="settings-intro">Click a shortcut to record a new one. Taking a key another command has asks first. Changes stay in this browser.</p>
       </header>
       <section class="keybind-settings" ref={host} aria-label="Shortcuts" />
     </main>

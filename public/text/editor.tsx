@@ -13,6 +13,7 @@ import { modifierHeld } from "@pterror/interact-keybinds";
 import { useEffect, useRef } from "preact/hooks";
 import { provide, type CommandId } from "../commands.ts";
 import { keysOf, shown } from "../keys.ts";
+import { cssGrammar, cssLook } from "./css.ts";
 import { grammar, look, TEXT_CLASS } from "./markdown.ts";
 
 /** What Enter does in this editor: a new line (Ctrl+Enter submits), or submit (Shift+Enter is a new line). */
@@ -34,6 +35,9 @@ export interface EditorProps {
   focusKey?: number;
   /** A stable hook for stylesheets and tests: `data-editor` on the wrapper. */
   name?: string;
+  language?: Language;
+  /** Hands over the editor's view once made, for tools that change the text as edits of their own (so undo covers them). */
+  onView?: (view: EditorView | null) => void;
 }
 
 type CommandTool = Tool & { id: CommandId };
@@ -73,15 +77,15 @@ for (const tool of TOOLS) {
 
 const held = typeof window === "undefined" ? undefined : modifierHeld({ modifier: navigator.platform.startsWith("Mac") ? "Meta" : "Control" });
 
-const extensions = (label: string, placeholder: string): Extension[] => [
-  grammarLanguage(grammar),
-  lookDecorations(look),
+/** What the editor's text is written in: markdown for everything people say, CSS for stylesheets. */
+export type Language = "markdown" | "css";
+
+const extensions = (label: string, placeholder: string, language: Language): Extension[] => [
+  ...(language === "markdown" ? [grammarLanguage(grammar), lookDecorations(look), overtype(), markdownPaste()] : [grammarLanguage(cssGrammar), lookDecorations(cssLook)]),
   history(),
   keymap.of([...defaultKeymap, ...historyKeymap]),
-  overtype(),
-  markdownPaste(),
   EditorView.lineWrapping,
-  EditorView.contentAttributes.of({ class: TEXT_CLASS, "aria-label": label, "aria-multiline": "true" }),
+  EditorView.contentAttributes.of({ class: language === "markdown" ? TEXT_CLASS : "css-source", "aria-label": label, "aria-multiline": "true", spellcheck: "false" }),
   placeholderText(placeholder),
 ];
 
@@ -125,13 +129,14 @@ export function Editor(props: EditorProps) {
         for (const l of d.listeners) l();
         latest.current.onChange(text);
       },
-      extensions: extensions(props.label, props.placeholder ?? props.label),
+      extensions: extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown"),
     });
     editor.current = made;
+    props.onView?.(made.view);
     const view = made.view;
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
-      focused = view;
+      if ((latest.current.language ?? "markdown") === "markdown") focused = view;
       unprovide.forEach((u) => {
         u();
       });
@@ -185,6 +190,7 @@ export function Editor(props: EditorProps) {
       });
       made.stop();
       editor.current = null;
+      latest.current.onView?.(null);
     };
   }, []);
 
@@ -205,5 +211,5 @@ export function Editor(props: EditorProps) {
     if ((props.focusKey ?? 0) > 0) editor.current?.view.focus();
   }, [props.focusKey]);
 
-  return <div class="editor" data-editor={props.name} data-enter={props.enter ?? "newline"} ref={host} />;
+  return <div class="editor" data-editor={props.name} data-language={props.language ?? "markdown"} data-enter={props.enter ?? "newline"} ref={host} />;
 }

@@ -10,23 +10,23 @@ function Game(props: { s: Session; t: Thing }) {
   const side: Mark | null = g.x === props.s.as ? "x" : g.o === props.s.as ? "o" : null;
   const status = g.winner === "draw" ? "It's a draw." : g.winner !== null ? `${g.winner.toUpperCase()} wins.` : g.x === null || g.o === null ? "Waiting for players." : g.turn === side ? "Your turn." : `${(g.turn ?? "?").toUpperCase()} to play.`;
   return (
-    <div class="embed game">
-      <div class="embed-title">{titleOf(props.t)} · noughts and crosses</div>
-      <div class="board">
+    <section class="embed" data-embed="game" aria-label={titleOf(props.t)}>
+      <h4 class="embed-title">{titleOf(props.t)} · noughts and crosses</h4>
+      <div class="board" role="group" aria-label="Board">
         {g.board.map((cell, i) => (
-          <button key={i} class={`cell ${cell ?? ""}`} disabled={cell !== null || g.winner !== null || side === null || g.turn !== side} onClick={() => void act(props.s, { do: "verb", scope: props.t.id, verb: "move", args: { cell: i } })}>
+          <button key={i} type="button" class="cell" data-mark={cell ?? undefined} aria-label={`Cell ${String(i + 1)}`} disabled={cell !== null || g.winner !== null || side === null || g.turn !== side} onClick={() => void act(props.s, { do: "verb", scope: props.t.id, verb: "move", args: { cell: i } })}>
             {cell === "x" ? "✕" : cell === "o" ? "◯" : ""}
           </button>
         ))}
       </div>
-      <div class="muted small">{status}</div>
+      <p class="embed-status" role="status">{status}</p>
       {side === null && g.winner === null && (
-        <div class="row">
+        <div class="embed-actions">
           {g.x === null && <button onClick={() => void act(props.s, { do: "verb", scope: props.t.id, verb: "join", args: { side: "x" } })}>Play as ✕</button>}
           {g.o === null && <button onClick={() => void act(props.s, { do: "verb", scope: props.t.id, verb: "join", args: { side: "o" } })}>Play as ◯</button>}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -35,17 +35,17 @@ function List(props: { s: Session; t: Thing }) {
   const [title, setTitle] = useState("");
   if (l?.kind !== "list") return null;
   return (
-    <div class="embed list">
-      <div class="embed-title">♫ {l.name}</div>
+    <section class="embed" data-embed="list" aria-label={l.name}>
+      <h4 class="embed-title">{l.name}</h4>
       <ol>
         {l.entries.map((e, i) => (
           <li key={i}>
-            {e.title} {e.where !== "" && <span class="muted small">{e.where}</span>}
+            {e.title} {e.where !== "" && <span class="embed-where">{e.where}</span>}
           </li>
         ))}
       </ol>
       <form
-        class="row"
+        class="embed-add"
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim() === "") return;
@@ -54,9 +54,9 @@ function List(props: { s: Session; t: Thing }) {
           });
         }}
       >
-        <input placeholder="Add a song" value={title} onInput={(e) => { setTitle(e.currentTarget.value); }} />
+        <input aria-label="Add a song" placeholder="Add a song" value={title} onInput={(e) => { setTitle(e.currentTarget.value); }} />
       </form>
-    </div>
+    </section>
   );
 }
 
@@ -64,5 +64,5 @@ export function Embed(props: { s: Session; t: Thing }) {
   if (!props.t.held) return <Closed what="thing" />;
   if (props.t.typed?.kind === "game") return <Game {...props} />;
   if (props.t.typed?.kind === "list") return <List {...props} />;
-  return <div class="embed muted small">{titleOf(props.t)}</div>;
+  return <p class="embed" data-embed="other">{titleOf(props.t)}</p>;
 }

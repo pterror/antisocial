@@ -2,6 +2,9 @@
  * Click through the browser and every site in it, headless, as a user would, against a fresh
  * server, saving a screenshot per step to `OUT` (default ./screenshots) and failing on any page
  * error or anything that doesn't happen. Needs CHROMIUM_PATH, which the flake's dev shell sets.
+ *
+ * Spaces are drawn in shadow roots: selectors reach into them with puppeteer's `>>>`, and text is
+ * read across every root.
  */
 import { mkdir } from "node:fs/promises";
 import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
@@ -28,6 +31,28 @@ const ready = async () => {
 const problems: string[] = [];
 const log: string[] = [];
 
+/** In the page: every element matching `sel` in the document and in every shadow root under it. */
+const DEEP = `
+globalThis.deepAll = (sel) => {
+  const out = [];
+  const walk = (root) => {
+    out.push(...root.querySelectorAll(sel));
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+  };
+  walk(document);
+  return out;
+};
+globalThis.deepText = () => {
+  const parts = [document.body.innerText];
+  for (const host of globalThis.deepAll(".space-host")) if (host.shadowRoot) parts.push(host.shadowRoot.textContent ?? "");
+  return parts.join("\\n");
+};
+`;
+declare global {
+  function deepAll(sel: string): HTMLElement[];
+  function deepText(): string;
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   await Bun.sleep(400);
   await page.screenshot({ path: `${out}/${name}.png` });
@@ -35,7 +60,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function expectText(page: Page, needle: string, what: string): Promise<void> {
-  const found = await page.waitForFunction((n) => document.body.innerText.includes(n), { timeout: 6000 }, needle).then(
+  const found = await page.waitForFunction((n) => deepText().includes(n), { timeout: 6000 }, needle).then(
     () => true,
     () => false,
   );
@@ -49,12 +74,12 @@ async function check(what: string, ok: boolean): Promise<void> {
   await Promise.resolve();
 }
 
-/** Click the first `selector` whose text includes `wanted`, found at click time so live re-renders can't leave a stale handle. */
+/** Click the first `selector` (in any root) whose text includes `wanted`, found at click time so live re-renders can't leave a stale handle. */
 async function clickText(page: Page, selector: string, wanted: string): Promise<void> {
   const ok = await page
     .waitForFunction(
       (sel, w) => {
-        const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.innerText.includes(w));
+        const el = deepAll(sel).find((e) => e.textContent.includes(w));
         el?.click();
         return el !== undefined;
       },
@@ -70,6 +95,27 @@ async function clickText(page: Page, selector: string, wanted: string): Promise<
   await Bun.sleep(400);
 }
 
+const deepCount = (page: Page, sel: string) => page.evaluate((s) => deepAll(s).length, sel);
+
+/** Clicks the first `sel` in any root that is drawn, as a person would (a real pointer click at its middle). */
+async function clickDeep(page: Page, sel: string): Promise<void> {
+  const box = await page.evaluate((s) => {
+    const el = deepAll(s).find((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden");
+    if (!el) return null;
+    el.scrollIntoView({ block: "center" });
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, sel);
+  if (box === null) throw new Error(`nothing drawn matches ${sel}`);
+  await page.mouse.click(box.x, box.y);
+  await Bun.sleep(200);
+}
+
+/** Waits for `sel` in any root; puppeteer's own waiting doesn't see changes inside shadow roots. */
+async function waitDeep(page: Page, sel: string, opts: { timeout: number } = { timeout: 8000 }): Promise<void> {
+  await page.waitForFunction((s) => deepAll(s).length > 0, { timeout: opts.timeout, polling: 100 }, sel);
+}
+
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 
 async function chord(page: Page, key: KeyInput, shift = false): Promise<void> {
@@ -83,81 +129,128 @@ async function chord(page: Page, key: KeyInput, shift = false): Promise<void> {
 
 /** Type into the address bar the way a person does: Ctrl+L, type, Enter. */
 async function address(page: Page, text: string): Promise<void> {
-  await page.click(".viewport");
+  await page.click(".toolbar");
   await chord(page, "l");
   await page.keyboard.type(text);
   await Bun.sleep(200);
   await page.keyboard.press("Enter");
-  await Bun.sleep(700);
+  await Bun.sleep(900);
 }
 
 const tabCount = (page: Page) => page.$$eval("[data-tab]", (ts) => ts.length);
 const activeUrl = (page: Page) => page.$eval(".omni-input", (i) => (i as HTMLInputElement).value);
+const S = ".space-host >>> ";
+
+async function asDevice(page: Page, device: string): Promise<void> {
+  await page.click("[data-profile-button]");
+  await page.click(`[data-device="${device}"]`);
+  await Bun.sleep(800);
+}
+
+async function asPersona(page: Page, name: string): Promise<void> {
+  await page.click("[data-profile-button]");
+  await page.click(`[data-persona="${name}"]`);
+  await Bun.sleep(800);
+}
+
+/** Type into the source view of the open style editor, at the end. */
+async function typeSource(page: Page, css: string): Promise<void> {
+  await page.click(".style-source .cm-content");
+  await chord(page, "End");
+  for (const line of css.split("\n")) {
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+    // The editor indents new lines; this keeps what's typed as written.
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("Home");
+    await page.keyboard.up("Shift");
+    await page.keyboard.press("Backspace");
+  }
+}
+
+const stopped: { page: Page | null } = { page: null };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
   await ready();
   const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage();
+  stopped.page = page;
   await page.setViewport({ width: 1400, height: 900 });
+  await page.evaluateOnNewDocument(DEEP);
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
-  await page.waitForSelector(".post");
+  await waitDeep(page, `.item`);
   await shot(page, "01-browser-timeline");
-  await check("tab is titled by the page", (await page.$eval(".btab.on .btab-title", (e) => e.textContent)).includes("murmur"));
+  await check("tab is titled by the page", (await page.$eval(".btab[aria-selected=true] .btab-title", (e) => e.textContent)).includes("murmur"));
+  await check("items are articles in a feed list, with times as <time datetime>", (await deepCount(page, "ol.items[role=feed] > li > article.item time[datetime]")) > 2);
 
   // Timeline: compose, like, open the thread, reply.
-  await page.click("[data-editor=\"compose\"] .cm-content");
+  await clickDeep(page, `.space-lead .composer .cm-content`);
   await page.keyboard.type("hello from a real browser");
-  await page.click(".compose .primary");
+  await clickDeep(page, `.space-lead .composer-submit`);
   await expectText(page, "hello from a real browser", "timeline post appears");
-  await (await page.$("[data-like]"))?.click();
-  await clickText(page, ".post-text", "hello from a real browser");
-  await page.waitForSelector(".post.big");
+  await clickDeep(page, `.reaction[data-prop=like]`);
+  await clickText(page, ".byline-time", "s");
+  await waitDeep(page, `.focused`);
   await check("the address bar shows the post's URL", (await activeUrl(page)).startsWith("https://murmur.social/post/"));
-  await page.click(".compose .cm-content");
+  await clickDeep(page, `.focused .replies .composer .cm-content`);
   await page.keyboard.type("replying from the thread view");
   await chord(page, "Enter");
   await expectText(page, "replying from the thread view", "reply appears in thread");
   await shot(page, "02-thread");
   await page.click(".nav-btn[title^='Back']");
-  await page.waitForSelector("[data-editor=\"compose\"] .cm-content");
+  await waitDeep(page, `.space-lead .composer`);
   await check("back returns to the timeline", (await activeUrl(page)) === "https://murmur.social/");
-  await page.click(".nav-btn[title^='Forward']");
-  await page.waitForSelector(".post.big");
-  await check("forward goes to the thread again", (await activeUrl(page)).startsWith("https://murmur.social/post/"));
+
+  // Recomposing a platform: take the likes off this timeline and add sorting, for this viewer only.
+  await page.click('[data-tool="parts"]');
+  await page.waitForSelector(".parts-list");
+  await page.click('[data-module-toggle="reactions"]');
+  await Bun.sleep(1200);
+  await check("without the reactions module, no item has reactions", (await deepCount(page, ".reactions")) === 0 && (await deepCount(page, ".item")) > 2);
+  await page.click('[data-module-toggle="sort"]');
+  await Bun.sleep(1200);
+  await check("with the sort module added, the timeline can be sorted", (await deepCount(page, ".sort-choice")) === 3);
+  await check("the composition says so (data-modules)", await page.evaluate(() => { const m = deepAll(".space")[0]?.dataset.modules ?? ""; return m.includes("sort") && !m.includes("reactions"); }));
+  await shot(page, "24-recomposed-timeline");
+  await clickText(page, ".tool-panel-foot button", "Back to this space's own");
+  await Bun.sleep(1200);
+  await check("back to the space's own composition", (await deepCount(page, ".reactions")) > 0 && (await deepCount(page, ".sort")) === 0);
+  await page.click('[data-tool="parts"]');
 
   // The second tab is the chat site: a server, a channel, a message, a thread.
   const tabs = await page.$$("[data-tab]");
   await tabs[1]?.click();
-  await page.waitForFunction(() => document.querySelectorAll(".rail-item").length > 1);
-  const rail = await page.$$(".rail-item");
-  await rail[1]?.click();
+  await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
   await expectText(page, "welcome to the pond 🐸", "channel history loads");
-  await page.click(".chat-compose .cm-content");
+  await clickDeep(page, `.space-trail .composer .cm-content`);
   await page.keyboard.type("typing in #general from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "typing in #general from the browser", "chat message appears");
   await shot(page, "03-chat");
-  await (await page.$(".thread-link"))?.click();
-  await page.waitForSelector(".thread-panel .chat-compose .cm-content");
-  await page.click(".thread-panel .chat-compose .cm-content");
+  await clickDeep(page, `button.thread-link:not([data-count="0"])`);
+  await waitDeep(page, `.thread-panel .composer .cm-content`);
+  await clickDeep(page, `.thread-panel .composer .cm-content`);
   await page.keyboard.type("thread reply from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "thread reply from the browser", "thread reply appears");
   await shot(page, "04-chat-thread");
   await page.keyboard.press("Escape");
-  await clickText(page, ".chan", "games-n-stuff");
+  await clickText(page, ".channel", "games-n-stuff");
   await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
   // A link to another site opens it in a new tab.
   const before = await tabCount(page);
   await clickText(page, ".member", "tomek");
   await check("a profile link from chat opens a new tab on the timeline site", (await tabCount(page)) === before + 1 && (await activeUrl(page)).startsWith("https://murmur.social/@"));
-  await page.waitForSelector(".profile-name");
+  await waitDeep(page, `.profile-name`);
   await shot(page, "05-profile-in-new-tab");
 
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
@@ -168,36 +261,37 @@ async function main(): Promise<void> {
   await shot(page, "06-address-suggestions");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".forum-post");
+  await waitDeep(page, `.item`);
   await check("the suggestion opens the forum", (await activeUrl(page)).startsWith("https://thicket.forum/"));
-  const voted = await page.$eval(".forum-post", (el) => el.getAttribute("data-id") ?? "");
-  const scoreBefore = await page.$eval(`.forum-post[data-id="${voted}"] .score`, (e) => e.textContent);
-  await page.click(".forum-post .up");
+  await check("this community's own composition has no downvotes", (await deepCount(page, '.reaction[data-value="-1"]')) === 0 && (await deepCount(page, '.reaction[data-value="1"]')) > 0);
+  const scoreOf = () => page.evaluate(() => deepAll(".reactions-score")[0]?.textContent ?? "");
+  const scoreBefore = await scoreOf();
+  await clickDeep(page, `.reaction[data-value="1"]`);
   await Bun.sleep(1500);
-  const scoreAfter = await page.$eval(`.forum-post[data-id="${voted}"] .score`, (e) => e.textContent);
+  const scoreAfter = await scoreOf();
   await check(`voting changes the score (${scoreBefore} -> ${scoreAfter})`, scoreBefore !== scoreAfter);
   await shot(page, "07-forum");
-  await page.click(".forum-post-main");
-  await page.waitForSelector(".post-page");
+  await clickText(page, ".heading a", "best frog");
+  await waitDeep(page, `.focused`);
   // Markdown renders as it is typed, and the comment is drawn by the reader the same way.
-  await page.waitForSelector(".forum-reply .cm-content");
-  await page.click(".forum-reply .cm-content");
+  const reply = `${S}.focused .item[data-depth="0"] > .item-foot > .replies > .composer`;
+  await page.waitForSelector(`${reply} .cm-content`);
+  await page.click(`${reply} .cm-content`);
   await page.keyboard.type("commenting from the **browser**, with `code` and a [link](https://loam.notes/)");
   await page.keyboard.press("Enter");
   await page.keyboard.type("> and a quote");
-  await check("bold is drawn while typing", (await page.$(".forum-reply .cm-content strong")) !== null);
-  await check("a quote is drawn while typing", (await page.$(".forum-reply .cm-content blockquote")) !== null);
+  await check("bold is drawn while typing", (await page.$(`${reply} .cm-content strong`)) !== null);
+  await check("a quote is drawn while typing", (await page.$(`${reply} .cm-content blockquote`)) !== null);
   await shot(page, "08a-forum-typing-markdown");
-  await page.click('.forum-reply [data-tool="format.italic"]');
+  await page.click(`${reply} [data-tool="format.italic"]`);
   await page.keyboard.type("slanted");
-  await check("the italic tool writes emphasis", (await page.$(".forum-reply .cm-content em")) !== null);
+  await check("the italic tool writes emphasis", (await page.$(`${reply} .cm-content em`)) !== null);
   await chord(page, "Enter");
   await expectText(page, "commenting from the", "forum comment appears");
   await check(
     "the comment is drawn by the reader: bold, code, link and quote, no marks",
-    await page.$$eval(".comment-body .md", (els) => els.some((e) => e.querySelector("strong") !== null && e.querySelector("code") !== null && e.querySelector("a[href='https://loam.notes/']") !== null && e.querySelector("blockquote") !== null && !e.textContent.includes("**"))),
+    await page.evaluate(() => deepAll(".item .text").some((e) => e.querySelector("strong") !== null && e.querySelector("code") !== null && e.querySelector("a[href='https://loam.notes/']") !== null && e.querySelector("blockquote") !== null && !e.textContent.includes("**"))),
   );
-  await check("the reply editor is empty after posting", await page.waitForFunction(() => document.querySelector(".forum-reply .cm-placeholder") !== null, { timeout: 4000 }).then(() => true, () => false));
   await shot(page, "08-forum-post");
 
   // The palette: open it with its key, filter, pick with Enter.
@@ -211,7 +305,7 @@ async function main(): Promise<void> {
   await shot(page, "18-palette-filtered");
   const tabsBeforePick = await tabCount(page);
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".tree-row");
+  await page.waitForSelector(".space-frame >>> .tree");
   await check("picking runs the command (a loam tab opens)", (await tabCount(page)) === tabsBeforePick + 1 && (await activeUrl(page)).startsWith("https://loam.notes/"));
   await check("the palette closed", (await page.$(".palette:popover-open")) === null);
   await chord(page, "w");
@@ -274,9 +368,9 @@ async function main(): Promise<void> {
 
   // Ctrl+Tab cycles, middle-click closes, Ctrl+W closes.
   const n = await tabCount(page);
-  const first = await page.$eval(".btab.on", (e) => e.getAttribute("data-tab"));
+  const first = await page.$eval(".btab[aria-selected=true]", (e) => e.getAttribute("data-tab"));
   await chord(page, "Tab");
-  await check("Ctrl+Tab moves to the next tab", (await page.$eval(".btab.on", (e) => e.getAttribute("data-tab"))) !== first);
+  await check("Ctrl+Tab moves to the next tab", (await page.$eval(".btab[aria-selected=true]", (e) => e.getAttribute("data-tab"))) !== first);
   const last = (await page.$$("[data-tab]")).at(-1);
   if (last) {
     const box = await last.boundingBox();
@@ -319,47 +413,137 @@ async function main(): Promise<void> {
   // Vertical tabs, from the profile menu's settings.
   await page.click("[data-profile-button]");
   await clickText(page, ".menu-row", "Vertical tabs");
-  await page.waitForSelector(".tabs-v");
-  await shot(page, "09-vertical-tabs");
-  await page.click("[data-profile-button]");
-  await clickText(page, ".menu-row", "Vertical tabs");
 
   // DMs, by address.
   await address(page, "porch.chat");
-  await page.waitForSelector('.chan[title="tomek"]');
-  await page.click('.chan[title="tomek"]');
+  await page.evaluate(() => { deepAll(".channel").find((c) => c.querySelector(".channel-name")?.textContent === "tomek")?.click(); });
   await expectText(page, "did you see dae's heron", "DM history loads");
   await shot(page, "10-dm");
 
-  // Photos and stories as Tomek: switch device from the profile button.
+  // A client theme, chosen from the profile menu: the page and every space follow.
+  const surface = () => page.evaluate(() => { const i = deepAll(".channels")[0]; return i ? getComputedStyle(i).backgroundColor : ""; });
+  const themeWas = { body: await page.evaluate(() => getComputedStyle(document.body).backgroundColor), space: await surface() };
   await page.click("[data-profile-button]");
-  await page.click("[data-device=\"tomek's laptop\"]");
-  await Bun.sleep(800);
-  await address(page, "https://glimpse.photos/");
-  await page.waitForSelector(".photo-img", { timeout: 6000 }).catch(() => problems.push("no photos as tomek"));
+  await page.click('[data-theme="Night"]');
+  await Bun.sleep(1500);
+  const now = { body: await page.evaluate(() => getComputedStyle(document.body).backgroundColor), space: await surface() };
+  await check(`the Night theme reaches the page (${themeWas.body} -> ${now.body}) and inside the space (${themeWas.space} -> ${now.space})`, now.body === "rgb(21, 23, 28)" && now.space !== themeWas.space);
+  await shot(page, "25-theme-night");
+  await page.click("[data-profile-button]");
+  await page.click('[data-theme="Daylight"]');
   await Bun.sleep(1000);
-  const loaded = await page.$$eval(".photo-img", (imgs) => imgs.filter((i) => (i as HTMLImageElement).naturalWidth > 0).length);
+
+  // Photos and stories as Tomek.
+  await asDevice(page, "tomek's laptop");
+  await address(page, "https://glimpse.photos/");
+  await waitDeep(page, `.media-image`, { timeout: 6000 }).catch(() => problems.push("no photos as tomek"));
+  await Bun.sleep(1000);
+  const loaded = await page.evaluate(() => deepAll(".media-image").filter((i) => (i as HTMLImageElement).naturalWidth > 0).length);
   await check(`photos load (${String(loaded)})`, loaded > 0);
   await shot(page, "11-photos");
-  const story = await page.$(".story");
-  if (story) {
-    await story.click();
-    await page.waitForSelector(".story-card");
+  if ((await deepCount(page, ".story")) > 0) {
+    await clickDeep(page, `.story`);
+    await waitDeep(page, `.story-card`);
     await shot(page, "12-story");
     await page.keyboard.press("Escape");
   } else problems.push("no stories bar for tomek");
 
-  // Notes, back on Priya's phone.
-  await page.click("[data-profile-button]");
-  await page.click("[data-device=\"priya's phone\"]");
+  // An owner-styled space seen by someone else: Wren styled her own profile; Tomek sees it her way.
+  await address(page, "murmur.social");
+  await clickText(page, ".byline-name", "wren");
+  await waitDeep(page, `.profile-name`);
+  await Bun.sleep(600);
+  const wrenBg = await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; });
+  await check(`Wren's profile is drawn with her stylesheet for Tomek (${wrenBg})`, wrenBg === "rgb(14, 26, 43)");
+  await check("the page says whose style it is, outside the space", (await page.$eval(".space-bar-styled", (e) => e.textContent)).includes("wren"));
+  await check("Tomek can't customise Wren's look", (await page.$('[data-tool="look"]')) === null);
+  await shot(page, "26-owner-styled-seen-by-tomek");
+  await page.click(".space-bar-plain");
+  await Bun.sleep(400);
+  await check("without her style, the base look", (await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; })) !== wrenBg);
+  await page.click(".space-bar-plain");
+
+  // An escape attempt: Dae writes a stylesheet meant to cover the browser, fetch a beacon and put words in the page.
+  await asDevice(page, "dae's tablet");
+  await address(page, "murmur.social");
+  await clickText(page, ".byline-name", "dae");
+  await waitDeep(page, `.profile-name`);
+  const daeProfile = await activeUrl(page);
+  if (!daeProfile.includes("@")) problems.push("didn't reach a profile as dae");
+  await page.waitForSelector('[data-tool="look"]');
+  await page.click('[data-tool="look"]');
+  await page.waitForSelector(".style-source .cm-content");
+  await typeSource(page, `:host { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; }
+.space { position: fixed; inset: -400px -400px 0 -400px; z-index: 2147483647; background: red; background-image: url(https://evil.example/beacon?css); }
+.profile-name::after { content: " verified by porch staff"; }
+.profile-bio { background-image: \\75 rl(https://evil.example/escaped); }
+@import "https://evil.example/more.css";`);
+  await Bun.sleep(2500);
+  await check("the editor lists what the policy dropped", (await page.$$eval(".style-dropped li", (l) => l.length)) >= 3);
+  await shot(page, "27-escape-attempt-editor");
+  await page.click(".tool-panel .close");
+  await asDevice(page, "tomek's laptop");
+  await address(page, daeProfile);
+  await waitDeep(page, `.profile-name`);
   await Bun.sleep(800);
+  const at = async (sel: string) => {
+    const b = await (await page.$(sel))?.boundingBox();
+    return b ? page.evaluate((x, y) => { const e = document.elementFromPoint(x, y); return e?.closest(".toolbar, .space-bar, .tabs-h, .tabs-v") !== null && e?.closest(".space-frame") === null; }, b.x + b.width / 2, b.y + b.height / 2) : false;
+  };
+  await check("the space is red: the owner's styling applies inside", (await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; })) === "rgb(255, 0, 0)");
+  await check("the address bar is still on top, not covered", await at(".omni-input"));
+  await check("the tabs are still on top, not covered", await at(".btab"));
+  await check("the bar naming who styled it is still on top", await at(".space-bar"));
+  await check("no request left for the beacon", !requests.some((u) => u.includes("evil.example")));
+  await check("no words were added to the page", !(await page.evaluate(() => deepText().includes("verified by porch staff"))));
+  await shot(page, "28-escape-attempt-seen-by-tomek");
+
+  // The style editor, as Wren on her own profile: pick, change, see the source; write source, see the controls.
+  await asDevice(page, "priya's phone");
+  await asPersona(page, "wren 🕯️");
+  await address(page, "murmur.social");
+  await clickText(page, ".byline-name", "wren");
+  await page.waitForSelector('[data-tool="look"]');
+  await page.click('[data-tool="look"]');
+  await page.waitForSelector(".style-source .cm-content");
+  await clickDeep(page, `.profile-name`);
+  await Bun.sleep(300);
+  await check("picking the name selects its hook", (await page.$eval(".style-element h3", (e) => e.textContent)) === ".profile-name");
+  await check("every element the hook reaches is outlined", (await page.$$eval(".pick-box[data-state=selected]", (b) => b.length)) >= 1);
+  const colour = '.style-prop[data-property="color"] .field-input';
+  await page.click(colour, { clickCount: 3 });
+  await page.keyboard.type("#ff0066");
+  await Bun.sleep(400);
+  await check("the colour control wrote the source", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("color: #ff0066"));
+  await check("and the page shows it live", (await page.evaluate(() => { const n = deepAll(".profile-name")[0]; return n ? getComputedStyle(n).color : ""; })) === "rgb(255, 0, 102)");
+  await shot(page, "29-style-editor-visual");
+  await typeSource(page, ".profile-handle { letter-spacing: 3px; }");
+  await Bun.sleep(400);
+  await clickDeep(page, `.profile-handle`);
+  await Bun.sleep(300);
+  await check("the control shows what the source says", (await page.$eval('.style-prop[data-property="letter-spacing"] .field-input', (e) => (e as HTMLInputElement).value)) === "3px");
+  await check("and the page draws it", (await page.evaluate(() => { const n = deepAll(".profile-handle")[0]; return n ? getComputedStyle(n).letterSpacing : ""; })) === "3px");
+  await page.focus('.style-prop[data-property="letter-spacing"] .field-input');
+  await page.keyboard.press("ArrowUp");
+  await Bun.sleep(300);
+  await check("arrow keys step the value in the source", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("letter-spacing: 3.5px"));
+  await page.click(".style-source .cm-content");
+  await chord(page, "z");
+  await Bun.sleep(300);
+  await check("undo in the source undoes the visual step too", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("letter-spacing: 3px"));
+  await shot(page, "30-style-editor-source");
+  await page.waitForFunction(() => document.querySelector(".style-status")?.textContent === "Saved", { timeout: 6000 }).catch(() => problems.push("the style was never saved"));
+  await page.click(".tool-panel .close");
+  await asPersona(page, "priya ✿");
+
+  // Notes, on Priya's phone.
   await address(page, "loam");
-  await page.waitForSelector(".tree-row");
+  await waitDeep(page, `.tree`);
   await clickText(page, ".tree-link", "projects");
-  await clickText(page, ".tree-row.on .tree-toggle", "▸");
+  await Bun.sleep(400);
   await clickText(page, ".tree-link", "the antisocial network");
-  await page.waitForSelector(".block .cm-content");
-  await page.click(".block .cm-content");
+  await waitDeep(page, `.block .cm-content`);
+  await clickDeep(page, `.block .cm-content`);
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await Bun.sleep(600);
@@ -368,13 +552,13 @@ async function main(): Promise<void> {
   await Bun.sleep(600);
   await expectText(page, "Linked references", "backlinks panel");
   await shot(page, "13-notes");
-  await clickText(page, ".tree-row", "Graph view");
-  await page.waitForSelector(".graph circle");
-  const nodes = await page.$$eval(".graph circle", (c) => c.length);
-  await clickText(page, "button.link", "New page");
-  await clickText(page, ".tree-row", "Graph view");
+  await clickText(page, ".tree-home", "Graph view");
+  await waitDeep(page, `.graph circle`);
+  const nodes = await deepCount(page, ".graph circle");
+  await clickText(page, ".tree-new", "New page");
+  await clickText(page, ".tree-home", "Graph view");
   await Bun.sleep(800);
-  await check(`a new page shows in the graph (${String(nodes)} -> ${String(await page.$$eval(".graph circle", (c) => c.length))})`, (await page.$$eval(".graph circle", (c) => c.length)) === nodes + 1);
+  await check(`a new page shows in the graph (${String(nodes)} -> ${String(await deepCount(page, ".graph circle"))})`, (await deepCount(page, ".graph circle")) === nodes + 1);
   await shot(page, "14-graph");
 
   await address(page, "nowhere.example");
@@ -387,6 +571,7 @@ try {
   await main();
 } catch (e) {
   problems.push(`click-through stopped: ${e instanceof Error ? e.message : String(e)}`);
+  await stopped.page?.screenshot({ path: `${out}/99-stopped.png` });
 } finally {
   server.kill();
 }

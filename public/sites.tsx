@@ -1,0 +1,205 @@
+/**
+ * The sites at the made-up domains. A site is a preset composition hosted over spaces of some kind,
+ * and the URLs that lead into them; it has no behaviour of its own. Everything in a page is the
+ * space's modules, drawn in the space's frame, under a bar the page owns.
+ */
+import { useState } from "preact/hooks";
+import type { Patch, PresetName } from "../src/composition.ts";
+import { encodePatch } from "../src/composition.ts";
+import { act, titleOf, useProjection, useThing, type Session, type Thing } from "./api.ts";
+import { Avatar, Closed, Empty, Show } from "./common.tsx";
+import { StyleEditor } from "./style/editor.tsx";
+import type { Links, Me } from "./space/ctx.ts";
+import { Frame, setTheme } from "./space/frame.tsx";
+import { peopleIn } from "./space/places.tsx";
+import { compositionOf, Space } from "./space/space.tsx";
+import { useTitle } from "./title.ts";
+import { href, toUrl, type Route } from "./urls.ts";
+import { Parts } from "./style/parts.tsx";
+
+type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
+
+/** Which space a route shows, before anything is loaded: an id, or one of the viewer's own places. */
+type Where = { id: string | null } | { mine: "follows" | "notes" | "self" } | { first: string };
+
+interface Plan {
+  preset: PresetName;
+  where: Where;
+  sub: string | null;
+  focus: string | null;
+  links: (space: string) => Links;
+  title: (space: Thing, me: string) => string;
+}
+
+function plan(r: SiteRoute): Plan {
+  const murmur: Plan["links"] = () => ({ space: (id) => href("profile", id), sub: (id) => href("profile", id), focus: (id) => href("post", id), up: () => href("home") });
+  switch (r.app) {
+    case "home":
+      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: null, links: murmur, title: () => "Home / murmur" };
+    case "post":
+      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: r.id, links: murmur, title: () => "Post / murmur" };
+    case "profile":
+      return { preset: "profile", where: { id: r.id }, sub: null, focus: null, links: murmur, title: (t) => `${titleOf(t)} / murmur` };
+    case "chat": {
+      const porch: Plan["links"] = (space) => ({
+        space: (id) => toUrl(id === "dm" ? { app: "chat", server: null, channel: null } : { app: "chat", server: id, channel: null }),
+        sub: (id) => toUrl({ app: "chat", server: r.server === null ? null : space, channel: id }),
+        focus: (id) => toUrl({ app: "chat", server: r.server === null ? null : space, channel: id }),
+        up: () => toUrl({ app: "chat", server: r.server, channel: null }),
+      });
+      return r.server === null
+        ? { preset: "dms", where: { mine: "self" }, sub: r.channel, focus: null, links: porch, title: () => "Direct messages | porch" }
+        : { preset: "server", where: { id: r.server }, sub: r.channel, focus: null, links: porch, title: (t) => `${titleOf(t)} | porch` };
+    }
+    case "forum": {
+      const thicket: Plan["links"] = (space) => ({
+        space: (id) => toUrl({ app: "forum", forum: id, post: null }),
+        sub: (id) => toUrl({ app: "forum", forum: id, post: null }),
+        focus: (id) => toUrl({ app: "forum", forum: space, post: id }),
+        up: () => toUrl({ app: "forum", forum: space, post: null }),
+      });
+      return { preset: "forum", where: r.forum === null ? { first: "community" } : { id: r.forum }, sub: null, focus: r.post, links: thicket, title: (t) => `${titleOf(t)} · thicket` };
+    }
+    case "photos":
+      return { preset: "photos", where: { mine: "self" }, sub: null, focus: null, links: murmur, title: () => "glimpse" };
+    case "notes": {
+      const loam: Plan["links"] = () => ({ space: () => toUrl({ app: "notes", page: null }), sub: (id) => toUrl({ app: "notes", page: id }), focus: (id) => toUrl({ app: "notes", page: id }), up: () => toUrl({ app: "notes", page: null }) });
+      return { preset: "notes", where: { mine: "notes" }, sub: r.page, focus: null, links: loam, title: () => "loam" };
+    }
+  }
+}
+
+function meOf(t: Thing | null, id: string): Me {
+  const b = t?.typed?.kind === "being" ? t.typed : null;
+  return { id, name: b?.name ?? "", posts: b?.posts ?? null, follows: b?.follows ?? null, notes: b?.notes ?? null };
+}
+
+/** The viewer's prefs thing: their theme and patches, kept in the core, read only by them. */
+export function usePrefs(s: Session): { id: string | null; theme: string; patches: Record<string, Patch> } {
+  const me = useThing(s, s.as, 0);
+  const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
+  const prefs = useThing(s, id, 0);
+  const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
+  const patches: Record<string, Patch> = {};
+  for (const [space, p] of Object.entries(typed?.patches ?? {})) patches[space] = p.value;
+  return { id, theme: typed?.theme ?? "", patches };
+}
+
+/** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches", value: import("../src/actions.ts").Json): Promise<boolean> {
+  let id = prefs;
+  if (id === null) {
+    const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
+    if (!made.ok || made.made === undefined) return false;
+    id = made.made;
+    if (!(await act(s, { do: "set", scope: s.as, prop: "prefs", value: id })).ok) return false;
+  }
+  return (await act(s, { do: "set", scope: id, prop, value })).ok;
+}
+
+export function SitePage(props: { s: Session; route: SiteRoute }) {
+  const { s } = props;
+  const p = plan(props.route);
+  const meThing = useThing(s, s.as, 0);
+  const me = meOf(meThing.state === "ready" ? meThing.value : null, s.as);
+  const prefs = usePrefs(s);
+  const first = useProjection(s, "held", "first" in p.where ? { kind: p.where.first } : null, 0);
+  const id = "id" in p.where ? p.where.id : "first" in p.where ? (first.state === "ready" ? (first.value.ids[0] ?? null) : null) : p.where.mine === "self" ? s.as : p.where.mine === "follows" ? me.follows : me.notes;
+  const space = useThing(s, id, 2);
+  if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
+  if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
+  return (
+    <Show load={space}>
+      {(t) => (t.held ? <Hosted s={s} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
+    </Show>
+  );
+}
+
+function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
+  const { s, plan: p, space } = props;
+  useTitle(p.title(space, s.as));
+  const [plain, setPlain] = useState(false);
+  const [editing, setEditing] = useState<"look" | "theme" | "parts" | null>(null);
+  const [root, setRoot] = useState<ShadowRoot | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
+  const patch = props.patches[space.id] ?? null;
+  const composition = compositionOf(space, p.preset, patch);
+  const style = look?.style ?? "";
+  const mine = space.owner?.id === s.as || space.id === s.as;
+  const styledBy = space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
+  const savePatch = (next: Patch | null) => {
+    const all: Record<string, import("../src/actions.ts").Json> = {};
+    for (const [k, v] of Object.entries(props.patches)) if (k !== space.id) all[k] = encodePatch(v);
+    if (next !== null) all[space.id] = encodePatch(next);
+    void setPref(s, props.prefsId, "patches", all);
+  };
+  return (
+    <div class="hosted" data-editing={editing ?? undefined}>
+      <div class="space-bar" role="toolbar" aria-label="This space">
+        <span class="space-bar-name">
+          <Avatar id={space.id} name={titleOf(space) || peopleIn(space, s.as)} size={18} />
+          {composition.preset}
+          {patch !== null && <span class="space-bar-note"> · your parts</span>}
+        </span>
+        {style.trim() !== "" && (
+          <span class="space-bar-styled">
+            styled by <b>{styledBy}</b>
+            <button type="button" class="space-bar-plain" aria-pressed={plain} onClick={() => { setPlain(!plain); }}>
+              {plain ? "Show their style" : "Without their style"}
+            </button>
+          </span>
+        )}
+        <button type="button" class="space-bar-parts" data-tool="parts" aria-pressed={editing === "parts"} onClick={() => { setEditing(editing === "parts" ? null : "parts"); }}>
+          Parts
+        </button>
+        <button type="button" class="space-bar-theme" data-tool="theme" aria-pressed={editing === "theme"} onClick={() => { setEditing(editing === "theme" ? null : "theme"); }}>
+          My theme
+        </button>
+        {mine && (
+          <button type="button" class="space-bar-customise" data-tool="look" aria-pressed={editing === "look"} onClick={() => { setEditing(editing === "look" ? null : "look"); }}>
+            Customise look
+          </button>
+        )}
+      </div>
+      <div class="hosted-body">
+        <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
+          <Space s={s} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
+        </Frame>
+        {editing === "look" && root !== null && (
+          <StyleEditor
+            root={root}
+            initial={style}
+            preview={setPreview}
+            policed
+            title={`${titleOf(space)}'s look`}
+            onSave={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
+            onClose={() => { setEditing(null); }}
+          />
+        )}
+        {editing === "theme" && root !== null && (
+          <StyleEditor
+            root={root}
+            initial={props.theme}
+            preview={(css) => { setTheme(css ?? props.theme); }}
+            policed={false}
+            title="Your theme"
+            onSave={(css) => setPref(s, props.prefsId, "theme", css)}
+            onClose={() => { setEditing(null); }}
+          />
+        )}
+        {editing === "parts" && (
+          <Parts
+            base={compositionOf(space, p.preset, null)}
+            composition={composition}
+            patch={patch}
+            canShare={mine}
+            onPatch={savePatch}
+            onShare={(c) => void act(s, { do: "set", scope: space.id, prop: "composition", value: { preset: c.preset, modules: c.modules.map((m) => ({ ...m })) } })}
+            onClose={() => { setEditing(null); }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

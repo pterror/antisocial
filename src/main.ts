@@ -33,7 +33,8 @@ const [bundle] = built.outputs;
 if (!bundle) throw new Error("building the UI produced nothing");
 const appJs = await bundle.text();
 const indexHtml = Bun.file(new URL("../public/index.html", import.meta.url));
-const styleCss = Bun.file(new URL("../public/style.css", import.meta.url));
+const chromeCss = Bun.file(new URL("../public/chrome.css", import.meta.url));
+const spaceCss = Bun.file(new URL("../public/space.css", import.meta.url));
 
 class BadRequest extends Error {}
 
@@ -169,7 +170,8 @@ const server = Bun.serve({
     if (url.pathname === "/") return new Response(indexHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/app.js") return new Response(appJs, { headers: { "content-type": "text/javascript" } });
     if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
-    if (url.pathname === "/style.css") return new Response(styleCss, { headers: { "content-type": "text/css" } });
+    if (url.pathname === "/chrome.css") return new Response(chromeCss, { headers: { "content-type": "text/css" } });
+    if (url.pathname === "/space.css") return new Response(spaceCss, { headers: { "content-type": "text/css" } });
     try {
       return await api(req, url);
     } catch (e) {

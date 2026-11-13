@@ -5,11 +5,8 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { reload, type Devices, type Session } from "./api.ts";
-import { Chat } from "./apps/chat.tsx";
-import { Forum } from "./apps/forum.tsx";
-import { Notes } from "./apps/notes.tsx";
-import { Photos } from "./apps/photos.tsx";
-import { Profile, Thread, Timeline } from "./apps/timeline.tsx";
+import { SitePage, setPref, usePrefs } from "./sites.tsx";
+import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { TitleContext } from "./title.ts";
 import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
@@ -56,7 +53,7 @@ function Favicon(props: { url: string }) {
   const site = siteOf(parseUrl(props.url));
   if (!site) return <span class="favicon blank">◌</span>;
   return (
-    <span class="favicon" style={{ background: `hsl(${String(site.hue)} 55% 45%)` }}>
+    <span class="favicon" style={{ "--site-hue": String(site.hue) }}>
       {site.glyph}
     </span>
   );
@@ -72,19 +69,13 @@ function Page(props: { s: Session; route: Route; open: (url: string) => void }) 
   const r = props.route;
   switch (r.app) {
     case "home":
-      return <Timeline s={props.s} />;
     case "post":
-      return <Thread s={props.s} id={r.id} />;
     case "profile":
-      return <Profile s={props.s} id={r.id} />;
     case "chat":
-      return <Chat s={props.s} server={r.server} channel={r.channel} />;
     case "forum":
-      return <Forum s={props.s} forum={r.forum} post={r.post} />;
     case "photos":
-      return <Photos s={props.s} />;
     case "notes":
-      return <Notes s={props.s} page={r.page} />;
+      return <SitePage s={props.s} route={r} />;
     case "newtab":
       return <NewTab open={props.open} />;
     case "keys":
@@ -94,7 +85,7 @@ function Page(props: { s: Session; route: Route; open: (url: string) => void }) 
         <div class="unreachable">
           <div class="unreachable-icon">☁︎</div>
           <h2>This site can't be reached</h2>
-          <p class="muted">{r.url} doesn't exist in this world.</p>
+          <p class="unreachable-detail">{r.url} doesn't exist in this world.</p>
         </div>
       );
   }
@@ -106,14 +97,14 @@ function NewTab(props: { open: (url: string) => void }) {
       <div class="dial">
         {SITES.map((s) => (
           <a key={s.host} class="dial-item" href={s.home}>
-            <span class="dial-icon" style={{ background: `hsl(${String(s.hue)} 55% 45%)` }}>
+            <span class="dial-icon" style={{ "--site-hue": String(s.hue) }}>
               {s.glyph}
             </span>
-            <span class="small">{s.name}</span>
+            <span class="dial-name">{s.name}</span>
           </a>
         ))}
       </div>
-      <button class="link" onClick={() => { props.open(SITES[0]?.home ?? NEW_TAB); }}>
+      <button type="button" class="newtab-start" onClick={() => { props.open(SITES[0]?.home ?? NEW_TAB); }}>
         Start somewhere
       </button>
     </div>
@@ -222,7 +213,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
             >
               <Favicon url={s.url} />
               <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
-              <span class="muted small omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
+              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
             </div>
           ))}
         </div>
@@ -263,6 +254,7 @@ function ProfileButton(props: { devices: Devices; session: Session; onPersona: (
           <label class="menu-row">
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
           </label>
+          <ThemeChoice s={props.session} />
           <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); runCommand("settings.keys"); }}>
             ⌨ Keyboard shortcuts
           </button>
@@ -523,7 +515,9 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
 
   /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
   const onPageClick = (e: MouseEvent) => {
-    const a = (e.target as Element | null)?.closest("a[href]");
+    // Links inside a space are in its shadow root; the event reaches here retargeted to the frame.
+    const inner = e.composedPath()[0];
+    const a = inner instanceof Element ? inner.closest("a[href]") : null;
     if (!(a instanceof HTMLAnchorElement)) return;
     const to = a.getAttribute("href") ?? "";
     if (!to.startsWith("https://") && to !== NEW_TAB) return;
@@ -580,3 +574,24 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
   );
 }
 
+
+/** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. */
+function ThemeChoice(props: { s: Session }) {
+  const prefs = usePrefs(props.s);
+  const current = THEMES.find((t) => t.css === prefs.theme);
+  return (
+    <fieldset class="menu-themes">
+      <legend class="menu-label">Theme</legend>
+      {THEMES.map((t) => (
+        <label key={t.name} class="menu-row">
+          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => void setPref(props.s, prefs.id, "theme", t.css)} /> {t.name}
+        </label>
+      ))}
+      {current === undefined && (
+        <label class="menu-row">
+          <input type="radio" name="theme" checked disabled /> Your own
+        </label>
+      )}
+    </fieldset>
+  );
+}

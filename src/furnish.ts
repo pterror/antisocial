@@ -9,6 +9,7 @@
  */
 import { perform, type Action, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
+import { encodeComposition, PRESETS } from "./composition.ts";
 import { make, mark, say } from "./inputs.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
@@ -121,6 +122,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     await run(being, { do: "set", scope: being, prop: "handle", value: p.handle });
     await run(being, { do: "set", scope: being, prop: "bio", value: p.bio });
   }
+  // Wren styles her own profile, as a page of her own; everyone who visits sees it that way.
+  await run(b.wren, { do: "set", scope: b.wren, prop: "style", value: WREN_STYLE });
   const followGraph: [string, string[]][] = [
     [b.priya, [b.tomek, b.dae]],
     [b.tomek, [b.priya, b.dae, b.wren]],
@@ -191,6 +194,9 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
 
   // --- A forum ---
   const forum = await by(b.priya, make("community", { name: "frogposting", props: { topic: "for people who like frogs a normal amount. no frog slander" }, readers: friends, writers: friends }));
+  // The group decided: no downvotes here. A variant of the forum, as data on the community.
+  const upOnly = { ...PRESETS.forum, modules: PRESETS.forum.modules.map((m) => (m.module === "reactions" ? { ...m, values: [1] } : m)) };
+  await run(b.priya, { do: "set", scope: forum, prop: "composition", value: encodeComposition(upOnly) });
   for (const being of [b.tomek, b.dae]) await fetch(being, forum);
   const thread = (being: string, minutesAgo: number, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title, ...at(minutesAgo) } }));
   const comment = (being: string, on: string, minutesAgo: number, text: string) => by(being, say(on, text, { openTo: forum, props: at(minutesAgo) }));
@@ -269,3 +275,33 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     { key: "vault", id: vault, name: "priya's notes", knownTo: [d.phone] },
   ];
 }
+
+/** Wren's profile stylesheet: a lighthouse at night. Tokens first, then a few hooks. */
+const WREN_STYLE = `:host {
+  --bg: #0e1a2b;
+  --surface: #13233a;
+  --surface-2: #1b2f4d;
+  --text: #f3ead2;
+  --text-quiet: #a9b4c6;
+  --accent: #ffc94a;
+  --accent-text: #1a1406;
+  --line: #2a4366;
+  --font: "Georgia", serif;
+  --radius: 2px;
+}
+
+.profile-banner {
+  block-size: 160px;
+  background: radial-gradient(circle at 78% 40%, #ffe9a6 0 6%, #ffc94a33 7% 30%, transparent 31%), linear-gradient(#0b1424, #1b2f4d);
+}
+
+.profile-name {
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.item {
+  border-inline-start: 3px solid var(--accent);
+}
+`;

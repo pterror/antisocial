@@ -1,29 +1,37 @@
 import type { ComponentChildren } from "preact";
-import { useThing, type Loaded, type Session, type Thing } from "./api.ts";
+import { timeAgo, useThing, type Loaded, type Session, type Thing } from "./api.ts";
 
-const hues = [12, 38, 160, 200, 260, 300, 340];
-
-/** A round avatar: the being's initial on a colour picked from its id. */
-export function Avatar(props: { id: string; name: string; size?: number; ring?: boolean }) {
-  const size = props.size ?? 40;
+/** A hue picked from an id, so a being or a space keeps its colour everywhere it's drawn. */
+export function hueOf(id: string): number {
   let h = 0;
-  for (const ch of props.id) h = (h * 31 + ch.charCodeAt(0)) % 997;
-  const hue = hues[h % hues.length] ?? 200;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return [12, 38, 160, 200, 260, 300, 340][h % 7] ?? 200;
+}
+
+/** A being's initial on its colour. Size and colour reach the stylesheet as `--avatar-size` and `--avatar-hue`. */
+export function Avatar(props: { id: string; name: string; size?: number }) {
   return (
-    <span
-      class={props.ring === true ? "avatar ring" : "avatar"}
-      style={{ width: `${String(size)}px`, height: `${String(size)}px`, fontSize: `${String(Math.round(size * 0.45))}px`, background: `hsl(${String(hue)} 55% 48%)` }}
-      aria-hidden="true"
-    >
+    <span class="avatar" style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
       {(props.name.trim()[0] ?? "?").toUpperCase()}
     </span>
   );
 }
 
 export function Show<T>(props: { load: Loaded<T>; children: (v: T) => ComponentChildren }) {
-  if (props.load.state === "loading") return <div class="muted pad">Loading…</div>;
-  if (props.load.state === "error") return <div class="muted pad">Couldn't load this: {props.load.message}</div>;
+  if (props.load.state === "loading") return <p class="loading" role="status">Loading…</p>;
+  if (props.load.state === "error") return <p class="problem" role="alert">Couldn't load this: {props.load.message}</p>;
   return <>{props.children(props.load.value)}</>;
+}
+
+/** A moment, readable and machine-readable. */
+export function Time(props: { at: number; as: "ago" | "clock" }) {
+  if (props.at === 0) return null;
+  const text = props.as === "ago" ? timeAgo(props.at) : new Date(props.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (
+    <time datetime={new Date(props.at).toISOString()} title={new Date(props.at).toLocaleString()}>
+      {text}
+    </time>
+  );
 }
 
 /** A being's display name, loaded by id. */
@@ -41,7 +49,11 @@ export function handle(n: { id: string; handle?: string | null }): string {
 export { href } from "./urls.ts";
 
 export function Closed(props: { what: string }) {
-  return <div class="closed">This {props.what} isn't shared with you.</div>;
+  return <p class="closed">This {props.what} isn't shared with you.</p>;
+}
+
+export function Empty(props: { children: ComponentChildren }) {
+  return <p class="empty">{props.children}</p>;
 }
 
 export function owner(t: Thing): { id: string; name: string; handle?: string } {
