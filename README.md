@@ -83,9 +83,9 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/cli.ts`: the command line (`relay`, `demo`, `version`)
 - `src/server.ts`: a relay node, or the demo with its UI; `src/http.ts`: the HTTP API; `src/ui.ts`: the UI files and their routes
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
-- `src/composition.ts`: modules, compositions, patches and the platform presets, decoded from the core's JSON
+- `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
-- `public/space/`: the module system's UI: `ctx.ts` (what a module gets), `space.tsx` (a space drawn from its composition), `frame.tsx` (the shadow root and the frame around it), and the modules in `items.tsx`, `places.tsx`, `notes.tsx`
+- `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules), `frame.tsx` (the shadow root and the frame around it)
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, and the bar over each space
 - `public/style/`: the style editor (`editor.tsx`, `model.ts`), the parts panel, the token list
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
@@ -101,7 +101,7 @@ Every composer is interact's markdown editor (`~/git/interact`, linked as a depe
 
 A platform is a list of modules with options (`src/composition.ts`), nothing more. murmur's timeline is `composer, feed(followed), byline, repost, thread(count), reactions(like)`; porch's server is `spaces, channels, title, feed(oldest, grouped), byline, pins, embeds, reactions(emoji), thread(panel), composer(trail), members(mod)`; and so on for the profile, DMs, forum, photos and notes. None of the six has code of its own: a site (`public/sites.tsx`) only says which preset and which space a URL shows.
 
-- **Modules** are behaviour and data drawn as semantic parts into regions: a space has `nav`, `header`, `lead`, `items`, `trail`, `aside`; each item has `head`, `side`, `body`, `foot`. A module may give a space part, item parts, and a `target` (which container the space shows: a chosen channel, a page). Modules meet only through the context (`public/space/ctx.ts`): the target, the focused item, the order, the open panel. A new module is an entry in the union, its decoder, and its parts.
+- **Modules** are behaviour and data drawn as semantic parts into regions: a space has `nav`, `header`, `lead`, `items`, `trail`, `aside`; each item has `head`, `side`, `body`, `foot`. A module may give a space part, item parts, and a `target` (which container the space shows: a chosen channel, a page). Each module declares the shapes it needs (`ShoutNeeds` and the like: functions and small records of functions) and is handed them by the app in `public/space/modules.tsx`; modules never import one another or see the table. A new module is a file of its own and one entry in that table (`test/composition-modules.test.tsx` adds one from outside every existing file).
 - **A space's composition** is its `composition` prop, set like any prop (so the core decides who may); without one, the site's preset. **A person's patch** (`remove`, `add`) lies over it for them alone, kept in their own `prefs` thing in the core.
 - A variant is data: frogposting is the forum preset with `reactions.values = [1]`.
 
