@@ -11,7 +11,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { World, type Proof } from "./core.ts";
 import { newestAfter } from "./paging.ts";
 import { decode, encode, Kind, PROTOCOL, ProtocolError, UnknownKind, type Message } from "./protocol.ts";
-import { openStore, type Store } from "./store.ts";
+import { openStore, type Formats, type Store } from "./store.ts";
 
 interface Session {
   name: string;
@@ -25,6 +25,8 @@ export interface RelayOptions {
   data?: string;
   /** The newest protocol version to speak, for testing against older devices. */
   protocol?: number;
+  /** The log formats this relay reads and writes, for testing a release before or after this one. */
+  formats?: Formats;
   /** Answers plain HTTP requests on the relay's port; null for "not here". */
   http?: (url: URL) => Response | null;
 }
@@ -43,7 +45,7 @@ export function startRelay(options: RelayOptions = {}): Relay {
   const speaks = options.protocol ?? PROTOCOL;
   let store: Store | null = null;
   if (options.data !== undefined) {
-    const opened = openStore(options.data, world);
+    const opened = openStore(options.data, world, options.formats);
     store = opened.store;
     if (opened.ops > 0) console.log(`relay: replayed ${String(opened.ops)} ops and ${String(opened.blobs)} blobs from ${opened.store.path}`);
   }

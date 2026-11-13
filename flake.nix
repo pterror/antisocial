@@ -83,6 +83,10 @@
           '';
         };
 
+        checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          module = import ./nix/module-test.nix { inherit pkgs self; };
+        };
+
         packages = {
           default = server;
           inherit release;

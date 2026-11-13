@@ -11,7 +11,8 @@
 import { api } from "./http.ts";
 import { PROTOCOL } from "./protocol.ts";
 import { startRelay } from "./relay.ts";
-import { FORMAT } from "./store.ts";
+import { notifyReady } from "./notify.ts";
+import { FORMAT, READS } from "./store.ts";
 import { uiRoutes, type UiFiles } from "./ui.ts";
 import { buildWorld } from "./world.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -23,7 +24,7 @@ export interface Running {
   stop(): Promise<void>;
 }
 
-const about = () => Response.json({ version: VERSION, protocol: { speaks: PROTOCOL, oldest: 1 }, data: { format: FORMAT } });
+const about = () => Response.json({ version: VERSION, protocol: { speaks: PROTOCOL, oldest: 1 }, data: { writes: FORMAT, reads: READS } });
 
 export function serveRelay(o: { port: number; data: string | undefined }): Running {
   const relay = startRelay({
@@ -32,6 +33,8 @@ export function serveRelay(o: { port: number; data: string | undefined }): Runni
     http: (url) => (url.pathname === "/version" ? about() : url.pathname === "/healthz" ? new Response("ok") : null),
   });
   console.log(`antisocial-network ${VERSION} relay: ${relay.url} (data: ${o.data ?? "in memory"})`);
+  // The log is replayed by now, so the relay serves everything it has.
+  notifyReady("serving");
   return { url: relay.url, stop: () => relay.stop() };
 }
 
