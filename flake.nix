@@ -24,37 +24,60 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
-        coreBuilt = import ./nix/core.nix { inherit pkgs; src = core; };
-        release = import ./nix/release.nix { inherit pkgs version self; core = coreBuilt; inherit interact; };
-        server = pkgs.stdenvNoCC.mkDerivation {
-          pname = "antisocial-network";
-          inherit version;
-          src = release;
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          installPhase = ''
-            mkdir -p $out/lib/antisocial-network $out/bin
-            cp -r . $out/lib/antisocial-network
-            makeWrapper ${pkgs.bun}/bin/bun $out/bin/antisocial-network \
-              --add-flags $out/lib/antisocial-network/server.js
-          '';
-        };
-        image = tag: pkgs.dockerTools.buildLayeredImage {
-          name = "antisocial-network";
-          inherit tag;
-          contents = [ server pkgs.dockerTools.caCertificates ];
-          extraCommands = "mkdir -p data tmp && chmod 1777 tmp";
-          config = {
-            Entrypoint = [ "/bin/antisocial-network" ];
-            Cmd = [ "relay" "--data" "/data/relay.log" ];
-            ExposedPorts = { "8788/tcp" = { }; };
-            Volumes = { "/data" = { }; };
-            Labels = {
-              "org.opencontainers.image.version" = version;
-              # Podman auto-update compares the digest under the tag the container runs; a release
-              # moves the channel tag (see README, Updates), so containers run by that tag.
-              "io.containers.autoupdate" = "registry";
+        # Everything a node is, for one host platform; cross-compiled when it isn't this one.
+        forHost = host: rec {
+          # nixpkgs' bun runs itself after install to make shell completions, which a cross build can't.
+          bun = if host.stdenv.buildPlatform.canExecute host.stdenv.hostPlatform then host.bun else host.bun.overrideAttrs (_: { postPhases = [ ]; });
+          coreBuilt = import ./nix/core.nix { pkgs = host; buildPkgs = pkgs; src = core; };
+          release = import ./nix/release.nix { inherit pkgs version self interact; core = coreBuilt; };
+          server = host.stdenvNoCC.mkDerivation {
+            pname = "antisocial-network";
+            inherit version;
+            src = release;
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            installPhase = ''
+              mkdir -p $out/lib/antisocial-network $out/bin
+              cp -r . $out/lib/antisocial-network
+              makeWrapper ${bun}/bin/bun $out/bin/antisocial-network \
+                --add-flags $out/lib/antisocial-network/server.js
+            '';
+          };
+          image = host.dockerTools.buildLayeredImage {
+            name = "antisocial-network";
+            tag = "${version}-${host.go.GOARCH}";
+            contents = [ server host.dockerTools.caCertificates ];
+            extraCommands = "mkdir -p data tmp && chmod 1777 tmp";
+            config = {
+              Entrypoint = [ "/bin/antisocial-network" ];
+              Cmd = [ "relay" "--data" "/data/relay.log" ];
+              ExposedPorts = { "8788/tcp" = { }; };
+              Volumes = { "/data" = { }; };
+              Labels = {
+                "org.opencontainers.image.version" = version;
+                # Podman auto-update compares the digest under the tag the container runs; a release
+                # moves the channel tag (see README, Updates), so containers run by that tag.
+                "io.containers.autoupdate" = "registry";
+              };
             };
           };
+        };
+        native = forHost pkgs;
+        hosts = {
+          x86_64-linux = pkgs.pkgsCross.gnu64;
+          aarch64-linux = pkgs.pkgsCross.aarch64-multiplatform;
+        };
+        launcher = pkgs.stdenvNoCC.mkDerivation {
+          pname = "antisocial-launcher";
+          inherit version;
+          src = native.release.src;
+          nativeBuildInputs = [ pkgs.bun ];
+          dontConfigure = true;
+          dontStrip = true;
+          buildPhase = ''
+            export HOME=$TMPDIR
+            bun build --compile src/launcher/cli.ts --outfile antisocial-launcher
+          '';
+          installPhase = "install -Dm755 antisocial-launcher $out/bin/antisocial-launcher";
         };
       in
       {
@@ -68,10 +91,10 @@
           shellHook = ''
             if [ -f flake.nix ] && [ -f package.json ]; then
               mkdir -p deps
-              if [ "$(readlink deps/antisocial 2>/dev/null)" != "${coreBuilt}" ]; then
+              if [ "$(readlink deps/antisocial 2>/dev/null)" != "${native.coreBuilt}" ]; then
                 rm -f deps/antisocial
-                nix-store --add-root deps/antisocial --indirect --realise ${coreBuilt} >/dev/null 2>&1 \
-                  || ln -sfn ${coreBuilt} deps/antisocial
+                nix-store --add-root deps/antisocial --indirect --realise ${native.coreBuilt} >/dev/null 2>&1 \
+                  || ln -sfn ${native.coreBuilt} deps/antisocial
               fi
               if [ "$(cat deps/interact/.source 2>/dev/null)" != "${interact}" ]; then
                 rm -rf deps/interact
@@ -83,15 +106,20 @@
           '';
         };
 
-        checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+        checks = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           module = import ./nix/module-test.nix { inherit pkgs self; };
         };
 
         packages = {
-          default = server;
-          inherit release;
-          core = coreBuilt;
-          oci = image version;
-        };
+          default = native.server;
+          inherit (native) release;
+          core = native.coreBuilt;
+          inherit launcher;
+          oci = native.image;
+        } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (pkgs.lib.concatMapAttrs (name: host: {
+          "server-${name}" = (forHost host).server;
+          "oci-${name}" = (forHost host).image;
+          "native-${name}" = (forHost host).coreBuilt.native;
+        }) (pkgs.lib.filterAttrs (name: _: name != system) hosts));
       });
 }
