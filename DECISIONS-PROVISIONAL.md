@@ -19,3 +19,22 @@ Choices made for this prototype only. They aren't decisions for the real project
 - Live updates reach the browser over server-sent events, and the UI re-fetches the view on each change. The notes don't cover UI transport.
 - UI layout (device and persona pickers, a "held here" list, recursive thing cards, a generic inspector with post/put/grant under every thing). The notes leave UI open, and the user authorized these choices for the prototype.
 - Nothing is sealed, there's no 3D space, wiki, whiteboard or AI, and nothing is shown at scale. These were left out because of the time limit. The notes list them but don't order them.
+
+## Round 2
+
+- Posting is one op: an item born `in` its container. The device sends it only if the core's `belongsIn` says it belongs. The notes settle no posting mechanism, and atomicity was the requirement.
+- The relay protocol adds `items` (newest born-in items a reader may see), live forwarding of born-in items to a container's subscribers, blob push and fetch, and `peek` (a genesis for anyone with the id). The spike's relay has no way to discover or deliver born-in items. The notes don't cover transport.
+- A pushing device names the item and the container it claims. The relay forwards only if the core says the item belongs, and only to subscribers who may read it. A wrong claim only misroutes a readable item. The notes don't cover routing.
+- Every platform shape is the generic actions (`make` with `in`, `relate`, `grant`/`revoke`, `set`, `edit`, `change`, `attach`, `copy`, `verb`) plus generic views (`items`, `tally`, `score`, `chain`, `feed`, `backlinks`, `graph`, `table`, `mutual`). The notes say every action is built once and works on everything, but don't name the actions.
+- New generic primitives: `copy` (templates), `change` (any Loro edit; ordered blocks), `attach` (images), born-in `in` on `make`, `until` on read access (stories). Relation names (`follows`, `reposts`, `links`, `tagged`, `pins`, `hides`) are plain inputs, not primitives. The notes leave the verb set open.
+- Reactions, votes and poll answers are one shape, a `mark` item born in the target, counted once per author by `tally`. The notes don't say what a reaction is.
+- Replies, comments and reactions need write on the thing replied to. Replies are opened to a named place's writers (`openTo`), never to the item replied to, because the core resolves a role chain only one hop past what an op pins. The notes don't settle who may reply.
+- Moderation is `revoke` with `deny` (ban) plus a `hides` relation, which views leave out. The notes mention moderation but no mechanism.
+- Read grants with `until` are made as ops right after the genesis and sent with it, because the core ignores `until` on genesis grants. The notes say only "ephemeral posts".
+- A device waits out the current millisecond between items it makes, so its own items keep their order. The core orders born-in items by claimed time in ms, then id. The notes don't cover ordering.
+- `copy` sets the copy's `order` to its copied children and doesn't copy history, roles or Loro documents. The notes say "templates" only.
+- A container's `order` prop (a plain list, or a Loro movable list `ids`) orders the items it names first. The notes don't cover ordering of blocks or pins.
+- Wiki-links are `links` relations between ids. Names are resolved only at the edge (the markdown adapter), never used as identity. The notes say nothing about link resolution.
+- Personal notes are a vault no one else reads, not a separate mode. This follows the notes ("groups can be anything").
+- Adapters are one interface: `translate(source, into)` gives generic action steps plus typed losses (`dropped` or `import-only`), and `apply` performs them. The notes don't mention adapters.
+- Only the markdown-folder import is built. ActivityPub, AT Protocol, Matrix, IRC/XMPP and platform export archives are next steps, not stubs, because of time.
