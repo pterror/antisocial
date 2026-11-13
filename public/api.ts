@@ -116,6 +116,11 @@ export function onNotice(fn: Notify): void {
   notify = fn;
 }
 
+/** Show a notice, as a refusal is shown. */
+export function announce(message: string): void {
+  notify(message);
+}
+
 /** Send a generic action as the session's being. Refusals are shown, not thrown. */
 export async function act(s: Session, action: Action): Promise<Outcome> {
   const res = await fetch(`/api/act?${q(s, {})}`, { method: "POST", body: JSON.stringify(action) });

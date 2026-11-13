@@ -25,6 +25,8 @@ export interface RelayOptions {
   data?: string;
   /** The newest protocol version to speak, for testing against older devices. */
   protocol?: number;
+  /** Answers plain HTTP requests on the relay's port; null for "not here". */
+  http?: (url: URL) => Response | null;
 }
 
 export interface Relay {
@@ -146,7 +148,7 @@ export function startRelay(options: RelayOptions = {}): Relay {
     port: options.port ?? 0,
     fetch(req, srv) {
       if (srv.upgrade(req, { data: { name: `device-${String(next++)}`, v: 1 } })) return undefined;
-      return new Response("a relay: connect over WebSocket", { status: 426 });
+      return options.http?.(new URL(req.url)) ?? new Response("a relay: connect over WebSocket", { status: 426 });
     },
     websocket: {
       open(ws) {

@@ -8,7 +8,8 @@ That checkout has to exist with its native or wasm bindings built. The prototype
 
 ```sh
 nix develop -c bun install      # once
-nix develop -c bun run start    # http://localhost:8787 (PORT=… to change)
+nix develop -c bun run start    # the demo: http://localhost:8787 (PORT=… to change)
+nix develop -c bun run relay    # a relay node alone: ws://localhost:8788, --data FILE to keep what it takes
 ```
 
 ## Look at it in a browser, headless
@@ -79,7 +80,9 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/adapters/`: the adapter interface and the markdown-folder import
 - `src/views.ts`: read-only projections of one replica
 - `src/world.ts`: the test world
-- `src/main.ts`: the HTTP server and the UI bundle
+- `src/cli.ts`: the command line (`relay`, `demo`, `version`)
+- `src/server.ts`: a relay node, or the demo with its UI; `src/http.ts`: the HTTP API; `src/ui.ts`: the UI files and their routes
+- `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
 - `src/composition.ts`: modules, compositions, patches and the platform presets, decoded from the core's JSON
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
 - `public/space/`: the module system's UI: `ctx.ts` (what a module gets), `space.tsx` (a space drawn from its composition), `frame.tsx` (the shadow root and the frame around it), and the modules in `items.tsx`, `places.tsx`, `notes.tsx`
@@ -124,3 +127,47 @@ All styling is two stylesheets over semantic markup: `chrome.css` for the page a
 **Two kinds of custom CSS.** A viewer's **client theme** is how everything looks to them: one of the built-in ones (profile menu) or their own (**My theme**), kept in their prefs and applied to the page and inside every space. A space's **owner stylesheet** (its `style` prop) is how everyone sees that space. Each space is drawn in its own shadow root on a host inside a frame the page owns; the owner's sheet is adopted into that root only, the frame clips and contains it, and `src/owner-css.ts` removes anything that could fetch, add words to the page, or hide either by escaping. Inside a styled space the owner's sheet comes after the viewer's theme.
 
 **The style editor** (Customise look, My theme) works on the live page. Hover shows what a click would pick and its hook; a pick selects the hook, outlines every element it reaches, and offers widening to any hook above it. Properties show what the page has now as placeholders; set ones are bold with a reset. Lengths scrub by dragging their label and step with arrow keys (Shift ×10, Alt ÷10). Colours take a picker or a token. Tokens are edited on `:host`. The source view is interact's editor with the CSS grammar; every visual change is an edit in it, so undo covers both, and moving the cursor into a rule picks that rule. What the policy drops is listed under the source, with why. Saving happens a moment after the last change.
+
+## Scale
+
+`SCALE.md` has the real platform sizes (with sources), how the prototype is driven at those sizes (`scripts/load.ts`, `scripts/bench.ts`), the numbers before and after this round, and what wasn't reached.
+
+## Install
+
+Every target runs the same release directory, `dist/antisocial-network/`: the bundled server (`server.js`), the minified UI (`ui/`), and the core's built backends (`native/`, `pkg/`). It runs anywhere Bun 1.4 runs. Build it from this checkout. The core's checkout must have its backends built.
+
+```sh
+nix develop -c bun run package           # → dist/antisocial-network/
+```
+
+| Target | Steps | Tested here |
+| --- | --- | --- |
+| This machine, with nix | `nix develop -c bun run relay -- --data ./data/relay.log`, or `bun run start` for the demo | yes |
+| Any Linux, macOS or Windows machine with Bun | copy `dist/antisocial-network/`, then `bun server.js relay --port 8788 --data ./data/relay.log` | Linux only, from a directory outside the repo |
+| Nix package | `nix build path:.#default` → `result/bin/antisocial-network relay …` (`path:` because `dist/` is untracked) | yes |
+| NixOS server (any VPS that runs NixOS) | add this flake as an input, import `nixosModules.relay`, set `services.antisocial-relay = { enable = true; openFirewall = true; };`, then `nixos-rebuild switch` | evaluated only through the package build; no NixOS VM was run |
+| OCI image (Docker, Podman, and container hosts: Fly.io, Railway, Render, Kubernetes, any VPS with a container runtime) | `nix build path:.#oci -o result-oci && docker load -i result-oci`, then `docker run -d -p 8788:8788 -v relay-data:/data antisocial-network:0.7.0` | yes: loaded into Docker, served `/version`, took 500 messages, kept them across `docker restart` |
+| Static UI host | serve `dist/antisocial-network/ui/` | no (the UI's API is the demo server's; a UI talking to a remote relay isn't built) |
+
+The relay listens on one port for WebSocket peers and answers `GET /version` and `GET /healthz` over HTTP. Put TLS in front of it (Caddy, nginx, or the host's own proxy). Nothing here sets that up. `scripts/probe-relay.ts` checks a running relay from outside: `push N URL` and `count ID URL`.
+
+Not done: a single executable (`bun build --compile` builds one, but it can't load the core; see CORE-FINDINGS), images for arm64, and installers for macOS or Windows.
+
+## Updates
+
+- **Wire.** Devices and relays agree a protocol version with `hello` (`src/protocol.ts`). A new device falls back to version 1 with an old relay. A new relay serves an old device as version 1. From version 2 on, an unknown request kind is answered `unsupported` and the connection stays open. `nix develop -c bun run scripts/compat.ts` runs both directions against the commit before versions existed (`OLD=<ref>` for another), through a temporary git worktree.
+- **Data.** A relay's log (`src/store.ts`) has a format version. An older format is upgraded on open, after a copy is kept beside it (`relay.log.v<n>`), so the old version can be run again on that copy. A newer format is refused and left untouched. Ops inside are the core's own wire form, which the core versions.
+- **Servers.** On NixOS, an update is the flake input moving (`system.autoUpgrade` with `--update-input`). The service restarts on the new version and replays its log. With Podman, the image carries `io.containers.autoupdate=registry`, so `podman auto-update` pulls a newer image under the same tag and restarts. With Docker, pull and recreate. A plain directory is replaced and restarted. Every node reports its version, protocol and data format at `/version`.
+- **Clients.** The UI is an installable web app with a service worker (`public/pwa/sw.js`). Each build is a new worker, which installs beside the old one and takes over the next time the app opens. The page says an update is ready. The shell opens offline. The API is never cached.
+
+Not built: a release channel or signatures for self-updating binaries, which would need a decision on who signs releases and where they're published.
+
+## Platforms
+
+- **Verified here (Linux x64):** the server from source, the release directory, the nix package, the OCI image in Docker, and the UI in headless Chromium. The click-through checks that the service worker is active, that it cached the app shell, and that the manifest says `standalone`.
+- **Should work, not verified:** the release directory with Bun on macOS and Windows (on WebAssembly, or the native module where it's built for that platform); the UI in Firefox and Safari; installing the PWA on Android (Chrome) and iOS (Safari, Add to Home Screen).
+- **Known gaps:**
+  - The UI has no phone layout. At 390 px the tab strip and the space's columns overflow (`screenshots/98-phone-width.png`).
+  - The manifest has no icons, so some browsers won't offer to install it.
+  - Push notifications, background sync, and anything that keeps running while the app is closed would need native apps on iOS, or the web push permission flow elsewhere.
+  - The core running in the browser as a full device (WebAssembly) isn't used yet; the browser is a view onto a server-side device.

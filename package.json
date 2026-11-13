@@ -6,10 +6,13 @@
     "bun": ">=1.4.2"
   },
   "scripts": {
-    "start": "bun run src/main.ts",
+    "start": "bun run src/cli.ts demo",
     "check": "tsc --noEmit -p . && eslint --max-warnings 0 .",
     "test": "bun test",
-    "browse": "bun run scripts/browse.ts"
+    "browse": "bun run scripts/browse.ts",
+    "relay": "bun run src/cli.ts relay",
+    "bench": "bun run scripts/bench.ts",
+    "package": "bun run scripts/package.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -34,5 +37,9 @@
     "@pterror/interact-list": "link:../../../interact/packages/list",
     "@pterror/interact-markdown": "link:../../../interact/packages/markdown",
     "preact": "10"
+  },
+  "version": "0.7.0",
+  "bin": {
+    "antisocial-network": "src/cli.ts"
   }
 }

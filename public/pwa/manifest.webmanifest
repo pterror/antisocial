@@ -1,0 +1,10 @@
+{
+  "name": "antisocial",
+  "short_name": "antisocial",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#2f2a24",
+  "icons": []
+}

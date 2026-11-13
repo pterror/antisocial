@@ -15,7 +15,7 @@ const out = process.env.OUT ?? "screenshots";
 const port = 8800 + Math.floor(Math.random() * 100);
 const base = `http://localhost:${String(port)}`;
 
-const server = Bun.spawn(["bun", "run", "src/main.ts"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
+const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
 const ready = async () => {
   for (let i = 0; i < 150; i++) {
     try {
@@ -189,6 +189,17 @@ async function main(): Promise<void> {
   await shot(page, "01-browser-timeline");
   await check("tab is titled by the page", (await page.$eval(".btab[aria-selected=true] .btab-title", (e) => e.textContent)).includes("murmur"));
   await check("items are articles in a feed list, with times as <time datetime>", (await deepCount(page, "ol.items[role=feed] > li > article.item time[datetime]")) > 2);
+
+  // Installable and offline-capable: the manifest is linked, the service worker controls the page and cached the shell.
+  const pwa = (await page.evaluate(`(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const keys = await caches.keys();
+    const shell = keys.length === 1 ? (await (await caches.open(keys[0])).keys()).length : 0;
+    const manifest = await (await fetch(document.querySelector("link[rel=manifest]").href)).json();
+    return { active: reg.active !== null, caches: keys.length, shell, display: manifest.display };
+  })()`)) as { active: boolean; caches: number; shell: number; display: string };
+  await check("the service worker is active and cached the app shell", pwa.active && pwa.caches === 1 && pwa.shell === 5);
+  await check("the manifest makes it installable as a standalone app", pwa.display === "standalone");
 
   // Timeline: compose, like, open the thread, reply.
   await clickDeep(page, `.space-lead .composer .cm-content`);
@@ -567,6 +578,9 @@ async function main(): Promise<void> {
 
   await address(page, "nowhere.example");
   await expectText(page, "This site can't be reached", "an unknown address says so");
+
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await shot(page, "98-phone-width");
 
   await browser.close();
 }

@@ -265,6 +265,8 @@ export class Device {
     const header: Header = { scope: container, proof: this.world.proveSession(reader.key), n };
     if (after !== undefined && this.protocol >= 2) header.after = after;
     if (after === undefined || this.protocol >= 2) {
+      // The cursor is where this replica's own listing starts from, so a cursor not held here (a jump) is fetched too.
+      if (after !== undefined && !this.world.holds(after)) await this.pullOne(after, reader);
       const answer = await this.ask(Kind.items, header);
       if (answer.kind === Kind.ops && this.world.receiveWire(answer.body) > 0) this.changed();
     }
@@ -280,7 +282,7 @@ export class Device {
     if (answer.kind !== Kind.ops) throw new ProtocolError(`unexpected answer ${String(answer.kind)} to a pull`);
     this.world.receiveWire(answer.body);
     if (!this.subscribed.has(scope)) {
-      const sub = await this.ask(Kind.subscribe, { scope, proof, heads: this.world.heldScopes() });
+      const sub = await this.ask(Kind.subscribe, { scope, proof, heads: [] });
       if (sub.kind === Kind.ok) this.subscribed.set(scope, reader);
     }
     return true;
@@ -361,9 +363,14 @@ export class Device {
     }
   }
 
+  /**
+   * Subscriptions name no held scopes: the core takes them to skip sending what the subscriber holds,
+   * but listing every held scope on every subscribe made fetching n items cost n × held. The relay
+   * may now send a pinned scope the device holds; receiving it again changes nothing.
+   */
   private subscribe(scope: string, who: Identity): void {
     this.subscribed.set(scope, who);
-    void this.ask(Kind.subscribe, { scope, proof: this.world.proveSession(who.key), heads: this.world.heldScopes() })
+    void this.ask(Kind.subscribe, { scope, proof: this.world.proveSession(who.key), heads: [] })
       .then((m) => {
         if (m.kind !== Kind.ok) this.subscribed.delete(scope);
       })

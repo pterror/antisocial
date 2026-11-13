@@ -4,7 +4,7 @@
  */
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { onNotice, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
+import { announce, onNotice, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
 import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
 import { Show } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
@@ -87,3 +87,20 @@ function ThemeOf(props: { s: Session }) {
 await loadSpaceSheet();
 const root = document.getElementById("app");
 if (root) render(<App />, root);
+
+/** Installs the UI as an app and keeps it offline-capable; a new build waits until the app is next opened. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").then(
+    (reg) => {
+      reg.addEventListener("updatefound", () => {
+        const next = reg.installing;
+        next?.addEventListener("statechange", () => {
+          if (next.state === "installed" && navigator.serviceWorker.controller !== null) announce("An update is ready. It applies the next time you open the app.");
+        });
+      });
+    },
+    (e: unknown) => {
+      console.warn("no offline support:", e instanceof Error ? e.message : e);
+    },
+  );
+}

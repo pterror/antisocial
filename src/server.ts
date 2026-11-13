@@ -1,0 +1,60 @@
+/**
+ * The two ways to run a node.
+ *
+ * - `serveRelay`: a relay alone, keeping what it takes in a data file. This is what a self-hosted
+ *   or hosted node runs; devices anywhere connect to it over WebSocket.
+ * - `serveDemo`: one process with a relay, four devices connected to it over WebSocket, and the web
+ *   UI looking through any one device at a time. Everything is in memory and rebuilt at start.
+ *
+ * Both answer `GET /version` with what they speak, for update tooling and for peers to check.
+ */
+import { api } from "./http.ts";
+import { PROTOCOL } from "./protocol.ts";
+import { startRelay } from "./relay.ts";
+import { FORMAT } from "./store.ts";
+import { uiRoutes, type UiFiles } from "./ui.ts";
+import { buildWorld } from "./world.ts";
+import pkg from "../package.json" with { type: "json" };
+
+export const VERSION = pkg.version;
+
+export interface Running {
+  url: string;
+  stop(): Promise<void>;
+}
+
+const about = () => Response.json({ version: VERSION, protocol: { speaks: PROTOCOL, oldest: 1 }, data: { format: FORMAT } });
+
+export function serveRelay(o: { port: number; data: string | undefined }): Running {
+  const relay = startRelay({
+    port: o.port,
+    data: o.data,
+    http: (url) => (url.pathname === "/version" ? about() : url.pathname === "/healthz" ? new Response("ok") : null),
+  });
+  console.log(`antisocial-network ${VERSION} relay: ${relay.url} (data: ${o.data ?? "in memory"})`);
+  return { url: relay.url, stop: () => relay.stop() };
+}
+
+export async function serveDemo(o: { port: number; ui: UiFiles }): Promise<Running> {
+  const scenario = await buildWorld();
+  const answer = api(scenario);
+  const ui = uiRoutes(o.ui, VERSION);
+  const server = Bun.serve({
+    port: o.port,
+    idleTimeout: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/version") return about();
+      return ui(url) ?? answer(req);
+    },
+  });
+  console.log(`antisocial-network ${VERSION} demo: http://localhost:${String(server.port)}  (relay at ${scenario.relay.url})`);
+  return {
+    url: `http://localhost:${String(server.port)}`,
+    stop: async () => {
+      for (const d of scenario.devices.values()) d.close();
+      await scenario.relay.stop();
+      await server.stop(true);
+    },
+  };
+}
