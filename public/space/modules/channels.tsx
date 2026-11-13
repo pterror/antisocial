@@ -1,10 +1,10 @@
 /** Spaces inside this one, of a kind; choosing one shows its items. */
-import { useProjection, type Session, type Thing } from "../../api.ts";
-import { useCommand } from "../../commands.ts";
+import type { Thing } from "../../things.ts";
+import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar } from "../../common.tsx";
-import { go } from "../../urls.ts";
 import { get, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
+import { useRead } from "../read.ts";
 
 export interface ChannelsOptions {
   kind: string;
@@ -26,8 +26,20 @@ export function channelTarget(o: ChannelsOptions, at: { space: Thing; sub: strin
   return (at.space.contains ?? []).find((c) => c.kind === o.kind)?.id ?? null;
 }
 
+export const channelsCommands = [
+  { id: "chat.nextChannel", label: "Next channel", category: "Chat", keys: ["alt+ArrowDown"], typing: true },
+  { id: "chat.previousChannel", label: "Previous channel", category: "Chat", keys: ["alt+ArrowUp"], typing: true },
+] as const;
+
 export interface ChannelsNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
+  /** The being the viewer acts as. */
+  me: () => string;
+  provide: Provide;
+  go: (url: string) => void;
   space: () => Thing;
   shown: () => string | null;
   linkTo: (sub: string) => string;
@@ -39,16 +51,16 @@ export function channels(o: ChannelsOptions, n: ChannelsNeeds) {
 
 function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
   const { o, n } = props;
-  const held = useProjection(n.s, "held", o.from === "held" ? { kind: o.kind } : null, 2);
-  const list = o.from === "held" ? (held.state === "ready" ? held.value.things.filter((t) => t.held) : []) : (n.space().contains ?? []).filter((c) => c.kind === o.kind);
+  const held = useRead(n.changes, n.held, o.from === "held" ? [o.kind, 2] : null);
+  const list = o.from === "held" ? (held.state === "ready" ? held.value.filter((t) => t.held) : []) : (n.space().contains ?? []).filter((c) => c.kind === o.kind);
   const shown = n.shown();
   const at = list.findIndex((c) => c.id === shown);
   const step = (by: number) => {
     const next = list[(at + by + list.length) % list.length];
-    if (next) go(n.linkTo(next.id));
+    if (next) n.go(n.linkTo(next.id));
   };
-  useCommand("chat.nextChannel", () => { step(1); }, () => list.length > 1);
-  useCommand("chat.previousChannel", () => { step(-1); }, () => list.length > 1);
+  useCommand(n.provide, "chat.nextChannel", () => { step(1); }, () => list.length > 1);
+  useCommand(n.provide, "chat.previousChannel", () => { step(-1); }, () => list.length > 1);
   return (
     <nav class="channels" aria-label={o.label}>
       <h2 class="channels-label">{o.label}</h2>
@@ -56,8 +68,8 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
         {list.map((c) => (
           <li key={c.id}>
             <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === shown ? "page" : undefined}>
-              {c.kind === "place.chat" && <Avatar id={c.id} name={nameIn(c, n.s.as)} size={24} />}
-              <span class="channel-name">{nameIn(c, n.s.as)}</span>
+              {c.kind === "place.chat" && <Avatar id={c.id} name={nameIn(c, n.me())} size={24} />}
+              <span class="channel-name">{nameIn(c, n.me())}</span>
             </a>
           </li>
         ))}

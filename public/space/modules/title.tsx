@@ -1,5 +1,5 @@
 /** The shown space's name and topic. */
-import type { Thing } from "../../api.ts";
+import type { Thing } from "../../things.ts";
 import { nameIn } from "../people.ts";
 
 export interface TitleNeeds {

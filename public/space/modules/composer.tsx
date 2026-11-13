@@ -1,9 +1,11 @@
 /** Writing something new into the space. */
 import { useState } from "preact/hooks";
 import { say } from "../../../src/inputs.ts";
-import { act, type Session, type Thing } from "../../api.ts";
-import { useCommand } from "../../commands.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import type { Thing } from "../../things.ts";
+import { useCommand, type Provide } from "../../use-command.ts";
 import { get, type Obj } from "../options.ts";
+import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 
 export interface ComposerOptions {
@@ -22,8 +24,12 @@ export const decodeComposer = (o: Obj): ComposerOptions => ({
   region: get.oneOf(o, "region", ["nav", "header", "lead", "items", "trail", "aside"] as const, "lead"),
 });
 
+export const composerCommands = [{ id: "feed.compose", label: "New post", category: "Timeline", keys: ["n"] }] as const;
+
 export interface ComposerNeeds {
-  s: Session;
+  act: (action: Action) => Promise<Outcome>;
+  provide: Provide;
+  editor: EditorCommands;
   space: () => Thing;
   /** Where a new item goes; none: nowhere to write. */
   into: () => string | null;
@@ -45,19 +51,19 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds }) {
   const [title, setTitle] = useState("");
   const [focusKey, setFocusKey] = useState(0);
   const into = n.into();
-  useCommand("feed.compose", () => { setFocusKey((k) => k + 1); }, () => n.keyed && into !== null);
+  useCommand(n.provide, "feed.compose", () => { setFocusKey((k) => k + 1); }, () => n.keyed && into !== null);
   if (into === null || n.focused()) return null;
   // A post in someone's own posts is open to their readers; in a shared place, to its writers.
   const own = into === n.posts();
   const space = n.space();
   const send = async () => {
-    const out = await act(n.s, say(into, text.trim(), { openTo: own ? into : (space.typed?.kind === "place" ? space.id : into), ...(own ? { writers: [`read@${into}`] } : {}), ...(o.title ? { props: { title: title.trim() } } : {}) }));
+    const out = await n.act(say(into, text.trim(), { openTo: own ? into : (space.typed?.kind === "place" ? space.id : into), ...(own ? { writers: [`read@${into}`] } : {}), ...(o.title ? { props: { title: title.trim() } } : {}) }));
     if (out.ok) {
       setText("");
       setTitle("");
     }
   };
   return (
-    <Writer label={o.label} value={text} onChange={setText} onSend={() => void send()} enter={o.enter} submit={o.enter === "submit" ? "Send" : "Post"} limit={o.limit} title={o.title ? { value: title, onChange: setTitle } : null} focusKey={focusKey} />
+    <Writer commands={n.editor} label={o.label} value={text} onChange={setText} onSend={() => void send()} enter={o.enter} submit={o.enter === "submit" ? "Send" : "Post"} limit={o.limit} title={o.title ? { value: title, onChange: setTitle } : null} focusKey={focusKey} />
   );
 }

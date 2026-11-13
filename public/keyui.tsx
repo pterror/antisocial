@@ -4,31 +4,37 @@
  */
 import { cheatsheet, rebindKeys, settings } from "@pterror/interact-keybinds";
 import { useEffect, useRef } from "preact/hooks";
-import { applies, provide, type CommandId } from "./commands.ts";
-import { listenKeys, overrides, pauseWhile, schema, SYNTAX } from "./keys.ts";
+import type { Commands } from "./commands.ts";
+import { listenKeys, overrides, pauseWhile, SYNTAX } from "./keys.ts";
 import { palette } from "./palette.ts";
 
+export const keyCommands = [
+  { id: "palette.open", label: "Command palette", category: "General", keys: ["$mod+k"], typing: true },
+  { id: "cheatsheet.open", label: "Keyboard shortcuts", category: "General", keys: ["?"] },
+] as const;
+
 /** The listener, the palette and the cheatsheet, for as long as the page is up. */
-export function KeyOverlays() {
+export function KeyOverlays(props: { commands: Commands }) {
   const paletteHost = useRef<HTMLDivElement>(null);
   const sheetHost = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const p = paletteHost.current;
     const c = sheetHost.current;
     if (!p || !c) return;
-    const pal = palette(p);
-    const sheet = cheatsheet({ element: c, schema, overrides, applies: (id) => isCommand(id) && applies(id) });
+    const { commands } = props;
+    const pal = palette(p, commands);
+    const sheet = cheatsheet({ element: c, schema: commands.schema, overrides, applies: commands.applies });
     const stops = [
-      listenKeys(),
+      listenKeys(commands),
       pal.stop,
       sheet.stop,
-      provide("palette.open", { run: () => { pal.open.set(true); } }),
-      provide("cheatsheet.open", { run: () => { sheet.open.set(true); } }),
+      commands.provide("palette.open", { run: () => { pal.open.set(true); } }),
+      commands.provide("cheatsheet.open", { run: () => { sheet.open.set(true); } }),
     ];
     return () => {
       for (const s of stops) s();
     };
-  }, []);
+  }, [props.commands]);
   return (
     <>
       <div ref={paletteHost} />
@@ -37,24 +43,21 @@ export function KeyOverlays() {
   );
 }
 
-function isCommand(id: string): id is CommandId {
-  return Object.hasOwn(schema, id);
-}
 
 /** The settings panel: rebinding, conflicts asked about before taking a key, reset, all kept per viewer. */
-export function KeySettings() {
+export function KeySettings(props: { commands: Commands }) {
   const host = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const stop = settings({ element: el, schema, overrides, inputs: [rebindKeys({ syntax: SYNTAX })] });
+    const stop = settings({ element: el, schema: props.commands.schema, overrides, inputs: [rebindKeys({ syntax: SYNTAX })] });
     // `data-keybinds=prompt` is the settings panel's documented mark for a binding being recorded.
     const unpause = pauseWhile(() => el.querySelector('[data-keybinds="prompt"]') !== null);
     return () => {
       unpause();
       stop();
     };
-  }, []);
+  }, [props.commands]);
   return (
     <main class="settings-page">
       <header>

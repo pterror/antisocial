@@ -1,11 +1,11 @@
 /** What the space holds, as a list, and one item opened on its own. */
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import { messages, useProjection, useThing, when, type Session, type Thing } from "../../api.ts";
-import { useCommand } from "../../commands.ts";
+import { messages, when, type Thing } from "../../things.ts";
+import { useCommand, type Provide } from "../../use-command.ts";
 import { Closed, Empty, owner, Show } from "../../common.tsx";
-import { go } from "../../urls.ts";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 import { sorted } from "../order.ts";
 import { Windowed } from "../windowed.tsx";
 
@@ -32,8 +32,29 @@ export const decodeFeed = (o: Obj): FeedOptions => ({
   empty: get.str(o, "empty", "Nothing here yet."),
 });
 
+export const feedCommands = [
+  { id: "feed.next", label: "Next post", category: "Timeline", keys: ["j"] },
+  { id: "feed.previous", label: "Previous post", category: "Timeline", keys: ["k"] },
+  { id: "feed.like", label: "Like post", category: "Timeline", keys: ["l"] },
+  { id: "feed.reply", label: "Reply to post", category: "Timeline", keys: ["r"] },
+] as const;
+
 export interface FeedNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** A thing with what it contains, `depth` levels down. */
+  thing: (id: string, depth: number) => Promise<Thing>;
+  /** The newest `n` items in the containers a follows container relates to. */
+  followed: (follows: string, n: number, depth: number) => Promise<Thing[]>;
+  /** A container's own items. */
+  items: (container: string, depth: number) => Promise<Thing[]>;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
+  /** Up to `n` item ids in `container` after the cursor `after` (from the newest when none), and the cursor of the page after. */
+  page: (container: string, after: string | undefined, n: number) => Promise<{ ids: readonly string[]; next: string | undefined }>;
+  things: (ids: readonly string[], depth: number) => Promise<Thing[]>;
+  provide: Provide;
+  go: (url: string) => void;
   /** The viewer's own posts and follows containers. */
   mine: () => { posts: string | null; follows: string | null };
   shown: () => Thing | null;
@@ -61,7 +82,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   const focus = n.focus();
   if (focus !== null) return <Focused n={n} id={focus} />;
   if (shown !== null && o.source === "items" && (order === "newest" || order === "oldest")) {
-    return <Windowed s={n.s} container={shown.id} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} />;
+    return <Windowed changes={n.changes} page={n.page} things={n.things} provide={n.provide} go={n.go} container={shown.id} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} />;
   }
   return <WholeFeed o={o} n={n} order={order} />;
 }
@@ -69,11 +90,11 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
 function useFeedItems(o: FeedOptions, n: FeedNeeds): Thing[] {
   const { posts, follows } = n.mine();
   const container = n.shown()?.id ?? null;
-  const followed = useProjection(n.s, "feed", o.source === "followed" && follows !== null ? { scope: follows, rel: "follows", n: 50 } : null, 2);
-  const own = useProjection(n.s, "items", o.source === "followed" && posts !== null ? { scope: posts } : null, 2);
-  const held = useProjection(n.s, "held", o.source === "held" ? { kind: o.kinds[0] ?? "" } : null, 2);
-  const inside = useProjection(n.s, "items", o.source === "items" && container !== null ? { scope: container } : null, 2);
-  const ready = (l: typeof held) => (l.state === "ready" ? l.value.things : []);
+  const followed = useRead(n.changes, n.followed, o.source === "followed" && follows !== null ? [follows, 50, 2] : null);
+  const own = useRead(n.changes, n.items, o.source === "followed" && posts !== null ? [posts, 2] : null);
+  const held = useRead(n.changes, n.held, o.source === "held" ? [o.kinds[0] ?? "", 2] : null);
+  const inside = useRead(n.changes, n.items, o.source === "items" && container !== null ? [container, 2] : null);
+  const ready = (l: typeof held) => (l.state === "ready" ? l.value : []);
   if (o.source === "followed") return shownOf([...ready(followed), ...ready(own)], ["message"]);
   if (o.source === "held") return shownOf(ready(held).flatMap(messages), ["message"]);
   return shownOf(ready(inside), o.kinds);
@@ -85,15 +106,15 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
   const [sel, setSel] = useState(-1);
   const selected = () => list[sel];
   const keyed = () => o.keys;
-  useCommand("feed.next", () => { setSel((i) => Math.min(list.length - 1, i + 1)); }, keyed);
-  useCommand("feed.previous", () => { setSel((i) => Math.max(0, i - 1)); }, keyed);
-  useCommand("feed.like", () => {
+  useCommand(n.provide, "feed.next", () => { setSel((i) => Math.min(list.length - 1, i + 1)); }, keyed);
+  useCommand(n.provide, "feed.previous", () => { setSel((i) => Math.max(0, i - 1)); }, keyed);
+  useCommand(n.provide, "feed.like", () => {
     const p = selected();
     if (p) n.like?.(p);
   }, () => o.keys && n.like !== null && selected() !== undefined);
-  useCommand("feed.reply", () => {
+  useCommand(n.provide, "feed.reply", () => {
     const p = selected();
-    if (p) go(n.linkTo(p.id));
+    if (p) n.go(n.linkTo(p.id));
   }, () => o.keys && selected() !== undefined);
   if (n.shown() === null) return null;
   if (list.length === 0) return <Empty>{o.empty}</Empty>;
@@ -114,7 +135,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
 
 /** One item opened on its own: its parts, its replies in full, and a way back. */
 function Focused(props: { n: FeedNeeds; id: string }) {
-  const t = useThing(props.n.s, props.id, 3);
+  const t = useRead(props.n.changes, props.n.thing, [props.id, 3]);
   return (
     <div class="focused">
       <a class="up" href={props.n.up()} rel="up">

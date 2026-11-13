@@ -1,7 +1,8 @@
 /** The link graph of every page under the space, shown while no page is. */
-import { titleOf, useProjection, type Session, type Thing } from "../../api.ts";
+import { titleOf, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 
 export interface GraphOptions {
   kind: string;
@@ -11,7 +12,10 @@ export interface GraphOptions {
 export const decodeGraph = (o: Obj): GraphOptions => ({ kind: get.str(o, "kind", "page"), rel: get.str(o, "rel", "links") });
 
 export interface GraphNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Things of `kind` under `scope` and the `rel` edges among them, with how many edges each has to things outside. */
+  graph: (scope: string, kind: string, rel: string) => Promise<{ ids: string[]; things: Thing[]; edges?: { from: string; to: string }[]; outside?: Record<string, number> }>;
   space: () => Thing;
   shown: () => Thing | null;
   linkTo: (sub: string) => string;
@@ -86,7 +90,7 @@ function layout(ids: string[], edges: { from: string; to: string }[]): Map<strin
 
 function Graph(props: { o: GraphOptions; n: GraphNeeds }) {
   const { n, o } = props;
-  const g = useProjection(n.s, "graph", n.shown() === null ? { scope: n.space().id, kind: o.kind, rel: o.rel } : null, 0);
+  const g = useRead(n.changes, n.graph, n.shown() === null ? [n.space().id, o.kind, o.rel] : null);
   if (n.shown() !== null) return null;
   return (
     <Show load={g}>

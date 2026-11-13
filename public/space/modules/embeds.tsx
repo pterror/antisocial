@@ -1,9 +1,12 @@
 /** Things placed in an item: a game, a list. */
-import type { Session, Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import type { Thing } from "../../things.ts";
 import { Embed } from "../embed.tsx";
 
 export interface EmbedsNeeds {
-  s: Session;
+  act: (action: Action) => Promise<Outcome>;
+  /** The being the viewer acts as. */
+  me: () => string;
 }
 
 export function embeds(_o: unknown, n: EmbedsNeeds) {
@@ -16,7 +19,7 @@ function Embeds(props: { n: EmbedsNeeds; item: Thing }) {
   return (
     <div class="embeds">
       {list.map((e) => (
-        <Embed key={e.id} s={props.n.s} t={e} />
+        <Embed key={e.id} n={props.n} t={e} />
       ))}
     </div>
   );

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { timeAgo, useThing, type Loaded, type Session, type Thing } from "./api.ts";
+import type { Loaded } from "./space/read.ts";
+import { timeAgo, type Thing } from "./things.ts";
 
 /** A hue picked from an id, so a being or a space keeps its colour everywhere it's drawn. */
 export function hueOf(id: string): number {
@@ -34,12 +35,6 @@ export function Time(props: { at: number; as: "ago" | "clock" }) {
   );
 }
 
-/** A being's display name, loaded by id. */
-export function useName(s: Session, id: string | undefined): string {
-  const t = useThing(s, id ?? null, 0);
-  if (t.state !== "ready") return "";
-  return t.value.typed?.kind === "being" ? t.value.typed.name : (t.value.name ?? "");
-}
 
 /** The handle a being chose, or a short form of its id where it chose none. */
 export function handle(n: { id: string; handle?: string | null }): string {

@@ -1,7 +1,9 @@
 /** A page's outgoing links, tags and backlinks. */
-import { act, textOf, titleOf, useProjection, type Session, type Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { textOf, titleOf, type Thing } from "../../things.ts";
 import { Empty, Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 
 export interface LinksOptions {
   rel: string;
@@ -10,7 +12,13 @@ export interface LinksOptions {
 export const decodeLinks = (o: Obj): LinksOptions => ({ rel: get.str(o, "rel", "links") });
 
 export interface LinksNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Things that relate to `scope` by `rel`. */
+  backlinks: (scope: string, rel: string, depth: number) => Promise<Thing[]>;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
+  act: (action: Action) => Promise<Outcome>;
   shown: () => Thing | null;
   linkTo: (sub: string) => string;
 }
@@ -22,8 +30,8 @@ export function links(o: LinksOptions, n: LinksNeeds) {
 function Links(props: { o: LinksOptions; n: LinksNeeds }) {
   const { n, o } = props;
   const page = n.shown();
-  const back = useProjection(n.s, "backlinks", page === null ? null : { scope: page.id, rel: o.rel }, 1);
-  const pages = useProjection(n.s, "held", { kind: "page" }, 0);
+  const back = useRead(n.changes, n.backlinks, page === null ? null : [page.id, o.rel, 1]);
+  const pages = useRead(n.changes, n.held, ["page", 0]);
   if (page === null || page.typed?.kind !== "page") return null;
   const outgoing = (page.relations ?? []).filter((r) => r.rel === o.rel);
   const tags = (page.relations ?? []).filter((r) => r.rel === "tagged");
@@ -48,10 +56,10 @@ function Links(props: { o: LinksOptions; n: LinksNeeds }) {
           </li>
         ))}
         <li>
-          <select class="links-add" aria-label="Link a page" value="" onChange={(e) => { const to = e.currentTarget.value; if (to !== "") void act(n.s, { do: "relate", scope: page.id, rel: o.rel, to }); }}>
+          <select class="links-add" aria-label="Link a page" value="" onChange={(e) => { const to = e.currentTarget.value; if (to !== "") void n.act({ do: "relate", scope: page.id, rel: o.rel, to }); }}>
             <option value="">Link a page…</option>
             {pages.state === "ready" &&
-              pages.value.things
+              pages.value
                 .filter((p) => p.id !== page.id)
                 .map((p) => (
                   <option key={p.id} value={p.id}>
@@ -64,11 +72,11 @@ function Links(props: { o: LinksOptions; n: LinksNeeds }) {
       <h2 class="links-label">Linked references</h2>
       <Show load={back}>
         {(v) =>
-          v.things.length === 0 ? (
+          v.length === 0 ? (
             <Empty>No other page links here.</Empty>
           ) : (
             <ul class="backlinks">
-              {v.things.map((p) => (
+              {v.map((p) => (
                 <li key={p.id}>
                   <a class="backlink" href={n.linkTo(p.id)}>
                     <span class="backlink-title">{titleOf(p)}</span>

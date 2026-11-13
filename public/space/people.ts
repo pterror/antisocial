@@ -1,5 +1,5 @@
 /** Naming spaces by who is in them. */
-import { beingsIn, titleOf, type Thing } from "../api.ts";
+import { beingsIn, titleOf, type Thing } from "../things.ts";
 
 /** Who a conversation is with, in words: everyone it's shared with but me. */
 export function peopleIn(t: Thing, me: string): string {

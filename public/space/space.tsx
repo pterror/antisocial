@@ -4,7 +4,7 @@
  * any module.
  */
 import type { JSX } from "preact";
-import { textOf, type Thing } from "../api.ts";
+import { textOf, type Thing } from "../things.ts";
 import { Markdown } from "../text/reader.tsx";
 
 export type Region = "nav" | "header" | "lead" | "items" | "trail" | "aside";

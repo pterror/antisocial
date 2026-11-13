@@ -1,5 +1,5 @@
 /** A database's pages as rows of named props. */
-import { titleOf, type Thing } from "../../api.ts";
+import { titleOf, type Thing } from "../../things.ts";
 
 export interface TableNeeds {
   shown: () => Thing | null;

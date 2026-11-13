@@ -1,5 +1,5 @@
 /** Items the shown space pins, marked. */
-import type { Thing } from "../../api.ts";
+import type { Thing } from "../../things.ts";
 
 export interface PinsNeeds {
   shown: () => Thing | null;

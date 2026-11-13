@@ -12,7 +12,7 @@ import type { EditorView } from "@codemirror/view";
 import { viewUpdates } from "@pterror/interact-editor";
 import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { sanitise } from "../../src/owner-css.ts";
-import { Editor } from "../text/editor.tsx";
+import { Editor, type EditorCommands } from "../text/editor.tsx";
 import { declared, removeDeclaration, ruleAt, rulesOf, setDeclaration, tokensOf, type Change } from "./model.ts";
 import { TOKENS } from "./tokens.ts";
 
@@ -94,6 +94,7 @@ const boxOf = (el: Element): Box => {
 };
 
 export interface StyleEditorProps {
+  commands: EditorCommands;
   root: ShadowRoot;
   initial: string;
   /** Draws `css` as the edited stylesheet, live; `null` when editing ends. */
@@ -317,7 +318,7 @@ export function StyleEditor(props: StyleEditorProps) {
 
       <section class="style-section style-source" aria-labelledby="style-source-h">
         <h3 id="style-source-h">Source</h3>
-        <Editor name="style-source" language="css" label="Stylesheet" placeholder=":host { --accent: tomato; }" value={text} onChange={setText} onView={setView} />
+        <Editor name="style-source" commands={props.commands} language="css" label="Stylesheet" placeholder=":host { --accent: tomato; }" value={text} onChange={setText} onView={setView} />
         {dropped.length > 0 && (
           <ul class="style-dropped" aria-label="Not applied">
             {dropped.map((d) => (

@@ -1,5 +1,5 @@
 /** A side card about the space. */
-import { messages, type Thing } from "../../api.ts";
+import { messages, type Thing } from "../../things.ts";
 
 export interface AboutNeeds {
   space: () => Thing;

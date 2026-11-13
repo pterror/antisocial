@@ -1,7 +1,8 @@
 /** One prop marked by many people: likes, emoji reactions, votes. */
 import { useState } from "preact/hooks";
 import { mark } from "../../../src/inputs.ts";
-import { act, marked, mine, type Session, type Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { marked, mine, type Thing } from "../../things.ts";
 import { get, type Obj } from "../options.ts";
 
 export interface ReactionsOptions {
@@ -22,7 +23,7 @@ export const decodeReactions = (o: Obj): ReactionsOptions => ({
 });
 
 export interface ReactionsNeeds {
-  s: Session;
+  act: (action: Action) => Promise<Outcome>;
 }
 
 /** Where only one value is offered, marking an item with it, and toggling it. */
@@ -31,8 +32,8 @@ export function oneValue(o: ReactionsOptions, n: ReactionsNeeds): { set: (item: 
   if (v === undefined) return null;
   const clear = typeof v === "number" ? 0 : "";
   return {
-    set: (item) => void act(n.s, mark(item.id, o.prop, v)),
-    toggle: (item) => void act(n.s, mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v)),
+    set: (item) => void n.act(mark(item.id, o.prop, v)),
+    toggle: (item) => void n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v)),
   };
 }
 
@@ -46,7 +47,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
   const counts = marked(item, o.prop);
   const my = mine(item, o.prop);
   const clear = typeof o.values[0] === "number" ? 0 : "";
-  const toggle = (v: string | number) => void act(n.s, mark(item.id, o.prop, my === v ? clear : v));
+  const toggle = (v: string | number) => void n.act(mark(item.id, o.prop, my === v ? clear : v));
   if (o.show === "score") {
     return (
       <div class="reactions" data-show="score" role="group" aria-label="Votes">

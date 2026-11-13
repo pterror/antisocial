@@ -1,22 +1,19 @@
 /**
- * Every shortcut goes through one keybinds instance over the command registry, with the person's
+ * Every shortcut goes through one keybinds instance over the app's commands, with the person's
  * rebindings laid over the defaults and kept in localStorage.
  */
 import { bindingStore, bound, formatKey, formatSteps, keybinds, localStorageBindings, symbols } from "@pterror/interact-keybinds";
 import type { Command } from "@pterror/interact-keybinds/keybinds";
-import { applies, COMMAND_IDS, COMMANDS, runCommand, type CommandDef, type CommandId } from "./commands.ts";
+import type { Commands } from "./commands.ts";
 
 export const overrides = bindingStore(localStorageBindings("antisocial:keys"));
-
-/** The registry as keybinds' schema: label, category and default bindings per id. */
-export const schema: Readonly<Record<CommandId, CommandDef>> = COMMANDS;
 
 /** The options settings and the recorder must share with the listener, so what is recorded is what is heard. */
 export const SYNTAX = [symbols()];
 
 /** The bindings in effect for one command. */
-export function keysOf(id: CommandId): readonly string[] {
-  return bound(schema, overrides.get())[id]?.keys ?? [];
+export function keysOf(commands: Commands, id: string): readonly string[] {
+  return bound(commands.schema, overrides.get())[id]?.keys ?? [];
 }
 
 /** A binding as the keys to show, one `<kbd>` each ("Ctrl", "K"). */
@@ -40,27 +37,38 @@ export function pauseWhile(test: () => boolean): () => void {
 const paused = (): boolean => [...pauses].some((t) => t());
 
 /**
- * Listens until the returned function is called. Capture phase, so keys the registry has a
- * command for (Enter to send, $mod+b) reach it before the focused editor's own keymap; a command
- * that doesn't apply leaves the key alone.
+ * Listens until the returned function is called. Capture phase, so keys there is a command for
+ * (Enter to send, $mod+b) reach it before the focused editor's own keymap; a command that doesn't
+ * apply leaves the key alone.
  */
-export function listenKeys(): () => void {
+export function listenKeys(commands: Commands): () => void {
   let stop: () => void = () => undefined;
   const listen = () => {
     stop();
-    const now = bound(schema, overrides.get());
-    const commands: Command[] = COMMAND_IDS.map((id) => ({
+    const now = bound(commands.schema, overrides.get());
+    const list: Command[] = commands.defs.map(({ id, typing }) => ({
       keys: now[id]?.keys ?? [],
-      typing: COMMANDS[id].typing === true,
-      when: () => !paused() && applies(id),
-      run: (event) => runCommand(id, event),
+      typing: typing === true,
+      when: () => !paused() && commands.applies(id),
+      run: (event) => commands.run(id, event),
     }));
-    stop = keybinds(commands, { capture: true, syntax: SYNTAX });
+    stop = keybinds(list, { capture: true, syntax: SYNTAX });
   };
   listen();
   const unwatch = overrides.watch(listen);
   return () => {
     unwatch();
     stop();
+  };
+}
+
+/** Providing commands, and each one's first binding in effect as the keys to show. */
+export function editorKeys(commands: Commands): { provide: Commands["provide"]; keysOf: (id: string) => readonly string[] | undefined } {
+  return {
+    provide: commands.provide,
+    keysOf: (id) => {
+      const first = keysOf(commands, id)[0];
+      return first === undefined ? undefined : shown(first);
+    },
   };
 }

@@ -1,12 +1,20 @@
 /** A being as a profile: name, handle, bio, follow. */
-import { act, useThing, type Session, type Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import type { Thing } from "../../things.ts";
+import { useRead } from "../read.ts";
 import { Avatar, handle } from "../../common.tsx";
 
 /** A profile shows the being's own posts. */
 export const profileTarget = (_o: unknown, at: { space: Thing }): string | null => (at.space.typed?.kind === "being" ? at.space.typed.posts : null);
 
 export interface ProfileNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** A thing with what it contains, `depth` levels down. */
+  thing: (id: string, depth: number) => Promise<Thing>;
+  act: (action: Action) => Promise<Outcome>;
+  /** The being the viewer acts as. */
+  me: () => string;
   space: () => Thing;
   /** The viewer's follows container, if they have one. */
   follows: () => string | null;
@@ -30,21 +38,21 @@ function Profile(props: { n: ProfileNeeds }) {
       <p class="profile-handle">{handle({ id: b.id, handle: typed.handle })}</p>
       {typed.bio !== "" && <p class="profile-bio">{typed.bio}</p>}
       {(b.linkedTo ?? []).length > 0 && <p class="profile-linked">You can see this is also {(b.linkedTo ?? []).map((l) => l.name).join(", ")}.</p>}
-      {b.id !== n.s.as && typed.posts !== null && follows !== null && <Follow s={n.s} follows={follows} posts={typed.posts} />}
+      {b.id !== n.me() && typed.posts !== null && follows !== null && <Follow n={n} follows={follows} posts={typed.posts} />}
     </header>
   );
 }
 
-function Follow(props: { s: Session; follows: string; posts: string }) {
-  const f = useThing(props.s, props.follows, 2);
+function Follow(props: { n: ProfileNeeds; follows: string; posts: string }) {
+  const { n } = props;
+  const f = useRead(n.changes, n.thing, [props.follows, 2]);
   const following = f.state === "ready" && (f.value.relations ?? []).some((r) => r.rel === "follows" && r.to.id === props.posts);
-  const s = props.s;
   return (
     <button
       type="button"
       class="profile-follow"
       aria-pressed={following}
-      onClick={() => void act(s, { do: following ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts }).then(() => (following ? undefined : act(s, { do: "fetch", scope: props.posts })))}
+      onClick={() => void n.act({ do: following ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts }).then(() => (following ? undefined : n.act({ do: "fetch", scope: props.posts })))}
     >
       {following ? "Following" : "Follow"}
     </button>

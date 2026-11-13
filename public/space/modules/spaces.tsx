@@ -1,7 +1,8 @@
 /** Other spaces this person holds, of the given kinds, to move between. */
-import { titleOf, useProjection, type Session, type Thing } from "../../api.ts";
+import { titleOf, type Thing } from "../../things.ts";
 import { Avatar, Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 
 export interface SpacesOptions {
   kinds: string[];
@@ -13,7 +14,10 @@ export interface SpacesOptions {
 export const decodeSpaces = (o: Obj): SpacesOptions => ({ kinds: get.strs(o, "kinds", []), label: get.str(o, "label", ""), home: get.strOrNull(o, "home") });
 
 export interface SpacesNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
   space: () => Thing;
   me: () => string;
   linkTo: (space: string) => string;
@@ -25,7 +29,7 @@ export function spaces(o: SpacesOptions, n: SpacesNeeds) {
 
 function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
   const { o, n } = props;
-  const held = useProjection(n.s, "held", { kind: o.kinds[0] ?? "" }, 0);
+  const held = useRead(n.changes, n.held, [o.kinds[0] ?? "", 0]);
   const here = n.space().id;
   return (
     <nav class="spaces" aria-label={o.label}>
@@ -41,7 +45,7 @@ function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
         <Show load={held}>
           {(v) => (
             <>
-              {v.things.map((t) => (
+              {v.map((t) => (
                 <li key={t.id}>
                   <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here ? "page" : undefined} title={titleOf(t)}>
                     <Avatar id={t.id} name={titleOf(t)} size={44} />

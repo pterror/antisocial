@@ -1,6 +1,6 @@
 /**
  * The markdown editor every composer uses: interact's `textEditor` over a draft the parent holds,
- * drawn by the same Look the reader uses, with formatting tools and keys from the command registry.
+ * drawn by the same Look the reader uses, with formatting tools and the commands it brings.
  */
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
@@ -11,16 +11,35 @@ import { hasStyle, inLink, inList, inQuote, link, list, markdownPaste, overtype,
 import type { Style } from "@pterror/interact-markdown/format";
 import { modifierHeld } from "@pterror/interact-keybinds";
 import { useEffect, useRef } from "preact/hooks";
-import { provide, type CommandId } from "../commands.ts";
-import { keysOf, shown } from "../keys.ts";
 import { cssGrammar, cssLook } from "./css.ts";
 import { grammar, look, TEXT_CLASS } from "./markdown.ts";
 
 /** What Enter does in this editor: a new line (Ctrl+Enter submits), or submit (Shift+Enter is a new line). */
 export type EnterDoes = "newline" | "submit";
 
+/** The commands an editor brings; each applies while an editor that offers it is focused. */
+export const editorCommands = [
+  { id: "compose.submit", label: "Send or post", category: "Writing", keys: ["$mod+Enter"], typing: true, paletteHidden: true },
+  { id: "compose.enter", label: "Send (chat) or new block (notes)", category: "Writing", keys: ["Enter"], typing: true, paletteHidden: true },
+  { id: "format.bold", label: "Bold", category: "Writing", keys: ["$mod+b"], typing: true, paletteHidden: true },
+  { id: "format.italic", label: "Italic", category: "Writing", keys: ["$mod+i"], typing: true, paletteHidden: true },
+  { id: "format.strike", label: "Strikethrough", category: "Writing", keys: ["$mod+shift+x"], typing: true, paletteHidden: true },
+  { id: "format.code", label: "Inline code", category: "Writing", keys: ["$mod+e"], typing: true, paletteHidden: true },
+  { id: "format.link", label: "Link", category: "Writing", keys: ["$mod+shift+u"], typing: true, paletteHidden: true },
+  { id: "format.quote", label: "Quote", category: "Writing", keys: ["$mod+shift+period"], typing: true, paletteHidden: true },
+  { id: "format.list", label: "List", category: "Writing", keys: ["$mod+shift+digit8"], typing: true, paletteHidden: true },
+] as const;
+
+/** Providing the editor's commands while it is focused, and the keys to show on its tools. */
+export interface EditorCommands {
+  provide: (id: string, provided: { run: (event?: Event) => unknown; when?: () => boolean }) => () => void;
+  /** A command's first binding as the keys to show, one string per key, if it has one. */
+  keysOf: (id: string) => readonly string[] | undefined;
+}
+
 export interface EditorProps {
   value: string;
+  commands: EditorCommands;
   onChange: (text: string) => void;
   /** The accessible name, also the placeholder unless one is given. */
   label: string;
@@ -40,9 +59,9 @@ export interface EditorProps {
   onView?: (view: EditorView | null) => void;
 }
 
-type CommandTool = Tool & { id: CommandId };
+type CommandTool = Tool & { id: string };
 
-const styleTool = (id: CommandId, label: string, glyph: string, style: Style): CommandTool => ({
+const styleTool = (id: string, label: string, glyph: string, style: Style): CommandTool => ({
   id,
   label,
   icon: () => glyphOf(glyph),
@@ -67,13 +86,6 @@ const TOOLS: readonly CommandTool[] = [
   { id: "format.quote", label: "Quote", icon: () => glyphOf("❝"), run: quote, on: inQuote },
   { id: "format.list", label: "List", icon: () => glyphOf("•"), run: list, on: inList },
 ];
-
-/** The editor being written in, which formatting keys act on. */
-let focused: EditorView | null = null;
-
-for (const tool of TOOLS) {
-  provide(tool.id, { when: () => focused !== null, run: () => (focused === null ? false : tool.run(focused)) });
-}
 
 const held = typeof window === "undefined" ? undefined : modifierHeld({ modifier: navigator.platform.startsWith("Mac") ? "Meta" : "Control" });
 
@@ -136,7 +148,8 @@ export function Editor(props: EditorProps) {
     const view = made.view;
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
-      if ((latest.current.language ?? "markdown") === "markdown") focused = view;
+      const { provide } = latest.current.commands;
+      const tools = (latest.current.language ?? "markdown") === "markdown" ? TOOLS.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
       unprovide.forEach((u) => {
         u();
       });
@@ -146,11 +159,10 @@ export function Editor(props: EditorProps) {
         p.onSubmit();
         return true;
       };
-      unprovide = [provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => latest.current.enter === "submit", run: submit })];
+      unprovide = [...tools, provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => latest.current.enter === "submit", run: submit })];
     };
     const onBlur = (e: FocusEvent) => {
       if (e.relatedTarget instanceof Node && view.dom.contains(e.relatedTarget)) return;
-      if (focused === view) focused = null;
       unprovide.forEach((u) => {
         u();
       });
@@ -170,8 +182,7 @@ export function Editor(props: EditorProps) {
           buttons: bar.buttons,
           keyOf: (id) => {
             const tool = TOOLS.find((t) => t.id === id);
-            const first = tool === undefined ? undefined : keysOf(tool.id)[0];
-            return first === undefined ? undefined : shown(first);
+            return tool === undefined ? undefined : latest.current.commands.keysOf(tool.id);
           },
           ...(held ? { held } : {}),
         }),
@@ -184,7 +195,6 @@ export function Editor(props: EditorProps) {
       unprovide.forEach((u) => {
         u();
       });
-      if (focused === view) focused = null;
       stops.forEach((s) => {
         s();
       });

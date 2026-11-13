@@ -1,5 +1,5 @@
 /** Who holds roles in the space, grouped by the named roles. */
-import { beingsIn, type Thing } from "../../api.ts";
+import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar, href } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
 

@@ -2,9 +2,12 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { say } from "../../../src/inputs.ts";
-import { act, textOf, useThing, type Session, type Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { textOf, type Thing } from "../../things.ts";
 import { Closed, owner, Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import type { EditorCommands } from "../../text/editor.tsx";
+import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
 
 export interface RepostOptions {
@@ -14,7 +17,12 @@ export interface RepostOptions {
 export const decodeRepost = (o: Obj): RepostOptions => ({ quote: get.bool(o, "quote", true) });
 
 export interface RepostNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** A thing with what it contains, `depth` levels down. */
+  thing: (id: string, depth: number) => Promise<Thing>;
+  act: (action: Action) => Promise<Outcome>;
+  editor: EditorCommands;
   /** The viewer's own posts, where reposts go. */
   posts: () => string | null;
   drawItem: (item: Thing, depth: number) => JSX.Element;
@@ -37,7 +45,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
   const posts = n.posts();
   if (posts === null) return null;
   const send = async (quote: string) => {
-    const out = await act(n.s, say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
+    const out = await n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
     setMenu(false);
     setQuoting(false);
     if (out.ok) setText("");
@@ -60,7 +68,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
           )}
         </span>
       )}
-      {quoting && <Writer label="Add a comment" value={text} onChange={setText} onSend={() => void send(text)} enter="newline" submit="Quote" autofocus />}
+      {quoting && <Writer commands={n.editor} label="Add a comment" value={text} onChange={setText} onSend={() => void send(text)} enter="newline" submit="Quote" autofocus />}
     </span>
   );
 }
@@ -68,7 +76,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
 /** What an item reposts, drawn inside it. A repost with no words of its own is drawn as what it reposts. */
 function Reposted(props: { n: RepostNeeds; item: Thing; depth: number }) {
   const of = props.item.relations?.find((r) => r.rel === "reposts")?.to.id;
-  const t = useThing(props.n.s, of ?? null, 2);
+  const t = useRead(props.n.changes, props.n.thing, of === undefined ? null : [of, 2]);
   if (of === undefined || props.depth > 1) return null;
   return (
     <div class="quoted" data-bare={textOf(props.item) === "" ? "" : undefined}>

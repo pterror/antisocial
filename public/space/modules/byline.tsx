@@ -1,5 +1,5 @@
 /** Who wrote an item and when. */
-import { when, type Thing } from "../../api.ts";
+import { when, type Thing } from "../../things.ts";
 import { Avatar, handle, href, owner, Time } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
 

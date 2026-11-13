@@ -6,7 +6,10 @@
 import { useState } from "preact/hooks";
 import type { Patch, PresetName } from "../src/composition.ts";
 import { encodeComposition, encodePatch } from "../src/composition.ts";
-import { act, titleOf, useProjection, useThing, type Session, type Thing } from "./api.ts";
+import { act, useProjection, useThing, type Session } from "./api.ts";
+import type { Commands } from "./commands.ts";
+import { editorKeys } from "./keys.ts";
+import { titleOf, type Thing } from "./things.ts";
 import { Avatar, Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
 import { compositionOf, Composed, type Links, type Me } from "./space/compose.tsx";
@@ -99,7 +102,7 @@ export async function setPref(s: Session, prefs: string | null, prop: "theme" | 
   return (await act(s, { do: "set", scope: id, prop, value })).ok;
 }
 
-export function SitePage(props: { s: Session; route: SiteRoute }) {
+export function SitePage(props: { s: Session; commands: Commands; route: SiteRoute }) {
   const { s } = props;
   const p = plan(props.route);
   const meThing = useThing(s, s.as, 0);
@@ -112,12 +115,12 @@ export function SitePage(props: { s: Session; route: SiteRoute }) {
   if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
   return (
     <Show load={space}>
-      {(t) => (t.held ? <Hosted s={s} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
+      {(t) => (t.held ? <Hosted s={s} commands={props.commands} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
     </Show>
   );
 }
 
-function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
+function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
   const { s, plan: p, space } = props;
   useTitle(p.title(space, s.as));
   const [plain, setPlain] = useState(false);
@@ -166,10 +169,11 @@ function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: 
       </div>
       <div class="hosted-body">
         <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
-          <Composed table={MODULES} s={s} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
+          <Composed table={MODULES} s={s} commands={props.commands} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
         </Frame>
         {editing === "look" && root !== null && (
           <StyleEditor
+            commands={editorKeys(props.commands)}
             root={root}
             initial={style}
             preview={setPreview}
@@ -181,6 +185,7 @@ function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: 
         )}
         {editing === "theme" && root !== null && (
           <StyleEditor
+            commands={editorKeys(props.commands)}
             root={root}
             initial={props.theme}
             preview={(css) => { setTheme(css ?? props.theme); }}

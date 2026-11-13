@@ -1,5 +1,5 @@
 /** An item's own title, where it has one. */
-import type { Thing } from "../../api.ts";
+import type { Thing } from "../../things.ts";
 
 export interface HeadingNeeds {
   focus: () => string | null;

@@ -131,74 +131,42 @@ export async function act(s: Session, action: Action): Promise<Outcome> {
   return out;
 }
 
-// --- Reading typed things --------------------------------------------------------------------------
-
-export function textOf(t: Thing): string {
-  return t.typed?.kind === "message" ? t.typed.text : t.typed?.kind === "block" ? t.typed.text : "";
-}
-
-export function titleOf(t: Thing): string {
-  if (t.typed?.kind === "page") return t.typed.title;
-  if (t.typed?.kind === "place" && t.typed.name !== "") return t.typed.name;
-  return t.name ?? "";
-}
-
-/** How many authors marked `prop` with each value, and the sum of numeric values. */
-export function marked(t: Thing, prop: string): { count: number; sum: number; byValue: Record<string, number> } {
-  const byValue = t.marks?.[prop] ?? {};
-  let count = 0;
-  let sum = 0;
-  for (const [v, n] of Object.entries(byValue)) {
-    count += n;
-    const num = Number(v);
-    if (Number.isFinite(num)) sum += num * n;
-  }
-  return { count, sum, byValue };
-}
-
-export function mine(t: Thing, prop: string): string | number | null {
-  const v = t.mine?.[prop];
-  return typeof v === "string" || typeof v === "number" ? v : null;
-}
-
-export function messages(t: Thing): Thing[] {
-  return (t.contains ?? []).filter((c) => c.held && c.typed?.kind === "message");
-}
-
-export function timeAgo(at: number | undefined): string {
-  if (at === undefined || at === 0) return "";
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 60) return `${String(s)}s`;
-  if (s < 3600) return `${String(Math.floor(s / 60))}m`;
-  if (s < 86400) return `${String(Math.floor(s / 3600))}h`;
-  return new Date(at).toLocaleDateString();
-}
-
-export function clock(at: number | undefined): string {
-  return at === undefined ? "" : new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-/** Being ids among a thing's role holders: principals that aren't `*`, keys or `role@scope`. */
-export function beingsIn(t: Thing): { id: string; name: string; roles: string[] }[] {
-  return (t.roles ?? []).filter((r) => r.principal.id !== "*" && !r.principal.id.includes("@") && !r.principal.id.startsWith("key:")).map((r) => ({ ...r.principal, roles: r.roles }));
-}
-
-/** The text change that turns `from` into `to`, as one splice, so concurrent edits elsewhere survive. */
-export function splice(from: string, to: string): { index: number; deleteCount: number; insert: string } | null {
-  if (from === to) return null;
-  let start = 0;
-  while (start < from.length && start < to.length && from[start] === to[start]) start++;
-  let end = 0;
-  while (end < from.length - start && end < to.length - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++;
-  return { index: start, deleteCount: from.length - start - end, insert: to.slice(start, to.length - end) };
-}
-
-/** When a thing was written: the time its author claims, where it carries one, else when its op was made. */
-export function when(t: Thing): number {
-  return (t.typed?.kind === "message" ? t.typed.published : null) ?? t.at ?? 0;
-}
-
 /** Load everything on screen again, as a reload would. */
 export function reload(): void {
   bump();
 }
+
+/** Hears every change to what the device holds until the returned function is called. */
+export function watchWorld(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * What a session can read and do, as plain functions over the endpoints. Every answer comes later;
+ * `changes` says when an answer given may be out of date.
+ */
+export function world(s: Session) {
+  const project = (fn: string, args: Record<string, string | number>, depth: number) => getJson<Projection>(paths.project(s, fn, args, depth));
+  return {
+    me: () => s.as,
+    changes: watchWorld,
+    thing: (id: string, depth: number) => getJson<Thing>(paths.view(s, id, depth)),
+    things: (ids: readonly string[], depth: number) => getJson<Thing[]>(`/api/things?${q(s, { depth, ids: ids.join(",") })}`),
+    held: async (kind: string, depth: number) => (await project("held", { kind }, depth)).things,
+    items: async (scope: string, depth: number) => (await project("items", { scope }, depth)).things,
+    followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
+    backlinks: async (scope: string, rel: string, depth: number) => (await project("backlinks", { scope, rel }, depth)).things,
+    graph: (scope: string, kind: string, rel: string) => project("graph", { scope, kind, rel }, 0),
+    page: async (container: string, after: string | undefined, n: number) => {
+      const p = await project("page", after === undefined ? { scope: container, n } : { scope: container, n, after }, 0);
+      return { ids: p.ids, next: p.next ?? undefined };
+    },
+    blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
+    act: (action: Action) => act(s, action),
+  };
+}
+
+export type World = ReturnType<typeof world>;

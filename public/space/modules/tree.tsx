@@ -1,10 +1,11 @@
 /** Pages and folders under the space, as a tree; choosing one shows it. */
 import { useState } from "preact/hooks";
 import { make } from "../../../src/inputs.ts";
-import { act, titleOf, useProjection, useThing, type Session, type Thing } from "../../api.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { titleOf, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
-import { go } from "../../urls.ts";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 
 export interface TreeOptions {
   kinds: string[];
@@ -16,7 +17,14 @@ export const decodeTree = (o: Obj): TreeOptions => ({ kinds: get.strs(o, "kinds"
 export const treeTarget = (_o: TreeOptions, at: { sub: string | null }): string | null => at.sub;
 
 export interface TreeNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** A thing with what it contains, `depth` levels down. */
+  thing: (id: string, depth: number) => Promise<Thing>;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
+  act: (action: Action) => Promise<Outcome>;
+  go: (url: string) => void;
   space: () => Thing;
   shown: () => Thing | null;
   linkTo: (sub: string) => string;
@@ -29,7 +37,7 @@ export function tree(o: TreeOptions, n: TreeNeeds) {
 
 function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: number }) {
   const { n } = props;
-  const t = useThing(n.s, props.id, 1);
+  const t = useRead(n.changes, n.thing, [props.id, 1]);
   const [expanded, setExpanded] = useState(props.depth < 1);
   return (
     <Show load={t}>
@@ -61,8 +69,8 @@ function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
   const { n } = props;
   const vault = n.space();
   const [search, setSearch] = useState("");
-  const pages = useProjection(n.s, "held", { kind: "page" }, 0);
-  const found = search === "" || pages.state !== "ready" ? [] : pages.value.things.filter((p) => titleOf(p).toLowerCase().includes(search.toLowerCase()));
+  const pages = useRead(n.changes, n.held, ["page", 0]);
+  const found = search === "" || pages.state !== "ready" ? [] : pages.value.filter((p) => titleOf(p).toLowerCase().includes(search.toLowerCase()));
   return (
     <nav class="tree" aria-label="Pages">
       <input class="tree-search" type="search" aria-label="Search pages" placeholder="Search pages" value={search} onInput={(e) => { setSearch(e.currentTarget.value); }} />
@@ -90,7 +98,7 @@ function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
       <button
         type="button"
         class="tree-new"
-        onClick={() => void act(n.s, make("page", { in: vault.id, props: { title: "Untitled" }, readers: [`read@${vault.id}`] })).then((o) => { if (o.ok && o.made !== undefined) go(n.linkTo(o.made)); })}
+        onClick={() => void n.act(make("page", { in: vault.id, props: { title: "Untitled" }, readers: [`read@${vault.id}`] })).then((o) => { if (o.ok && o.made !== undefined) n.go(n.linkTo(o.made)); })}
       >
         New page
       </button>

@@ -5,11 +5,15 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { announce, onNotice, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
+import { APP_COMMANDS } from "./app-commands.ts";
+import { commandSet } from "./commands.ts";
 import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
 import { Show } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
 import { usePrefs } from "./sites.tsx";
 import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
+
+const commands = commandSet(APP_COMMANDS);
 
 function Inspector(props: { s: Session; scope: string }) {
   const t = useThing(props.s, props.scope, 2);
@@ -56,6 +60,7 @@ function App() {
       <Browser
         devices={devices.value}
         session={s}
+        commands={commands}
         state={state}
         setState={(next) => {
           setBrowsers((m) => new Map(m).set(device, next));
@@ -65,7 +70,7 @@ function App() {
         inspector={(scope) => <Inspector s={s} scope={scope} />}
       />
       <ThemeOf s={s} />
-      <KeyOverlays />
+      <KeyOverlays commands={commands} />
       {notice !== null && (
         <div class="toast" role="status">
           {notice}

@@ -10,10 +10,34 @@ import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { TitleContext } from "./title.ts";
 import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
-import { runCommand, useCommand, useCommands, type CommandId } from "./commands.ts";
+import type { Commands } from "./commands.ts";
+import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
 
-const APP_SITES: readonly (readonly [CommandId, string])[] = [
+/**
+ * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
+ * browser/base/content/browser-sets.inc); Chromium's list wasn't read, and Ctrl+Tab is believed
+ * reserved in both. Each command on one of those also has a default a page can receive.
+ */
+export const browserCommands = [
+  { id: "tab.new", label: "New tab", category: "Browser", keys: ["$mod+t", "alt+n"], typing: true },
+  { id: "tab.close", label: "Close tab", category: "Browser", keys: ["$mod+w", "alt+w"], typing: true },
+  { id: "tab.next", label: "Next tab", category: "Browser", keys: ["ctrl+Tab", "alt+PageDown"], typing: true },
+  { id: "tab.previous", label: "Previous tab", category: "Browser", keys: ["ctrl+shift+Tab", "alt+PageUp"], typing: true },
+  { id: "tab.moveLeft", label: "Move tab left", category: "Browser", keys: ["$mod+shift+PageUp"], typing: true },
+  { id: "tab.moveRight", label: "Move tab right", category: "Browser", keys: ["$mod+shift+PageDown"], typing: true },
+  { id: "address.focus", label: "Go to address", category: "Browser", keys: ["$mod+l"], typing: true },
+  { id: "history.back", label: "Back", category: "Browser", keys: ["alt+ArrowLeft"] },
+  { id: "history.forward", label: "Forward", category: "Browser", keys: ["alt+ArrowRight"] },
+  { id: "settings.keys", label: "Keyboard settings", category: "General", keys: [] },
+  { id: "app.timeline", label: "Open murmur", category: "Go to", keys: [] },
+  { id: "app.chat", label: "Open porch", category: "Go to", keys: [] },
+  { id: "app.forum", label: "Open thicket", category: "Go to", keys: [] },
+  { id: "app.photos", label: "Open glimpse", category: "Go to", keys: [] },
+  { id: "app.notes", label: "Open loam", category: "Go to", keys: [] },
+] as const;
+
+const APP_SITES: readonly (readonly [string, string])[] = [
   ["app.timeline", "https://murmur.social/"],
   ["app.chat", "https://porch.chat/"],
   ["app.forum", "https://thicket.forum/"],
@@ -65,7 +89,7 @@ function defaultTitle(url: string): string {
   return siteOf(parseUrl(url))?.name ?? url;
 }
 
-function Page(props: { s: Session; route: Route; open: (url: string) => void }) {
+function Page(props: { s: Session; commands: Commands; route: Route; open: (url: string) => void }) {
   const r = props.route;
   switch (r.app) {
     case "home":
@@ -75,11 +99,11 @@ function Page(props: { s: Session; route: Route; open: (url: string) => void }) 
     case "forum":
     case "photos":
     case "notes":
-      return <SitePage s={props.s} route={r} />;
+      return <SitePage s={props.s} commands={props.commands} route={r} />;
     case "newtab":
       return <NewTab open={props.open} />;
     case "keys":
-      return <KeySettings />;
+      return <KeySettings commands={props.commands} />;
     case "unknown":
       return (
         <div class="unreachable">
@@ -222,7 +246,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   );
 }
 
-function ProfileButton(props: { devices: Devices; session: Session; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const here = props.devices.devices.find((d) => d.device === props.session.device);
   const me = here?.beings.find((b) => b.id === props.session.as);
@@ -255,7 +279,7 @@ function ProfileButton(props: { devices: Devices; session: Session; onPersona: (
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
           </label>
           <ThemeChoice s={props.session} />
-          <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); runCommand("settings.keys"); }}>
+          <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); props.openKeys(); }}>
             ⌨ Keyboard shortcuts
           </button>
         </div>
@@ -415,7 +439,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   );
 }
 
-export function Browser(props: { devices: Devices; session: Session; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
+export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
   const { state, setState } = props;
   const [vertical, setVertical] = useState(() => {
     try {
@@ -501,17 +525,18 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
     const neighbour = state.tabs[i + by];
     if (neighbour) move(state.active, neighbour.id);
   };
-  useCommand("tab.new", add);
-  useCommand("tab.close", () => { close(state.active); });
-  useCommand("tab.next", () => { cycle(1); });
-  useCommand("tab.previous", () => { cycle(-1); });
-  useCommand("tab.moveLeft", () => { shiftTab(-1); });
-  useCommand("tab.moveRight", () => { shiftTab(1); });
-  useCommand("address.focus", () => { setFocusKey((k) => k + 1); });
-  useCommand("history.back", () => { step(-1); });
-  useCommand("history.forward", () => { step(1); });
-  useCommand("settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
-  useCommands(APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
+  const { provide } = props.commands;
+  useCommand(provide, "tab.new", add);
+  useCommand(provide, "tab.close", () => { close(state.active); });
+  useCommand(provide, "tab.next", () => { cycle(1); });
+  useCommand(provide, "tab.previous", () => { cycle(-1); });
+  useCommand(provide, "tab.moveLeft", () => { shiftTab(-1); });
+  useCommand(provide, "tab.moveRight", () => { shiftTab(1); });
+  useCommand(provide, "address.focus", () => { setFocusKey((k) => k + 1); });
+  useCommand(provide, "history.back", () => { step(-1); });
+  useCommand(provide, "history.forward", () => { step(1); });
+  useCommand(provide, "settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
+  useCommands(provide, APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
 
   /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
   const onPageClick = (e: MouseEvent) => {
@@ -541,7 +566,7 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
         ↻
       </button>
       <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} />
-      <ProfileButton devices={props.devices} session={props.session} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");
@@ -563,7 +588,7 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
           <div class="browser-page">
             <div class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}:${url}`}>
               <TitleContext.Provider value={setTitle}>
-                <Page s={props.session} route={route} open={(to) => { navigate(to); }} />
+                <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
               </TitleContext.Provider>
             </div>
             {inspect && props.inspector(scope)}

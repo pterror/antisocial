@@ -4,9 +4,14 @@
  * or each other; only the wiring in the table does.
  */
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import { patched, PRESETS, type Composition, type Entry, type Patch, type PresetName } from "../../src/composition.ts";
-import { useThing, type Session, type Thing } from "../api.ts";
+import { useThing, world, type Session, type World } from "../api.ts";
+import type { Commands } from "../commands.ts";
+import { editorKeys } from "../keys.ts";
+import type { EditorCommands } from "../text/editor.tsx";
+import type { Thing } from "../things.ts";
+import { go } from "../urls.ts";
 import { Closed, Show } from "../common.tsx";
 import { Bad, type Obj } from "./options.ts";
 import { ItemView, Regions, type ItemPart, type Made } from "./space.tsx";
@@ -30,9 +35,15 @@ export interface Links {
 
 type Order = "newest" | "oldest" | "hot" | "top";
 
-/** What the app has for a space's modules: the space, the route, the viewer, and the view's own state. */
+/**
+ * What the app has for a space's modules: what can be read and done as the viewer, the space, the
+ * route, the view's own state, and its commands.
+ */
 export interface App {
-  s: Session;
+  world: World;
+  provide: Commands["provide"];
+  editor: EditorCommands;
+  go: (url: string) => void;
   me: Me;
   space: Thing;
   /** The container whose items are shown: a chosen channel, a page, or the space itself. */
@@ -125,6 +136,7 @@ export function compositionOf(space: Thing, preset: PresetName, patch: Patch | n
 export interface ComposedProps {
   table: Table;
   s: Session;
+  commands: Commands;
   me: Me;
   space: Thing;
   composition: Composition;
@@ -138,6 +150,8 @@ export function Composed(props: ComposedProps) {
   const { space, composition } = props;
   const [order, setOrder] = useState<Order | undefined>(undefined);
   const [panel, setPanel] = useState<string | null>(null);
+  const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
+  const editor = useMemo(() => editorKeys(props.commands), [props.commands]);
   const { loaded, of } = load(props.table, composition);
   const at: At = { space, sub: props.sub };
   const chooser = loaded.find((l) => l.target !== undefined);
@@ -149,7 +163,10 @@ export function Composed(props: ComposedProps) {
 
   const itemParts: ItemPart[] = [];
   const app: App = {
-    s: props.s,
+    world: data,
+    provide: props.commands.provide,
+    editor,
+    go,
     me: props.me,
     space,
     shown,

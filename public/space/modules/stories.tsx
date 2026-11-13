@@ -1,9 +1,10 @@
 /** Ephemeral items from the spaces of a kind, viewed one at a time. */
 import { useEffect, useState } from "preact/hooks";
-import { messages, textOf, useProjection, when, type Session, type Thing } from "../../api.ts";
-import { useCommand } from "../../commands.ts";
+import { messages, textOf, when, type Thing } from "../../things.ts";
+import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner, Show, Time } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { useRead } from "../read.ts";
 
 export interface StoriesOptions {
   kind: string;
@@ -11,8 +12,18 @@ export interface StoriesOptions {
 
 export const decodeStories = (o: Obj): StoriesOptions => ({ kind: get.str(o, "kind", "stories") });
 
+export const storiesCommands = [
+  { id: "panel.close", label: "Close panel", category: "General", keys: ["Escape"], typing: true, paletteHidden: true },
+  { id: "viewer.next", label: "Next photo", category: "Photos", keys: ["ArrowRight"], paletteHidden: true },
+  { id: "viewer.previous", label: "Previous photo", category: "Photos", keys: ["ArrowLeft"], paletteHidden: true },
+] as const;
+
 export interface StoriesNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Every held thing of a kind. */
+  held: (kind: string, depth: number) => Promise<Thing[]>;
+  provide: Provide;
 }
 
 export function stories(o: StoriesOptions, n: StoriesNeeds) {
@@ -23,14 +34,14 @@ export function stories(o: StoriesOptions, n: StoriesNeeds) {
 const STORY_MS = 5000;
 
 function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
-  const held = useProjection(props.n.s, "held", { kind: props.o.kind }, 1);
+  const held = useRead(props.n.changes, props.n.held, [props.o.kind, 1]);
   const [open, setOpen] = useState<Thing[] | null>(null);
   return (
     <section class="stories" aria-label="Stories">
       <Show load={held}>
         {(v) => (
           <ul>
-            {v.things
+            {v
               .filter((t) => t.held && messages(t).length > 0)
               .map((t) => (
                 <li key={t.id}>
@@ -43,12 +54,12 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
           </ul>
         )}
       </Show>
-      {open !== null && <StoryViewer list={open} onClose={() => { setOpen(null); }} />}
+      {open !== null && <StoryViewer provide={props.n.provide} list={open} onClose={() => { setOpen(null); }} />}
     </section>
   );
 }
 
-function StoryViewer(props: { list: Thing[]; onClose: () => void }) {
+function StoryViewer(props: { provide: Provide; list: Thing[]; onClose: () => void }) {
   const [i, setI] = useState(0);
   const story = props.list[i];
   const next = () => {
@@ -61,9 +72,9 @@ function StoryViewer(props: { list: Thing[]; onClose: () => void }) {
       clearTimeout(t);
     };
   });
-  useCommand("panel.close", props.onClose);
-  useCommand("viewer.next", next);
-  useCommand("viewer.previous", () => { setI(Math.max(0, i - 1)); });
+  useCommand(props.provide, "panel.close", props.onClose);
+  useCommand(props.provide, "viewer.next", next);
+  useCommand(props.provide, "viewer.previous", () => { setI(Math.max(0, i - 1)); });
   if (story === undefined) return null;
   return (
     <dialog open class="story-viewer" aria-label={`Story from ${owner(story).name}`} onClick={props.onClose}>

@@ -1,5 +1,5 @@
 /** Orders of items by time or by votes. */
-import { marked, when, type Thing } from "../api.ts";
+import { marked, when, type Thing } from "../things.ts";
 
 export type Order = "newest" | "oldest" | "hot" | "top";
 

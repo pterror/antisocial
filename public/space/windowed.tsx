@@ -9,10 +9,10 @@
 import { cell, content, cursorPages, flowMount, mark, measure, measuredRows, move, place, posInSet, render, reveal, sizer, viewport, visibleRanks, windowing } from "@pterror/interact-list";
 import { render as draw, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { paths, useVersion, when, type Session, type Thing } from "../api.ts";
-import { useCommand } from "../commands.ts";
+import { when, type Thing } from "../things.ts";
+import { useCommand, type Provide } from "../use-command.ts";
+import { useChanges } from "./read.ts";
 import { owner } from "../common.tsx";
-import { go } from "../urls.ts";
 
 const PAGE = 50;
 /** A row's height in px until it's measured. */
@@ -71,14 +71,14 @@ function listeners<L>() {
   };
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path);
-  if (!res.ok) throw new Error(`${path}: ${String(res.status)}`);
-  return (await res.json()) as T;
-}
-
 export interface WindowedProps {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** Up to `n` item ids in `container` after the cursor `after` (from the newest when none), and the cursor of the page after. */
+  page: (container: string, after: string | undefined, n: number) => Promise<{ ids: readonly string[]; next: string | undefined }>;
+  things: (ids: readonly string[], depth: number) => Promise<Thing[]>;
+  provide: Provide;
+  go: (url: string) => void;
   container: string;
   fromEnd: boolean;
   label: string;
@@ -99,13 +99,13 @@ interface Live {
 }
 
 export function Windowed(props: WindowedProps) {
-  const { s, container, fromEnd, group } = props;
+  const { container, fromEnd, group, page, things: readThings } = props;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const latest = useRef(props);
   latest.current = props;
   const live = useRef<Live | null>(null);
-  const version = useVersion();
+  const version = useChanges(props.changes);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -117,10 +117,8 @@ export function Windowed(props: WindowedProps) {
         const out: { cursor: string | undefined; keys: readonly string[]; next: string | undefined }[] = [];
         let cursor = from;
         for (let i = 0; i < pages; i++) {
-          const args: Record<string, string | number> = { scope: container, n: PAGE };
-          if (cursor !== undefined) args.after = cursor;
-          const p = await getJson<{ ids: string[]; next?: string | null }>(paths.project(s, "page", args, 0));
-          const next = p.next ?? undefined;
+          const p = await page(container, cursor, PAGE);
+          const next = p.next;
           out.push({ cursor, keys: p.ids, next });
           if (next === undefined) break;
           cursor = next;
@@ -150,8 +148,7 @@ export function Windowed(props: WindowedProps) {
       const want = stale ? drawn : drawn.filter((k) => !things.has(k));
       if (want.length === 0) return;
       const question = ++asked;
-      const q = new URLSearchParams({ device: s.device, as: s.as, depth: "2", ids: want.join(",") });
-      void getJson<Thing[]>(`/api/things?${q.toString()}`).then((got) => {
+      void readThings(want, 2).then((got) => {
         if (question !== asked) return;
         stale = false;
         for (const t of got) things.set(t.id, t);
@@ -242,7 +239,7 @@ export function Windowed(props: WindowedProps) {
       shown.stop();
       list.replaceChildren();
     };
-  }, [container, fromEnd, group, s.device, s.as]);
+  }, [container, fromEnd, group, page, readThings]);
 
   useEffect(() => {
     live.current?.refresh();
@@ -252,15 +249,15 @@ export function Windowed(props: WindowedProps) {
   });
 
   const keyed = () => latest.current.keys;
-  useCommand("feed.next", () => { live.current?.by(1); }, keyed);
-  useCommand("feed.previous", () => { live.current?.by(-1); }, keyed);
-  useCommand("feed.like", () => {
+  useCommand(props.provide, "feed.next", () => { live.current?.by(1); }, keyed);
+  useCommand(props.provide, "feed.previous", () => { live.current?.by(-1); }, keyed);
+  useCommand(props.provide, "feed.like", () => {
     const t = live.current?.selected();
     if (t) latest.current.like?.(t);
   }, () => latest.current.keys && latest.current.like !== null && live.current?.selected() !== undefined);
-  useCommand("feed.reply", () => {
+  useCommand(props.provide, "feed.reply", () => {
     const t = live.current?.selected();
-    if (t) go(latest.current.linkTo(t.id));
+    if (t) latest.current.go(latest.current.linkTo(t.id));
   }, () => latest.current.keys && live.current?.selected() !== undefined);
 
   return (

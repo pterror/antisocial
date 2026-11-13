@@ -1,8 +1,9 @@
 /** Writing something: the markdown editor, an optional title and length limit, and the button that sends it. */
 import { useRef } from "preact/hooks";
-import { Editor, type EnterDoes } from "../text/editor.tsx";
+import { Editor, type EditorCommands, type EnterDoes } from "../text/editor.tsx";
 
 export interface WriterProps {
+  commands: EditorCommands;
   label: string;
   value: string;
   onChange: (text: string) => void;
@@ -45,6 +46,7 @@ export function Writer(props: WriterProps) {
       )}
       <Editor
         name="composer"
+        commands={props.commands}
         label={props.label}
         value={props.value}
         onChange={props.onChange}

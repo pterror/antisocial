@@ -2,11 +2,14 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { say } from "../../../src/inputs.ts";
-import { act, messages, useThing, type Session, type Thing } from "../../api.ts";
-import { useCommand } from "../../commands.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { messages, type Thing } from "../../things.ts";
+import { useCommand, type Provide } from "../../use-command.ts";
 import { Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
 import { sorted } from "../order.ts";
+import type { EditorCommands } from "../../text/editor.tsx";
+import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
 
 export interface ThreadOptions {
@@ -17,8 +20,16 @@ export interface ThreadOptions {
 
 export const decodeThread = (o: Obj): ThreadOptions => ({ show: get.oneOf(o, "show", ["count", "nested", "panel"] as const, "count"), depth: get.int(o, "depth", 1) });
 
+export const threadCommands = [{ id: "panel.close", label: "Close panel", category: "General", keys: ["Escape"], typing: true, paletteHidden: true }] as const;
+
 export interface ThreadNeeds {
-  s: Session;
+  /** Tells when answers already given may be out of date. */
+  changes: (listener: () => void) => () => void;
+  /** A thing with what it contains, `depth` levels down. */
+  thing: (id: string, depth: number) => Promise<Thing>;
+  act: (action: Action) => Promise<Outcome>;
+  provide: Provide;
+  editor: EditorCommands;
   space: () => Thing;
   focus: () => string | null;
   /** The item whose replies are open beside the list. */
@@ -85,7 +96,7 @@ function Replies(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: 
 
 /** Each reply loads its own replies, so a deep thread costs what's open on screen. */
 function ReplyLoader(props: { n: ThreadNeeds; id: string; depth: number }) {
-  const t = useThing(props.n.s, props.id, 2);
+  const t = useRead(props.n.changes, props.n.thing, [props.id, 2]);
   return <Show load={t}>{(c) => (c.held ? props.n.drawItem(c, props.depth) : null)}</Show>;
 }
 
@@ -93,27 +104,27 @@ function ReplyBox(props: { n: ThreadNeeds; on: string; openTo: string | null; on
   const [text, setText] = useState("");
   const send = async () => {
     if (text.trim() === "") return;
-    const out = await act(props.n.s, say(props.on, text.trim(), props.openTo === null ? {} : { openTo: props.openTo }));
+    const out = await props.n.act(say(props.on, text.trim(), props.openTo === null ? {} : { openTo: props.openTo }));
     if (out.ok) {
       setText("");
       props.onDone();
     }
   };
-  return <Writer label="Reply" value={text} onChange={setText} onSend={() => void send()} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />;
+  return <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={() => void send()} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />;
 }
 
 /** An item's replies beside the list, with their own writing. */
 function ThreadPanel(props: { n: ThreadNeeds }) {
   const { n } = props;
   const panel = n.panel.get();
-  const t = useThing(n.s, panel, 2);
+  const t = useRead(n.changes, n.thing, panel === null ? null : [panel, 2]);
   const [text, setText] = useState("");
-  useCommand("panel.close", () => { n.panel.set(null); }, () => n.panel.get() !== null);
+  useCommand(n.provide, "panel.close", () => { n.panel.set(null); }, () => n.panel.get() !== null);
   if (panel === null) return null;
   const to = openTo(n.space());
   const send = async (on: string) => {
     if (text.trim() === "") return;
-    const out = await act(n.s, say(on, text.trim(), to === null ? {} : { openTo: to }));
+    const out = await n.act(say(on, text.trim(), to === null ? {} : { openTo: to }));
     if (out.ok) setText("");
   };
   return (
@@ -131,7 +142,7 @@ function ThreadPanel(props: { n: ThreadNeeds }) {
                 <li key={m.id}>{n.drawItem(m, 1)}</li>
               ))}
             </ol>
-            <Writer label="Reply…" value={text} onChange={setText} onSend={() => void send(root.id)} enter="submit" submit="Send" />
+            <Writer commands={n.editor} label="Reply…" value={text} onChange={setText} onSend={() => void send(root.id)} enter="submit" submit="Send" />
           </>
         )}
       </Show>
