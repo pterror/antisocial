@@ -50,8 +50,30 @@ test("wiki-links, backlinks and the link graph", async () => {
   await ok(alice, { do: "relate", scope: c, rel: "links", to: b });
   await ok(alice, { do: "relate", scope: b, rel: "links", to: a });
   expect(titles(backlinks(alice.device, b, "links")).sort()).toEqual(["frogs", "rain"]);
-  const edges = graph(alice.device, "links").filter((e) => [a, b, c].includes(e.from));
-  expect(edges).toHaveLength(3);
+  const g = graph(alice.device, alice.who, vault, "page", "links");
+  expect(g.edges.filter((e) => [a, b, c].includes(e.from))).toHaveLength(3);
+});
+
+test("the graph shows a new page that links nowhere, and pages nested under others", async () => {
+  const lonely = await ok(alice, page("an orphan", vault));
+  const parent = await ok(alice, page("parent", vault));
+  const nested = await ok(alice, page("nested", parent));
+  const g = graph(alice.device, alice.who, vault, "page", "links");
+  expect(g.nodes).toContain(lonely);
+  expect(g.nodes).toContain(nested);
+  expect(g.edges.some((e) => e.from === lonely || e.to === lonely)).toBe(false);
+});
+
+test("the graph is one vault's: another vault on the same device stays out, and links into it are counted, not drawn", async () => {
+  const other = await ok(alice, make("vault", { name: "work notes" }));
+  const elsewhere = await ok(alice, page("meeting notes", other));
+  const here = await ok(alice, page("links out", vault));
+  await ok(alice, { do: "relate", scope: here, rel: "links", to: elsewhere });
+  const g = graph(alice.device, alice.who, vault, "page", "links");
+  expect(g.nodes).not.toContain(elsewhere);
+  expect(g.edges.some((e) => e.to === elsewhere)).toBe(false);
+  expect(g.outside[here]).toBe(1);
+  expect(graph(alice.device, alice.who, other, "page", "links").nodes).toEqual([elsewhere]);
 });
 
 test("daily notes: one page per day in a journal", async () => {

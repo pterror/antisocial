@@ -1,7 +1,7 @@
 /** A chat app: a rail of servers and DMs, channels, a message pane, threads and a member list. */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
-import { act, beingsIn, clock, marked, messages, mine, textOf, titleOf, useProjection, useThing, type Session, type Thing } from "../api.ts";
+import { act, beingsIn, clock, marked, messages, mine, textOf, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Avatar, Closed, href, owner, Show } from "../common.tsx";
 import { Embed } from "./embed.tsx";
 
@@ -58,14 +58,14 @@ function Message(props: { s: Session; t: Thing; grouped: boolean; onThread?: (id
   const embeds = (t.contains ?? []).filter((c) => c.typed?.kind !== "message" && c.typed?.kind !== "mark");
   return (
     <div class={props.grouped ? "msg grouped" : "msg"} data-id={t.id}>
-      <div class="msg-gutter">{props.grouped ? <span class="msg-time-hover">{clock(t.at)}</span> : <Avatar id={owner(t).id} name={owner(t).name} />}</div>
+      <div class="msg-gutter">{props.grouped ? <span class="msg-time-hover">{clock(when(t))}</span> : <Avatar id={owner(t).id} name={owner(t).name} />}</div>
       <div class="msg-body">
         {!props.grouped && (
           <div class="msg-head">
             <a class="name" href={href("profile", owner(t).id)}>
               {owner(t).name}
             </a>{" "}
-            <span class="muted small">{clock(t.at)}</span>
+            <span class="muted small">{clock(when(t))}</span>
             {props.pinned && <span class="pin small"> 📌 pinned</span>}
           </div>
         )}
@@ -109,7 +109,7 @@ function MessageList(props: { s: Session; place: Thing; onThread?: (id: string) 
       {list.length === 0 && <div class="muted pad">No messages yet. Say hi.</div>}
       {list.map((m, i) => {
         const prev = list[i - 1];
-        const grouped = prev !== undefined && owner(prev).id === owner(m).id && (m.at ?? 0) - (prev.at ?? 0) < 5 * 60 * 1000;
+        const grouped = prev !== undefined && owner(prev).id === owner(m).id && when(m) - when(prev) < 5 * 60 * 1000;
         return <Message key={m.id} s={props.s} t={m} grouped={grouped} onThread={props.onThread} pinned={pins.has(m.id)} />;
       })}
       <div ref={end} />

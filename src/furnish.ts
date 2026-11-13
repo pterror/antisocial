@@ -2,6 +2,10 @@
  * Everyday life in the test world: timelines, a chat server, DMs, a forum, galleries, stories and
  * a notes vault. All of it is made with the generic actions, by the people it belongs to, on their
  * own devices.
+ *
+ * Ops always claim the time they're made at; the core can't make one claim an earlier time. Seeded
+ * things carry `published`, the time their author says they wrote them, which is what an imported
+ * post carries too. Views show it where it's present.
  */
 import { perform, type Action, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
@@ -20,6 +24,11 @@ export async function made(device: Device, as: string, action: Action): Promise<
   return id;
 }
 
+/** A time `minutes` before now, in ms since the epoch. */
+export function ago(minutes: number): number {
+  return Date.now() - Math.round(minutes * 60_000);
+}
+
 export interface Devices {
   phone: Device;
   laptop: Device;
@@ -28,14 +37,15 @@ export interface Devices {
 }
 
 export interface Beings {
-  alice: string;
-  mira: string;
-  bob: string;
-  carol: string;
-  dave: string;
+  priya: string;
+  wren: string;
+  tomek: string;
+  dae: string;
+  gloria: string;
 }
 
 export interface Known {
+  key: string;
   id: string;
   name: string;
   knownTo: Device[];
@@ -65,13 +75,16 @@ class Ids {
   }
 }
 
+const H = 60;
+const D = 24 * H;
+
 export async function furnish(d: Devices, b: Beings, game: string, playlist: string): Promise<Known[]> {
   const deviceOf = new Map([
-    [b.alice, d.phone],
-    [b.mira, d.phone],
-    [b.bob, d.laptop],
-    [b.carol, d.tablet],
-    [b.dave, d.desktop],
+    [b.priya, d.phone],
+    [b.wren, d.phone],
+    [b.tomek, d.laptop],
+    [b.dae, d.tablet],
+    [b.gloria, d.desktop],
   ]);
   const dev = (being: string): Device => {
     const device = deviceOf.get(being);
@@ -81,33 +94,37 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const by = (being: string, action: Action) => made(dev(being), being, action);
   const run = (being: string, action: Action) => must(dev(being), being, action);
   const fetch = (being: string, scope: string) => run(being, { do: "fetch", scope });
-  const friends = [b.alice, b.bob, b.carol];
+  const friends = [b.priya, b.tomek, b.dae];
+  const at = (minutesAgo: number) => ({ published: ago(minutesAgo) });
 
   // --- Profiles, timelines and follows ---
-  const bios = new Map([
-    [b.alice, "makes things. tea, frogs, small networks."],
-    [b.bob, "professional pond enthusiast"],
-    [b.carol, "drawing every day this year"],
-    [b.mira, "a girl who lives in a lighthouse. she/her"],
-    [b.dave, "just looking around"],
+  const profiles = new Map([
+    [b.priya, { handle: "pri.ya", bio: "makes small things on purpose. tea person. she/her" }],
+    [b.tomek, { handle: "tomek_ponds", bio: "amateur pond surveyor (self-appointed). łódź → leeds" }],
+    [b.dae, { handle: "daedraws365", bio: "drawing every day this year. day 317. send help" }],
+    [b.wren, { handle: "lighthousegirl", bio: "keeper of the north light. the gulls know me by name" }],
+    [b.gloria, { handle: "gloria.mendes58", bio: "retired. learning the internet one click at a time" }],
   ]);
   const posts = new Ids();
   const follows = new Ids();
   const stories = new Ids();
-  for (const being of [b.alice, b.bob, b.carol, b.mira]) {
-    const readers = being === b.mira ? ["*"] : friends.filter((f) => f !== being);
+  for (const being of [b.priya, b.tomek, b.dae, b.wren]) {
+    const readers = being === b.wren ? ["*"] : friends.filter((f) => f !== being);
     posts.set(being, await by(being, make("posts", { readers })));
     follows.set(being, await by(being, make("follows", { readers })));
     stories.set(being, await by(being, make("stories", { readers })));
-    for (const [prop, value] of [["bio", bios.get(being) ?? ""], ["posts", posts.get(being)], ["follows", follows.get(being)], ["stories", stories.get(being)]] as const) {
+    for (const [prop, value] of [["posts", posts.get(being)], ["follows", follows.get(being)], ["stories", stories.get(being)]] as const) {
       await run(being, { do: "set", scope: being, prop, value });
     }
   }
-  await run(b.dave, { do: "set", scope: b.dave, prop: "bio", value: bios.get(b.dave) ?? "" });
+  for (const [being, p] of profiles) {
+    await run(being, { do: "set", scope: being, prop: "handle", value: p.handle });
+    await run(being, { do: "set", scope: being, prop: "bio", value: p.bio });
+  }
   const followGraph: [string, string[]][] = [
-    [b.alice, [b.bob, b.carol]],
-    [b.bob, [b.alice, b.carol, b.mira]],
-    [b.carol, [b.alice, b.bob, b.mira]],
+    [b.priya, [b.tomek, b.dae]],
+    [b.tomek, [b.priya, b.dae, b.wren]],
+    [b.dae, [b.priya, b.tomek, b.wren]],
   ];
   for (const [me, them] of followGraph) {
     for (const t of them) {
@@ -118,93 +135,98 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   }
 
   // Followers may reply to a post: readers of the posts container may put things in it.
-  const post = (being: string, text: string, relations: Relation[] = []) =>
-    by(being, say(posts.get(being), text, { openTo: posts.get(being), writers: [`read@${posts.get(being)}`], relations }));
-  const reply = (being: string, to: string, text: string) => by(being, say(to, text));
+  const post = (being: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
+    by(being, say(posts.get(being), text, { openTo: posts.get(being), writers: [`read@${posts.get(being)}`], relations, props: at(minutesAgo) }));
+  const reply = (being: string, to: string, minutesAgo: number, text: string) => by(being, say(to, text, { props: at(minutesAgo) }));
 
-  const a1 = await post(b.alice, "what if a social network, but it's just us. no strangers, no ads, no numbers going up.");
-  const b1 = await post(b.bob, "found a new pond today. eleven frogs. a personal best.");
-  const c1 = await post(b.carol, "day 317 of drawing every day. today: a heron, badly.");
-  const a2 = await post(b.alice, "the trick is that every app is the same stuff underneath. posts, chats, pages, games: all just things in places.");
-  const m1 = await post(b.mira, "the lamp went out again tonight. i fixed it with a hairpin and a prayer.");
-  for (const being of [b.bob, b.carol]) await fetch(being, posts.get(b.alice));
-  await fetch(b.alice, posts.get(b.bob));
-  await reply(b.bob, a1, "this is the only network i'd join");
-  await reply(b.carol, a1, "can there be a forum for frogs");
-  await reply(b.alice, b1, "eleven!!");
-  await post(b.bob, "", [{ rel: "reposts", to: a2 }]);
-  await post(b.carol, "this is the whole idea, honestly", [{ rel: "reposts", to: a2 }]);
-  for (const [being, target] of [[b.bob, a1], [b.carol, a1], [b.alice, b1], [b.carol, b1], [b.alice, c1], [b.bob, c1], [b.bob, m1], [b.carol, m1]] as const) {
+  const p1 = await post(b.priya, 3 * D, "deleted my last social media app today. it's very quiet in here. anyway i'm building us our own");
+  const t1 = await post(b.tomek, 2 * D + 5 * H, "new pond found behind the retail park. ELEVEN frogs. personal best. photos tmrw");
+  const d1 = await post(b.dae, 2 * D, "day 317. tried to draw a heron. it's a leaf now. we move");
+  const p2 = await post(b.priya, D + 3 * H, "the whole trick is that chat, posts, pages, games are all the same thing underneath. things in places. that's it");
+  const w1 = await post(b.wren, 20 * H, "lamp went out at 3am again. fixed it with a hairpin and a strongly worded prayer");
+  for (const being of [b.tomek, b.dae]) await fetch(being, posts.get(b.priya));
+  await fetch(b.priya, posts.get(b.tomek));
+  await reply(b.tomek, p1, 3 * D - 20, "i'd join that. if it has a frog emoji");
+  await reply(b.dae, p1, 3 * D - 45, "can it have a forum. for frogs. asking for tomek");
+  await reply(b.priya, t1, 2 * D + 4 * H, "ELEVEN??");
+  await post(b.tomek, D + 2 * H, "", [{ rel: "reposts", to: p2 }]);
+  await post(b.dae, D + 1 * H, "this is genuinely the whole idea and it's so good", [{ rel: "reposts", to: p2 }]);
+  for (const [being, target] of [[b.tomek, p1], [b.dae, p1], [b.priya, t1], [b.dae, t1], [b.priya, d1], [b.tomek, d1], [b.tomek, w1], [b.dae, w1]] as const) {
     await fetch(being, target);
     await by(being, mark(target, "like", 1));
   }
 
   // --- A chat server with channels, a thread, reactions and roles ---
-  const server = await by(b.alice, make("place.server", { name: "the hangout", readers: friends, writers: friends }));
-  await run(b.alice, { do: "grant", scope: server, principal: b.carol, role: "mod", until: null });
+  const server = await by(b.priya, make("place.server", { name: "pond people 🐸", readers: friends, writers: friends }));
+  await run(b.priya, { do: "grant", scope: server, principal: b.dae, role: "mod", until: null });
   const channel = (name: string, topic: string) =>
-    by(b.alice, make("place.channel", { in: server, name, props: { topic }, readers: [`read@${server}`], writers: [`write@${server}`], admins: [`mod@${server}`] }));
-  const general = await channel("general", "anything goes");
-  const games = await channel("games", "noughts and other small wars");
-  const music = await channel("music", "what are you listening to");
-  for (const being of [b.bob, b.carol]) await fetch(being, server);
-  const chat = (being: string, ch: string, text: string, relations: Relation[] = []) => by(being, say(ch, text, { openTo: server, relations }));
-  await chat(b.alice, general, "welcome to the hangout!");
-  const plans = await chat(b.bob, general, "who's around this weekend?");
-  await chat(b.carol, general, "me, if it doesn't rain");
-  await chat(b.alice, general, "rain is fine, we can stay in and draw");
-  await by(b.carol, say(plans, "saturday works", { openTo: server }));
-  await by(b.alice, say(plans, "saturday!", { openTo: server }));
-  for (const [being, value] of [[b.alice, "👍"], [b.carol, "👍"], [b.bob, "🐸"]] as const) await by(being, mark(plans, "react", value));
-  await chat(b.alice, games, "rematch?", [{ rel: "contains", to: game }]);
-  await chat(b.carol, music, "for the drive", [{ rel: "contains", to: playlist }]);
-  await run(b.alice, { do: "relate", scope: general, rel: "pins", to: plans });
+    by(b.priya, make("place.channel", { in: server, name, props: { topic }, readers: [`read@${server}`], writers: [`write@${server}`], admins: [`mod@${server}`] }));
+  const general = await channel("general", "be nice or be a frog");
+  const games = await channel("games-n-stuff", "rematches go here");
+  const music = await channel("🎶-music", "what's on");
+  await channel("pets", "only pictures of pets. tomek this includes frogs");
+  for (const being of [b.tomek, b.dae]) await fetch(being, server);
+  const chat = (being: string, ch: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
+    by(being, say(ch, text, { openTo: server, relations, props: at(minutesAgo) }));
+  await chat(b.priya, general, 2 * D, "welcome to the pond 🐸");
+  await chat(b.tomek, general, 2 * D - 3, "it's beautiful. i'm crying");
+  const plans = await chat(b.tomek, general, 5 * H, "who's free saturday? thinking the reservoir walk");
+  await chat(b.dae, general, 5 * H - 12, "me if it doesn't rain");
+  await chat(b.priya, general, 4 * H, "it's going to rain");
+  await chat(b.priya, general, 4 * H - 1, "we can stay in and draw herons badly");
+  await by(b.dae, say(plans, "saturday works!!", { openTo: server, props: at(5 * H - 10) }));
+  await by(b.priya, say(plans, "sat yes. i'll bring the thermos", { openTo: server, props: at(4 * H - 30) }));
+  for (const [being, value] of [[b.priya, "👍"], [b.dae, "👍"], [b.tomek, "🐸"]] as const) await by(being, mark(plans, "react", value));
+  await chat(b.priya, games, 6 * H, "rematch. now. i've been practising", [{ rel: "contains", to: game }]);
+  await chat(b.dae, music, 3 * D, "made us a roadtrip playlist, add stuff", [{ rel: "contains", to: playlist }]);
+  await run(b.priya, { do: "relate", scope: general, rel: "pins", to: plans });
 
   // --- DMs ---
-  const dm = await by(b.alice, make("place.chat", { readers: [b.bob], writers: [b.alice, b.bob] }));
-  await by(b.alice, say(dm, "did you see carol's heron"));
-  await fetch(b.bob, dm);
-  await by(b.bob, say(dm, "it was not bad at all"));
-  await by(b.alice, say(dm, "don't tell her i said it was the best one"));
+  const dm = await by(b.priya, make("place.chat", { readers: [b.tomek], writers: [b.priya, b.tomek] }));
+  await by(b.priya, say(dm, "did you see dae's heron", { props: at(2 * D - 30) }));
+  await fetch(b.tomek, dm);
+  await by(b.tomek, say(dm, "the leaf one? it's honestly good", { props: at(2 * D - 26) }));
+  await by(b.priya, say(dm, "don't tell her i said it's my favourite one", { props: at(2 * D - 25) }));
+  await by(b.tomek, say(dm, "🤐", { props: at(2 * D - 25) }));
 
   // --- A forum ---
-  const forum = await by(b.alice, make("community", { name: "frogs", props: { topic: "for people who like frogs a normal amount" }, readers: friends, writers: friends }));
-  for (const being of [b.bob, b.carol]) await fetch(being, forum);
-  const thread = (being: string, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title } }));
-  const comment = (being: string, on: string, text: string) => by(being, say(on, text, { openTo: forum }));
-  const f1 = await thread(b.bob, "what's the best frog", "genuinely asking. i have opinions but i want yours first.");
-  const f2 = await thread(b.carol, "frog drawing thread", "post your frog drawings. any skill level.");
-  const f3 = await thread(b.alice, "pond etiquette", "don't move the frogs. they live there.");
-  for (const being of [b.alice, b.carol]) await fetch(being, forum);
-  const c11 = await comment(b.alice, f1, "tree frogs. it isn't close.");
-  await fetch(b.carol, f1);
-  const c12 = await comment(b.carol, c11, "the little suction feet!!");
-  await fetch(b.bob, f1);
-  await comment(b.bob, c12, "ok fine, tree frogs");
-  await comment(b.carol, f1, "the ones that look like leaves");
-  for (const [being, target, v] of [[b.alice, f1, 1], [b.carol, f1, 1], [b.alice, f2, 1], [b.bob, f2, 1], [b.carol, f3, -1], [b.bob, c11, 1], [b.carol, c11, 1]] as const) {
+  const forum = await by(b.priya, make("community", { name: "frogposting", props: { topic: "for people who like frogs a normal amount. no frog slander" }, readers: friends, writers: friends }));
+  for (const being of [b.tomek, b.dae]) await fetch(being, forum);
+  const thread = (being: string, minutesAgo: number, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title, ...at(minutesAgo) } }));
+  const comment = (being: string, on: string, minutesAgo: number, text: string) => by(being, say(on, text, { openTo: forum, props: at(minutesAgo) }));
+  const f1 = await thread(b.tomek, 2 * D, "best frog. go.", "genuinely asking. i have opinions but i want yours first");
+  const f2 = await thread(b.dae, 9 * H, "frog drawing thread 🖍️", "post your frog drawings. any skill level. mine are bad");
+  const f3 = await thread(b.priya, 3 * D, "PSA: pond etiquette", "don't move the frogs. they live there. thank you");
+  for (const being of [b.priya, b.dae]) await fetch(being, forum);
+  const c11 = await comment(b.priya, f1, 2 * D - 40, "tree frogs. it isn't close");
+  await fetch(b.dae, f1);
+  const c12 = await comment(b.dae, c11, 2 * D - 35, "the little suction feet!!");
+  await fetch(b.tomek, f1);
+  await comment(b.tomek, c12, 2 * D - 30, "ok fine. tree frogs");
+  await comment(b.dae, f1, 2 * D - 20, "the ones that look exactly like leaves. camouflage kings");
+  for (const [being, target, v] of [[b.priya, f1, 1], [b.dae, f1, 1], [b.priya, f2, 1], [b.tomek, f2, 1], [b.dae, f3, -1], [b.tomek, c11, 1], [b.dae, c11, 1]] as const) {
     await fetch(being, target);
     await by(being, mark(target, "vote", v));
   }
 
   // --- Galleries and stories ---
-  const shots: [string, [number, "circle" | "drop" | "leaf", string][]][] = [
-    [b.carol, [[200, "leaf", "heron study (it's a leaf. it was meant to be a heron)"], [30, "circle", "sunset over the reservoir"]]],
-    [b.bob, [[140, "drop", "pond, morning"]]],
+  const shots: [string, [number, number, "circle" | "drop" | "leaf", string][]][] = [
+    [b.dae, [[2 * D, 200, "leaf", "heron study (it's a leaf. it was meant to be a heron) #day317"], [D, 30, "circle", "sunset over the reservoir, from the bus"]]],
+    [b.tomek, [[2 * D - 60, 140, "drop", "pond, 6am. the frogs were asleep"]]],
   ];
   const galleries = new Map<string, string>();
   for (const [being, pics] of shots) {
     const gallery = await by(being, make("gallery", { name: "photos", readers: friends.filter((f) => f !== being) }));
     galleries.set(being, gallery);
     await run(being, { do: "set", scope: being, prop: "gallery", value: gallery });
-    for (const [hue, shape, caption] of pics) {
-      const p = await by(being, say(gallery, caption, { openTo: gallery, writers: [`read@${gallery}`] }));
+    for (const [minutesAgo, hue, shape, caption] of pics) {
+      const p = await by(being, say(gallery, caption, { openTo: gallery, writers: [`read@${gallery}`], props: at(minutesAgo) }));
       await run(being, { do: "attach", scope: p, prop: "image", base64: picture(hue, shape), type: "image/svg+xml" });
     }
   }
   const day = 24 * 60 * 60 * 1000;
-  await by(b.carol, say(stories.get(b.carol), "drawing outside today", { until: Date.now() + day }));
-  await by(b.bob, say(stories.get(b.bob), "the pond is very loud at night", { until: Date.now() + day }));
+  await by(b.dae, say(stories.get(b.dae), "drawing outside today ☀️ my hands are cold", { until: Date.now() + day, props: at(2 * H) }));
+  await by(b.tomek, say(stories.get(b.tomek), "the pond is SO loud at night", { until: Date.now() + day, props: at(9 * H) }));
   for (const [me, them] of followGraph) {
     for (const t of them) {
       const g = galleries.get(t);
@@ -213,37 +235,37 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
 
-  // --- A notes vault for alice: a group of one ---
-  const vault = await by(b.alice, make("vault", { name: "alice's notes" }));
-  await run(b.alice, { do: "set", scope: b.alice, prop: "notes", value: vault });
-  const page = (title: string, into: string, props: Record<string, string> = {}) => by(b.alice, make("page", { in: into, props: { title, ...props }, readers: [`read@${into}`] }));
-  const block = (into: string, text: string) => by(b.alice, make("block", { in: into, props: { text }, readers: [`read@${into}`] }));
-  const projects = await page("Projects", vault);
-  const network = await page("Antisocial network", projects);
+  // --- A notes vault for Priya: a group of one ---
+  const vault = await by(b.priya, make("vault", { name: "notes" }));
+  await run(b.priya, { do: "set", scope: b.priya, prop: "notes", value: vault });
+  const page = (title: string, into: string, props: Record<string, string> = {}) => by(b.priya, make("page", { in: into, props: { title, ...props }, readers: [`read@${into}`] }));
+  const block = (into: string, text: string) => by(b.priya, make("block", { in: into, props: { text }, readers: [`read@${into}`] }));
+  const projects = await page("projects", vault);
+  const network = await page("the antisocial network", projects);
   for (const t of ["every app is a view over the same things", "a post is one op, born in its place", "find out where it doesn't fit"]) await block(network, t);
-  const ideas = await page("Ideas", network);
-  await block(ideas, "stories that fade instead of vanishing");
-  const reading = await page("Reading", vault);
-  await block(reading, "things to read about local-first sync");
-  const frogs = await page("Frogs", vault);
-  await block(frogs, "tree frogs: suction feet, excellent");
-  for (const [from, to] of [[network, ideas], [ideas, frogs], [reading, network], [frogs, network]] as const) await run(b.alice, { do: "relate", scope: from, rel: "links", to });
-  const todo = await by(b.alice, make("tag", { in: vault, props: { name: "todo" }, readers: [`read@${vault}`] }));
-  for (const p of [ideas, reading]) await run(b.alice, { do: "relate", scope: p, rel: "tagged", to: todo });
-  const journal = await by(b.alice, make("journal", { in: vault, name: "Journal", readers: [`read@${vault}`] }));
+  const ideas = await page("ideas pile", network);
+  await block(ideas, "stories that fade instead of vanishing?");
+  const reading = await page("to read", vault);
+  await block(reading, "that local-first paper tomek sent");
+  const frogs = await page("frogs (research)", vault);
+  await block(frogs, "tree frogs: suction feet. dae was right");
+  for (const [from, to] of [[network, ideas], [ideas, frogs], [reading, network], [frogs, network]] as const) await run(b.priya, { do: "relate", scope: from, rel: "links", to });
+  const todo = await by(b.priya, make("tag", { in: vault, props: { name: "todo" }, readers: [`read@${vault}`] }));
+  for (const p of [ideas, reading]) await run(b.priya, { do: "relate", scope: p, rel: "tagged", to: todo });
+  const journal = await by(b.priya, make("journal", { in: vault, name: "journal", readers: [`read@${vault}`] }));
   const today = new Date().toISOString().slice(0, 10);
   const daily = await page(today, journal, { day: today });
-  await block(daily, "built the forum view. it's the same as the comments view, which is the point.");
-  const books = await by(b.alice, make("database", { in: vault, props: { name: "Books", columns: ["title", "author", "status"] }, readers: [`read@${vault}`] }));
-  for (const [title, author, status] of [["The frog book", "someone", "reading"], ["Ponds of the world", "someone else", "done"], ["Small networks", "a friend", "to read"]] as const) {
+  await block(daily, "forum view done. it's the same as the comments view, which is the point");
+  const books = await by(b.priya, make("database", { in: vault, props: { name: "books 📚", columns: ["title", "author", "status"] }, readers: [`read@${vault}`] }));
+  for (const [title, author, status] of [["The Frog Book", "M. Okonkwo", "reading"], ["Ponds of Northern Europe", "H. Lindqvist", "done"], ["Small Networks", "R. Abara", "want to read"]] as const) {
     await page(title, books, { author, status });
   }
-  const template = await page("Template: weekly review", vault);
+  const template = await page("template: weekly review", vault);
   for (const t of ["what went well", "what didn't", "next week"]) await block(template, t);
 
   return [
-    { id: server, name: "the hangout (server)", knownTo: [d.phone, d.laptop, d.tablet] },
-    { id: forum, name: "frogs (forum)", knownTo: [d.phone, d.laptop, d.tablet] },
-    { id: vault, name: "alice's notes (vault)", knownTo: [d.phone] },
+    { key: "server", id: server, name: "pond people 🐸", knownTo: [d.phone, d.laptop, d.tablet] },
+    { key: "forum", id: forum, name: "frogposting", knownTo: [d.phone, d.laptop, d.tablet] },
+    { key: "vault", id: vault, name: "priya's notes", knownTo: [d.phone] },
   ];
 }

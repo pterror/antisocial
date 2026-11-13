@@ -187,3 +187,8 @@ export function splice(from: string, to: string): { index: number; deleteCount: 
   while (end < from.length - start && end < to.length - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++;
   return { index: start, deleteCount: from.length - start - end, insert: to.slice(start, to.length - end) };
 }
+
+/** When a thing was written: the time its author claims, where it carries one, else when its op was made. */
+export function when(t: Thing): number {
+  return (t.typed?.kind === "message" ? t.typed.published : null) ?? t.at ?? 0;
+}

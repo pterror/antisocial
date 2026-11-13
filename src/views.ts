@@ -41,6 +41,8 @@ export interface Thing {
 export interface Named {
   id: string;
   name: string;
+  /** The handle a being chose for itself, where it chose one. */
+  handle?: string;
 }
 
 /** What a principal string means, in words, as far as this replica can tell. */
@@ -71,7 +73,9 @@ export function nameOf(device: Device, id: string): string {
 }
 
 function named(device: Device, id: string): Named {
-  return { id, name: nameOf(device, id) };
+  const s = device.world.state(id);
+  const typed = s ? decode(s.kind, s.props) : null;
+  return typed?.kind === "being" && typed.handle !== null ? { id, name: nameOf(device, id), handle: typed.handle } : { id, name: nameOf(device, id) };
 }
 
 function readable(device: Device, reader: Identity, id: string): boolean {
@@ -153,9 +157,41 @@ export function backlinks(device: Device, id: string, rel?: string): string[] {
   return device.world.heldScopes().filter((s) => (device.world.state(s)?.relations ?? []).some((r) => r.to === id && (rel === undefined || r.rel === rel)));
 }
 
-/** Edges by `rel` among held things: a link graph. */
-export function graph(device: Device, rel: string): { from: string; to: string }[] {
-  return device.world.heldScopes().flatMap((s) => targets(device, s, rel).map((to) => ({ from: s, to })));
+export interface Graph {
+  /** Every thing of `kind` under `root`, linked or not, in tree order. */
+  nodes: string[];
+  /** Links by `rel` from one node to another. */
+  edges: { from: string; to: string }[];
+  /** Per node, how many of its links lead outside `root`; those aren't drawn, since their ends aren't in the graph. */
+  outside: Record<string, number>;
+}
+
+/**
+ * The link graph of everything of `kind` under `root` (born in it or placed in it, at any depth),
+ * as `reader` sees it. Costs what's under `root`, never what else the device holds.
+ */
+export function graph(device: Device, reader: Identity, root: string, kind: string, rel: string): Graph {
+  const nodes: string[] = [];
+  const seen = new Set<string>([root]);
+  const walk = (container: string) => {
+    for (const id of items(device, reader, container)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (device.world.state(id)?.kind === kind) nodes.push(id);
+      walk(id);
+    }
+  };
+  walk(root);
+  const inside = new Set(nodes);
+  const edges: Graph["edges"] = [];
+  const outside: Record<string, number> = {};
+  for (const from of nodes) {
+    for (const to of targets(device, from, rel)) {
+      if (inside.has(to)) edges.push({ from, to });
+      else outside[from] = (outside[from] ?? 0) + 1;
+    }
+  }
+  return { nodes, edges, outside };
 }
 
 /** Items of a container as rows of the given props: a table of pages. */
@@ -186,7 +222,7 @@ export function view(device: Device, reader: Identity, id: string, depth: number
     held: true,
     kind: s.kind,
     name: nameOf(device, id),
-    owner: { id: s.owner, name: principalName(device, s.owner) },
+    owner: device.world.state(s.owner)?.kind === "being" ? named(device, s.owner) : { id: s.owner, name: principalName(device, s.owner) },
     props: s.props,
     contains: depth > 0 ? items(device, reader, id).map((c) => view(device, reader, c, depth - 1)) : [],
   };
@@ -268,4 +304,5 @@ export interface Projection {
   ids: string[];
   things: Thing[];
   edges?: { from: string; to: string }[];
+  outside?: Record<string, number>;
 }

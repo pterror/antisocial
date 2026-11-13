@@ -70,8 +70,8 @@ function project(device: Device, reader: Identity, url: URL): Projection {
     case "mutual":
       return things(mutual(device, param(url, "scope"), param(url, "rel")));
     case "graph": {
-      const edges = graph(device, param(url, "rel"));
-      return { ...things([...new Set(edges.flatMap((e) => [e.from, e.to]))]), edges };
+      const g = graph(device, reader, param(url, "scope"), param(url, "kind"), param(url, "rel"));
+      return { ...things(g.nodes), edges: g.edges, outside: g.outside };
     }
     default:
       throw new BadRequest(`no projection ${fn}`);

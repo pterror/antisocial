@@ -218,27 +218,92 @@ function PageView(props: { s: Session; id: string; vault: string }) {
   );
 }
 
-function Graph(props: { s: Session }) {
-  const g = useProjection(props.s, "graph", { rel: "links" }, 0);
+interface Point {
+  x: number;
+  y: number;
+}
+
+const W = 760;
+const HT = 520;
+
+/**
+ * A small force layout: linked pages pull together, every page pushes the others away, and a weak
+ * pull to the centre keeps unlinked pages on screen. Starts from a sunflower spiral, so it's the same
+ * every time for the same graph.
+ */
+function layout(ids: string[], edges: { from: string; to: string }[]): Map<string, Point> {
+  const pos = new Map<string, Point>(ids.map((id, i) => {
+    const r = 18 * Math.sqrt(i + 1);
+    const a = i * 2.399963;
+    return [id, { x: W / 2 + r * Math.cos(a), y: HT / 2 + r * Math.sin(a) }];
+  }));
+  const pts = ids.map((id) => pos.get(id)).filter((p): p is Point => p !== undefined);
+  for (let step = 0; step < 300; step++) {
+    const cool = 1 - step / 300;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p) continue;
+      for (let j = i + 1; j < pts.length; j++) {
+        const q = pts[j];
+        if (!q) continue;
+        const dx = p.x - q.x;
+        const dy = p.y - q.y;
+        const d2 = Math.max(dx * dx + dy * dy, 25);
+        const f = (2400 / d2) * cool;
+        p.x += dx * f / Math.sqrt(d2);
+        p.y += dy * f / Math.sqrt(d2);
+        q.x -= dx * f / Math.sqrt(d2);
+        q.y -= dy * f / Math.sqrt(d2);
+      }
+      p.x += (W / 2 - p.x) * 0.01;
+      p.y += (HT / 2 - p.y) * 0.01;
+    }
+    for (const e of edges) {
+      const a = pos.get(e.from);
+      const b = pos.get(e.to);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
+      const f = ((d - 90) / d) * 0.05 * cool;
+      a.x += dx * f;
+      a.y += dy * f;
+      b.x -= dx * f;
+      b.y -= dy * f;
+    }
+  }
+  for (const p of pts) {
+    p.x = Math.min(W - 60, Math.max(20, p.x));
+    p.y = Math.min(HT - 20, Math.max(20, p.y));
+  }
+  return pos;
+}
+
+function Graph(props: { s: Session; vault: string }) {
+  const g = useProjection(props.s, "graph", { scope: props.vault, kind: "page", rel: "links" }, 0);
   return (
     <Show load={g}>
       {(v) => {
-        const n = v.things.length;
-        const pos = new Map(v.things.map((t, i) => [t.id, { x: 300 + 220 * Math.cos((2 * Math.PI * i) / n), y: 260 + 200 * Math.sin((2 * Math.PI * i) / n) }]));
+        const edges = v.edges ?? [];
+        const pos = layout(v.ids, edges);
+        const degree = new Map<string, number>();
+        for (const e of edges) for (const id of [e.from, e.to]) degree.set(id, (degree.get(id) ?? 0) + 1);
         return (
-          <svg class="graph" viewBox="-80 0 760 520">
-            {(v.edges ?? []).map((e) => {
+          <svg class="graph" viewBox={`0 0 ${String(W)} ${String(HT)}`} data-nodes={v.ids.length}>
+            {edges.map((e) => {
               const a = pos.get(e.from);
               const b = pos.get(e.to);
               return a && b ? <line key={`${e.from}-${e.to}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} /> : null;
             })}
             {v.things.map((t) => {
               const p = pos.get(t.id);
+              const out = v.outside?.[t.id] ?? 0;
               return p ? (
-                <a key={t.id} href={href("notes", t.id)}>
-                  <circle cx={p.x} cy={p.y} r={7} />
-                  <text x={p.x + 10} y={p.y + 4}>
+                <a key={t.id} href={href("notes", t.id)} class={(degree.get(t.id) ?? 0) === 0 ? "orphan" : ""}>
+                  <circle cx={p.x} cy={p.y} r={5 + Math.min(6, degree.get(t.id) ?? 0)} />
+                  <text x={p.x + 12} y={p.y + 4}>
                     {titleOf(t)}
+                    {out > 0 ? ` ↗${String(out)}` : ""}
                   </text>
                 </a>
               ) : null;
@@ -275,7 +340,7 @@ export function Notes(props: { s: Session; page: string | null }) {
           + New page
         </button>
       </nav>
-      <main class="notes-main">{props.page === "graph" ? <Graph s={props.s} /> : props.page === null ? <div class="muted pad">Pick a page.</div> : <PageView s={props.s} id={props.page} vault={vault} />}</main>
+      <main class="notes-main">{props.page === "graph" ? <Graph s={props.s} vault={vault} /> : props.page === null ? <div class="muted pad">Pick a page.</div> : <PageView s={props.s} id={props.page} vault={vault} />}</main>
     </div>
   );
 }

@@ -234,3 +234,4 @@ table.db th { color: var(--muted); font-weight: 600; font-size: 13px; background
 .graph line { stroke: var(--line); stroke-width: 1.5; }
 .graph circle { fill: var(--accent); }
 .graph text { fill: var(--fg); font-size: 13px; }
+.graph .orphan circle { fill: var(--muted); }

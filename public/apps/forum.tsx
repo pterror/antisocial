@@ -1,7 +1,7 @@
 /** A forum: communities, posts with votes, sorting, and nested comments. */
 import { useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
-import { act, marked, messages, mine, textOf, timeAgo, titleOf, useProjection, useThing, type Session, type Thing } from "../api.ts";
+import { act, marked, messages, mine, textOf, timeAgo, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Closed, href, owner, Show } from "../common.tsx";
 
 type Sort = "hot" | "new" | "top";
@@ -10,12 +10,12 @@ const score = (t: Thing): number => marked(t, "vote").sum;
 
 /** Score decayed by age, so newer posts with some votes rise above old ones with a few more. */
 function hot(t: Thing): number {
-  const hours = (Date.now() - (t.at ?? 0)) / 3_600_000;
+  const hours = (Date.now() - when(t)) / 3_600_000;
   return (score(t) + 1) / Math.pow(hours + 2, 1.5);
 }
 
 function sorted(list: Thing[], by: Sort): Thing[] {
-  const key = by === "new" ? (t: Thing) => t.at ?? 0 : by === "top" ? score : hot;
+  const key = by === "new" ? (t: Thing) => when(t) : by === "top" ? score : hot;
   return [...list].sort((a, b) => key(b) - key(a));
 }
 
@@ -79,7 +79,7 @@ function Comment(props: { s: Session; t: Thing; forum: string; depth: number }) 
         </a>
         <span class="muted small">
           {" "}
-          · {score(t)} points · {timeAgo(t.at)}
+          · {score(t)} points · {timeAgo(when(t))}
         </span>
       </div>
       {open && (
@@ -177,7 +177,7 @@ export function Forum(props: { s: Session; forum: string | null; post: string | 
                           <Votes s={s} t={p} vertical />
                           <a class="forum-post-main" href={href("forum", f.id, p.id)}>
                             <div class="muted small">
-                              Posted by {owner(p).name} · {timeAgo(p.at)}
+                              Posted by {owner(p).name} · {timeAgo(when(p))}
                             </div>
                             <h3>{postTitle(p)}</h3>
                             <div class="muted small">💬 {messages(p).length} comments</div>
@@ -217,7 +217,7 @@ function PostPage(props: { s: Session; id: string; forum: string }) {
               <Votes s={props.s} t={p} vertical />
               <div>
                 <div class="muted small">
-                  Posted by {owner(p).name} · {timeAgo(p.at)}
+                  Posted by {owner(p).name} · {timeAgo(when(p))}
                 </div>
                 <h2>{postTitle(p)}</h2>
                 <p>{textOf(p)}</p>

@@ -33,9 +33,9 @@ export function useName(s: Session, id: string | undefined): string {
   return t.value.typed?.kind === "being" ? t.value.typed.name : (t.value.name ?? "");
 }
 
-/** A short handle from an id: names aren't unique, ids are. */
-export function handle(id: string): string {
-  return `@${id.slice(0, 6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+/** The handle a being chose, or a short form of its id where it chose none. */
+export function handle(n: { id: string; handle?: string | null }): string {
+  return `@${n.handle ?? n.id.slice(0, 6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
 }
 
 export function href(...parts: string[]): string {
@@ -46,6 +46,6 @@ export function Closed(props: { what: string }) {
   return <div class="closed">This {props.what} isn't shared with you.</div>;
 }
 
-export function owner(t: Thing): { id: string; name: string } {
+export function owner(t: Thing): { id: string; name: string; handle?: string } {
   return t.owner ?? { id: "", name: "someone" };
 }

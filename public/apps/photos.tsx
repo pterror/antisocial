@@ -1,7 +1,7 @@
 /** An image feed with stories along the top. */
 import { useEffect, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
-import { act, marked, messages, mine, paths, textOf, timeAgo, useProjection, type Session, type Thing } from "../api.ts";
+import { act, marked, messages, mine, paths, textOf, timeAgo, useProjection, type Session, type Thing, when } from "../api.ts";
 import { Avatar, href, owner, Show } from "../common.tsx";
 
 const STORY_MS = 5000;
@@ -64,7 +64,7 @@ function StoryViewer(props: { list: Thing[]; start: number; onClose: () => void 
           ))}
         </div>
         <div class="story-who">
-          <Avatar id={owner(story).id} name={owner(story).name} size={32} /> <b>{owner(story).name}</b> <span class="small">{timeAgo(story.at)}</span>
+          <Avatar id={owner(story).id} name={owner(story).name} size={32} /> <b>{owner(story).name}</b> <span class="small">{timeAgo(when(story))}</span>
         </div>
         <div class="story-text">{textOf(story)}</div>
         <button class="x story-close" onClick={props.onClose} title="Close (Esc)">
@@ -89,7 +89,7 @@ function Photo(props: { s: Session; t: Thing }) {
         <a class="name" href={href("profile", owner(t).id)}>
           {owner(t).name}
         </a>
-        <span class="muted small"> · {timeAgo(t.at)}</span>
+        <span class="muted small"> · {timeAgo(when(t))}</span>
       </header>
       {image !== null && <img class="photo-img" src={paths.blob(s, t.id, "image")} alt={textOf(t)} onDblClick={() => void act(s, mark(t.id, "like", 1))} />}
       <div class="photo-actions">
@@ -131,7 +131,7 @@ export function Photos(props: { s: Session }) {
       <Stories s={props.s} />
       <Show load={galleries}>
         {(v) => {
-          const all = v.things.flatMap((g) => messages(g)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+          const all = v.things.flatMap((g) => messages(g)).sort((a, b) => when(b) - when(a));
           return all.length === 0 ? <div class="muted pad">No photos from people you follow yet.</div> : <>{all.map((t) => <Photo key={t.id} s={props.s} t={t} />)}</>;
         }}
       </Show>

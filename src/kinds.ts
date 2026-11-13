@@ -26,12 +26,12 @@ export interface ListEntry {
 
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; published: number | null }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
-  | { kind: "being"; name: string; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null }
+  | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[] }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
@@ -68,7 +68,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "message": {
       const image = blobRef(props.image);
       if (image === "bad") return bad("its image isn't a blob reference");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image };
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, published: typeof props.published === "number" ? props.published : null };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -86,7 +86,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "list", name: str(props.name) ?? "", entries };
     }
     case "being":
-      return { kind: "being", name: str(props.name) ?? "", bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery) };
+      return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery) };
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];

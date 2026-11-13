@@ -1,7 +1,7 @@
 /** A microblog: home timeline, compose, threads, reposts and quotes, likes. */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
-import { act, marked, mine, textOf, timeAgo, useProjection, useThing, type Session, type Thing } from "../api.ts";
+import { act, marked, mine, textOf, timeAgo, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Avatar, Closed, handle, href, owner, Show, useName } from "../common.tsx";
 
 const LIMIT = 280;
@@ -66,7 +66,7 @@ function Quoted(props: { s: Session; id: string }) {
           <a class="quoted" href={href("post", q.id)}>
             <div class="post-head">
               <Avatar id={owner(q).id} name={owner(q).name} size={20} />
-              <b>{owner(q).name}</b> <span class="muted">{handle(owner(q).id)} · {timeAgo(q.at)}</span>
+              <b>{owner(q).name}</b> <span class="muted">{handle(owner(q))} · {timeAgo(when(q))}</span>
             </div>
             <div>{textOf(q)}</div>
           </a>
@@ -114,7 +114,7 @@ function Post(props: { s: Session; t: Thing; me: Me; selected?: boolean; big?: b
             {owner(t).name}
           </a>{" "}
           <span class="muted">
-            {handle(owner(t).id)} · <a href={href("post", t.id)}>{timeAgo(t.at)}</a>
+            {handle(owner(t))} · <a href={href("post", t.id)}>{timeAgo(when(t))}</a>
           </span>
         </div>
         <a class="post-text" href={href("post", t.id)}>
@@ -159,7 +159,7 @@ export function Timeline(props: { s: Session }) {
   const [sel, setSel] = useState(-1);
   const posts = [...(feed.state === "ready" ? feed.value.things : []), ...(own.state === "ready" ? own.value.things : [])]
     .filter((t) => t.held)
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    .sort((a, b) => when(b) - when(a));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
@@ -265,7 +265,7 @@ export function Profile(props: { s: Session; id: string }) {
                 </div>
                 <div class="pad">
                   <h2 class="profile-name">{typed.name}</h2>
-                  <div class="muted">{handle(b.id)}</div>
+                  <div class="muted">{handle({ id: b.id, handle: typed.handle })}</div>
                   <p>{typed.bio}</p>
                   {(b.linkedTo ?? []).length > 0 && <p class="muted small">You can see this is also {(b.linkedTo ?? []).map((l) => l.name).join(", ")}.</p>}
                 </div>
@@ -301,7 +301,7 @@ function ProfilePosts(props: { s: Session; posts: string; me: Me }) {
   return (
     <Show load={p}>
       {(v) => {
-        const list = v.things.filter((t) => t.held).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+        const list = v.things.filter((t) => t.held).sort((a, b) => when(b) - when(a));
         return list.length === 0 ? <div class="muted pad">Nothing you can see yet.</div> : <>{list.map((t) => <Post key={t.id} s={props.s} t={t} me={props.me} />)}</>;
       }}
     </Show>
