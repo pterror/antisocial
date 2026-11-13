@@ -1,0 +1,29 @@
+# Fly.io: one machine with a volume. A relay holds its state in memory and in its log, so it can't
+# be split over machines; keep exactly one. Fly terminates TLS.
+#
+#   fly launch --no-deploy --copy-config --name <app>
+#   fly volumes create relay_data --size 1
+#   fly deploy --image <registry>/antisocial-network:<channel>
+app = "antisocial-relay"
+primary_region = "ams"
+
+[mounts]
+  source = "relay_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8788
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "2s"
+    grace_period = "60s"
+
+[[vm]]
+  memory = "1gb"

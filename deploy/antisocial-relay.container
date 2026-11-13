@@ -1,0 +1,26 @@
+# Podman Quadlet: copy to /etc/containers/systemd/ (or ~/.config/containers/systemd/), then
+#   systemctl daemon-reload && systemctl start antisocial-relay
+#   systemctl enable --now podman-auto-update.timer
+# Replace <owner> with the registry namespace releases are pushed to (Podman auto-update needs a
+# fully qualified name). AutoUpdate=registry makes podman-auto-update pull the channel tag when it moves and restart the
+# relay, rolling back to the previous image if the new one doesn't start.
+[Unit]
+Description=antisocial relay (container)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/<owner>/antisocial-network:stable
+AutoUpdate=registry
+Volume=antisocial-relay-data:/data
+PublishPort=8788:8788
+HealthCmd=none
+Notify=false
+
+[Service]
+Restart=on-failure
+RestartPreventExitStatus=78
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target default.target
