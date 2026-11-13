@@ -1,0 +1,54 @@
+/**
+ * Shorthand for the inputs to `make`. These build values only; every platform shape is still the
+ * generic action with these inputs, and none of these knows any platform.
+ */
+import type { Action, Json, Relation } from "./actions.ts";
+
+type Make = Extract<Action, { do: "make" }>;
+
+export interface MakeOptions {
+  in?: string | null;
+  name?: string;
+  props?: Record<string, Json>;
+  relations?: Relation[];
+  readers?: string[];
+  writers?: string[];
+  admins?: string[];
+  until?: number | null;
+}
+
+export function make(kind: string, o: MakeOptions = {}): Make {
+  const props = { ...(o.props ?? {}) };
+  if (o.name !== undefined) props.name = o.name;
+  return {
+    do: "make",
+    kind,
+    in: o.in ?? null,
+    props,
+    relations: o.relations ?? [],
+    readers: o.readers ?? [],
+    writers: o.writers ?? [],
+    admins: o.admins ?? [],
+    until: o.until ?? null,
+  };
+}
+
+/**
+ * Something said in a container, readable by whoever reads the container. `open` lets the
+ * container's writers put things in it too (replies, reactions, votes), which with the core's roles
+ * also lets them edit it.
+ */
+export function say(into: string, text: string, o: MakeOptions & { open?: boolean } = {}): Make {
+  return make("message", {
+    ...o,
+    in: into,
+    props: { text, ...(o.props ?? {}) },
+    readers: [`read@${into}`, ...(o.readers ?? [])],
+    writers: o.open === true ? [`write@${into}`, ...(o.writers ?? [])] : (o.writers ?? []),
+  });
+}
+
+/** An item carrying one value of `prop` in `target`: a reaction, a vote, an answer to a poll. */
+export function mark(target: string, prop: string, value: Json): Make {
+  return make("mark", { in: target, props: { [prop]: value }, readers: [`read@${target}`] });
+}

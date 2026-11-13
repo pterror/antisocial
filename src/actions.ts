@@ -1,22 +1,41 @@
 /**
  * What anyone can do to anything. Each action is written once and takes scope ids; none of them
- * knows what kind of thing it acts on. Kind-specific rules (a game's moves) are the kind's own verbs,
- * reached through the one generic `verb` action, and judged by the core.
+ * knows what kind of thing it acts on, and no platform has actions of its own. A timeline, a channel
+ * server, a forum or a notes vault is these actions with particular inputs. Kind-specific rules (a
+ * game's moves) are the kind's own verbs, reached through `verb`, and judged by the core.
  */
-import { DeviceError, type Device } from "./device.ts";
+import { DeviceError, type Device, type JsonObject, type LoroChange } from "./device.ts";
 
-type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+
+export interface Relation {
+  rel: string;
+  to: string;
+}
+
+/**
+ * Who may do what to a new thing: principals as the core takes them (a being, `*`, `role@scope`,
+ * `read@related:contains`). `until` (ms since the epoch) ends the read grants.
+ */
+export interface Access {
+  readers: string[];
+  writers: string[];
+  admins: string[];
+  until: number | null;
+}
 
 export type Action =
-  | { do: "make"; kind: string; name: string; readers: string[]; writers: string[] }
-  | { do: "post"; into: string; text: string; embed: string | null }
-  | { do: "put"; thing: string; into: string }
-  | { do: "take"; thing: string; from: string }
-  | { do: "grant"; scope: string; principal: string; role: string }
-  | { do: "revoke"; scope: string; principal: string; role: string }
+  /** A new thing; with `in`, born in that container in the same op. */
+  | ({ do: "make"; kind: string; in: string | null; props: Record<string, Json>; relations: Relation[] } & Access)
+  | { do: "relate"; scope: string; rel: string; to: string }
+  | { do: "unrelate"; scope: string; rel: string; to: string }
+  | { do: "grant"; scope: string; principal: string; role: string; until: number | null }
+  | { do: "revoke"; scope: string; principal: string; role: string; deny: boolean }
   | { do: "set"; scope: string; prop: string; value: Json }
   | { do: "edit"; scope: string; prop: string; index: number; deleteCount: number; insert: string }
-  | { do: "add"; scope: string; prop: string; list: string; value: Json }
+  | { do: "change"; scope: string; prop: string; changes: LoroChange[] }
+  | { do: "attach"; scope: string; prop: string; base64: string; type: string }
+  | { do: "copy"; scope: string; in: string | null }
   | { do: "verb"; scope: string; verb: string; args: Record<string, Json> }
   | { do: "fetch"; scope: string }
   | { do: "invite"; target: string; recipient: string; roles: string[] };
@@ -25,52 +44,54 @@ export type Outcome = { ok: true; made?: string } | { ok: false; reason: string 
 
 export class ActionError extends Error {}
 
+/** How deep `copy` goes into things born inside what it copies. */
+const COPY_DEPTH = 4;
+
 export async function perform(device: Device, as: string, action: Action): Promise<Outcome> {
   const who = device.identity(as);
   try {
     switch (action.do) {
       case "make": {
-        const grants = [
-          ...action.readers.map((principal) => ({ principal, role: "read" })),
+        const grants: JsonObject[] = [
+          ...action.readers.map((principal) => (action.until === null ? { principal, role: "read" } : { principal, role: "read", until: action.until })),
           ...action.writers.map((principal) => ({ principal, role: "write" })),
+          ...action.admins.map((principal) => ({ principal, role: "admin" })),
           // Whatever contains it lets its own readers in, so putting a thing somewhere shares it there.
           { principal: "read@related:contains", role: "read" },
         ];
-        const made = device.create(who, action.kind, { props: { name: action.name }, grants });
-        return { ok: true, made };
+        const args: JsonObject = { props: action.props, grants, relations: action.relations.map((r) => ({ rel: r.rel, to: r.to })) };
+        if (action.in !== null) args.in = action.in;
+        const made = device.create(who, action.kind, args);
+        return made.ok ? { ok: true, made: made.id } : made;
       }
-      case "post": {
-        const message = device.create(who, "message", {
-          in: action.into,
-          props: { text: action.text },
-          grants: [{ principal: `read@${action.into}`, role: "read" }, { principal: "read@related:contains", role: "read" }],
-        });
-        if (action.embed !== null) {
-          const embedded = judged(device, message, device.act(who, message, "relate", { rel: "contains", to: action.embed }));
-          if (!embedded.ok) return embedded;
-        }
-        // Pinned, so the container never lists a message its reader hasn't received.
-        return withMade(judged(device, action.into, device.act(who, action.into, "relate", { rel: "contains", to: message, pin: true })), message);
+      case "relate":
+      case "unrelate":
+        return judged(device, action.scope, device.act(who, action.scope, action.do, { rel: action.rel, to: action.to }));
+      case "grant": {
+        const args: JsonObject = { principal: action.principal, role: action.role };
+        if (action.until !== null) args.until = action.until;
+        return judged(device, action.scope, device.act(who, action.scope, "grant", args));
       }
-      case "put":
-        return judged(device, action.into, device.act(who, action.into, "relate", { rel: "contains", to: action.thing }));
-      case "take":
-        return judged(device, action.from, device.act(who, action.from, "unrelate", { rel: "contains", to: action.thing }));
-      case "grant":
       case "revoke":
-        return judged(device, action.scope, device.act(who, action.scope, action.do, { principal: action.principal, role: action.role }));
+        return judged(device, action.scope, device.act(who, action.scope, "revoke", { principal: action.principal, role: action.role, deny: action.deny }));
       case "set":
         return judged(device, action.scope, device.act(who, action.scope, "set", { prop: action.prop, value: action.value }));
       case "edit":
         return judged(device, action.scope, device.editText(who, action.scope, action.prop, action.index, action.deleteCount, action.insert));
-      case "add":
-        return judged(device, action.scope, device.changeLoro(who, action.scope, action.prop, [{ list: action.list, push: action.value }]));
+      case "change":
+        return judged(device, action.scope, device.changeLoro(who, action.scope, action.prop, action.changes));
+      case "attach": {
+        const bytes = Uint8Array.from(atob(action.base64), (c) => c.charCodeAt(0));
+        return judged(device, action.scope, device.attach(who, action.scope, action.prop, bytes, action.type));
+      }
+      case "copy":
+        return copy(device, as, action.scope, action.in, COPY_DEPTH);
       case "verb":
         return judged(device, action.scope, device.act(who, action.scope, action.verb, action.args));
       case "fetch":
         return (await device.fetch(action.scope, who)) ? { ok: true } : { ok: false, reason: "the relay won't serve it to you" };
       case "invite":
-        device.invite(who, action.target, action.recipient, action.roles);
+        await device.invite(who, action.target, action.recipient, action.roles);
         return { ok: true };
     }
   } catch (e) {
@@ -79,6 +100,34 @@ export async function perform(device: Device, as: string, action: Action): Promi
     if (typeof e === "string") return { ok: false, reason: e };
     throw e;
   }
+}
+
+/**
+ * A new thing with another's kind, props and relations, and copies of what was born in it, as the
+ * copier. History, roles and Loro documents aren't copied; access is the copier's to give.
+ */
+async function copy(device: Device, as: string, scope: string, into: string | null, depth: number): Promise<Outcome> {
+  const s = device.world.state(scope);
+  if (!s?.ready) return { ok: false, reason: "can't copy what isn't held here" };
+  const plain = Object.fromEntries(Object.entries(s.props).filter(([, v]) => isJson(v))) as Record<string, Json>;
+  const made = await perform(device, as, {
+    do: "make",
+    kind: s.kind,
+    in: into,
+    props: plain,
+    relations: s.relations.map((r) => ({ rel: r.rel, to: r.to })),
+    readers: into === null ? [] : [`read@${into}`],
+    writers: [],
+    admins: [],
+    until: null,
+  });
+  if (!made.ok || made.made === undefined || depth <= 1) return made;
+  for (const child of device.world.newestIn(scope, 1000).reverse()) {
+    if (device.world.belongsIn(child) !== true) continue;
+    const c = await copy(device, as, child, made.made, depth - 1);
+    if (!c.ok) return c;
+  }
+  return made;
 }
 
 /** The core decides whether an op took effect; this reads its verdict back. */
@@ -90,42 +139,44 @@ function judged(device: Device, scope: string, op: string): Outcome {
   return { ok: true };
 }
 
-function withMade(o: Outcome, made: string): Outcome {
-  return o.ok ? { ok: true, made } : o;
-}
-
 // --- Parsing actions from outside ------------------------------------------------------------------
 
-function field(o: Record<string, unknown>, k: string): unknown {
+type Obj = Record<string, unknown>;
+
+function field(o: Obj, k: string): unknown {
   if (!(k in o)) throw new ActionError(`missing ${k}`);
   return o[k];
 }
 
-function str(o: Record<string, unknown>, k: string): string {
+function str(o: Obj, k: string): string {
   const v = field(o, k);
   if (typeof v !== "string" || v === "") throw new ActionError(`${k} must be a non-empty string`);
   return v;
 }
 
-function text(o: Record<string, unknown>, k: string): string {
+function text(o: Obj, k: string): string {
   const v = field(o, k);
   if (typeof v !== "string") throw new ActionError(`${k} must be a string`);
   return v;
 }
 
-function int(o: Record<string, unknown>, k: string): number {
+function int(o: Obj, k: string): number {
   const v = field(o, k);
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new ActionError(`${k} must be a whole number`);
   return v;
 }
 
-function strs(o: Record<string, unknown>, k: string): string[] {
+function optional<T>(o: Obj, k: string, fallback: T, read: (o: Obj, k: string) => T): T {
+  return o[k] === undefined || o[k] === null ? fallback : read(o, k);
+}
+
+function strs(o: Obj, k: string): string[] {
   const v = field(o, k);
   if (!Array.isArray(v) || !v.every((x): x is string => typeof x === "string" && x !== "")) throw new ActionError(`${k} must be a list of strings`);
   return v;
 }
 
-function isJson(v: unknown): v is Json {
+export function isJson(v: unknown): v is Json {
   if (v === null || typeof v === "string" || typeof v === "boolean") return true;
   if (typeof v === "number") return Number.isFinite(v);
   if (Array.isArray(v)) return v.every(isJson);
@@ -133,15 +184,51 @@ function isJson(v: unknown): v is Json {
   return false;
 }
 
-function json(o: Record<string, unknown>, k: string): Json {
+function json(o: Obj, k: string): Json {
   const v = field(o, k);
   if (!isJson(v)) throw new ActionError(`${k} must be plain JSON`);
   return v;
 }
 
-function object(v: unknown, what: string): Record<string, unknown> {
+function jsonObject(o: Obj, k: string): Record<string, Json> {
+  const v = json(o, k);
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new ActionError(`${k} must be an object`);
+  return v;
+}
+
+function object(v: unknown, what: string): Obj {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new ActionError(`${what} must be an object`);
-  return v as Record<string, unknown>;
+  return v as Obj;
+}
+
+function relations(o: Obj, k: string): Relation[] {
+  const v = field(o, k);
+  if (!Array.isArray(v)) throw new ActionError(`${k} must be a list`);
+  return v.map((r) => {
+    const x = object(r, "a relation");
+    return { rel: str(x, "rel"), to: str(x, "to") };
+  });
+}
+
+function loroChange(v: unknown): LoroChange {
+  const o = object(v, "a change");
+  const value = (): Json => json(o, "value");
+  if (typeof o.map === "string") return "delete" in o ? { map: o.map, delete: str(o, "delete") } : { map: o.map, set: str(o, "set"), value: value() };
+  if (typeof o.counter === "string") {
+    if (typeof o.add !== "number") throw new ActionError("a counter change needs add");
+    return { counter: o.counter, add: o.add };
+  }
+  if (typeof o.list === "string") return "push" in o ? { list: o.list, push: json(o, "push") } : { list: o.list, insert: int(o, "insert"), value: value() };
+  if (typeof o.movableList === "string") {
+    if ("move" in o) return { movableList: o.movableList, move: int(o, "move"), to: int(o, "to") };
+    if ("delete" in o) return { movableList: o.movableList, delete: int(o, "delete") };
+    return "push" in o ? { movableList: o.movableList, push: json(o, "push") } : { movableList: o.movableList, insert: int(o, "insert"), value: value() };
+  }
+  throw new ActionError("a change must name a map, list, movableList or counter");
+}
+
+function until(o: Obj): number | null {
+  return optional(o, "until", null, int);
 }
 
 export function parseAction(v: unknown): Action {
@@ -149,30 +236,39 @@ export function parseAction(v: unknown): Action {
   const kind = str(o, "do");
   switch (kind) {
     case "make":
-      return { do: kind, kind: str(o, "kind"), name: text(o, "name"), readers: strs(o, "readers"), writers: strs(o, "writers") };
-    case "post": {
-      const embed = field(o, "embed");
-      if (embed !== null && (typeof embed !== "string" || embed === "")) throw new ActionError("embed must be a scope id or null");
-      return { do: kind, into: str(o, "into"), text: str(o, "text"), embed };
-    }
-    case "put":
-      return { do: kind, thing: str(o, "thing"), into: str(o, "into") };
-    case "take":
-      return { do: kind, thing: str(o, "thing"), from: str(o, "from") };
+      return {
+        do: kind,
+        kind: str(o, "kind"),
+        in: optional<string | null>(o, "in", null, str),
+        props: optional(o, "props", {}, jsonObject),
+        relations: optional(o, "relations", [], relations),
+        readers: optional(o, "readers", [], strs),
+        writers: optional(o, "writers", [], strs),
+        admins: optional(o, "admins", [], strs),
+        until: until(o),
+      };
+    case "relate":
+    case "unrelate":
+      return { do: kind, scope: str(o, "scope"), rel: str(o, "rel"), to: str(o, "to") };
     case "grant":
+      return { do: kind, scope: str(o, "scope"), principal: str(o, "principal"), role: str(o, "role"), until: until(o) };
     case "revoke":
-      return { do: kind, scope: str(o, "scope"), principal: str(o, "principal"), role: str(o, "role") };
+      return { do: kind, scope: str(o, "scope"), principal: str(o, "principal"), role: str(o, "role"), deny: o.deny === true };
     case "set":
       return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), value: json(o, "value") };
     case "edit":
       return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), index: int(o, "index"), deleteCount: int(o, "deleteCount"), insert: text(o, "insert") };
-    case "add":
-      return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), list: str(o, "list"), value: json(o, "value") };
-    case "verb": {
-      const args = json(o, "args");
-      if (typeof args !== "object" || args === null || Array.isArray(args)) throw new ActionError("args must be an object");
-      return { do: kind, scope: str(o, "scope"), verb: str(o, "verb"), args };
+    case "change": {
+      const changes = field(o, "changes");
+      if (!Array.isArray(changes)) throw new ActionError("changes must be a list");
+      return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), changes: changes.map(loroChange) };
     }
+    case "attach":
+      return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), base64: str(o, "base64"), type: str(o, "type") };
+    case "copy":
+      return { do: kind, scope: str(o, "scope"), in: optional<string | null>(o, "in", null, str) };
+    case "verb":
+      return { do: kind, scope: str(o, "scope"), verb: str(o, "verb"), args: jsonObject(o, "args") };
     case "fetch":
       return { do: kind, scope: str(o, "scope") };
     case "invite":

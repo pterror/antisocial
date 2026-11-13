@@ -4,6 +4,7 @@
  * playlist are made with the same generic actions anyone can use from the UI, none set up specially.
  */
 import { perform, type Action } from "./actions.ts";
+import { make, say } from "./inputs.ts";
 import { beingOf, Device, DeviceError } from "./device.ts";
 import { startRelay, type Relay } from "./relay.ts";
 
@@ -57,13 +58,13 @@ export async function buildWorld(port = 0): Promise<Scenario> {
     for (const o of others) await must(d, me, { do: "fetch", scope: o });
   }
 
-  const chat = await made(phone, alice, { do: "make", kind: "place.chat", name: "the group", readers: [bob, carol], writers: [alice, bob, carol] });
-  await must(phone, alice, { do: "post", into: chat, text: "ok so what if twitter but only us", embed: null });
+  const chat = await made(phone, alice, make("place.chat", { name: "the group", readers: [bob, carol], writers: [alice, bob, carol] }));
+  await must(phone, alice, say(chat, "ok so what if twitter but only us"));
   for (const [d, me] of [[laptop, bob], [tablet, carol]] as const) await must(d, me, { do: "fetch", scope: chat });
-  await must(laptop, bob, { do: "post", into: chat, text: "an antisocial network", embed: null });
+  await must(laptop, bob, say(chat, "an antisocial network"));
 
-  const game = await made(phone, alice, { do: "make", kind: "game.tictactoe", name: "noughts", readers: [], writers: [] });
-  await must(phone, alice, { do: "post", into: chat, text: "anyone?", embed: game });
+  const game = await made(phone, alice, make("game.tictactoe", { name: "noughts" }));
+  await must(phone, alice, say(chat, "anyone?", { relations: [{ rel: "contains", to: game }] }));
   await must(phone, alice, { do: "verb", scope: game, verb: "join", args: { side: "o" } });
   await must(laptop, bob, { do: "fetch", scope: chat });
   // A live reference isn't fetched with what refers to it; bob holds the game only once he opens it.
@@ -71,18 +72,20 @@ export async function buildWorld(port = 0): Promise<Scenario> {
   await must(laptop, bob, { do: "verb", scope: game, verb: "join", args: { side: "x" } });
   await must(laptop, bob, { do: "verb", scope: game, verb: "move", args: { cell: 4 } });
 
-  const playlist = await made(tablet, carol, { do: "make", kind: "list", name: "songs for the drive", readers: [`read@${chat}`], writers: [`write@${chat}`] });
-  await must(tablet, carol, { do: "add", scope: playlist, prop: "doc", list: "items", value: { title: "a song", where: "https://example.invalid/song" } });
-  await must(tablet, carol, { do: "put", thing: playlist, into: chat });
+  const playlist = await made(tablet, carol, make("list", { name: "songs for the drive", readers: [`read@${chat}`], writers: [`write@${chat}`] }));
+  await must(tablet, carol, { do: "change", scope: playlist, prop: "doc", changes: [{ list: "items", push: { title: "a song", where: "https://example.invalid/song" } }] });
+  await must(tablet, carol, { do: "relate", scope: chat, rel: "contains", to: playlist });
 
-  const page = await made(phone, mira, { do: "make", kind: "page", name: "mira's corner", readers: ["*"], writers: [] });
+  const page = await made(phone, mira, make("page", { name: "mira's corner", readers: ["*"] }));
   await must(phone, mira, { do: "edit", scope: page, prop: "body", index: 0, deleteCount: 0, insert: "welcome to my corner of the web. under construction forever." });
-  await must(phone, mira, { do: "put", thing: game, into: page });
+  await must(phone, mira, { do: "relate", scope: page, rel: "contains", to: game });
 
-  const links = phone.linkPersonas(phone.identity(alice), phone.identity(mira), [bob]);
-  await phone.settle();
-  // Its id reaches bob out of band: inviting him through his inbox needs a peek at the inbox's genesis, which this relay protocol lacks.
-  await must(laptop, bob, { do: "fetch", scope: links });
+  const links = phone.linkPersonas(phone.identity(alice), phone.identity(mira), []);
+  await must(phone, alice, { do: "invite", target: links, recipient: bob, roles: ["read"] });
+  const bobsInbox = laptop.world.inboxOf(bob);
+  if (bobsInbox === undefined) throw new DeviceError("bob's device doesn't know his own inbox");
+  await must(laptop, bob, { do: "fetch", scope: bobsInbox });
+  for (const invited of laptop.world.invitations(bob)) await must(laptop, bob, { do: "fetch", scope: invited });
 
   await must(desktop, dave, { do: "fetch", scope: page });
   for (const [d, me] of [[phone, alice], [laptop, bob], [tablet, carol]] as const) await d.refresh(d.identity(me));

@@ -4,6 +4,7 @@
  */
 import type { Action, Outcome } from "../src/actions.ts";
 import type { Here, Named, Thing } from "../src/views.ts";
+import { make, say } from "../src/inputs.ts";
 
 interface DirectoryEntry {
   id: string;
@@ -166,7 +167,7 @@ function list(t: Thing): HTMLElement {
     })),
     title,
     where,
-    h("button", { click: () => void act({ do: "add", scope: t.id, prop: "doc", list: "items", value: { title: title.value, where: where.value } }) }, "add"),
+    h("button", { click: () => void act({ do: "change", scope: t.id, prop: "doc", changes: [{ list: "items", push: { title: title.value, where: where.value } }] }) }, "add"),
   );
 }
 
@@ -182,9 +183,9 @@ function inspector(t: Thing, held: Named[]): HTMLElement {
     "div",
     { class: "inspector" },
     h("h3", {}, "anything you can do to anything"),
-    h("div", { class: "row" }, post, embed, h("button", { click: () => void act({ do: "post", into: t.id, text: post.value, embed: embed.value || null }) }, "post into this")),
-    h("div", { class: "row" }, "put this into ", into, h("button", { click: () => void act({ do: "put", thing: t.id, into: into.value }) }, "put"), h("button", { click: () => void act({ do: "take", thing: t.id, from: into.value }) }, "take out")),
-    h("div", { class: "row" }, "give ", principal, role, h("button", { click: () => void act({ do: "grant", scope: t.id, principal: principal.value, role: role.value }) }, "grant"), h("button", { click: () => void act({ do: "revoke", scope: t.id, principal: principal.value, role: role.value }) }, "revoke")),
+    h("div", { class: "row" }, post, embed, h("button", { click: () => void act(say(t.id, post.value, { open: true, relations: embed.value ? [{ rel: "contains", to: embed.value }] : [] })) }, "post into this")),
+    h("div", { class: "row" }, "put this into ", into, h("button", { click: () => void act({ do: "relate", scope: into.value, rel: "contains", to: t.id }) }, "put"), h("button", { click: () => void act({ do: "unrelate", scope: into.value, rel: "contains", to: t.id }) }, "take out")),
+    h("div", { class: "row" }, "give ", principal, role, h("button", { click: () => void act({ do: "grant", scope: t.id, principal: principal.value, role: role.value, until: null }) }, "grant"), h("button", { click: () => void act({ do: "revoke", scope: t.id, principal: principal.value, role: role.value, deny: false }) }, "revoke")),
     h("h3", {}, "what's true of it"),
     h("pre", {}, JSON.stringify(t.props, null, 1)),
     h("h3", {}, "who may do what"),
@@ -203,7 +204,7 @@ function maker(): HTMLElement {
   const name = h("input", { placeholder: "name" }) as HTMLInputElement;
   const readers = h("input", { placeholder: "readers: ids, * or read@<id>, comma separated" }) as HTMLInputElement;
   const split = (s: string): string[] => s.split(",").map((x) => x.trim()).filter((x) => x !== "");
-  return h("div", { class: "maker" }, h("h3", {}, "make a thing"), kind, name, readers, h("button", { click: () => void act({ do: "make", kind: kind.value, name: name.value, readers: split(readers.value), writers: [] }) }, "make"));
+  return h("div", { class: "maker" }, h("h3", {}, "make a thing"), kind, name, readers, h("button", { click: () => void act(make(kind.value, { name: name.value, readers: split(readers.value) })) }, "make"));
 }
 
 // --- The page --------------------------------------------------------------------------------------
@@ -256,7 +257,7 @@ async function render(): Promise<void> {
     main = h("p", { class: "meta" }, "open something on the left.");
   } else {
     try {
-      const t = await get<Thing>(`/api/view?device=${encodeURIComponent(ui.device)}&scope=${encodeURIComponent(ui.open)}`);
+      const t = await get<Thing>(`/api/view?device=${encodeURIComponent(ui.device)}&as=${encodeURIComponent(ui.as)}&scope=${encodeURIComponent(ui.open)}`);
       main = h("div", {}, thing(t, 0), t.held ? inspector(t, heldNamed) : null);
     } catch (e) {
       main = h("p", { class: "status" }, e instanceof Error ? e.message : String(e));

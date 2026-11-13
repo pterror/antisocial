@@ -5,24 +5,37 @@
  *
  * Which being a device reads as matters: a pull proves read access with that being's key, so a
  * device holding two personas fetches as one or the other, never as both at once.
+ *
+ * Invariant: an op the core refuses here is never sent. An item born in a container is one op, and
+ * whether it belongs there is the core's verdict (`belongsIn`) on that op, so it either reaches the
+ * relay whole or not at all. The core keeps every op it signs, refused or not, and has no way to try
+ * an op without signing it, so a refused item stays in this replica (`refusedHere`); views leave it out.
  */
 import { World, type Identity } from "./core.ts";
 import { decode, encode, Kind, ProtocolError, type Header, type Message } from "./protocol.ts";
 
-type JsonObject = Parameters<World["create"]>[2];
-type LoroChange = Parameters<World["changeLoro"]>[3][number];
+export type JsonObject = NonNullable<Parameters<World["create"]>[2]>;
+export type LoroChange = Parameters<World["changeLoro"]>[3][number];
 
 export class DeviceError extends Error {}
+
+export type Made = { ok: true; id: string } | { ok: false; reason: string };
+
+/** How many items a fetch asks for per container. */
+const ITEMS_PER_FETCH = 200;
 
 export class Device {
   readonly world: World;
   private ws: WebSocket | null = null;
   private readonly waiting = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
   private nextId = 1;
-  private readonly subscribed = new Set<string>();
+  /** Scopes subscribed to at the relay, and as whom: new items in them are subscribed to as the same reader. */
+  private readonly subscribed = new Map<string, Identity>();
   private readonly listeners = new Set<() => void>();
   /** Beings whose keys this device holds, by being id. */
   readonly beings = new Map<string, Identity>();
+  /** Items made here that the core refused; held by this replica, never sent. */
+  readonly refusedHere = new Set<string>();
 
   constructor(readonly name: string) {
     this.world = new World(name);
@@ -73,13 +86,26 @@ export class Device {
       return;
     }
     if (m.kind === Kind.forward) {
-      if (this.world.receiveWire(m.body) > 0) this.changed();
+      const before = new Set(this.world.heldScopes());
+      if (this.world.receiveWire(m.body) > 0) {
+        this.subscribeNewItems(before);
+        this.changed();
+      }
       return;
     }
     const w = this.waiting.get(m.id);
     if (!w) return;
     this.waiting.delete(m.id);
     w.resolve(m);
+  }
+
+  /** Items that arrived in a subscribed container get subscribed to as that container's reader, so what's born in them arrives too. */
+  private subscribeNewItems(before: Set<string>): void {
+    const fresh = this.world.heldScopes().filter((s) => !before.has(s));
+    for (const [container, reader] of [...this.subscribed]) {
+      const items = new Set(this.world.newestIn(container, ITEMS_PER_FETCH));
+      for (const s of fresh) if (items.has(s) && !this.subscribed.has(s)) this.subscribe(s, reader);
+    }
   }
 
   private send(kind: Kind, header: Header, body: Uint8Array = new Uint8Array()): void {
@@ -124,12 +150,14 @@ export class Device {
   // --- Reading from the relay --------------------------------------------------------------------
 
   /**
-   * Fetch a scope as `reader`, then whatever it pins that this replica hasn't fetched yet, and
+   * Fetch a scope as `reader`, the newest items born in it to `depth` levels (a chat's messages, a
+   * post's replies and reactions), and whatever those pin that this replica hasn't fetched yet;
    * subscribe to each. False if the relay refused the scope itself.
    */
-  async fetch(scope: string, reader: Identity): Promise<boolean> {
+  async fetch(scope: string, reader: Identity, depth = 2): Promise<boolean> {
     const before = new Set(this.world.opened());
     const ok = await this.pullOne(scope, reader);
+    if (ok) await this.pullItems(scope, reader, depth);
     // Pulling opens what the ops pin; those are fetched too, once each.
     const seen = new Set([scope]);
     for (;;) {
@@ -144,6 +172,17 @@ export class Device {
     return ok;
   }
 
+  private async pullItems(container: string, reader: Identity, depth: number): Promise<void> {
+    if (depth <= 0) return;
+    const answer = await this.ask(Kind.items, { scope: container, proof: this.world.proveSession(reader.key), n: ITEMS_PER_FETCH });
+    if (answer.kind !== Kind.ops) return;
+    this.world.receiveWire(answer.body);
+    for (const item of this.world.newestIn(container, ITEMS_PER_FETCH)) {
+      if (!this.subscribed.has(item)) this.subscribe(item, reader);
+      await this.pullItems(item, reader, depth - 1);
+    }
+  }
+
   private async pullOne(scope: string, reader: Identity): Promise<boolean> {
     this.world.open(scope);
     const proof = this.world.proveSession(reader.key);
@@ -153,7 +192,7 @@ export class Device {
     this.world.receiveWire(answer.body);
     if (!this.subscribed.has(scope)) {
       const sub = await this.ask(Kind.subscribe, { scope, proof, heads: this.world.heldScopes() });
-      if (sub.kind === Kind.ok) this.subscribed.add(scope);
+      if (sub.kind === Kind.ok) this.subscribed.set(scope, reader);
     }
     return true;
   }
@@ -164,11 +203,30 @@ export class Device {
     this.changed();
   }
 
+  /** Take the genesis of a scope this device may not be able to read, which is enough to write to it. */
+  async peek(scope: string): Promise<boolean> {
+    if (this.world.holds(scope)) return true;
+    const answer = await this.ask(Kind.peek, { scope });
+    if (answer.kind !== Kind.ops) return false;
+    this.world.receiveWire(answer.body);
+    return this.world.holds(scope);
+  }
+
+  /** Fetch the blobs attached to a scope that this replica lacks, as `reader`. */
+  async fetchBlobs(scope: string, reader: Identity): Promise<void> {
+    const proof = this.world.proveSession(reader.key);
+    for (const hash of this.world.state(scope)?.attached ?? []) {
+      if (this.world.serveBlob(hash, scope, proof) !== undefined) continue;
+      const answer = await this.ask(Kind.getBlob, { scope, hash, proof });
+      if (answer.kind === Kind.ops && !this.world.takeBlob(hash, answer.body)) throw new DeviceError(`blob ${hash} from the relay didn't match its hash`);
+    }
+  }
+
   // --- Writing -----------------------------------------------------------------------------------
 
   /** Send a whole scope as held. Only for scopes born here, where that is just their genesis and what followed. */
-  private pushAll(scope: string): void {
-    this.send(Kind.push, {}, this.world.opsOfWire(scope));
+  private pushAll(scope: string, header: Header = {}): void {
+    this.send(Kind.push, header, this.world.opsOfWire(scope));
   }
 
   /** Send what `who` added to `scope` since `before`. */
@@ -178,20 +236,35 @@ export class Device {
     this.send(Kind.push, {}, wire ?? this.world.opsOfWire(scope));
   }
 
-  create(who: Identity, kind: string, args: JsonObject = {}): string {
+  /**
+   * Make a thing. With `in`, it's born in that container in the same op, and sent only if the core
+   * says it belongs there.
+   */
+  create(who: Identity, kind: string, args: JsonObject = {}): Made {
+    const container = typeof args.in === "string" ? args.in : undefined;
+    if (container !== undefined && !this.world.holds(container)) return { ok: false, reason: `${this.name} doesn't hold the container` };
     const id = this.world.create(who, kind, args);
-    this.pushAll(id);
+    if (container !== undefined) {
+      const belongs = this.world.belongsIn(id);
+      if (belongs !== true) {
+        this.refusedHere.add(id);
+        return { ok: false, reason: belongs === false ? "you can't put things in there" : "can't tell yet whether it may go in there" };
+      }
+    }
+    this.pushAll(id, container === undefined ? {} : { item: id, in: container });
     this.subscribe(id, who);
     this.changed();
-    return id;
+    return { ok: true, id };
   }
 
   private subscribe(scope: string, who: Identity): void {
+    this.subscribed.set(scope, who);
     void this.ask(Kind.subscribe, { scope, proof: this.world.proveSession(who.key), heads: this.world.heldScopes() })
       .then((m) => {
-        if (m.kind === Kind.ok) this.subscribed.add(scope);
+        if (m.kind !== Kind.ok) this.subscribed.delete(scope);
       })
       .catch((e: unknown) => {
+        this.subscribed.delete(scope);
         console.error(`${this.name}: subscribing to ${scope} failed:`, e instanceof Error ? e.message : e);
       });
   }
@@ -209,6 +282,19 @@ export class Device {
     return this.writing(who, scope, () => this.world.changeLoro(who, scope, prop, changes));
   }
 
+  /** Attach bytes to `scope` as `prop` and send both the op and the blob. */
+  attach(who: Identity, scope: string, prop: string, bytes: Uint8Array, type: string): string {
+    const had = new Set(this.world.state(scope)?.attached ?? []);
+    const op = this.writing(who, scope, () => this.world.attach(who, scope, prop, bytes, type));
+    const proof = this.world.proveSession(who.key);
+    for (const hash of this.world.state(scope)?.attached ?? []) {
+      if (had.has(hash)) continue;
+      const stored = this.world.serveBlob(hash, scope, proof);
+      if (stored !== undefined) this.send(Kind.blob, { hash }, stored);
+    }
+    return op;
+  }
+
   linkPersonas(a: Identity, b: Identity, readers: string[]): string {
     const links = this.world.makeLinks(a, b, readers);
     this.pushAll(links);
@@ -216,13 +302,14 @@ export class Device {
     return links;
   }
 
-  invite(who: Identity, target: string, recipient: string, roles: string[]): void {
+  async invite(who: Identity, target: string, recipient: string, roles: string[]): Promise<void> {
     const inbox = this.world.inboxOf(recipient);
-    if (inbox === undefined) throw new DeviceError(`${this.name} doesn't hold ${recipient}'s inbox`);
+    if (inbox === undefined) throw new DeviceError(`${this.name} doesn't hold ${recipient}, so can't find their inbox`);
+    if (!(await this.peek(inbox))) throw new DeviceError(`the relay doesn't have ${recipient}'s inbox`);
     const before = this.world.heads(inbox);
     this.world.invite(who, target, recipient, roles);
     this.pushSince(inbox, before, who);
-    this.pushAll(target);
+    this.pushSince(target, [], who);
     this.changed();
   }
 

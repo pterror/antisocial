@@ -46,7 +46,10 @@ async function api(req: Request, url: URL): Promise<Response> {
     case "/api/here":
       return json(here(deviceFrom(url)));
     case "/api/view":
-      return json(view(deviceFrom(url), param(url, "scope"), 3));
+      {
+        const device = deviceFrom(url);
+        return json(view(device, device.identity(param(url, "as")), param(url, "scope"), 3));
+      }
     case "/api/act": {
       if (req.method !== "POST") return json({ error: "POST only" }, 405);
       const device = deviceFrom(url);
