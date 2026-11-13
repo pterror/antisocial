@@ -1,4 +1,6 @@
 /** A notes app: a page tree, a block editor, links, backlinks, tags, tables and a graph. */
+import { useTitle } from "../title.ts";
+import { go } from "../urls.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { make } from "../../src/inputs.ts";
 import { act, splice, textOf, titleOf, useProjection, useThing, type Session, type Thing } from "../api.ts";
@@ -174,6 +176,7 @@ function Links(props: { s: Session; page: Thing; vault: string }) {
 function PageView(props: { s: Session; id: string; vault: string }) {
   const t = useThing(props.s, props.id, 2);
   const [focus, setFocus] = useState<string | null>(null);
+  useTitle(t.state === "ready" ? titleOf(t.value) : "loam");
   return (
     <Show load={t}>
       {(p) => {
@@ -208,7 +211,7 @@ function PageView(props: { s: Session; id: string; vault: string }) {
             )}
             <div class="row">
               <button onClick={() => void act(props.s, make("page", { in: p.id, props: { title: "Untitled" }, readers: [`read@${p.id}`] }))}>+ Sub-page</button>
-              <button onClick={() => void act(props.s, { do: "copy", scope: p.id, in: props.vault }).then((o) => { if (o.ok && o.made !== undefined) location.hash = href("notes", o.made); })}>Duplicate as new page</button>
+              <button onClick={() => void act(props.s, { do: "copy", scope: p.id, in: props.vault }).then((o) => { if (o.ok && o.made !== undefined) go(href("notes", o.made)); })}>Duplicate as new page</button>
             </div>
             {isPage(p) && <Links s={props.s} page={p} vault={props.vault} />}
           </article>
@@ -248,15 +251,17 @@ function layout(ids: string[], edges: { from: string; to: string }[]): Map<strin
         if (!q) continue;
         const dx = p.x - q.x;
         const dy = p.y - q.y;
-        const d2 = Math.max(dx * dx + dy * dy, 25);
-        const f = (2400 / d2) * cool;
-        p.x += dx * f / Math.sqrt(d2);
-        p.y += dy * f / Math.sqrt(d2);
-        q.x -= dx * f / Math.sqrt(d2);
-        q.y -= dy * f / Math.sqrt(d2);
+        const d2 = Math.max(dx * dx + dy * dy, 1);
+        const d = Math.sqrt(d2);
+        // Repulsion in px per step, capped so close pairs don't fling apart.
+        const push = Math.min(24, 60_000 / d2) * cool;
+        p.x += (dx / d) * push;
+        p.y += (dy / d) * push;
+        q.x -= (dx / d) * push;
+        q.y -= (dy / d) * push;
       }
-      p.x += (W / 2 - p.x) * 0.01;
-      p.y += (HT / 2 - p.y) * 0.01;
+      p.x += (W / 2 - p.x) * 0.004;
+      p.y += (HT / 2 - p.y) * 0.004;
     }
     for (const e of edges) {
       const a = pos.get(e.from);
@@ -265,7 +270,7 @@ function layout(ids: string[], edges: { from: string; to: string }[]): Map<strin
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
-      const f = ((d - 90) / d) * 0.05 * cool;
+      const f = ((d - 110) / d) * 0.08 * cool;
       a.x += dx * f;
       a.y += dy * f;
       b.x -= dx * f;
@@ -316,6 +321,7 @@ function Graph(props: { s: Session; vault: string }) {
 }
 
 export function Notes(props: { s: Session; page: string | null }) {
+  useTitle(props.page === "graph" ? "Graph · loam" : props.page === null ? "loam" : "");
   const me = useThing(props.s, props.s.as, 0);
   const vault = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.notes : null;
   const [search, setSearch] = useState("");
@@ -336,7 +342,7 @@ export function Notes(props: { s: Session; page: string | null }) {
           ◎ Graph view
         </a>
         <Tree s={props.s} id={vault} open={props.page} depth={0} />
-        <button class="link" onClick={() => void act(props.s, make("page", { in: vault, props: { title: "Untitled" }, readers: [`read@${vault}`] })).then((o) => { if (o.ok && o.made !== undefined) location.hash = href("notes", o.made); })}>
+        <button class="link" onClick={() => void act(props.s, make("page", { in: vault, props: { title: "Untitled" }, readers: [`read@${vault}`] })).then((o) => { if (o.ok && o.made !== undefined) go(href("notes", o.made)); })}>
           + New page
         </button>
       </nav>

@@ -12,7 +12,7 @@ afterAll(async () => {
 
 const id = (key: string): string => {
   const e = s.directory.entries.find((x) => x.key === key);
-  if (!e) throw new Error(`no ${name}`);
+  if (!e) throw new Error(`no ${key}`);
   return e.id;
 };
 const device = (name: string) => {

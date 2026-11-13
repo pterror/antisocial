@@ -38,9 +38,7 @@ export function handle(n: { id: string; handle?: string | null }): string {
   return `@${n.handle ?? n.id.slice(0, 6).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
 }
 
-export function href(...parts: string[]): string {
-  return `#/${parts.map(encodeURIComponent).join("/")}`;
-}
+export { href } from "./urls.ts";
 
 export function Closed(props: { what: string }) {
   return <div class="closed">This {props.what} isn't shared with you.</div>;

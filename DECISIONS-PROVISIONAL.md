@@ -52,3 +52,16 @@ Choices made for this prototype only. They aren't decisions for the real project
 - Switching device switches the persona in the same step. The notes don't cover UI state.
 - Avatars are initials on a colour picked from the being's id. Handles are a short form of the id, because names aren't unique. The notes don't cover display identity.
 - The headless click-through (`bun run browse`, Chromium from the flake) is part of the repo. The user asked for a browser check.
+
+## Round 4
+
+- The cast is a friend group: Priya ("priya ✿", @pri.ya) and her OC Wren ("wren 🕯️", @lighthousegirl) on one phone, Tomek (@tomek_ponds), Dae ("dae ✏️", @daedraws365), and Gloria Mendes (@gloria.mendes58), who only knows Wren's page. Spaces are named the way such a group would name them ("group chat (do not leave)", "pond people 🐸" with #games-n-stuff and #🎶-music, "frogposting"). The user asked for real-sounding names; the notes leave them open. Tests that build their own small networks still use plain fixture names.
+- A being's handle is a prop it sets on itself, shown as @handle. It isn't identity, which is still the id; handles aren't unique and nothing resolves them. The notes don't cover handles.
+- Seeded and imported posts carry `published`, the time their author claims, and views show it where present. The core can't make an op claim an earlier time than when it's made. Op time is also only a claim, so `published` is no less trustworthy. The notes don't cover dates.
+- Directory entries carry a stable `key` for code and tests, separate from the display name.
+- The notes graph is one vault's: every page under it at any depth, orphans included. Links between them are drawn; links leaving the vault are counted per page (↗n) and not drawn. Layout is a small deterministic force simulation. The user asked for the fix; the notes don't cover graphs.
+- The shell is a browser on the device: tabs (horizontal or vertical, set in the profile menu and remembered per viewer), an address bar with suggestions from open tabs, history and known sites, back/forward/reload per tab, a new-tab page, an "unreachable" page for unknown addresses, and a profile button holding the personas on this device, your other devices, and settings. The user asked for this; the notes leave UI open.
+- Each app is a site at a made-up domain: murmur.social (timeline and profiles), porch.chat (chat and DMs), thicket.forum, glimpse.photos, loam.notes. Every view has a URL parsed in one place. A link to another site opens a new tab; middle- or Ctrl-click opens a background tab.
+- Each device has its own browser (tabs and history); switching device switches browsers. Browser state is in memory only.
+- Keys: Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+L, Ctrl+Shift+PageUp/PageDown (move tab), Alt+←/→. In headless Chromium all of them reach the page. A real browser keeps Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+N for itself and doesn't let pages intercept them. I haven't verified which ones on each browser, so no alternative bindings are added yet.
+- Tabs are dragged with pointer events, not HTML drag-and-drop: the dragged tab follows the pointer, the others slide aside by transforms, and on release it settles into its slot (FLIP). Tabs grow in and shrink out. All of it is off under prefers-reduced-motion. The user asked for it.

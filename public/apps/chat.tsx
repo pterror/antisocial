@@ -1,4 +1,6 @@
 /** A chat app: a rail of servers and DMs, channels, a message pane, threads and a member list. */
+import { useTitle } from "../title.ts";
+import { go } from "../urls.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, beingsIn, clock, marked, messages, mine, textOf, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
@@ -197,6 +199,8 @@ export function Chat(props: { s: Session; server: string | null; channel: string
   const channelId = props.server === null ? props.channel : (props.channel ?? channels[0]?.id ?? null);
   const place = useThing(s, channelId, 3);
   const serverThing = server.state === "ready" ? server.value : null;
+  const placeName = place.state === "ready" ? titleOf(place.value) : "";
+  useTitle(props.server === null ? "Direct messages | porch" : `#${placeName} | ${serverThing ? titleOf(serverThing) : "porch"}`);
   useEffect(() => {
     setThread(null);
   }, [channelId]);
@@ -205,7 +209,7 @@ export function Chat(props: { s: Session; server: string | null; channel: string
       if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || props.server === null) return;
       const i = channels.findIndex((c) => c.id === channelId);
       const next = channels[(i + (e.key === "ArrowDown" ? 1 : -1) + channels.length) % channels.length];
-      if (next) location.hash = href("chat", props.server, next.id);
+      if (next) go(href("chat", props.server, next.id));
     };
     addEventListener("keydown", key);
     return () => {

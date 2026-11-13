@@ -1,10 +1,10 @@
 /**
- * Click through every app in a headless browser as a user would, against a fresh server, saving a
- * screenshot per step to `OUT` (default ./screenshots) and failing on any page error. Needs
- * CHROMIUM_PATH, which the flake's dev shell sets.
+ * Click through the browser and every site in it, headless, as a user would, against a fresh
+ * server, saving a screenshot per step to `OUT` (default ./screenshots) and failing on any page
+ * error or anything that doesn't happen. Needs CHROMIUM_PATH, which the flake's dev shell sets.
  */
 import { mkdir } from "node:fs/promises";
-import puppeteer, { type Page } from "puppeteer-core";
+import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
@@ -14,7 +14,7 @@ const base = `http://localhost:${String(port)}`;
 
 const server = Bun.spawn(["bun", "run", "src/main.ts"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
 const ready = async () => {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 150; i++) {
     try {
       if ((await fetch(`${base}/api/devices`)).ok) return;
     } catch {
@@ -34,19 +34,8 @@ async function shot(page: Page, name: string): Promise<void> {
   log.push(`shot ${name}`);
 }
 
-async function go(page: Page, hash: string): Promise<void> {
-  await page.evaluate((h) => {
-    location.hash = h;
-  }, hash);
-  await Bun.sleep(500);
-}
-
-async function text(page: Page, selector: string): Promise<string> {
-  return page.$eval(selector, (el) => el.textContent);
-}
-
 async function expectText(page: Page, needle: string, what: string): Promise<void> {
-  const found = await page.waitForFunction((n) => document.body.innerText.includes(n), { timeout: 5000 }, needle).then(
+  const found = await page.waitForFunction((n) => document.body.innerText.includes(n), { timeout: 6000 }, needle).then(
     () => true,
     () => false,
   );
@@ -54,25 +43,56 @@ async function expectText(page: Page, needle: string, what: string): Promise<voi
   else log.push(`ok ${what}`);
 }
 
-/** Click the first `selector` whose text is `wanted` (or includes it), found when clicking, so live re-renders can't leave a stale handle. */
-async function clickText(page: Page, selector: string, wanted: string, exact = false): Promise<void> {
-  const ok = await page.waitForFunction(
-    (sel, w, ex) => {
-      const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => (ex ? e.innerText.trim() === w : e.innerText.includes(w)));
-      el?.click();
-      return el !== undefined;
-    },
-    { timeout: 5000 },
-    selector,
-    wanted,
-    exact,
-  ).then(
-    () => true,
-    () => false,
-  );
+async function check(what: string, ok: boolean): Promise<void> {
+  if (ok) log.push(`ok ${what}`);
+  else problems.push(what);
+  await Promise.resolve();
+}
+
+/** Click the first `selector` whose text includes `wanted`, found at click time so live re-renders can't leave a stale handle. */
+async function clickText(page: Page, selector: string, wanted: string): Promise<void> {
+  const ok = await page
+    .waitForFunction(
+      (sel, w) => {
+        const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.innerText.includes(w));
+        el?.click();
+        return el !== undefined;
+      },
+      { timeout: 6000 },
+      selector,
+      wanted,
+    )
+    .then(
+      () => true,
+      () => false,
+    );
   if (!ok) throw new Error(`no ${selector} with text ${wanted}`);
   await Bun.sleep(400);
 }
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+async function chord(page: Page, key: KeyInput, shift = false): Promise<void> {
+  await page.keyboard.down(mod);
+  if (shift) await page.keyboard.down("Shift");
+  await page.keyboard.press(key);
+  if (shift) await page.keyboard.up("Shift");
+  await page.keyboard.up(mod);
+  await Bun.sleep(300);
+}
+
+/** Type into the address bar the way a person does: Ctrl+L, type, Enter. */
+async function address(page: Page, text: string): Promise<void> {
+  await page.click(".viewport");
+  await chord(page, "l");
+  await page.keyboard.type(text);
+  await Bun.sleep(200);
+  await page.keyboard.press("Enter");
+  await Bun.sleep(700);
+}
+
+const tabCount = (page: Page) => page.$$eval("[data-tab]", (ts) => ts.length);
+const activeUrl = (page: Page) => page.$eval(".omni-input", (i) => (i as HTMLInputElement).value);
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
@@ -84,114 +104,173 @@ async function main(): Promise<void> {
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console: ${m.text()}`);
   });
-  await page.goto(`${base}/#/home`);
+  await page.goto(base);
   await page.waitForSelector(".post");
-  await shot(page, "1-timeline");
+  await shot(page, "01-browser-timeline");
+  await check("tab is titled by the page", (await page.$eval(".btab.on .btab-title", (e) => e.textContent)).includes("murmur"));
 
   // Timeline: compose, like, open the thread, reply.
   await page.click("#compose");
   await page.keyboard.type("hello from a real browser");
   await page.click(".compose .primary");
   await expectText(page, "hello from a real browser", "timeline post appears");
-  const firstLike = await page.$("[data-like]");
-  await firstLike?.click();
-  await Bun.sleep(400);
-  await page.click(".post .post-text");
+  await (await page.$("[data-like]"))?.click();
+  await clickText(page, ".post-text", "hello from a real browser");
   await page.waitForSelector(".post.big");
+  await check("the address bar shows the post's URL", (await activeUrl(page)).startsWith("https://murmur.social/post/"));
   await page.click(".compose textarea");
   await page.keyboard.type("replying from the thread view");
-  await page.keyboard.down("Control");
-  await page.keyboard.press("Enter");
-  await page.keyboard.up("Control");
+  await chord(page, "Enter");
   await expectText(page, "replying from the thread view", "reply appears in thread");
-  await shot(page, "2-thread");
+  await shot(page, "02-thread");
+  await page.click(".nav-btn[title^='Back']");
+  await page.waitForSelector("#compose");
+  await check("back returns to the timeline", (await activeUrl(page)) === "https://murmur.social/");
+  await page.click(".nav-btn[title^='Forward']");
+  await page.waitForSelector(".post.big");
+  await check("forward goes to the thread again", (await activeUrl(page)).startsWith("https://murmur.social/post/"));
 
-  // Profile and follow.
-  await go(page, "#/home");
-  await page.waitForSelector(".post .name");
-  await page.click(".post .name");
-  await page.waitForSelector(".profile-name");
-  await shot(page, "3-profile");
-
-  // Chat: a server, a channel, a message, a thread.
-  await go(page, "#/chat");
-  await page.waitForSelector(".rail-item");
+  // The second tab is the chat site: a server, a channel, a message, a thread.
+  const tabs = await page.$$("[data-tab]");
+  await tabs[1]?.click();
+  await page.waitForFunction(() => document.querySelectorAll(".rail-item").length > 1);
   const rail = await page.$$(".rail-item");
   await rail[1]?.click();
-  await page.waitForSelector(".chan");
-  await expectText(page, "welcome to the hangout!", "channel history loads");
+  await expectText(page, "welcome to the pond 🐸", "channel history loads");
   await page.click(".chat-input");
   await page.keyboard.type("typing in #general from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "typing in #general from the browser", "chat message appears");
-  await shot(page, "4-chat");
-  const threadButton = await page.$(".thread-link");
-  await threadButton?.click();
+  await shot(page, "03-chat");
+  await (await page.$(".thread-link"))?.click();
   await page.waitForSelector(".thread-panel .chat-input");
   await page.click(".thread-panel .chat-input");
   await page.keyboard.type("thread reply from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "thread reply from the browser", "thread reply appears");
-  await shot(page, "5-chat-thread");
+  await shot(page, "04-chat-thread");
   await page.keyboard.press("Escape");
-  const channels = await page.$$(".chan");
-  await channels[1]?.click();
-  await expectText(page, "noughts and crosses", "game embed in #games");
-  await shot(page, "6-chat-games");
+  await clickText(page, ".chan", "games-n-stuff");
+  await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
-  // DMs.
-  await go(page, "#/chat/dm");
-  await page.waitForSelector(".chan");
-  await page.waitForSelector('.chan[title="bob"]');
-  await page.click('.chan[title="bob"]');
-  await expectText(page, "did you see carol's heron", "DM history loads");
-  await shot(page, "7-dm");
+  // A link to another site opens it in a new tab.
+  const before = await tabCount(page);
+  await clickText(page, ".member", "tomek");
+  await check("a profile link from chat opens a new tab on the timeline site", (await tabCount(page)) === before + 1 && (await activeUrl(page)).startsWith("https://murmur.social/@"));
+  await page.waitForSelector(".profile-name");
+  await shot(page, "05-profile-in-new-tab");
 
-  // Forum: vote, open a post, comment.
-  await go(page, "#/forum");
+  // Ctrl+T, type part of a site's name, pick it from the suggestions.
+  await chord(page, "t");
+  await check("Ctrl+T opens a new tab with the address bar focused", (await page.evaluate(() => document.activeElement?.className)) === "omni-input");
+  await page.keyboard.type("thick");
+  await page.waitForSelector(".omni-item");
+  await shot(page, "06-address-suggestions");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
   await page.waitForSelector(".forum-post");
-  await shot(page, "8-forum");
+  await check("the suggestion opens the forum", (await activeUrl(page)).startsWith("https://thicket.forum/"));
   const voted = await page.$eval(".forum-post", (el) => el.getAttribute("data-id") ?? "");
-  const before = await text(page, `.forum-post[data-id="${voted}"] .score`);
+  const scoreBefore = await page.$eval(`.forum-post[data-id="${voted}"] .score`, (e) => e.textContent);
   await page.click(".forum-post .up");
   await Bun.sleep(1500);
-  const after = await text(page, `.forum-post[data-id="${voted}"] .score`);
-  if (before === after) problems.push(`voting didn't change the score (${before})`);
-  log.push(`vote: ${before} -> ${after}`);
+  const scoreAfter = await page.$eval(`.forum-post[data-id="${voted}"] .score`, (e) => e.textContent);
+  await check(`voting changes the score (${scoreBefore} -> ${scoreAfter})`, scoreBefore !== scoreAfter);
+  await shot(page, "07-forum");
   await page.click(".forum-post-main");
   await page.waitForSelector(".post-page");
   await page.click(".forum-reply textarea");
   await page.keyboard.type("commenting from the browser");
   await page.click(".forum-reply .primary");
   await expectText(page, "commenting from the browser", "forum comment appears");
-  await shot(page, "9-forum-post");
+  await shot(page, "08-forum-post");
 
-  // Photos and stories, as bob (who follows carol).
-  await go(page, "#/photos");
-  await page.select("select[data-persona]", ...(await page.$$eval("select[data-persona] option", (os) => os.map((o) => o.value).slice(0, 1))));
-  await page.select("select", "bob's laptop");
-  await page.waitForSelector(".photo-img", { timeout: 5000 }).catch(() => problems.push("no photos as bob"));
+  // Ctrl+Tab cycles, middle-click closes, Ctrl+W closes.
+  const n = await tabCount(page);
+  const first = await page.$eval(".btab.on", (e) => e.getAttribute("data-tab"));
+  await chord(page, "Tab");
+  await check("Ctrl+Tab moves to the next tab", (await page.$eval(".btab.on", (e) => e.getAttribute("data-tab"))) !== first);
+  const last = (await page.$$("[data-tab]")).at(-1);
+  if (last) {
+    const box = await last.boundingBox();
+    if (box) await page.mouse.click(box.x + 40, box.y + box.height / 2, { button: "middle" });
+  }
+  await Bun.sleep(300);
+  await check("middle-click closes a tab", (await tabCount(page)) === n - 1);
+  await chord(page, "w");
+  await check("Ctrl+W closes the current tab", (await tabCount(page)) === n - 2);
+
+  // Drag a tab along the strip: it follows the pointer, the others slide aside, it settles on release.
+  const order = async () => page.$$eval("[data-tab]", (ts) => ts.map((t) => t.getAttribute("data-tab")).join(","));
+  const was = await order();
+  const handles = await page.$$("[data-tab]");
+  const firstBox = await handles[0]?.boundingBox();
+  const lastBox = await handles.at(-1)?.boundingBox();
+  if (firstBox && lastBox) {
+    const y = firstBox.y + firstBox.height / 2;
+    await page.mouse.move(firstBox.x + 60, y);
+    await page.mouse.down();
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      await page.mouse.move(firstBox.x + 60 + ((lastBox.x + lastBox.width / 2 - firstBox.x - 60) * i) / steps, y);
+      await Bun.sleep(40);
+      if (i === 4 || i === 8) await shot(page, `15-tab-drag-frame-${String(i)}`);
+    }
+    const shifted = await page.$$eval("[data-tab]", (ts) => ts.filter((t) => (t as HTMLElement).style.transform !== "").length);
+    await check(`while dragging, the dragged tab and the ones it passes are moved by transforms (${String(shifted)})`, shifted >= 2);
+    await page.mouse.up();
+    await Bun.sleep(60);
+    await shot(page, "16-tab-drop-settling");
+    await Bun.sleep(300);
+  }
+  await check(`dragging a tab reorders the strip (${was} -> ${await order()})`, (await order()) !== was);
+  const beforeKeys = await order();
+  await page.click(".viewport");
+  await chord(page, "PageUp", true);
+  await check(`Ctrl+Shift+PageUp moves the current tab (${beforeKeys} -> ${await order()})`, (await order()) !== beforeKeys);
+
+  // Vertical tabs, from the profile menu's settings.
+  await page.click("[data-profile-button]");
+  await clickText(page, ".menu-row", "Vertical tabs");
+  await page.waitForSelector(".tabs-v");
+  await shot(page, "09-vertical-tabs");
+  await page.click("[data-profile-button]");
+  await clickText(page, ".menu-row", "Vertical tabs");
+
+  // DMs, by address.
+  await address(page, "porch.chat");
+  await page.waitForSelector('.chan[title="tomek"]');
+  await page.click('.chan[title="tomek"]');
+  await expectText(page, "did you see dae's heron", "DM history loads");
+  await shot(page, "10-dm");
+
+  // Photos and stories as Tomek: switch device from the profile button.
+  await page.click("[data-profile-button]");
+  await page.click("[data-device=\"tomek's laptop\"]");
   await Bun.sleep(800);
+  await address(page, "https://glimpse.photos/");
+  await page.waitForSelector(".photo-img", { timeout: 6000 }).catch(() => problems.push("no photos as tomek"));
+  await Bun.sleep(1000);
   const loaded = await page.$$eval(".photo-img", (imgs) => imgs.filter((i) => (i as HTMLImageElement).naturalWidth > 0).length);
-  log.push(`photos loaded: ${String(loaded)}`);
-  if (loaded === 0) problems.push("no photo image loaded");
-  await shot(page, "10-photos");
+  await check(`photos load (${String(loaded)})`, loaded > 0);
+  await shot(page, "11-photos");
   const story = await page.$(".story");
   if (story) {
     await story.click();
     await page.waitForSelector(".story-card");
-    await shot(page, "11-story");
+    await shot(page, "12-story");
     await page.keyboard.press("Escape");
-  } else problems.push("no stories bar for bob");
+  } else problems.push("no stories bar for tomek");
 
-  // Notes, as alice again.
-  await page.select("select", "alice's phone");
-  await Bun.sleep(500);
-  await go(page, "#/notes");
+  // Notes, back on Priya's phone.
+  await page.click("[data-profile-button]");
+  await page.click("[data-device=\"priya's phone\"]");
+  await Bun.sleep(800);
+  await address(page, "loam");
   await page.waitForSelector(".tree-row");
-  await clickText(page, ".tree-link", "Projects");
+  await clickText(page, ".tree-link", "projects");
   await clickText(page, ".tree-row.on .tree-toggle", "▸");
-  await clickText(page, ".tree-link", "Antisocial network");
+  await clickText(page, ".tree-link", "the antisocial network");
   await page.waitForSelector(".block textarea");
   await page.click(".block textarea");
   await page.keyboard.press("End");
@@ -201,10 +280,18 @@ async function main(): Promise<void> {
   await page.keyboard.press("Tab");
   await Bun.sleep(600);
   await expectText(page, "Linked references", "backlinks panel");
-  await shot(page, "12-notes");
-  await go(page, "#/notes/graph");
+  await shot(page, "13-notes");
+  await clickText(page, ".tree-row", "Graph view");
   await page.waitForSelector(".graph circle");
-  await shot(page, "13-graph");
+  const nodes = await page.$$eval(".graph circle", (c) => c.length);
+  await clickText(page, "button.link", "New page");
+  await clickText(page, ".tree-row", "Graph view");
+  await Bun.sleep(800);
+  await check(`a new page shows in the graph (${String(nodes)} -> ${String(await page.$$eval(".graph circle", (c) => c.length))})`, (await page.$$eval(".graph circle", (c) => c.length)) === nodes + 1);
+  await shot(page, "14-graph");
+
+  await address(page, "nowhere.example");
+  await expectText(page, "This site can't be reached", "an unknown address says so");
 
   await browser.close();
 }

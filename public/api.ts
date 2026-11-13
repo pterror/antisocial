@@ -192,3 +192,8 @@ export function splice(from: string, to: string): { index: number; deleteCount: 
 export function when(t: Thing): number {
   return (t.typed?.kind === "message" ? t.typed.published : null) ?? t.at ?? 0;
 }
+
+/** Load everything on screen again, as a reload would. */
+export function reload(): void {
+  bump();
+}

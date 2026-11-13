@@ -1,4 +1,5 @@
 /** An image feed with stories along the top. */
+import { useTitle } from "../title.ts";
 import { useEffect, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, messages, mine, paths, textOf, timeAgo, useProjection, type Session, type Thing, when } from "../api.ts";
@@ -125,6 +126,7 @@ function Photo(props: { s: Session; t: Thing }) {
 }
 
 export function Photos(props: { s: Session }) {
+  useTitle("glimpse");
   const galleries = useProjection(props.s, "held", { kind: "gallery" }, 2);
   return (
     <div class="photos">

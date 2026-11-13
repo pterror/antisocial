@@ -1,0 +1,580 @@
+/**
+ * The browser on a device: its tabs, history and profiles are that device's. Each tab shows one
+ * site, chosen by its URL; the sites are the apps, and none of them knows about tabs.
+ */
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { reload, type Devices, type Session } from "./api.ts";
+import { Chat } from "./apps/chat.tsx";
+import { Forum } from "./apps/forum.tsx";
+import { Notes } from "./apps/notes.tsx";
+import { Photos } from "./apps/photos.tsx";
+import { Profile, Thread, Timeline } from "./apps/timeline.tsx";
+import { Avatar } from "./common.tsx";
+import { TitleContext } from "./title.ts";
+import { NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
+
+interface Tab {
+  id: number;
+  history: string[];
+  index: number;
+  title: string;
+}
+
+interface Visit {
+  url: string;
+  title: string;
+  at: number;
+}
+
+export interface BrowserState {
+  tabs: Tab[];
+  active: number;
+  visits: Visit[];
+}
+
+let nextTab = 1;
+
+export function newBrowser(): BrowserState {
+  const tabs = [SITES[0]?.home ?? NEW_TAB, SITES[1]?.home ?? NEW_TAB].map((url) => ({ id: nextTab++, history: [url], index: 0, title: "" }));
+  return { tabs, active: tabs[0]?.id ?? 0, visits: [] };
+}
+
+const urlOf = (t: Tab): string => t.history[t.index] ?? NEW_TAB;
+
+function Favicon(props: { url: string }) {
+  const site = siteOf(parseUrl(props.url));
+  if (!site) return <span class="favicon blank">◌</span>;
+  return (
+    <span class="favicon" style={{ background: `hsl(${String(site.hue)} 55% 45%)` }}>
+      {site.glyph}
+    </span>
+  );
+}
+
+function defaultTitle(url: string): string {
+  if (url === NEW_TAB) return "New Tab";
+  return siteOf(parseUrl(url))?.name ?? url;
+}
+
+function Page(props: { s: Session; route: Route; open: (url: string) => void }) {
+  const r = props.route;
+  switch (r.app) {
+    case "home":
+      return <Timeline s={props.s} />;
+    case "post":
+      return <Thread s={props.s} id={r.id} />;
+    case "profile":
+      return <Profile s={props.s} id={r.id} />;
+    case "chat":
+      return <Chat s={props.s} server={r.server} channel={r.channel} />;
+    case "forum":
+      return <Forum s={props.s} forum={r.forum} post={r.post} />;
+    case "photos":
+      return <Photos s={props.s} />;
+    case "notes":
+      return <Notes s={props.s} page={r.page} />;
+    case "newtab":
+      return <NewTab open={props.open} />;
+    case "unknown":
+      return (
+        <div class="unreachable">
+          <div class="unreachable-icon">☁︎</div>
+          <h2>This site can't be reached</h2>
+          <p class="muted">{r.url} doesn't exist in this world.</p>
+        </div>
+      );
+  }
+}
+
+function NewTab(props: { open: (url: string) => void }) {
+  return (
+    <div class="newtab">
+      <div class="dial">
+        {SITES.map((s) => (
+          <a key={s.host} class="dial-item" href={s.home}>
+            <span class="dial-icon" style={{ background: `hsl(${String(s.hue)} 55% 45%)` }}>
+              {s.glyph}
+            </span>
+            <span class="small">{s.name}</span>
+          </a>
+        ))}
+      </div>
+      <button class="link" onClick={() => { props.open(SITES[0]?.home ?? NEW_TAB); }}>
+        Start somewhere
+      </button>
+    </div>
+  );
+}
+
+interface Suggestion {
+  url: string;
+  title: string;
+  kind: "tab" | "history" | "site" | "go";
+  tab?: number;
+}
+
+function suggest(typed: string, state: BrowserState): Suggestion[] {
+  const q = typed.trim().toLowerCase();
+  if (q === "") return [];
+  const match = (url: string, title: string) => url.toLowerCase().includes(q) || title.toLowerCase().includes(q);
+  const out: Suggestion[] = [{ url: resolveTyped(typed), title: typed.trim(), kind: "go" }];
+  const seen = new Set<string>([out[0]?.url ?? ""]);
+  const add = (s: Suggestion) => {
+    if (seen.has(s.url) && s.kind !== "tab") return;
+    seen.add(s.url);
+    out.push(s);
+  };
+  for (const t of state.tabs) if (t.id !== state.active && match(urlOf(t), t.title)) add({ url: urlOf(t), title: t.title || defaultTitle(urlOf(t)), kind: "tab", tab: t.id });
+  for (const v of [...state.visits].reverse()) if (match(v.url, v.title)) add({ url: v.url, title: v.title, kind: "history" });
+  for (const s of SITES) if (match(s.home, s.name)) add({ url: s.home, title: s.name, kind: "site" });
+  return out.slice(0, 8);
+}
+
+function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number }) {
+  const shown = props.url === NEW_TAB ? "" : props.url;
+  const [text, setText] = useState(shown);
+  const [editing, setEditing] = useState(false);
+  const [sel, setSel] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!editing) setText(shown);
+  }, [shown, editing]);
+  useEffect(() => {
+    if (props.focusKey === 0) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [props.focusKey]);
+  const list = editing ? suggest(text, props.state) : [];
+  const choose = (s: Suggestion | undefined) => {
+    setEditing(false);
+    input.current?.blur();
+    if (s?.kind === "tab" && s.tab !== undefined) props.switchTo(s.tab);
+    else props.go(s?.url ?? resolveTyped(text));
+  };
+  return (
+    <div class="omnibox">
+      <span class="omni-lock" title={props.url === NEW_TAB ? "" : "Connection is secure"}>
+        {props.url === NEW_TAB ? "⌕" : "🔒"}
+      </span>
+      <input
+        ref={input}
+        class="omni-input"
+        value={text}
+        placeholder="Search or type a URL"
+        spellcheck={false}
+        onFocus={(e) => {
+          setEditing(true);
+          setSel(0);
+          e.currentTarget.select();
+        }}
+        onBlur={() => {
+          setTimeout(() => {
+            setEditing(false);
+          }, 150);
+        }}
+        onInput={(e) => {
+          setText(e.currentTarget.value);
+          setSel(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setSel((i) => Math.min(list.length - 1, i + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setSel((i) => Math.max(0, i - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            choose(list[sel]);
+          } else if (e.key === "Escape") {
+            setText(shown);
+            setEditing(false);
+            input.current?.blur();
+          }
+        }}
+      />
+      {list.length > 0 && (
+        <div class="omni-list" role="listbox">
+          {list.map((s, i) => (
+            <div
+              key={`${s.kind}:${s.url}`}
+              role="option"
+              aria-selected={i === sel}
+              class={i === sel ? "omni-item on" : "omni-item"}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(s);
+              }}
+            >
+              <Favicon url={s.url} />
+              <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
+              <span class="muted small omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfileButton(props: { devices: Devices; session: Session; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const here = props.devices.devices.find((d) => d.device === props.session.device);
+  const me = here?.beings.find((b) => b.id === props.session.as);
+  return (
+    <div class="menu-anchor">
+      <button class="profile-btn" title={`${me?.name ?? ""} · profile`} data-profile-button onClick={() => { setOpen(!open); }}>
+        <Avatar id={props.session.as} name={me?.name ?? "?"} size={26} />
+      </button>
+      {open && (
+        <div class="browser-menu" onMouseLeave={() => { setOpen(false); }}>
+          <div class="menu-label">Profiles on {props.session.device}</div>
+          {(here?.beings ?? []).map((b) => (
+            <button key={b.id} class="menu-row" data-persona={b.name} onClick={() => { props.onPersona(b.id); setOpen(false); }}>
+              <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as ? "✓" : ""}
+            </button>
+          ))}
+          <div class="menu-label">Your other devices</div>
+          {props.devices.devices
+            .filter((d) => d.device !== props.session.device)
+            .map((d) => (
+              <button key={d.device} class="menu-row" data-device={d.device} onClick={() => { props.onDevice(d.device); setOpen(false); }}>
+                ▭ {d.device}
+              </button>
+            ))}
+          <div class="menu-label">Settings</div>
+          <label class="menu-row">
+            <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
+          </label>
+          <label class="menu-row">
+            <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** How long a tab takes to grow in or shrink out, in ms; matches `--tab-anim` in the stylesheet. */
+const TAB_ANIM_MS = 160;
+
+interface Drag {
+  id: number;
+  from: number;
+  /** Where the pointer went down, along the strip's axis, in px. */
+  start: number;
+  /** How far the pointer has moved along the axis since, in px. */
+  offset: number;
+  /** Each tab's start along the axis and its size, measured when the drag began. */
+  slots: { start: number; size: number }[];
+  moved: boolean;
+}
+
+/** The index a dragged tab would land at: the slot whose middle its own middle has passed. */
+function landing(d: Drag): number {
+  const own = d.slots[d.from];
+  if (!own) return d.from;
+  const mid = own.start + own.size / 2 + d.offset;
+  let at = 0;
+  for (let i = 0; i < d.slots.length; i++) {
+    const s = d.slots[i];
+    if (s && mid > s.start + s.size / 2) at = i;
+  }
+  return mid < (d.slots[0]?.start ?? 0) ? 0 : at;
+}
+
+function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: number) => void; close: (id: number) => void; add: () => void; move: (from: number, to: number) => void }) {
+  const { vertical } = props;
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [closing, setClosing] = useState<Set<number>>(new Set());
+  const strip = useRef<HTMLDivElement>(null);
+  const settle = useRef<{ id: number; by: number } | null>(null);
+  const axis = (r: DOMRect) => (vertical ? { start: r.top, size: r.height } : { start: r.left, size: r.width });
+  const tabs = props.state.tabs;
+
+  // After a drop, the tab is drawn where the pointer left it and then eased into its new slot (FLIP).
+  useLayoutEffect(() => {
+    const s = settle.current;
+    settle.current = null;
+    if (!s || reducedMotion()) return;
+    const el = strip.current?.querySelector<HTMLElement>(`[data-tab="${String(s.id)}"]`);
+    if (!el) return;
+    el.style.transition = "none";
+    el.style.transform = vertical ? `translateY(${String(s.by)}px)` : `translateX(${String(s.by)}px)`;
+    // Reading layout here makes the browser apply the start transform before the transition comes back.
+    el.getBoundingClientRect();
+    el.style.transition = "";
+    el.style.transform = "";
+  });
+
+  const close = (id: number) => {
+    if (reducedMotion()) {
+      props.close(id);
+      return;
+    }
+    setClosing((c) => new Set(c).add(id));
+    setTimeout(() => {
+      setClosing((c) => {
+        const n = new Set(c);
+        n.delete(id);
+        return n;
+      });
+      props.close(id);
+    }, TAB_ANIM_MS);
+  };
+
+  const to = drag === null ? -1 : landing(drag);
+  const shiftFor = (i: number): number => {
+    if (drag === null || !drag.moved || i === drag.from) return 0;
+    const size = drag.slots[drag.from]?.size ?? 0;
+    if (drag.from < to && i > drag.from && i <= to) return -size;
+    if (drag.from > to && i < drag.from && i >= to) return size;
+    return 0;
+  };
+
+  return (
+    <div ref={strip} class={`${vertical ? "tabs-v" : "tabs-h"}${drag?.moved === true ? " dragging-strip" : ""}`} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
+      {tabs.map((t, i) => {
+        const dragged = drag !== null && drag.id === t.id && drag.moved;
+        const shift = drag !== null && dragged ? drag.offset : shiftFor(i);
+        return (
+          <div
+            key={t.id}
+            role="tab"
+            aria-selected={t.id === props.state.active}
+            tabIndex={t.id === props.state.active ? 0 : -1}
+            class={`btab${t.id === props.state.active ? " on" : ""}${dragged ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
+            data-tab={t.id}
+            title={t.title || defaultTitle(urlOf(t))}
+            style={shift === 0 ? undefined : { transform: vertical ? `translateY(${String(shift)}px)` : `translateX(${String(shift)}px)` }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              props.select(t.id);
+              const slots = [...(strip.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])].map((el) => axis(el.getBoundingClientRect()));
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag({ id: t.id, from: i, start: vertical ? e.clientY : e.clientX, offset: 0, slots, moved: false });
+            }}
+            onPointerMove={(e) => {
+              if (drag?.id !== t.id) return;
+              const offset = (vertical ? e.clientY : e.clientX) - drag.start;
+              setDrag({ ...drag, offset, moved: drag.moved || Math.abs(offset) > 4 });
+            }}
+            onPointerUp={() => {
+              if (drag?.id !== t.id) return;
+              const target = landing(drag);
+              setDrag(null);
+              if (!drag.moved || target === drag.from) return;
+              const landed = tabs[target];
+              const ownStart = drag.slots[drag.from]?.start ?? 0;
+              const targetStart = drag.slots[target]?.start ?? 0;
+              const size = drag.slots[drag.from]?.size ?? 0;
+              // Where the tab's new slot begins once the others have closed the gap it left.
+              const slotStart = target > drag.from ? targetStart + (drag.slots[target]?.size ?? 0) - size : targetStart;
+              settle.current = { id: t.id, by: ownStart + drag.offset - slotStart };
+              if (landed) props.move(t.id, landed.id);
+            }}
+            onPointerCancel={() => { setDrag(null); }}
+            onAuxClick={(e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+                close(t.id);
+              }
+            }}
+          >
+            <Favicon url={urlOf(t)} />
+            <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
+            <button
+              class="btab-close"
+              title="Close tab"
+              onPointerDown={(e) => { e.stopPropagation(); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                close(t.id);
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
+      <button class="btab-new" title="New tab (Ctrl+T)" onClick={props.add}>
+        +
+      </button>
+    </div>
+  );
+}
+
+export function Browser(props: { devices: Devices; session: Session; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
+  const { state, setState } = props;
+  const [vertical, setVertical] = useState(() => {
+    try {
+      return localStorage.getItem("tabs") === "vertical";
+    } catch {
+      return false;
+    }
+  });
+  const [inspect, setInspect] = useState(false);
+  const [focusKey, setFocusKey] = useState(0);
+  const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
+  const url = active ? urlOf(active) : NEW_TAB;
+  const route = useMemo(() => parseUrl(url), [url]);
+
+  const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
+  const navigate = useCallback(
+    (to: string, opts?: { newTab?: boolean; background?: boolean }) => {
+      update((s) => {
+        const visits = [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
+        if (opts?.newTab === true) {
+          const tab = { id: nextTab++, history: [to], index: 0, title: "" };
+          const i = s.tabs.findIndex((t) => t.id === s.active);
+          const tabs = [...s.tabs.slice(0, i + 1), tab, ...s.tabs.slice(i + 1)];
+          return { tabs, active: opts.background === true ? s.active : tab.id, visits };
+        }
+        return { ...s, visits, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: [...t.history.slice(0, t.index + 1), to], index: t.index + 1, title: "" } : t)) };
+      });
+    },
+    [update],
+  );
+  useEffect(() => {
+    setNavigator(navigate);
+  }, [navigate]);
+
+  const select = (id: number) => { update((s) => ({ ...s, active: id })); };
+  const close = (id: number) => {
+    update((s) => {
+      const i = s.tabs.findIndex((t) => t.id === id);
+      const tabs = s.tabs.filter((t) => t.id !== id);
+      if (tabs.length === 0) {
+        const fresh = { id: nextTab++, history: [NEW_TAB], index: 0, title: "" };
+        return { ...s, tabs: [fresh], active: fresh.id };
+      }
+      const nextActive = s.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? s.active) : s.active;
+      return { ...s, tabs, active: nextActive };
+    });
+  };
+  const add = () => {
+    navigate(NEW_TAB, { newTab: true });
+    setFocusKey((k) => k + 1);
+  };
+  const move = (from: number, to: number) => {
+    update((s) => {
+      // The moved tab takes the target's index, whichever side it came from.
+      const fi = s.tabs.findIndex((t) => t.id === from);
+      const ti = s.tabs.findIndex((t) => t.id === to);
+      if (fi < 0 || ti < 0 || fi === ti) return s;
+      const tabs = [...s.tabs];
+      const [moving] = tabs.splice(fi, 1);
+      if (moving) tabs.splice(ti, 0, moving);
+      return { ...s, tabs };
+    });
+  };
+  const step = (by: number) => {
+    update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: Math.min(t.history.length - 1, Math.max(0, t.index + by)), title: "" } : t)) }));
+  };
+  const setTitle = useCallback(
+    (title: string) => {
+      if (!active || active.title === title) return;
+      update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === active.id ? { ...t, title } : t)) }));
+    },
+    [active, update],
+  );
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        add();
+      } else if (mod && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        close(state.active);
+      } else if (mod && e.key === "Tab") {
+        e.preventDefault();
+        const i = state.tabs.findIndex((t) => t.id === state.active);
+        const n = state.tabs.length;
+        const next = state.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n];
+        if (next) select(next.id);
+      } else if (mod && e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
+        e.preventDefault();
+        const i = state.tabs.findIndex((t) => t.id === state.active);
+        const neighbour = state.tabs[i + (e.key === "PageUp" ? -1 : 1)];
+        if (neighbour) move(state.active, neighbour.id);
+      } else if (mod && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setFocusKey((k) => k + 1);
+      } else if (e.altKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        step(-1);
+      } else if (e.altKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        step(1);
+      }
+    };
+    addEventListener("keydown", key);
+    return () => {
+      removeEventListener("keydown", key);
+    };
+  });
+
+  /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
+  const onPageClick = (e: MouseEvent) => {
+    const a = (e.target as Element | null)?.closest("a[href]");
+    if (!(a instanceof HTMLAnchorElement)) return;
+    const to = a.getAttribute("href") ?? "";
+    if (!to.startsWith("https://") && to !== NEW_TAB) return;
+    e.preventDefault();
+    const background = e.button === 1 || e.ctrlKey || e.metaKey;
+    const otherSite = siteOf(parseUrl(to))?.host !== siteOf(route)?.host;
+    navigate(to, background || otherSite ? { newTab: true, background } : undefined);
+  };
+
+  const scope = route.app === "post" || route.app === "profile" ? route.id : route.app === "chat" ? (route.channel ?? route.server ?? props.session.as) : route.app === "forum" ? (route.post ?? route.forum ?? props.session.as) : route.app === "notes" && route.page !== null && route.page !== "graph" ? route.page : props.session.as;
+
+  const toolbar = (
+    <div class="toolbar">
+      <button class="nav-btn" title="Back (Alt+←)" disabled={!active || active.index === 0} onClick={() => { step(-1); }}>
+        ←
+      </button>
+      <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
+        →
+      </button>
+      <button class="nav-btn" title="Reload" onClick={reload}>
+        ↻
+      </button>
+      <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} />
+      <ProfileButton devices={props.devices} session={props.session} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+        setVertical(v);
+        try {
+          localStorage.setItem("tabs", v ? "vertical" : "horizontal");
+        } catch {
+          // a per-viewer preference; nothing depends on it being kept
+        }
+      }} />
+    </div>
+  );
+
+  return (
+    <div class={vertical ? "browser vertical" : "browser"}>
+      {!vertical && <Tabs state={state} vertical={false} select={select} close={close} add={add} move={move} />}
+      {!vertical && toolbar}
+      <div class="browser-body">
+        {vertical && <Tabs state={state} vertical select={select} close={close} add={add} move={move} />}
+        <div class="browser-main">
+          {vertical && toolbar}
+          <div class="browser-page">
+            <div class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}:${url}`}>
+              <TitleContext.Provider value={setTitle}>
+                <Page s={props.session} route={route} open={(to) => { navigate(to); }} />
+              </TitleContext.Provider>
+            </div>
+            {inspect && props.inspector(scope)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

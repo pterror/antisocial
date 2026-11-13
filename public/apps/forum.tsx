@@ -1,4 +1,5 @@
 /** A forum: communities, posts with votes, sorting, and nested comments. */
+import { useTitle } from "../title.ts";
 import { useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, messages, mine, textOf, timeAgo, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
@@ -114,6 +115,7 @@ export function Forum(props: { s: Session; forum: string | null; post: string | 
   const forums = useProjection(s, "held", { kind: "community" }, 0);
   const forumId = props.forum ?? (forums.state === "ready" ? (forums.value.ids[0] ?? null) : null);
   const forum = useThing(s, forumId, 2);
+  useTitle(forum.state === "ready" ? `${titleOf(forum.value)} · thicket` : "thicket");
   const [sort, setSort] = useState<Sort>("hot");
   const [posting, setPosting] = useState(false);
   const [title, setTitle] = useState("");

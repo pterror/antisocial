@@ -1,4 +1,6 @@
 /** A microblog: home timeline, compose, threads, reposts and quotes, likes. */
+import { useTitle } from "../title.ts";
+import { go } from "../urls.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, mine, textOf, timeAgo, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
@@ -153,6 +155,7 @@ function RepostOf(props: { s: Session; id: string; me: Me }) {
 
 export function Timeline(props: { s: Session }) {
   const { s } = props;
+  useTitle("Home / murmur");
   const me = useMe(s);
   const feed = useProjection(s, "feed", me.follows === null ? null : { scope: me.follows, rel: "follows", n: 50 }, 2);
   const own = useProjection(s, "items", me.posts === null ? null : { scope: me.posts }, 2);
@@ -172,7 +175,7 @@ export function Timeline(props: { s: Session }) {
         const p = posts[sel];
         if (p === undefined) return;
         if (e.key === "l") void act(s, mark(p.id, "like", mine(p, "like") === 1 ? 0 : 1));
-        else location.hash = href("post", p.id);
+        else go(href("post", p.id));
       }
     };
     addEventListener("keydown", key);
@@ -216,6 +219,7 @@ export function Timeline(props: { s: Session }) {
 /** One post with its replies, newest conversation under it, and a reply box. */
 export function Thread(props: { s: Session; id: string }) {
   const { s } = props;
+  useTitle("Post / murmur");
   const me = useMe(s);
   const t = useThing(s, props.id, 3);
   return (
@@ -249,6 +253,7 @@ export function Profile(props: { s: Session; id: string }) {
   const { s } = props;
   const me = useMe(s);
   const being = useThing(s, props.id, 2);
+  useTitle(being.state === "ready" && being.value.typed?.kind === "being" ? `${being.value.typed.name} (@${being.value.typed.handle ?? ""}) / murmur` : "murmur");
   return (
     <div class="tl">
       <div class="tl-center">
