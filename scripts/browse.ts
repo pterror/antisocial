@@ -251,6 +251,28 @@ async function main(): Promise<void> {
   await expectText(page, "and a second one straight after", "a second chat message appears");
   const grouped = await page.waitForFunction(() => deepAll(".items-scroll li[data-grouped]").some((li) => li.textContent.includes("a second one straight after")), { timeout: 5000 }).then(() => true, () => false);
   await check("a message right after one by the same author is grouped with it", grouped);
+  {
+    // The answer to a send arrives while the next message is half typed: nothing typed may be lost or joined to the sent one.
+    const cdp = await page.createCDPSession();
+    const held: string[] = [];
+    cdp.on("Fetch.requestPaused", (e) => held.push(e.requestId));
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/act*", requestStage: "Response" }] });
+    const release = async () => {
+      for (const id of held.splice(0)) await cdp.send("Fetch.continueResponse", { requestId: id });
+    };
+    await page.keyboard.type("sent while slow");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("typed while ");
+    await release();
+    await page.keyboard.type("the answer came");
+    await page.keyboard.press("Enter");
+    await Bun.sleep(300);
+    await release();
+    await cdp.send("Fetch.disable");
+    await cdp.detach();
+    await expectText(page, "typed while the answer came", "a message typed while the one before was being sent");
+    await check("…and neither message took the other's text", await page.evaluate(() => deepAll(".items-scroll li").every((li) => !li.textContent.includes("sent while slowtyped"))));
+  }
   await shot(page, "03-chat");
   await clickDeep(page, `button.thread-link:not([data-count="0"])`);
   await waitDeep(page, `.thread-panel .composer .cm-content`);

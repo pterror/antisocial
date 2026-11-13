@@ -11,6 +11,8 @@ import { sorted } from "../order.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
+import { sendDraft } from "../draft.ts";
+import type { Drafts } from "../writer.tsx";
 
 export interface ThreadOptions {
   show: "count" | "nested" | "panel";
@@ -102,15 +104,11 @@ function ReplyLoader(props: { n: ThreadNeeds; id: string; depth: number }) {
 
 function ReplyBox(props: { n: ThreadNeeds; on: string; openTo: string | null; onDone: () => void; autofocus: boolean }) {
   const [text, setText] = useState("");
-  const send = async () => {
+  const send = async (d: Drafts) => {
     if (text.trim() === "") return;
-    const out = await props.n.act(say(props.on, text.trim(), props.openTo === null ? {} : { openTo: props.openTo }));
-    if (out.ok) {
-      setText("");
-      props.onDone();
-    }
+    if (await sendDraft(d.text, (body) => props.n.act(say(props.on, body.trim(), props.openTo === null ? {} : { openTo: props.openTo })))) props.onDone();
   };
-  return <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={() => void send()} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />;
+  return <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={(d) => void send(d)} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />;
 }
 
 /** An item's replies beside the list, with their own writing. */
@@ -122,10 +120,9 @@ function ThreadPanel(props: { n: ThreadNeeds }) {
   useCommand(n.provide, "panel.close", () => { n.panel.set(null); }, () => n.panel.get() !== null);
   if (panel === null) return null;
   const to = openTo(n.space());
-  const send = async (on: string) => {
+  const send = async (on: string, d: Drafts) => {
     if (text.trim() === "") return;
-    const out = await n.act(say(on, text.trim(), to === null ? {} : { openTo: to }));
-    if (out.ok) setText("");
+    await sendDraft(d.text, (body) => n.act(say(on, body.trim(), to === null ? {} : { openTo: to })));
   };
   return (
     <aside class="thread-panel" aria-label="Thread">
@@ -142,7 +139,7 @@ function ThreadPanel(props: { n: ThreadNeeds }) {
                 <li key={m.id}>{n.drawItem(m, 1)}</li>
               ))}
             </ol>
-            <Writer commands={n.editor} label="Reply…" value={text} onChange={setText} onSend={() => void send(root.id)} enter="submit" submit="Send" />
+            <Writer commands={n.editor} label="Reply…" value={text} onChange={setText} onSend={(d) => void send(root.id, d)} enter="submit" submit="Send" />
           </>
         )}
       </Show>

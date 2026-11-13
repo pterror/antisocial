@@ -9,6 +9,8 @@ import { get, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
+import { sendDraft } from "../draft.ts";
+import type { Drafts } from "../writer.tsx";
 
 export interface RepostOptions {
   quote: boolean;
@@ -44,11 +46,12 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
   const [text, setText] = useState("");
   const posts = n.posts();
   if (posts === null) return null;
-  const send = async (quote: string) => {
-    const out = await n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
+  const repost = (quote: string) => n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
+  const send = async (d: Drafts | null) => {
     setMenu(false);
     setQuoting(false);
-    if (out.ok) setText("");
+    if (d === null) await repost("");
+    else await sendDraft(d.text, repost);
   };
   const count = item.refs?.reposts ?? 0;
   return (
@@ -58,7 +61,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
       </button>
       {menu && (
         <span class="repost-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => void send("")}>
+          <button type="button" role="menuitem" onClick={() => void send(null)}>
             Repost
           </button>
           {props.o.quote && (
@@ -68,7 +71,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
           )}
         </span>
       )}
-      {quoting && <Writer commands={n.editor} label="Add a comment" value={text} onChange={setText} onSend={() => void send(text)} enter="newline" submit="Quote" autofocus />}
+      {quoting && <Writer commands={n.editor} label="Add a comment" value={text} onChange={setText} onSend={(d) => void send(d)} enter="newline" submit="Quote" autofocus />}
     </span>
   );
 }

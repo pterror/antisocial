@@ -7,6 +7,8 @@ import { useCommand, type Provide } from "../../use-command.ts";
 import { get, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
+import { sendDraft } from "../draft.ts";
+import type { Drafts } from "../writer.tsx";
 
 export interface ComposerOptions {
   enter: "submit" | "newline";
@@ -56,14 +58,14 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds }) {
   // A post in someone's own posts is open to their readers; in a shared place, to its writers.
   const own = into === n.posts();
   const space = n.space();
-  const send = async () => {
-    const out = await n.act(say(into, text.trim(), { openTo: own ? into : (space.typed?.kind === "place" ? space.id : into), ...(own ? { writers: [`read@${into}`] } : {}), ...(o.title ? { props: { title: title.trim() } } : {}) }));
-    if (out.ok) {
-      setText("");
-      setTitle("");
-    }
+  const send = async (d: Drafts) => {
+    const sentTitle = d.title?.take() ?? "";
+    const ok = await sendDraft(d.text, (body) =>
+      n.act(say(into, body.trim(), { openTo: own ? into : (space.typed?.kind === "place" ? space.id : into), ...(own ? { writers: [`read@${into}`] } : {}), ...(o.title ? { props: { title: sentTitle.trim() } } : {}) })),
+    );
+    if (!ok) d.title?.putBack(sentTitle);
   };
   return (
-    <Writer commands={n.editor} label={o.label} value={text} onChange={setText} onSend={() => void send()} enter={o.enter} submit={o.enter === "submit" ? "Send" : "Post"} limit={o.limit} title={o.title ? { value: title, onChange: setTitle } : null} focusKey={focusKey} />
+    <Writer commands={n.editor} label={o.label} value={text} onChange={setText} onSend={(d) => void send(d)} enter={o.enter} submit={o.enter === "submit" ? "Send" : "Post"} limit={o.limit} title={o.title ? { value: title, onChange: setTitle } : null} focusKey={focusKey} />
   );
 }

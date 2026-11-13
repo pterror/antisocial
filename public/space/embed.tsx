@@ -1,5 +1,5 @@
 /** Things shown inside other things: a game, a list. Each renders from its typed shape only. */
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Mark } from "../../src/kinds.ts";
 import type { Action, Outcome } from "../../src/actions.ts";
 import { titleOf, type Thing } from "../things.ts";
@@ -10,6 +10,7 @@ export interface EmbedNeeds {
   me: () => string;
 }
 import { Closed } from "../common.tsx";
+import { inputDraft, sendDraft } from "./draft.ts";
 
 function Game(props: { n: EmbedNeeds; t: Thing }) {
   const g = props.t.typed;
@@ -40,6 +41,7 @@ function Game(props: { n: EmbedNeeds; t: Thing }) {
 function List(props: { n: EmbedNeeds; t: Thing }) {
   const l = props.t.typed;
   const [title, setTitle] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   if (l?.kind !== "list") return null;
   return (
     <section class="embed" data-embed="list" aria-label={l.name}>
@@ -56,12 +58,10 @@ function List(props: { n: EmbedNeeds; t: Thing }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim() === "") return;
-          void props.n.act({ do: "change", scope: props.t.id, prop: "doc", changes: [{ list: "items", push: { title: title.trim(), where: "" } }] }).then((o) => {
-            if (o.ok) setTitle("");
-          });
+          void sendDraft(inputDraft(input.current, setTitle), (sent) => props.n.act({ do: "change", scope: props.t.id, prop: "doc", changes: [{ list: "items", push: { title: sent.trim(), where: "" } }] }));
         }}
       >
-        <input aria-label="Add a song" placeholder="Add a song" value={title} onInput={(e) => { setTitle(e.currentTarget.value); }} />
+        <input ref={input} aria-label="Add a song" placeholder="Add a song" value={title} onInput={(e) => { setTitle(e.currentTarget.value); }} />
       </form>
     </section>
   );
