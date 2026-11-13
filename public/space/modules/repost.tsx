@@ -1,0 +1,79 @@
+/** Reposting and quoting an item into your own posts, and drawing what an item reposts. */
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import { say } from "../../../src/inputs.ts";
+import { act, textOf, useThing, type Session, type Thing } from "../../api.ts";
+import { Closed, owner, Show } from "../../common.tsx";
+import { get, type Obj } from "../options.ts";
+import { Writer } from "../writer.tsx";
+
+export interface RepostOptions {
+  quote: boolean;
+}
+
+export const decodeRepost = (o: Obj): RepostOptions => ({ quote: get.bool(o, "quote", true) });
+
+export interface RepostNeeds {
+  s: Session;
+  /** The viewer's own posts, where reposts go. */
+  posts: () => string | null;
+  drawItem: (item: Thing, depth: number) => JSX.Element;
+}
+
+export function repost(o: RepostOptions, n: RepostNeeds) {
+  return {
+    item: [
+      { region: "foot" as const, draw: (item: Thing) => <Repost o={o} n={n} item={item} /> },
+      { region: "body" as const, draw: (item: Thing, depth: number) => <Reposted n={n} item={item} depth={depth} /> },
+    ],
+  };
+}
+
+function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
+  const { n, item } = props;
+  const [menu, setMenu] = useState(false);
+  const [quoting, setQuoting] = useState(false);
+  const [text, setText] = useState("");
+  const posts = n.posts();
+  if (posts === null) return null;
+  const send = async (quote: string) => {
+    const out = await act(n.s, say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
+    setMenu(false);
+    setQuoting(false);
+    if (out.ok) setText("");
+  };
+  const count = item.refs?.reposts ?? 0;
+  return (
+    <span class="repost">
+      <button type="button" class="repost-open" aria-haspopup="menu" aria-expanded={menu} aria-label="Repost" onClick={() => { setMenu(!menu); }}>
+        <span class="repost-count">{count > 0 ? count : ""}</span>
+      </button>
+      {menu && (
+        <span class="repost-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => void send("")}>
+            Repost
+          </button>
+          {props.o.quote && (
+            <button type="button" role="menuitem" onClick={() => { setQuoting(true); setMenu(false); }}>
+              Quote
+            </button>
+          )}
+        </span>
+      )}
+      {quoting && <Writer label="Add a comment" value={text} onChange={setText} onSend={() => void send(text)} enter="newline" submit="Quote" autofocus />}
+    </span>
+  );
+}
+
+/** What an item reposts, drawn inside it. A repost with no words of its own is drawn as what it reposts. */
+function Reposted(props: { n: RepostNeeds; item: Thing; depth: number }) {
+  const of = props.item.relations?.find((r) => r.rel === "reposts")?.to.id;
+  const t = useThing(props.n.s, of ?? null, 2);
+  if (of === undefined || props.depth > 1) return null;
+  return (
+    <div class="quoted" data-bare={textOf(props.item) === "" ? "" : undefined}>
+      {textOf(props.item) === "" && <p class="reposted-by">{owner(props.item).name} reposted</p>}
+      <Show load={t}>{(q) => (q.held ? props.n.drawItem(q, props.depth + 1) : <Closed what="post" />)}</Show>
+    </div>
+  );
+}

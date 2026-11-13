@@ -245,6 +245,12 @@ async function main(): Promise<void> {
   await page.keyboard.type("typing in #general from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "typing in #general from the browser", "chat message appears");
+  await check("the chat's rows are placed by interact list's render", await page.evaluate(() => { const rows = deepAll(".items-scroll > ol.items > li"); return rows.length > 2 && rows.every((li) => li.style.top !== "" && li.getAttribute("aria-posinset") !== null); }));
+  await page.keyboard.type("and a second one straight after");
+  await page.keyboard.press("Enter");
+  await expectText(page, "and a second one straight after", "a second chat message appears");
+  const grouped = await page.waitForFunction(() => deepAll(".items-scroll li[data-grouped]").some((li) => li.textContent.includes("a second one straight after")), { timeout: 5000 }).then(() => true, () => false);
+  await check("a message right after one by the same author is grouped with it", grouped);
   await shot(page, "03-chat");
   await clickDeep(page, `button.thread-link:not([data-count="0"])`);
   await waitDeep(page, `.thread-panel .composer .cm-content`);

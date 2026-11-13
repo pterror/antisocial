@@ -5,14 +5,14 @@
  */
 import { useState } from "preact/hooks";
 import type { Patch, PresetName } from "../src/composition.ts";
-import { encodePatch } from "../src/composition.ts";
+import { encodeComposition, encodePatch } from "../src/composition.ts";
 import { act, titleOf, useProjection, useThing, type Session, type Thing } from "./api.ts";
 import { Avatar, Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
-import type { Links, Me } from "./space/ctx.ts";
+import { compositionOf, Composed, type Links, type Me } from "./space/compose.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
-import { peopleIn } from "./space/places.tsx";
-import { compositionOf, Space } from "./space/space.tsx";
+import { MODULES } from "./space/modules.tsx";
+import { peopleIn } from "./space/people.ts";
 import { useTitle } from "./title.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
@@ -166,7 +166,7 @@ function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: 
       </div>
       <div class="hosted-body">
         <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
-          <Space s={s} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
+          <Composed table={MODULES} s={s} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
         </Frame>
         {editing === "look" && root !== null && (
           <StyleEditor
@@ -192,12 +192,13 @@ function Hosted(props: { s: Session; plan: Plan; me: Me; space: Thing; patches: 
         )}
         {editing === "parts" && (
           <Parts
+            names={Object.keys(MODULES)}
             base={compositionOf(space, p.preset, null)}
             composition={composition}
             patch={patch}
             canShare={mine}
             onPatch={savePatch}
-            onShare={(c) => void act(s, { do: "set", scope: space.id, prop: "composition", value: { preset: c.preset, modules: c.modules.map((m) => ({ ...m })) } })}
+            onShare={(c) => void act(s, { do: "set", scope: space.id, prop: "composition", value: encodeComposition(c) })}
             onClose={() => { setEditing(null); }}
           />
         )}

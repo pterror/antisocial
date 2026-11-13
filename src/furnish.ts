@@ -195,7 +195,7 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   // --- A forum ---
   const forum = await by(b.priya, make("community", { name: "frogposting", props: { topic: "for people who like frogs a normal amount. no frog slander" }, readers: friends, writers: friends }));
   // The group decided: no downvotes here. A variant of the forum, as data on the community.
-  const upOnly = { ...PRESETS.forum, modules: PRESETS.forum.modules.map((m) => (m.module === "reactions" ? { ...m, values: [1] } : m)) };
+  const upOnly = { ...PRESETS.forum, modules: PRESETS.forum.modules.map((m) => (m.module === "reactions" ? { ...m, options: { ...m.options, values: [1] } } : m)) };
   await run(b.priya, { do: "set", scope: forum, prop: "composition", value: encodeComposition(upOnly) });
   for (const being of [b.tomek, b.dae]) await fetch(being, forum);
   const thread = (being: string, minutesAgo: number, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title, ...at(minutesAgo) } }));

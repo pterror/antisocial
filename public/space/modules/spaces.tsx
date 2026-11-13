@@ -1,0 +1,58 @@
+/** Other spaces this person holds, of the given kinds, to move between. */
+import { titleOf, useProjection, type Session, type Thing } from "../../api.ts";
+import { Avatar, Show } from "../../common.tsx";
+import { get, type Obj } from "../options.ts";
+
+export interface SpacesOptions {
+  kinds: string[];
+  label: string;
+  /** A space drawn first as home, if any. */
+  home: string | null;
+}
+
+export const decodeSpaces = (o: Obj): SpacesOptions => ({ kinds: get.strs(o, "kinds", []), label: get.str(o, "label", ""), home: get.strOrNull(o, "home") });
+
+export interface SpacesNeeds {
+  s: Session;
+  space: () => Thing;
+  me: () => string;
+  linkTo: (space: string) => string;
+}
+
+export function spaces(o: SpacesOptions, n: SpacesNeeds) {
+  return { space: [{ region: "nav" as const, draw: () => <Spaces o={o} n={n} /> }] };
+}
+
+function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
+  const { o, n } = props;
+  const held = useProjection(n.s, "held", { kind: o.kinds[0] ?? "" }, 0);
+  const here = n.space().id;
+  return (
+    <nav class="spaces" aria-label={o.label}>
+      <ul>
+        {o.home !== null && (
+          <li>
+            <a class="spaces-item" data-home href={n.linkTo(o.home)} aria-current={here === n.me() ? "page" : undefined} title="Home">
+              <span class="spaces-glyph" aria-hidden="true" />
+              <span class="spaces-name">Home</span>
+            </a>
+          </li>
+        )}
+        <Show load={held}>
+          {(v) => (
+            <>
+              {v.things.map((t) => (
+                <li key={t.id}>
+                  <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here ? "page" : undefined} title={titleOf(t)}>
+                    <Avatar id={t.id} name={titleOf(t)} size={44} />
+                    <span class="spaces-name">{titleOf(t)}</span>
+                  </a>
+                </li>
+              ))}
+            </>
+          )}
+        </Show>
+      </ul>
+    </nav>
+  );
+}

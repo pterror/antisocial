@@ -3,9 +3,11 @@
  * its defaults. Changes are the viewer's own patch over the space's composition, applied at once; the
  * space's owner can also make the result the space's composition for everyone.
  */
-import { ALL_MODULES, defaults, type Composition, type ModuleId, type Patch } from "../../src/composition.ts";
+import type { Composition, Patch } from "../../src/composition.ts";
 
 export interface PartsProps {
+  /** Every module the app offers, by name. */
+  names: readonly string[];
   /** The space's composition before the viewer's patch. */
   base: Composition;
   /** What the viewer sees now: `base` with `patch` over it. */
@@ -19,15 +21,15 @@ export interface PartsProps {
 
 export function Parts(props: PartsProps) {
   const present = new Set(props.composition.modules.map((m) => m.module));
-  const inBase = (id: ModuleId) => props.base.modules.some((m) => m.module === id);
+  const inBase = (id: string) => props.base.modules.some((m) => m.module === id);
   const patch = props.patch ?? { remove: [], add: [] };
-  const toggle = (id: ModuleId, on: boolean) => {
+  const toggle = (id: string, on: boolean) => {
     const next: Patch = on
-      ? { remove: patch.remove.filter((r) => r !== id), add: inBase(id) ? patch.add : [...patch.add, defaults(id)] }
+      ? { remove: patch.remove.filter((r) => r !== id), add: inBase(id) ? patch.add : [...patch.add, { module: id, options: {} }] }
       : { remove: inBase(id) ? [...new Set([...patch.remove, id])] : patch.remove, add: patch.add.filter((a) => a.module !== id) };
     props.onPatch(next.remove.length === 0 && next.add.length === 0 ? null : next);
   };
-  const order = [...props.base.modules.map((m) => m.module), ...ALL_MODULES.filter((id) => !inBase(id))];
+  const order = [...props.base.modules.map((m) => m.module), ...props.names.filter((id) => !inBase(id))];
   return (
     <aside class="tool-panel parts" aria-label="Parts of this space">
       <header class="tool-panel-head">
