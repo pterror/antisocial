@@ -1,5 +1,6 @@
 /** An image feed with stories along the top. */
 import { useTitle } from "../title.ts";
+import { useCommand } from "../commands.ts";
 import { useEffect, useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, messages, mine, paths, textOf, timeAgo, useProjection, type Session, type Thing, when } from "../api.ts";
@@ -41,20 +42,16 @@ function StoryViewer(props: { list: Thing[]; start: number; onClose: () => void 
       if (i + 1 < props.list.length) setI(i + 1);
       else props.onClose();
     }, STORY_MS);
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose();
-      if (e.key === "ArrowRight") {
-        if (i + 1 < props.list.length) setI(i + 1);
-        else props.onClose();
-      }
-      if (e.key === "ArrowLeft") setI(Math.max(0, i - 1));
-    };
-    addEventListener("keydown", key);
     return () => {
       clearTimeout(next);
-      removeEventListener("keydown", key);
     };
   }, [i, props]);
+  useCommand("panel.close", props.onClose);
+  useCommand("viewer.next", () => {
+    if (i + 1 < props.list.length) setI(i + 1);
+    else props.onClose();
+  });
+  useCommand("viewer.previous", () => { setI(Math.max(0, i - 1)); });
   if (story === undefined) return null;
   return (
     <div class="story-view" onClick={props.onClose}>

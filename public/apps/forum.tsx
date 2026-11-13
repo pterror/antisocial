@@ -1,6 +1,8 @@
 /** A forum: communities, posts with votes, sorting, and nested comments. */
 import { useTitle } from "../title.ts";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
+import { Editor } from "../text/editor.tsx";
+import { Markdown } from "../text/reader.tsx";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, messages, mine, textOf, timeAgo, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Closed, href, owner, Show } from "../common.tsx";
@@ -42,8 +44,10 @@ function Votes(props: { s: Session; t: Thing; vertical?: boolean }) {
 
 function Reply(props: { s: Session; on: string; forum: string; onDone?: () => void; label?: string }) {
   const [text, setText] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   return (
     <form
+      ref={form}
       class="forum-reply"
       onSubmit={(e) => {
         e.preventDefault();
@@ -56,7 +60,7 @@ function Reply(props: { s: Session; on: string; forum: string; onDone?: () => vo
         });
       }}
     >
-      <textarea rows={3} placeholder="What are your thoughts?" value={text} onInput={(e) => { setText(e.currentTarget.value); }} />
+      <Editor name="forum-reply" label="What are your thoughts?" value={text} onChange={setText} onSubmit={() => { form.current?.requestSubmit(); }} tools />
       <button class="primary" type="submit" disabled={text.trim() === ""}>
         {props.label ?? "Comment"}
       </button>
@@ -85,7 +89,7 @@ function Comment(props: { s: Session; t: Thing; forum: string; depth: number }) 
       </div>
       {open && (
         <div class="comment-body">
-          <p>{textOf(t)}</p>
+          <Markdown text={textOf(t)} />
           <div class="comment-actions">
             <Votes s={s} t={t} />
             <button class="link" onClick={() => { setReplying(!replying); }}>
@@ -118,6 +122,7 @@ export function Forum(props: { s: Session; forum: string | null; post: string | 
   useTitle(forum.state === "ready" ? `${titleOf(forum.value)} · thicket` : "thicket");
   const [sort, setSort] = useState<Sort>("hot");
   const [posting, setPosting] = useState(false);
+  const newPost = useRef<HTMLFormElement>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   return (
@@ -154,6 +159,7 @@ export function Forum(props: { s: Session; forum: string | null; post: string | 
                       </div>
                       {posting && (
                         <form
+                          ref={newPost}
                           class="card new-post"
                           onSubmit={(e) => {
                             e.preventDefault();
@@ -168,7 +174,7 @@ export function Forum(props: { s: Session; forum: string | null; post: string | 
                           }}
                         >
                           <input placeholder="Title" value={title} onInput={(e) => { setTitle(e.currentTarget.value); }} />
-                          <textarea rows={4} placeholder="Text (optional)" value={body} onInput={(e) => { setBody(e.currentTarget.value); }} />
+                          <Editor name="forum-post" label="Text (optional)" value={body} onChange={setBody} onSubmit={() => { newPost.current?.requestSubmit(); }} tools />
                           <button class="primary" type="submit">
                             Post
                           </button>
@@ -222,7 +228,7 @@ function PostPage(props: { s: Session; id: string; forum: string }) {
                   Posted by {owner(p).name} · {timeAgo(when(p))}
                 </div>
                 <h2>{postTitle(p)}</h2>
-                <p>{textOf(p)}</p>
+                <Markdown text={textOf(p)} />
               </div>
             </div>
             <Reply s={props.s} on={p.id} forum={props.forum} />

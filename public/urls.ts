@@ -12,6 +12,7 @@ export type Route =
   | { app: "photos" }
   | { app: "notes"; page: string | null }
   | { app: "newtab" }
+  | { app: "keys" }
   | { app: "unknown"; url: string };
 
 export interface Site {
@@ -32,11 +33,12 @@ export const SITES: Site[] = [
 ];
 
 export const NEW_TAB = "about:newtab";
+export const KEYS_PAGE = "about:keys";
 
 const seg = (s: string) => encodeURIComponent(s);
 
 export function siteOf(route: Route): Site | null {
-  const host = { home: "murmur.social", post: "murmur.social", profile: "murmur.social", chat: "porch.chat", forum: "thicket.forum", photos: "glimpse.photos", notes: "loam.notes", newtab: null, unknown: null }[route.app];
+  const host = { home: "murmur.social", post: "murmur.social", profile: "murmur.social", chat: "porch.chat", forum: "thicket.forum", photos: "glimpse.photos", notes: "loam.notes", newtab: null, keys: null, unknown: null }[route.app];
   return SITES.find((s) => s.host === host) ?? null;
 }
 
@@ -59,6 +61,8 @@ export function toUrl(r: Route): string {
       return r.page === null ? "https://loam.notes/" : `https://loam.notes/${seg(r.page)}`;
     case "newtab":
       return NEW_TAB;
+    case "keys":
+      return KEYS_PAGE;
     case "unknown":
       return r.url;
   }
@@ -68,6 +72,7 @@ export function toUrl(r: Route): string {
 export function resolveTyped(typed: string): string {
   const t = typed.trim();
   if (t === "" || t === NEW_TAB) return NEW_TAB;
+  if (t === KEYS_PAGE) return KEYS_PAGE;
   if (/^https?:\/\//.test(t)) return t;
   const bySite = SITES.find((s) => s.name === t.toLowerCase() || s.host === t.toLowerCase().replace(/\/$/, ""));
   if (bySite) return bySite.home;
@@ -76,6 +81,7 @@ export function resolveTyped(typed: string): string {
 
 export function parseUrl(url: string): Route {
   if (url === NEW_TAB) return { app: "newtab" };
+  if (url === KEYS_PAGE) return { app: "keys" };
   let u: URL;
   try {
     u = new URL(url);

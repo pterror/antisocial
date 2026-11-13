@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   await check("tab is titled by the page", (await page.$eval(".btab.on .btab-title", (e) => e.textContent)).includes("murmur"));
 
   // Timeline: compose, like, open the thread, reply.
-  await page.click("#compose");
+  await page.click("[data-editor=\"compose\"] .cm-content");
   await page.keyboard.type("hello from a real browser");
   await page.click(".compose .primary");
   await expectText(page, "hello from a real browser", "timeline post appears");
@@ -118,13 +118,13 @@ async function main(): Promise<void> {
   await clickText(page, ".post-text", "hello from a real browser");
   await page.waitForSelector(".post.big");
   await check("the address bar shows the post's URL", (await activeUrl(page)).startsWith("https://murmur.social/post/"));
-  await page.click(".compose textarea");
+  await page.click(".compose .cm-content");
   await page.keyboard.type("replying from the thread view");
   await chord(page, "Enter");
   await expectText(page, "replying from the thread view", "reply appears in thread");
   await shot(page, "02-thread");
   await page.click(".nav-btn[title^='Back']");
-  await page.waitForSelector("#compose");
+  await page.waitForSelector("[data-editor=\"compose\"] .cm-content");
   await check("back returns to the timeline", (await activeUrl(page)) === "https://murmur.social/");
   await page.click(".nav-btn[title^='Forward']");
   await page.waitForSelector(".post.big");
@@ -137,14 +137,14 @@ async function main(): Promise<void> {
   const rail = await page.$$(".rail-item");
   await rail[1]?.click();
   await expectText(page, "welcome to the pond 🐸", "channel history loads");
-  await page.click(".chat-input");
+  await page.click(".chat-compose .cm-content");
   await page.keyboard.type("typing in #general from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "typing in #general from the browser", "chat message appears");
   await shot(page, "03-chat");
   await (await page.$(".thread-link"))?.click();
-  await page.waitForSelector(".thread-panel .chat-input");
-  await page.click(".thread-panel .chat-input");
+  await page.waitForSelector(".thread-panel .chat-compose .cm-content");
+  await page.click(".thread-panel .chat-compose .cm-content");
   await page.keyboard.type("thread reply from the browser");
   await page.keyboard.press("Enter");
   await expectText(page, "thread reply from the browser", "thread reply appears");
@@ -179,11 +179,98 @@ async function main(): Promise<void> {
   await shot(page, "07-forum");
   await page.click(".forum-post-main");
   await page.waitForSelector(".post-page");
-  await page.click(".forum-reply textarea");
-  await page.keyboard.type("commenting from the browser");
-  await page.click(".forum-reply .primary");
-  await expectText(page, "commenting from the browser", "forum comment appears");
+  // Markdown renders as it is typed, and the comment is drawn by the reader the same way.
+  await page.waitForSelector(".forum-reply .cm-content");
+  await page.click(".forum-reply .cm-content");
+  await page.keyboard.type("commenting from the **browser**, with `code` and a [link](https://loam.notes/)");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("> and a quote");
+  await check("bold is drawn while typing", (await page.$(".forum-reply .cm-content strong")) !== null);
+  await check("a quote is drawn while typing", (await page.$(".forum-reply .cm-content blockquote")) !== null);
+  await shot(page, "08a-forum-typing-markdown");
+  await page.click('.forum-reply [data-tool="format.italic"]');
+  await page.keyboard.type("slanted");
+  await check("the italic tool writes emphasis", (await page.$(".forum-reply .cm-content em")) !== null);
+  await chord(page, "Enter");
+  await expectText(page, "commenting from the", "forum comment appears");
+  await check(
+    "the comment is drawn by the reader: bold, code, link and quote, no marks",
+    await page.$$eval(".comment-body .md", (els) => els.some((e) => e.querySelector("strong") !== null && e.querySelector("code") !== null && e.querySelector("a[href='https://loam.notes/']") !== null && e.querySelector("blockquote") !== null && !e.textContent.includes("**"))),
+  );
+  await check("the reply editor is empty after posting", await page.waitForFunction(() => document.querySelector(".forum-reply .cm-placeholder") !== null, { timeout: 4000 }).then(() => true, () => false));
   await shot(page, "08-forum-post");
+
+  // The palette: open it with its key, filter, pick with Enter.
+  await chord(page, "k");
+  await page.waitForSelector(".palette:popover-open");
+  await shot(page, "17-palette-open");
+  await page.keyboard.type("loam");
+  const options = await page.$$eval(".palette-option", (els) => els.map((e) => e.textContent));
+  await check(`the palette filters to the query (${options.join(" | ")})`, options.length === 1 && (options[0] ?? "").includes("Open loam"));
+  await check("the field names the active option", (await page.$eval(".palette-input", (e) => e.getAttribute("aria-activedescendant"))) === "palette-app-notes");
+  await shot(page, "18-palette-filtered");
+  const tabsBeforePick = await tabCount(page);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".tree-row");
+  await check("picking runs the command (a loam tab opens)", (await tabCount(page)) === tabsBeforePick + 1 && (await activeUrl(page)).startsWith("https://loam.notes/"));
+  await check("the palette closed", (await page.$(".palette:popover-open")) === null);
+  await chord(page, "w");
+
+  // The cheatsheet opens on ? and lists the commands with their keys.
+  await page.click(".browser-page");
+  await page.keyboard.type("?");
+  await page.waitForSelector(".cheatsheet:popover-open");
+  await expectText(page, "Command palette", "the cheatsheet lists the palette");
+  await shot(page, "19-cheatsheet");
+  await page.keyboard.press("Escape");
+  await check("Escape closes the cheatsheet", (await page.$(".cheatsheet:popover-open")) === null);
+
+  // Rebinding: the palette onto alt+p, from the settings page; the old key stops working and the new one opens it.
+  await page.click("[data-profile-button]");
+  await page.click('[data-menu="keys"]');
+  await page.waitForSelector(".keybind-settings [data-keybinds]");
+  await shot(page, "20-keybind-settings");
+  const rebound = await page.evaluate(() => {
+    const row = [...document.querySelectorAll<HTMLElement>(".keybind-settings [role=group] > *")].find((r) => r.textContent.startsWith("Command palette"));
+    const chip = row?.querySelector<HTMLElement>('[data-keybinds="keys"]');
+    chip?.click();
+    return chip !== null && chip !== undefined;
+  });
+  await check("the palette's binding can be clicked to record", rebound);
+  await Bun.sleep(200);
+  await shot(page, "21-recording");
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("p");
+  await page.keyboard.up("Alt");
+  await Bun.sleep(1300);
+  await shot(page, "22-rebound");
+  await check("the row shows the new key and is marked changed", await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".keybind-settings [data-changed]")].some((r) => r.textContent.startsWith("Command palette"))));
+  await chord(page, "k");
+  await Bun.sleep(300);
+  await check("the old key no longer opens the palette", (await page.$(".palette:popover-open")) === null);
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("p");
+  await page.keyboard.up("Alt");
+  await Bun.sleep(300);
+  await check("the new key opens the palette", (await page.$(".palette:popover-open")) !== null);
+  await page.keyboard.press("Escape");
+
+  // A conflict: recording Ctrl+L (Go to address) for the palette asks first.
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll<HTMLElement>(".keybind-settings [role=group] > *")].find((r) => r.textContent.startsWith("Command palette"));
+    row?.querySelector<HTMLElement>('[data-keybinds="add"]')?.click();
+  });
+  await Bun.sleep(200);
+  await chord(page, "l");
+  await Bun.sleep(300);
+  await check("taking another command's key asks first", (await page.$('.keybind-settings [data-keybinds="conflict"]')) !== null);
+  await check("recording a key does not run the command it is bound to", (await activeUrl(page)) === "about:keys" && !(await page.evaluate(() => document.activeElement?.classList.contains("omni-input") ?? false)));
+  await shot(page, "23-conflict");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.keybind-settings [data-keybinds="reset-all"]')?.click();
+  });
+  await chord(page, "w");
 
   // Ctrl+Tab cycles, middle-click closes, Ctrl+W closes.
   const n = await tabCount(page);
@@ -271,8 +358,8 @@ async function main(): Promise<void> {
   await clickText(page, ".tree-link", "projects");
   await clickText(page, ".tree-row.on .tree-toggle", "▸");
   await clickText(page, ".tree-link", "the antisocial network");
-  await page.waitForSelector(".block textarea");
-  await page.click(".block textarea");
+  await page.waitForSelector(".block .cm-content");
+  await page.click(".block .cm-content");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await Bun.sleep(600);

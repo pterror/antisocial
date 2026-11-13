@@ -1,10 +1,13 @@
 /** A microblog: home timeline, compose, threads, reposts and quotes, likes. */
 import { useTitle } from "../title.ts";
 import { go } from "../urls.ts";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { mark, say } from "../../src/inputs.ts";
 import { act, marked, mine, textOf, timeAgo, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Avatar, Closed, handle, href, owner, Show, useName } from "../common.tsx";
+import { useCommand } from "../commands.ts";
+import { Editor } from "../text/editor.tsx";
+import { Markdown } from "../text/reader.tsx";
 
 const LIMIT = 280;
 
@@ -19,13 +22,9 @@ function useMe(s: Session): Me {
   return { posts: t.value.typed.posts, follows: t.value.typed.follows };
 }
 
-function Compose(props: { s: Session; placeholder: string; onSend: (text: string) => Promise<boolean>; autofocus?: boolean; label?: string }) {
+function Compose(props: { s: Session; placeholder: string; onSend: (text: string) => Promise<boolean>; autofocus?: boolean; focusKey?: number; label?: string }) {
   const [text, setText] = useState("");
-  const area = useRef<HTMLTextAreaElement>(null);
   const name = useName(props.s, props.s.as);
-  useEffect(() => {
-    if (props.autofocus === true) area.current?.focus();
-  }, [props.autofocus]);
   const send = async () => {
     if (text.trim() === "" || text.length > LIMIT) return;
     if (await props.onSend(text)) setText("");
@@ -35,19 +34,7 @@ function Compose(props: { s: Session; placeholder: string; onSend: (text: string
     <div class="compose">
       <Avatar id={props.s.as} name={name} />
       <div class="compose-body">
-        <textarea
-          ref={area}
-          id="compose"
-          rows={2}
-          placeholder={props.placeholder}
-          value={text}
-          onInput={(e) => {
-            setText(e.currentTarget.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
-          }}
-        />
+        <Editor name="compose" label={props.placeholder} value={text} onChange={setText} onSubmit={() => void send()} autofocus={props.autofocus === true} focusKey={props.focusKey ?? 0} tools />
         <div class="compose-bar">
           <span class={left < 20 ? "count warn" : "count"}>{text.length > 0 ? left : ""}</span>
           <button class="primary" disabled={text.trim() === "" || left < 0} onClick={() => void send()}>
@@ -70,7 +57,7 @@ function Quoted(props: { s: Session; id: string }) {
               <Avatar id={owner(q).id} name={owner(q).name} size={20} />
               <b>{owner(q).name}</b> <span class="muted">{handle(owner(q))} · {timeAgo(when(q))}</span>
             </div>
-            <div>{textOf(q)}</div>
+            <Markdown text={textOf(q)} />
           </a>
         ) : (
           <Closed what="post" />
@@ -119,9 +106,15 @@ function Post(props: { s: Session; t: Thing; me: Me; selected?: boolean; big?: b
             {handle(owner(t))} · <a href={href("post", t.id)}>{timeAgo(when(t))}</a>
           </span>
         </div>
-        <a class="post-text" href={href("post", t.id)}>
-          {text}
-        </a>
+        {/* The text opens the thread, as the timestamp link does; links inside it go where they point. */}
+        <div
+          class="post-body"
+          onClick={(e) => {
+            if (props.big !== true && !(e.target instanceof Element && e.target.closest("a"))) go(href("post", t.id));
+          }}
+        >
+          <Markdown class="post-text" text={text} />
+        </div>
         {reposted !== undefined && <Quoted s={s} id={reposted} />}
         <div class="post-actions">
           <a class="act" href={href("post", t.id)} title="Reply (r)">
@@ -163,26 +156,27 @@ export function Timeline(props: { s: Session }) {
   const posts = [...(feed.state === "ready" ? feed.value.things : []), ...(own.state === "ready" ? own.value.things : [])]
     .filter((t) => t.held)
     .sort((a, b) => when(b) - when(a));
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
-      if (e.key === "j") setSel((i) => Math.min(posts.length - 1, i + 1));
-      else if (e.key === "k") setSel((i) => Math.max(0, i - 1));
-      else if (e.key === "n") {
-        e.preventDefault();
-        document.getElementById("compose")?.focus();
-      } else if (e.key === "l" || e.key === "r") {
-        const p = posts[sel];
-        if (p === undefined) return;
-        if (e.key === "l") void act(s, mark(p.id, "like", mine(p, "like") === 1 ? 0 : 1));
-        else go(href("post", p.id));
-      }
-    };
-    addEventListener("keydown", key);
-    return () => {
-      removeEventListener("keydown", key);
-    };
-  }, [posts, sel, s]);
+  const [composing, setComposing] = useState(0);
+  const selected = () => posts[sel];
+  useCommand("feed.next", () => { setSel((i) => Math.min(posts.length - 1, i + 1)); });
+  useCommand("feed.previous", () => { setSel((i) => Math.max(0, i - 1)); });
+  useCommand("feed.compose", () => { setComposing((n) => n + 1); }, () => me.posts !== null);
+  useCommand(
+    "feed.like",
+    () => {
+      const p = selected();
+      if (p) void act(s, mark(p.id, "like", mine(p, "like") === 1 ? 0 : 1));
+    },
+    () => selected() !== undefined,
+  );
+  useCommand(
+    "feed.reply",
+    () => {
+      const p = selected();
+      if (p) go(href("post", p.id));
+    },
+    () => selected() !== undefined,
+  );
   return (
     <div class="tl">
       <div class="tl-center">
@@ -193,6 +187,7 @@ export function Timeline(props: { s: Session }) {
           <Compose
             s={s}
             placeholder="What's happening?"
+            focusKey={composing}
             onSend={async (text) => {
               if (me.posts === null) return false;
               return (await act(s, say(me.posts, text, { openTo: me.posts, writers: [`read@${me.posts}`] }))).ok;

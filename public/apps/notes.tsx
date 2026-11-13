@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { make } from "../../src/inputs.ts";
 import { act, splice, textOf, titleOf, useProjection, useThing, type Session, type Thing } from "../api.ts";
 import { href, Show } from "../common.tsx";
+import { Editor } from "../text/editor.tsx";
 
 const isPage = (t: Thing) => t.typed?.kind === "page";
 const isFolder = (t: Thing) => t.typed?.kind === "place" && (t.typed.place === "journal" || t.typed.place === "database");
@@ -39,35 +40,34 @@ function Tree(props: { s: Session; id: string; open: string | null; depth: numbe
 function Block(props: { s: Session; t: Thing; onEnter: () => void; focus: boolean }) {
   const saved = textOf(props.t);
   const [text, setText] = useState(saved);
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef(text);
+  latest.current = text;
   useEffect(() => {
     setText(saved);
   }, [saved]);
-  useEffect(() => {
-    if (props.focus) ref.current?.focus();
-  }, [props.focus]);
   const save = () => {
-    const change = splice(saved, text);
+    const change = splice(saved, latest.current);
     if (change !== null) void act(props.s, { do: "edit", scope: props.t.id, prop: "text", ...change });
   };
   return (
-    <div class="block">
-      <span class="bullet">•</span>
-      <textarea
-        ref={ref}
-        rows={1}
+    <div class="block" data-id={props.t.id}>
+      <span class="bullet" aria-hidden="true">•</span>
+      <Editor
+        name="block"
+        label="Block"
+        placeholder="Type, or press Enter for a new block"
         value={text}
-        onInput={(e) => {
-          setText(e.currentTarget.value);
+        onChange={(v) => {
+          latest.current = v;
+          setText(v);
         }}
         onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            save();
-            props.onEnter();
-          }
+        enter="submit"
+        onSubmit={() => {
+          save();
+          props.onEnter();
         }}
+        autofocus={props.focus}
       />
     </div>
   );

@@ -6,6 +6,9 @@ import { mark, say } from "../../src/inputs.ts";
 import { act, beingsIn, clock, marked, messages, mine, textOf, titleOf, useProjection, useThing, type Session, type Thing, when } from "../api.ts";
 import { Avatar, Closed, href, owner, Show } from "../common.tsx";
 import { Embed } from "./embed.tsx";
+import { Editor } from "../text/editor.tsx";
+import { Markdown } from "../text/reader.tsx";
+import { useCommand } from "../commands.ts";
 
 const REACTIONS = ["👍", "❤️", "😂", "🐸", "🎉"];
 
@@ -18,21 +21,7 @@ function Composer(props: { s: Session; into: string; openTo: string | null; plac
   };
   return (
     <div class="chat-compose">
-      <textarea
-        class="chat-input"
-        rows={1}
-        placeholder={props.placeholder}
-        value={text}
-        onInput={(e) => {
-          setText(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            void send();
-          }
-        }}
-      />
+      <Editor name="chat" label={props.placeholder} value={text} onChange={setText} enter="submit" onSubmit={() => void send()} />
     </div>
   );
 }
@@ -71,7 +60,7 @@ function Message(props: { s: Session; t: Thing; grouped: boolean; onThread?: (id
             {props.pinned && <span class="pin small"> 📌 pinned</span>}
           </div>
         )}
-        <div class="msg-text">{textOf(t)}</div>
+        <Markdown class="msg-text" text={textOf(t)} />
         {embeds.map((e) => (
           <Embed key={e.id} s={s} t={e} />
         ))}
@@ -121,15 +110,7 @@ function MessageList(props: { s: Session; place: Thing; onThread?: (id: string) 
 
 function ThreadPanel(props: { s: Session; id: string; openTo: string | null; onClose: () => void }) {
   const t = useThing(props.s, props.id, 2);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose();
-    };
-    addEventListener("keydown", key);
-    return () => {
-      removeEventListener("keydown", key);
-    };
-  }, [props]);
+  useCommand("panel.close", props.onClose);
   return (
     <aside class="thread-panel">
       <header class="pane-head">
@@ -204,18 +185,15 @@ export function Chat(props: { s: Session; server: string | null; channel: string
   useEffect(() => {
     setThread(null);
   }, [channelId]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || props.server === null) return;
-      const i = channels.findIndex((c) => c.id === channelId);
-      const next = channels[(i + (e.key === "ArrowDown" ? 1 : -1) + channels.length) % channels.length];
-      if (next) go(href("chat", props.server, next.id));
-    };
-    addEventListener("keydown", key);
-    return () => {
-      removeEventListener("keydown", key);
-    };
-  }, [channels, channelId, props.server]);
+  const channelBy = (by: number) => {
+    if (props.server === null) return;
+    const i = channels.findIndex((c) => c.id === channelId);
+    const next = channels[(i + by + channels.length) % channels.length];
+    if (next) go(href("chat", props.server, next.id));
+  };
+  const inServer = () => props.server !== null && channels.length > 0;
+  useCommand("chat.nextChannel", () => { channelBy(1); }, inServer);
+  useCommand("chat.previousChannel", () => { channelBy(-1); }, inServer);
   return (
     <div class="chat">
       <nav class="rail">

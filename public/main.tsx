@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { onNotice, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
 import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
 import { Show } from "./common.tsx";
+import { KeyOverlays } from "./keyui.tsx";
 
 function Inspector(props: { s: Session; scope: string }) {
   const t = useThing(props.s, props.scope, 2);
@@ -61,6 +62,7 @@ function App() {
         onDevice={switchDevice}
         inspector={(scope) => <Inspector s={s} scope={scope} />}
       />
+      <KeyOverlays />
       {notice !== null && (
         <div class="toast" role="status">
           {notice}

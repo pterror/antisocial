@@ -13,7 +13,21 @@ import { buildWorld } from "./world.ts";
 const port = Number(process.env.PORT ?? 8787);
 const scenario = await buildWorld();
 
-const built = await Bun.build({ entrypoints: [new URL("../public/main.tsx", import.meta.url).pathname], target: "browser", minify: false });
+const root = new URL("..", import.meta.url).pathname;
+
+/**
+ * Interact's packages are linked from its checkout, so a bare import inside them would resolve
+ * from that checkout's own node_modules. CodeMirror stops working with two copies of
+ * `@codemirror/state` on a page, so every shared package resolves from this project's install.
+ */
+const onePerPage: import("bun").BunPlugin = {
+  name: "one copy per page",
+  setup(build) {
+    build.onResolve({ filter: /^@(codemirror|lezer|pterror)\// }, (args) => ({ path: Bun.resolveSync(args.path, root) }));
+  },
+};
+
+const built = await Bun.build({ entrypoints: [`${root}public/main.tsx`], target: "browser", minify: false, plugins: [onePerPage] });
 if (!built.success) throw new AggregateError(built.logs, "building the UI failed");
 const [bundle] = built.outputs;
 if (!bundle) throw new Error("building the UI produced nothing");

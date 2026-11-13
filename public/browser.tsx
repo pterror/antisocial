@@ -12,7 +12,17 @@ import { Photos } from "./apps/photos.tsx";
 import { Profile, Thread, Timeline } from "./apps/timeline.tsx";
 import { Avatar } from "./common.tsx";
 import { TitleContext } from "./title.ts";
-import { NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
+import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
+import { runCommand, useCommand, useCommands, type CommandId } from "./commands.ts";
+import { KeySettings } from "./keyui.tsx";
+
+const APP_SITES: readonly (readonly [CommandId, string])[] = [
+  ["app.timeline", "https://murmur.social/"],
+  ["app.chat", "https://porch.chat/"],
+  ["app.forum", "https://thicket.forum/"],
+  ["app.photos", "https://glimpse.photos/"],
+  ["app.notes", "https://loam.notes/"],
+];
 
 interface Tab {
   id: number;
@@ -54,6 +64,7 @@ function Favicon(props: { url: string }) {
 
 function defaultTitle(url: string): string {
   if (url === NEW_TAB) return "New Tab";
+  if (url === KEYS_PAGE) return "Keyboard shortcuts";
   return siteOf(parseUrl(url))?.name ?? url;
 }
 
@@ -76,6 +87,8 @@ function Page(props: { s: Session; route: Route; open: (url: string) => void }) 
       return <Notes s={props.s} page={r.page} />;
     case "newtab":
       return <NewTab open={props.open} />;
+    case "keys":
+      return <KeySettings />;
     case "unknown":
       return (
         <div class="unreachable">
@@ -250,6 +263,9 @@ function ProfileButton(props: { devices: Devices; session: Session; onPersona: (
           <label class="menu-row">
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
           </label>
+          <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); runCommand("settings.keys"); }}>
+            ⌨ Keyboard shortcuts
+          </button>
         </div>
       )}
     </div>
@@ -482,42 +498,28 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
     [active, update],
   );
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "t") {
-        e.preventDefault();
-        add();
-      } else if (mod && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        close(state.active);
-      } else if (mod && e.key === "Tab") {
-        e.preventDefault();
-        const i = state.tabs.findIndex((t) => t.id === state.active);
-        const n = state.tabs.length;
-        const next = state.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n];
-        if (next) select(next.id);
-      } else if (mod && e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
-        e.preventDefault();
-        const i = state.tabs.findIndex((t) => t.id === state.active);
-        const neighbour = state.tabs[i + (e.key === "PageUp" ? -1 : 1)];
-        if (neighbour) move(state.active, neighbour.id);
-      } else if (mod && e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        setFocusKey((k) => k + 1);
-      } else if (e.altKey && e.key === "ArrowLeft") {
-        e.preventDefault();
-        step(-1);
-      } else if (e.altKey && e.key === "ArrowRight") {
-        e.preventDefault();
-        step(1);
-      }
-    };
-    addEventListener("keydown", key);
-    return () => {
-      removeEventListener("keydown", key);
-    };
-  });
+  const cycle = (by: number) => {
+    const i = state.tabs.findIndex((t) => t.id === state.active);
+    const n = state.tabs.length;
+    const next = state.tabs[(i + by + n) % n];
+    if (next) select(next.id);
+  };
+  const shiftTab = (by: number) => {
+    const i = state.tabs.findIndex((t) => t.id === state.active);
+    const neighbour = state.tabs[i + by];
+    if (neighbour) move(state.active, neighbour.id);
+  };
+  useCommand("tab.new", add);
+  useCommand("tab.close", () => { close(state.active); });
+  useCommand("tab.next", () => { cycle(1); });
+  useCommand("tab.previous", () => { cycle(-1); });
+  useCommand("tab.moveLeft", () => { shiftTab(-1); });
+  useCommand("tab.moveRight", () => { shiftTab(1); });
+  useCommand("address.focus", () => { setFocusKey((k) => k + 1); });
+  useCommand("history.back", () => { step(-1); });
+  useCommand("history.forward", () => { step(1); });
+  useCommand("settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
+  useCommands(APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
 
   /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
   const onPageClick = (e: MouseEvent) => {
