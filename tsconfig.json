@@ -20,7 +20,7 @@
     "jsxImportSource": "preact",
     "baseUrl": ".",
     "paths": {
-      "antisocial/*": ["../../../exoplace/antisocial/bindings/*"],
+      "antisocial/*": ["./deps/antisocial/bindings/*"],
       "@codemirror/*": ["./node_modules/@codemirror/*"],
       "@lezer/*": ["./node_modules/@lezer/*"]
     }

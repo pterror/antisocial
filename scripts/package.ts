@@ -19,7 +19,7 @@ import { bundleApp } from "../src/ui.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const out = `${root}dist/antisocial-network`;
-const core = `${root}../../../exoplace/antisocial/bindings`;
+const core = `${root}deps/antisocial/bindings`;
 await rm(`${root}dist`, { recursive: true, force: true });
 await mkdir(`${out}/ui`, { recursive: true });
 await Bun.write(`${out}/ui/app.js`, await bundleApp(true));

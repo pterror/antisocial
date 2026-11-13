@@ -21,7 +21,7 @@ import { page } from "../src/views.ts";
 
 const OLD = process.env.OLD ?? "7cdb52a";
 const root = new URL("..", import.meta.url).pathname;
-const core = join(root, "../../../exoplace/antisocial/bindings");
+const core = join(root, "deps/antisocial/bindings");
 const work = mkdtempSync(join(process.env.WORK ?? tmpdir(), "antisocial-compat-"));
 const old = join(work, "old");
 const failures: string[] = [];
