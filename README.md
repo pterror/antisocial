@@ -2,7 +2,7 @@
 
 A prototype of the idea in `~/git/rhizone/github-io/incubating/antisocial-network.md`. It's built on the spike core in `~/git/exoplace/antisocial` and uses only that core's typed wrapper (`bindings/index.ts`, mapped in `tsconfig.json`). A chat, a personal page, a game and a shared list are all built on the same core at once, and none of them comes first. The notes say the architecture is tested by building on it together, and this is that kind of test.
 
-That checkout has to exist with its native or wasm bindings built. The prototype doesn't build them.
+The core and interact are flake inputs (`flake.nix`), built inside nix: the core with its native and WebAssembly backends. The dev shell links or copies them into `deps/` (untracked), which `package.json` and `tsconfig.json` point at. Neither repository is published, so the inputs are local `git+file` URLs (the core's `master`, interact's `list-gaps`); a build anywhere else, CI included, needs both published and the URLs changed. To try a different revision: `nix develop --override-input core git+file:///home/me/git/exoplace/antisocial?ref=<branch>`.
 
 ## Run
 
@@ -83,6 +83,9 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/cli.ts`: the command line (`relay`, `demo`, `version`)
 - `src/server.ts`: a relay node, or the demo with its UI; `src/http.ts`: the HTTP API; `src/ui.ts`: the UI files and their routes
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
+- `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
+- `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
+- `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
 - `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules), `frame.tsx` (the shadow root and the frame around it)
@@ -95,7 +98,7 @@ See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave op
 
 ## Writing and keys
 
-Every composer is interact's markdown editor (`~/git/interact`, linked as a dependency; that checkout has to exist), and posts are drawn by its reader with the same grammar and Look. Every shortcut is a command declared by the module that brings it and collected by the app (`public/app-commands.ts`), routed through interact's keybinds: **Ctrl+K** opens the command palette, **?** the cheatsheet, and **about:keys** (profile menu → Keyboard shortcuts) rebinds them.
+Every composer is interact's markdown editor (interact, from the flake input in `deps/interact`), and posts are drawn by its reader with the same grammar and Look. Every shortcut is a command declared by the module that brings it and collected by the app (`public/app-commands.ts`), routed through interact's keybinds: **Ctrl+K** opens the command palette, **?** the cheatsheet, and **about:keys** (profile menu → Keyboard shortcuts) rebinds them.
 
 ## Platforms are compositions
 
@@ -134,38 +137,57 @@ All styling is two stylesheets over semantic markup: `chrome.css` for the page a
 
 ## Install
 
-Every target runs the same release directory, `dist/antisocial-network/`: the bundled server (`server.js`), the minified UI (`ui/`), and the core's built backends (`native/`, `pkg/`). It runs anywhere Bun 1.4 runs. Build it from this checkout. The core's checkout must have its backends built.
+Every target runs the same release directory: the bundled server (`server.js`), the minified UI (`ui/`), and the core's backends (`native/`, `pkg/`). nix builds it from tracked files and the flake's inputs; nothing depends on sibling checkouts.
 
 ```sh
-nix develop -c bun run package           # → dist/antisocial-network/
+nix build .#release                  # the release directory
+nix build                            # the same, wrapped with Bun: result/bin/antisocial-network relay …
+nix build .#oci                      # the image for this machine's architecture (amd64 here)
+nix build .#oci-aarch64-linux        # arm64, cross-built: Bun for arm64 and the core's native module cross-compiled
+nix build .#launcher                 # the launcher, one executable (bun build --compile)
+nix build .#checks.x86_64-linux.module   # the NixOS module in VMs
+nix develop -c bun run package       # the release directory into dist/, from deps/
 ```
 
-| Target | Steps | Tested here |
+A target is **covered** only where it was run here.
+
+| Target | Steps | Covered |
 | --- | --- | --- |
 | This machine, with nix | `nix develop -c bun run relay -- --data ./data/relay.log`, or `bun run start` for the demo | yes |
-| Any Linux, macOS or Windows machine with Bun | copy `dist/antisocial-network/`, then `bun server.js relay --port 8788 --data ./data/relay.log` | Linux only, from a directory outside the repo |
-| Nix package | `nix build path:.#default` → `result/bin/antisocial-network relay …` (`path:` because `dist/` is untracked) | yes |
-| NixOS server (any VPS that runs NixOS) | add this flake as an input, import `nixosModules.relay`, set `services.antisocial-relay = { enable = true; openFirewall = true; };`, then `nixos-rebuild switch` | evaluated only through the package build; no NixOS VM was run |
-| OCI image (Docker, Podman, and container hosts: Fly.io, Railway, Render, Kubernetes, any VPS with a container runtime) | `nix build path:.#oci -o result-oci && docker load -i result-oci`, then `docker run -d -p 8788:8788 -v relay-data:/data antisocial-network:0.7.0` | yes: loaded into Docker, served `/version`, took 500 messages, kept them across `docker restart` |
-| Static UI host | serve `dist/antisocial-network/ui/` | no (the UI's API is the demo server's; a UI talking to a remote relay isn't built) |
+| NixOS server | import `nixosModules.relay`; `services.antisocial-relay = { enable = true; domain = "relay.example.org"; acmeEmail = "…"; memoryMax = "2G"; };` and `security.acme.acceptTerms = true;`. Without `domain`, the relay listens on `port` for your own proxy (`openFirewall` opens it) | yes, in a `nixosTest` (`nix/module-test.nix`): readiness, nginx with TLS at a domain, the memory limit and the refusal when the log doesn't fit. ACME issuance itself isn't: no ACME server runs in the test, so nginx served the self-signed certificate the ACME module makes first. Importing the flake from another machine needs the inputs published |
+| Any systemd Linux, through the launcher | `deploy/antisocial-relay.service` with `antisocial-launcher` and a `launcher.json` | partly: the compiled launcher ran as a `Type=notify` transient user unit (same properties), installed the real release from a local signed manifest, started the relay and reported ready. The unit file was checked with `systemd-analyze verify`, not installed |
+| Docker with TLS (compose and Caddy) | `DOMAIN=relay.example.org docker compose -f deploy/compose.yaml up -d` | yes, on other ports with `DOMAIN=localhost` (Caddy's local CA): `/version` over HTTPS and pushes over `wss://` through Caddy. A public ACME certificate wasn't (no public domain here) |
+| OCI image, amd64 | `docker run -d -p 8788:8788 -v relay-data:/data <image>:stable` | yes: loaded, served `/version` |
+| OCI image, arm64 | the same on an arm64 host | built only: no arm64 machine or emulation here |
+| Podman with auto-update | `deploy/antisocial-relay.container` (Quadlet) and `podman-auto-update.timer` | no: Podman isn't installed here |
+| Fly.io | `deploy/fly.toml` | no: no account or `flyctl` here |
+| Railway, Render, Kubernetes | the image with a persistent volume at `/data`, one instance, health check `/healthz` | no |
+| macOS, Windows | a version archive per platform from CI (`scripts/archive.ts`), run by the launcher | no: not run on either. Windows archives carry only the WebAssembly backend |
+| Static UI host | serve `ui/` | no (the UI's API is the demo server's; a UI talking to a remote relay isn't built) |
 
-The relay listens on one port for WebSocket peers and answers `GET /version` and `GET /healthz` over HTTP. Put TLS in front of it (Caddy, nginx, or the host's own proxy). Nothing here sets that up. `scripts/probe-relay.ts` checks a running relay from outside: `push N URL` and `count ID URL`.
+The relay answers `GET /version` and `GET /healthz`, and with `--data` keeps what it takes in a log. It holds the whole log in memory (about 13 KB per op once serving, 6.4 KB per op just after replay, 570 bytes per op on disk; `src/memory.ts`), so a 1 GB machine holds roughly 60,000 ops. A relay whose log won't fit in the memory it has (the cgroup limit, or MemAvailable) refuses to start, says the numbers, and exits 78, which every unit here doesn't restart on. That check is a stopgap until the core's on-disk store lands; replay time at size hasn't been measured.
 
-Not done: a single executable (`bun build --compile` builds one, but it can't load the core; see CORE-FINDINGS), images for arm64, and installers for macOS or Windows.
+`scripts/probe-relay.ts` checks a running relay from outside: `push N URL` and `count ID URL`.
+
+Not done: a single executable for the node itself (the core's wrapper loads its backends by computed paths; CORE-FINDINGS 7), a native module outside nix's glibc (CORE-FINDINGS 8), and installers for macOS or Windows.
 
 ## Updates
 
-- **Wire.** Devices and relays agree a protocol version with `hello` (`src/protocol.ts`). A new device falls back to version 1 with an old relay. A new relay serves an old device as version 1. From version 2 on, an unknown request kind is answered `unsupported` and the connection stays open. `nix develop -c bun run scripts/compat.ts` runs both directions against the commit before versions existed (`OLD=<ref>` for another), through a temporary git worktree.
-- **Data.** A relay's log (`src/store.ts`) has a format version. An older format is upgraded on open, after a copy is kept beside it (`relay.log.v<n>`), so the old version can be run again on that copy. A newer format is refused and left untouched. Ops inside are the core's own wire form, which the core versions.
-- **Servers.** On NixOS, an update is the flake input moving (`system.autoUpgrade` with `--update-input`). The service restarts on the new version and replays its log. With Podman, the image carries `io.containers.autoupdate=registry`, so `podman auto-update` pulls a newer image under the same tag and restarts. With Docker, pull and recreate. A plain directory is replaced and restarted. Every node reports its version, protocol and data format at `/version`.
-- **Clients.** The UI is an installable web app with a service worker (`public/pwa/sw.js`). Each build is a new worker, which installs beside the old one and takes over the next time the app opens. The page says an update is ready. The shell opens offline. The API is never cached.
-
-Not built: a release channel or signatures for self-updating binaries, which would need a decision on who signs releases and where they're published.
+- **Channels.** A release belongs to a channel: provisionally `stable` (tags `vX.Y.Z`) and `next` (`vX.Y.Z-…`). Images get the version tag and the channel's moving tag; the channel's manifest lists its versions and their archives.
+- **The launcher** (`src/launcher/`) owns a node's versions side by side, each with its own Bun, and its data outside them. It checks the channel's manifest against every configured trust root (a minisign key; sigstore attestations through `gh attestation verify`; a hook for a release identity in the network, which nothing implements yet), checks the archive's hash and size, unpacks it beside the current version, switches, waits for the health check, and switches back if it fails, remembering the failed version. `run` checks the channel daily and on SIGHUP. Every kind of node is a command line to it. `test/launcher.test.ts` runs install, update, failed update and switch-back against a manifest served from local files and signed with a key made for the test.
+- **Wire.** Devices and relays agree a protocol version with `hello` on every connection. A version 1 relay is recognised by the close code it answers `hello` with; any other close is a lost connection. Devices reconnect with backoff, subscribe again, catch up, and send again whatever the relay hadn't confirmed (`src/link.ts`; `test/reconnect.test.ts` kills a relay process and starts it again). `scripts/compat.ts` runs old and new both ways.
+- **Data.** A log format changes over two releases: the first reads and appends to the new format, the release after makes it. So any version can be rolled back one release (`test/formats.test.ts`). An older log is upgraded on open after a copy is kept beside it; a format a version can't read is refused, untouched.
+- **NixOS.** `system.autoUpgrade` with `--update-input`; the relay is `Type=notify`, ready only after its log is replayed.
+- **Podman.** Run the image by its channel tag under Quadlet (`deploy/antisocial-relay.container`, `AutoUpdate=registry`) and enable `podman-auto-update.timer`: a moved tag is pulled and the container restarted, and rolled back if it doesn't start.
+- **Docker, Fly and PaaS.** Pull the channel tag and recreate; none of them update by themselves.
+- **Clients.** The UI's HTTP API has a version (`src/ui-api.ts`) that every request names; a server that doesn't speak it answers 426, and the page takes the server's build at once. Otherwise a new build is looked for when the app comes into view and hourly, and takes over the next time the app opens. Assets have content-addressed names, so a worker's cache holds exactly one build.
+- **Releases.** `.github/workflows/release.yml` (written, never run): tests, version archives per platform with attestations, images per architecture under one tag, and the channel's manifest, signed with minisign and attested.
 
 ## Platforms
 
-- **Verified here (Linux x64):** the server from source, the release directory, the nix package, the OCI image in Docker, and the UI in headless Chromium. The click-through checks that the service worker is active, that it cached the app shell, and that the manifest says `standalone`.
-- **Should work, not verified:** the release directory with Bun on macOS and Windows (on WebAssembly, or the native module where it's built for that platform); the UI in Firefox and Safari; installing the PWA on Android (Chrome) and iOS (Safari, Add to Home Screen).
+- **Verified here (Linux x64):** the server from source, the release directory, the nix package, the NixOS module in VMs, the amd64 image in Docker and behind Caddy, the launcher (compiled) under systemd, and the UI in headless Chromium. The click-through checks that the service worker is active, that it cached the app shell, that the manifest says `standalone`, and that a page told its API is too old reloads.
+- **Built, not run:** the arm64 image and native module (cross-compiled; nothing here runs arm64).
+- **Should work, not verified:** version archives with Bun on macOS and Windows; the UI in Firefox and Safari; installing the PWA on Android (Chrome) and iOS (Safari, Add to Home Screen).
 - **Known gaps:**
   - The UI has no phone layout. At 390 px the tab strip and the space's columns overflow (`screenshots/98-phone-width.png`).
   - The manifest has no icons, so some browsers won't offer to install it.
