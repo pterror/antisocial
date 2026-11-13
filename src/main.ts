@@ -154,6 +154,7 @@ const server = Bun.serve({
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response(indexHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/app.js") return new Response(appJs, { headers: { "content-type": "text/javascript" } });
+    if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
     if (url.pathname === "/style.css") return new Response(styleCss, { headers: { "content-type": "text/css" } });
     try {
       return await api(req, url);

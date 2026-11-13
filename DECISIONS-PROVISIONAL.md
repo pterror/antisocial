@@ -38,3 +38,17 @@ Choices made for this prototype only. They aren't decisions for the real project
 - Personal notes are a vault no one else reads, not a separate mode. This follows the notes ("groups can be anything").
 - Adapters are one interface: `translate(source, into)` gives generic action steps plus typed losses (`dropped` or `import-only`), and `apply` performs them. The notes don't mention adapters.
 - Only the markdown-folder import is built. ActivityPub, AT Protocol, Matrix, IRC/XMPP and platform export archives are next steps, not stubs, because of time.
+
+## Round 3
+
+- Each shape gets a UI that imitates the familiar layout and interaction of its kind of app: a timeline (compose box, thread page, repost/quote menu, likes, `n`/`j`/`k`/`l`/`r`), a chat app (server rail, channels, grouped messages, hover reactions, threads in a side panel, member list, Enter to send, Esc, Alt+↑/↓), DMs, a forum (votes, hot/new/top, nested collapsible comments), an image feed with stories, profiles with follow, and a notes app (page tree, block editor, links, backlinks, table, graph). It uses no real product names, logos or brand colours. The user asked for familiar UIs; the notes leave UI open.
+- Preact (with JSX) for the UI, bundled by Bun at server start. The notes don't name a UI stack.
+- Apps are routes in one shell (`#/home`, `#/chat/...`, `#/forum/...`, `#/photos`, `#/notes/...`, `#/profile/...`), with a device and persona switcher and the raw inspector behind a toggle. The notes don't say how apps are reached.
+- Which app shows a thing is chosen by its kind (`place.server`, `place.chat`, `community`, `gallery`, `stories`, `vault`), and a being points at its own places with props (`posts`, `follows`, `stories`, `gallery`, `notes`). The notes don't say how a person's places are found.
+- The server offers named generic projections (`/api/project?fn=items|feed|chain|backlinks|held|mutual|graph`) and a blob endpoint, not per-app endpoints. The notes don't cover client APIs.
+- Props from the core are decoded once into typed shapes (`src/kinds.ts`), and product views render only from those. The tic-tac-toe board string becomes a nine-cell tuple there. The user asked for this.
+- A like is a mark with `like` 1 (unlike is 0), a vote is `vote` ±1 (0 to clear), a reaction is `react` with an emoji (empty to clear). The notes don't define them.
+- "Hot" in the forum is score decayed by age. The notes don't define ranking.
+- Switching device switches the persona in the same step. The notes don't cover UI state.
+- Avatars are initials on a colour picked from the being's id. Handles are a short form of the id, because names aren't unique. The notes don't cover display identity.
+- The headless click-through (`bun run browse`, Chromium from the flake) is part of the repo. The user asked for a browser check.

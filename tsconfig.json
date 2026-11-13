@@ -15,8 +15,10 @@
     "allowImportingTsExtensions": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "baseUrl": ".",
     "paths": { "antisocial/*": ["../../../exoplace/antisocial/bindings/*"] }
   },
-  "include": ["src/**/*", "public/**/*.ts", "test/**/*"]
+  "include": ["src/**/*", "public/**/*.ts", "public/**/*.tsx", "test/**/*", "scripts/**/*"]
 }

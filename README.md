@@ -11,6 +11,12 @@ nix develop -c bun install      # once
 nix develop -c bun run start    # http://localhost:8787 (PORT=… to change)
 ```
 
+## Look at it in a browser, headless
+
+```sh
+nix develop -c bun run browse   # clicks through every app, screenshots in ./screenshots
+```
+
 ## Check
 
 ```sh
@@ -38,6 +44,11 @@ At startup the world is built with the same generic actions the UI offers (`src/
 - dave knows only mira's page
 
 ## What to look at
+
+The left rail switches between apps, all over the same world: **Timeline** (`1`), **Chat** (`2`, servers and DMs), **Forum** (`3`), **Photos** (`4`, with stories) and **Notes** (`5`). The top bar picks the device you look through and who you are on it. **inspect** shows the raw thing behind the current view.
+
+The walkthrough below is from the first round, written for the old generic UI. The same things are now reachable through the apps.
+
 
 - **Switch devices** (top bar). Each one shows only what it holds ("held on this device"). Dave holds the page and two beings. He has never received the chat.
 - **Dave opens mira's page.** The game shows as closed until he fetches it. Then he can see it, because the game lets in readers of anything that contains it. Fetching the chat is refused.
