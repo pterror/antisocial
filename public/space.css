@@ -28,6 +28,8 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* --- Items -------------------------------------------------------------------------------------- */
 .items { display: flex; flex-direction: column; }
+.items-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; height: 70vh; }
+.items-scroll > .items { display: block; }
 .item { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "side head" "side body" "side foot"; column-gap: 10px; padding: var(--gap); background: var(--surface); border-block-end: 1px solid var(--line); }
 .item-head { grid-area: head; }
 .item-side { grid-area: side; }

@@ -9,6 +9,7 @@ import { Markdown } from "../text/reader.tsx";
 import { go } from "../urls.ts";
 import { Embed } from "./embed.tsx";
 import { Writer } from "./writer.tsx";
+import { Windowed } from "./windowed.tsx";
 import type { Ctx, ModuleDef } from "./ctx.ts";
 
 type E<K extends ModuleEntry["module"]> = Extract<ModuleEntry, { module: K }>;
@@ -42,7 +43,16 @@ function useFeedItems(ctx: Ctx, o: E<"feed">): Thing[] {
   return shown(ready(inside), o.kinds);
 }
 
+/** A container's own items in time order are windowed; ranked orders and merged feeds are drawn whole. */
 function Feed(props: { ctx: Ctx; o: E<"feed"> }) {
+  const order = props.ctx.entry("sort") === undefined ? props.o.order : props.ctx.order;
+  if (props.ctx.focus === null && props.ctx.target !== null && props.o.source === "items" && (order === "newest" || order === "oldest")) {
+    return <Windowed ctx={props.ctx} container={props.ctx.target.id} fromEnd={order === "oldest"} label="Items" />;
+  }
+  return <WholeFeed {...props} />;
+}
+
+function WholeFeed(props: { ctx: Ctx; o: E<"feed"> }) {
   const { ctx, o } = props;
   const all = useFeedItems(ctx, o);
   const list = sorted(all, ctx.entry("sort") === undefined ? o.order : ctx.order);
