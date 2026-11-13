@@ -238,9 +238,9 @@ export class Device {
 
   /**
    * Make a thing. With `in`, it's born in that container in the same op, and sent only if the core
-   * says it belongs there.
+   * says it belongs there. `timedGrants` (grants with `until`) are made on it before anything is sent.
    */
-  create(who: Identity, kind: string, args: JsonObject = {}): Made {
+  create(who: Identity, kind: string, args: JsonObject = {}, timedGrants: JsonObject[] = []): Made {
     const container = typeof args.in === "string" ? args.in : undefined;
     if (container !== undefined && !this.world.holds(container)) return { ok: false, reason: `${this.name} doesn't hold the container` };
     const id = this.world.create(who, kind, args);
@@ -251,6 +251,8 @@ export class Device {
         return { ok: false, reason: belongs === false ? "you can't put things in there" : "can't tell yet whether it may go in there" };
       }
     }
+    // The core ignores `until` on grants made at genesis, so timed grants are ops of their own, sent with the genesis.
+    for (const g of timedGrants) this.world.act(who, id, "grant", g);
     this.pushAll(id, container === undefined ? {} : { item: id, in: container });
     this.subscribe(id, who);
     this.changed();

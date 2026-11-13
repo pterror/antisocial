@@ -52,16 +52,21 @@ export async function perform(device: Device, as: string, action: Action): Promi
   try {
     switch (action.do) {
       case "make": {
+        const reads: JsonObject[] = [
+          ...action.readers.map((principal) => ({ principal, role: "read" })),
+          // Whatever contains it lets its own readers in, so putting a thing somewhere shares it there.
+          // An item counts as related to the container it was born in, so this grant ends when the reads do.
+          { principal: "read@related:contains", role: "read" },
+        ];
         const grants: JsonObject[] = [
-          ...action.readers.map((principal) => (action.until === null ? { principal, role: "read" } : { principal, role: "read", until: action.until })),
+          ...(action.until === null ? reads : []),
           ...action.writers.map((principal) => ({ principal, role: "write" })),
           ...action.admins.map((principal) => ({ principal, role: "admin" })),
-          // Whatever contains it lets its own readers in, so putting a thing somewhere shares it there.
-          { principal: "read@related:contains", role: "read" },
         ];
         const args: JsonObject = { props: action.props, grants, relations: action.relations.map((r) => ({ rel: r.rel, to: r.to })) };
         if (action.in !== null) args.in = action.in;
-        const made = device.create(who, action.kind, args);
+        const timed = action.until === null ? [] : reads.map((g) => ({ ...g, until: action.until }));
+        const made = device.create(who, action.kind, args, timed);
         return made.ok ? { ok: true, made: made.id } : made;
       }
       case "relate":
@@ -85,7 +90,7 @@ export async function perform(device: Device, as: string, action: Action): Promi
         return judged(device, action.scope, device.attach(who, action.scope, action.prop, bytes, action.type));
       }
       case "copy":
-        return copy(device, as, action.scope, action.in, COPY_DEPTH);
+        return await copy(device, as, action.scope, action.in, COPY_DEPTH);
       case "verb":
         return judged(device, action.scope, device.act(who, action.scope, action.verb, action.args));
       case "fetch":

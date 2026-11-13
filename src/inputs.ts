@@ -34,17 +34,18 @@ export function make(kind: string, o: MakeOptions = {}): Make {
 }
 
 /**
- * Something said in a container, readable by whoever reads the container. `open` lets the
- * container's writers put things in it too (replies, reactions, votes), which with the core's roles
- * also lets them edit it.
+ * Something said in a container, readable by whoever reads the container. `openTo` names a place
+ * whose writers may put things in it too (replies, reactions, votes), which with the core's roles
+ * also lets them edit it. Name the place itself, not the item replied to: the core resolves a role
+ * held through another scope only as far as an op pins, which is one hop from where it acts.
  */
-export function say(into: string, text: string, o: MakeOptions & { open?: boolean } = {}): Make {
+export function say(into: string, text: string, o: MakeOptions & { openTo?: string } = {}): Make {
   return make("message", {
     ...o,
     in: into,
     props: { text, ...(o.props ?? {}) },
     readers: [`read@${into}`, ...(o.readers ?? [])],
-    writers: o.open === true ? [`write@${into}`, ...(o.writers ?? [])] : (o.writers ?? []),
+    writers: o.openTo !== undefined ? [`write@${o.openTo}`, ...(o.writers ?? [])] : (o.writers ?? []),
   });
 }
 

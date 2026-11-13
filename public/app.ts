@@ -183,7 +183,7 @@ function inspector(t: Thing, held: Named[]): HTMLElement {
     "div",
     { class: "inspector" },
     h("h3", {}, "anything you can do to anything"),
-    h("div", { class: "row" }, post, embed, h("button", { click: () => void act(say(t.id, post.value, { open: true, relations: embed.value ? [{ rel: "contains", to: embed.value }] : [] })) }, "post into this")),
+    h("div", { class: "row" }, post, embed, h("button", { click: () => void act(say(t.id, post.value, { openTo: t.id, relations: embed.value ? [{ rel: "contains", to: embed.value }] : [] })) }, "post into this")),
     h("div", { class: "row" }, "put this into ", into, h("button", { click: () => void act({ do: "relate", scope: into.value, rel: "contains", to: t.id }) }, "put"), h("button", { click: () => void act({ do: "unrelate", scope: into.value, rel: "contains", to: t.id }) }, "take out")),
     h("div", { class: "row" }, "give ", principal, role, h("button", { click: () => void act({ do: "grant", scope: t.id, principal: principal.value, role: role.value, until: null }) }, "grant"), h("button", { click: () => void act({ do: "revoke", scope: t.id, principal: principal.value, role: role.value, deny: false }) }, "revoke")),
     h("h3", {}, "what's true of it"),
