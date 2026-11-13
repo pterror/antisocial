@@ -12,7 +12,8 @@
  * an op without signing it, so a refused item stays in this replica (`refusedHere`); views leave it out.
  */
 import { World, type Identity } from "./core.ts";
-import { decode, encode, Kind, ProtocolError, type Header, type Message } from "./protocol.ts";
+import { newestAfter, type Page } from "./paging.ts";
+import { decode, encode, Kind, PROTOCOL, ProtocolError, type Header, type Message } from "./protocol.ts";
 
 export type JsonObject = NonNullable<Parameters<World["create"]>[2]>;
 export type LoroChange = Parameters<World["changeLoro"]>[3][number];
@@ -20,6 +21,18 @@ export type LoroChange = Parameters<World["changeLoro"]>[3][number];
 export class DeviceError extends Error {}
 
 export type Made = { ok: true; id: string } | { ok: false; reason: string };
+
+/**
+ * What this replica holds, by kind, and how many held things relate to each thing, by relation.
+ * Built in one pass over every held scope and kept until anything changes. The core keeps a reverse
+ * index of relations and the kind of each scope but offers neither; see CORE-FINDINGS.
+ */
+export interface Catalogue {
+  byKind: Map<string, string[]>;
+  refs: Map<string, Record<string, number>>;
+  /** Held scopes relating to each thing, by any relation. */
+  from: Map<string, { scope: string; rel: string }[]>;
+}
 
 /** How many items a fetch asks for per container. */
 const ITEMS_PER_FETCH = 200;
@@ -37,12 +50,36 @@ export class Device {
   /** Items made here that the core refused; held by this replica, never sent. */
   readonly refusedHere = new Set<string>();
   private lastItemAt = 0;
+  private catalogued: Catalogue | null = null;
+  /** The protocol version agreed with the relay. */
+  protocol = 1;
 
-  constructor(readonly name: string) {
+  constructor(
+    readonly name: string,
+    /** The newest protocol version to speak, for testing against older relays. */
+    private readonly speaks = PROTOCOL,
+  ) {
     this.world = new World(name);
+    this.listeners.add(() => {
+      this.catalogued = null;
+    });
   }
 
+  /** Connect, and agree a protocol version: a relay that closes on `hello` is version 1, and is reconnected to as such. */
   async connect(url: string): Promise<void> {
+    await this.open(url);
+    if (this.speaks < 2) return;
+    try {
+      const answer = await this.ask(Kind.hello, { v: this.speaks });
+      this.protocol = answer.kind === Kind.ok ? Math.min(this.speaks, answer.header.v ?? 1) : 1;
+    } catch (e) {
+      if (!(e instanceof DeviceError)) throw e;
+      this.protocol = 1;
+      await this.open(url);
+    }
+  }
+
+  private async open(url: string): Promise<void> {
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     await new Promise<void>((resolve, reject) => {
@@ -66,6 +103,35 @@ export class Device {
 
   close(): void {
     this.ws?.close();
+  }
+
+  catalogue(): Catalogue {
+    if (this.catalogued) return this.catalogued;
+    const byKind = new Map<string, string[]>();
+    const refs = new Map<string, Record<string, number>>();
+    const from = new Map<string, { scope: string; rel: string }[]>();
+    for (const id of this.world.heldScopes()) {
+      if (this.refusedHere.has(id)) continue;
+      const s = this.world.state(id);
+      if (!s) continue;
+      const list = byKind.get(s.kind) ?? [];
+      list.push(id);
+      byKind.set(s.kind, list);
+      for (const r of s.relations) {
+        const counts = refs.get(r.to) ?? {};
+        counts[r.rel] = (counts[r.rel] ?? 0) + 1;
+        refs.set(r.to, counts);
+        const back = from.get(r.to) ?? [];
+        back.push({ scope: id, rel: r.rel });
+        from.set(r.to, back);
+      }
+    }
+    this.catalogued = { byKind, refs, from };
+    return this.catalogued;
+  }
+
+  heldOfKind(kind: string): string[] {
+    return this.catalogue().byKind.get(kind) ?? [];
   }
 
   /** Called after anything changes in this replica, from here or arriving. */
@@ -92,6 +158,11 @@ export class Device {
         this.subscribeNewItems(before);
         this.changed();
       }
+      return;
+    }
+    if (m.kind === Kind.unsupported) {
+      this.waiting.get(m.id)?.reject(new ProtocolError("the relay doesn't support that request"));
+      this.waiting.delete(m.id);
       return;
     }
     const w = this.waiting.get(m.id);
@@ -182,6 +253,23 @@ export class Device {
       if (!this.subscribed.has(item)) this.subscribe(item, reader);
       await this.pullItems(item, reader, depth - 1);
     }
+  }
+
+  /**
+   * The page of `container`'s items after `after` (newest first), as `reader`, fetched from the
+   * relay and read from this replica. A version 1 relay can't page, so past its newest items this
+   * gives only what the replica already holds. A full page always has a `next`, since only the relay
+   * knows whether older items exist; the page after the last is empty.
+   */
+  async page(container: string, reader: Identity, after: string | undefined, n: number): Promise<Page> {
+    const header: Header = { scope: container, proof: this.world.proveSession(reader.key), n };
+    if (after !== undefined && this.protocol >= 2) header.after = after;
+    if (after === undefined || this.protocol >= 2) {
+      const answer = await this.ask(Kind.items, header);
+      if (answer.kind === Kind.ops && this.world.receiveWire(answer.body) > 0) this.changed();
+    }
+    const got = newestAfter(this.world, container, after, n, (id) => !this.refusedHere.has(id) && this.world.belongsIn(id) === true);
+    return got.ids.length === n && this.protocol >= 2 ? { ids: got.ids, next: got.ids.at(-1) ?? null } : got;
   }
 
   private async pullOne(scope: string, reader: Identity): Promise<boolean> {

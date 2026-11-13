@@ -9,10 +9,22 @@
  */
 import type { Server, ServerWebSocket } from "bun";
 import { World, type Proof } from "./core.ts";
-import { decode, encode, Kind, ProtocolError, type Message } from "./protocol.ts";
+import { newestAfter } from "./paging.ts";
+import { decode, encode, Kind, PROTOCOL, ProtocolError, UnknownKind, type Message } from "./protocol.ts";
+import { openStore, type Store } from "./store.ts";
 
 interface Session {
   name: string;
+  /** The protocol version agreed with this device; 1 until it says `hello`. */
+  v: number;
+}
+
+export interface RelayOptions {
+  port?: number;
+  /** Where the relay keeps what it takes; in memory only when absent. */
+  data?: string;
+  /** The newest protocol version to speak, for testing against older devices. */
+  protocol?: number;
 }
 
 export interface Relay {
@@ -24,8 +36,15 @@ export interface Relay {
 /** Newest items served per `items` request at most, whatever is asked. */
 const MAX_ITEMS = 500;
 
-export function startRelay(port = 0): Relay {
+export function startRelay(options: RelayOptions = {}): Relay {
   const world = new World("relay");
+  const speaks = options.protocol ?? PROTOCOL;
+  let store: Store | null = null;
+  if (options.data !== undefined) {
+    const opened = openStore(options.data, world);
+    store = opened.store;
+    if (opened.ops > 0) console.log(`relay: replayed ${String(opened.ops)} ops and ${String(opened.blobs)} blobs from ${opened.store.path}`);
+  }
   const sockets = new Map<string, ServerWebSocket<Session>>();
   const itemSubscribers = new Map<string, Map<string, Proof>>();
   let next = 0;
@@ -46,11 +65,9 @@ export function startRelay(port = 0): Relay {
     }
   };
 
-  const itemsOf = (container: string, proof: Proof, n: number): Uint8Array => {
-    const parts = world
-      .newestIn(container, Math.min(n, MAX_ITEMS))
-      .filter((item) => world.belongsIn(item) === true)
-      .map((item) => world.serveSinceWire(item, proof, []))
+  const itemsOf = (container: string, proof: Proof, n: number, after: string | undefined): Uint8Array => {
+    const parts = newestAfter(world, container, after, Math.min(n, MAX_ITEMS), (item) => world.belongsIn(item) === true)
+      .ids.map((item) => world.serveSinceWire(item, proof, []))
       .filter((w): w is Uint8Array => w !== undefined);
     // Framed op lists concatenate into one framed list.
     const out = new Uint8Array(parts.reduce((len, p) => len + p.length, 0));
@@ -71,7 +88,7 @@ export function startRelay(port = 0): Relay {
     };
     switch (m.kind) {
       case Kind.push:
-        world.receiveWire(m.body);
+        if (world.receiveWire(m.body) > 0) store?.appendOps(m.body);
         if (m.header.item !== undefined && m.header.in !== undefined) forwardItem(m.header.item, m.header.in);
         return null;
       case Kind.pull: {
@@ -90,11 +107,12 @@ export function startRelay(port = 0): Relay {
       case Kind.items: {
         const { scope, proof } = needScopeAndProof();
         if (!world.canRead(scope, proof)) return reply(Kind.denied);
-        return reply(Kind.ops, itemsOf(scope, proof, m.header.n ?? MAX_ITEMS));
+        return reply(Kind.ops, itemsOf(scope, proof, m.header.n ?? MAX_ITEMS, ws.data.v >= 2 ? m.header.after : undefined));
       }
       case Kind.blob: {
         if (m.header.hash === undefined) throw new ProtocolError("a blob needs its hash");
         if (!world.takeBlob(m.header.hash, m.body)) throw new ProtocolError("blob doesn't match its hash");
+        store?.appendBlob(m.header.hash, m.body);
         return null;
       }
       case Kind.getBlob: {
@@ -110,18 +128,24 @@ export function startRelay(port = 0): Relay {
       }
       case Kind.sync:
         return reply(Kind.ok);
+      case Kind.hello: {
+        if (speaks < 2) throw new UnknownKind(m.id, m.kind);
+        ws.data.v = Math.min(speaks, m.header.v ?? 1);
+        return { kind: Kind.ok, id: m.id, header: { v: ws.data.v }, body: new Uint8Array() };
+      }
       case Kind.ops:
       case Kind.denied:
       case Kind.ok:
       case Kind.forward:
+      case Kind.unsupported:
         throw new ProtocolError("a relay doesn't take answers");
     }
   };
 
   const server: Server<Session> = Bun.serve<Session>({
-    port,
+    port: options.port ?? 0,
     fetch(req, srv) {
-      if (srv.upgrade(req, { data: { name: `device-${String(next++)}` } })) return undefined;
+      if (srv.upgrade(req, { data: { name: `device-${String(next++)}`, v: 1 } })) return undefined;
       return new Response("a relay: connect over WebSocket", { status: 426 });
     },
     websocket: {
@@ -138,6 +162,10 @@ export function startRelay(port = 0): Relay {
           const out = answer(decode(bytes), ws);
           if (out) ws.send(encode(out));
         } catch (e) {
+          if (e instanceof UnknownKind && speaks >= 2) {
+            ws.send(encode({ kind: Kind.unsupported, id: e.id, header: {}, body: new Uint8Array() }));
+            return;
+          }
           // A malformed message ends that connection only; the relay keeps serving everyone else.
           console.error(`relay: closing ${ws.data.name}:`, e instanceof Error ? e.message : e);
           ws.close(1008, "protocol error");

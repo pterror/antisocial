@@ -6,6 +6,7 @@
  */
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
+import type { Page } from "./paging.ts";
 import { decode, type Typed } from "./kinds.ts";
 
 type Json = State["props"][string];
@@ -19,8 +20,10 @@ export interface Thing {
   /** Raw props, for the developer inspector only. Product views read `typed`. */
   props?: Record<string, Json>;
   typed?: Typed;
-  /** What's in it: items born in it and things placed in it, in order, each viewed to one less depth. */
+  /** What's in it: items born in it and things placed in it, in order, each viewed to one less depth; the newest `CONTAINS` at most. */
   contains?: Thing[];
+  /** Whether it holds more than `contains` shows; `page` reads the rest. */
+  more?: boolean;
   relations?: { rel: string; to: Named; pinned: boolean }[];
   roles?: { principal: Named; roles: string[] }[];
   history?: { verb: string; by: string; at: number }[];
@@ -154,8 +157,23 @@ export function feed(device: Device, reader: Identity, scope: string, rel: strin
 
 /** Held things that relate to `id` (by `rel`, or by any relation): backlinks. */
 export function backlinks(device: Device, id: string, rel?: string): string[] {
-  return device.world.heldScopes().filter((s) => (device.world.state(s)?.relations ?? []).some((r) => r.to === id && (rel === undefined || r.rel === rel)));
+  const from = (device.catalogue().from.get(id) ?? []).filter((r) => rel === undefined || r.rel === rel).map((r) => r.scope);
+  return [...new Set(from)];
 }
+
+/**
+ * A page of the items born in `container` that `reader` may read, newest first, after the cursor
+ * `after`, less what the container `hides`. Things placed in it (`contains`) and its `order` aren't
+ * paged; `items` has them.
+ */
+export async function page(device: Device, reader: Identity, container: string, after: string | undefined, n: number): Promise<Page> {
+  const got = await device.page(container, reader, after, n);
+  const hidden = new Set(targets(device, container, "hides"));
+  return { ...got, ids: got.ids.filter((i) => !hidden.has(i) && readable(device, reader, i)) };
+}
+
+/** Most things a view lists in `contains`. */
+export const CONTAINS = 200;
 
 export interface Graph {
   /** Every thing of `kind` under `root`, linked or not, in tree order. */
@@ -224,12 +242,17 @@ export function view(device: Device, reader: Identity, id: string, depth: number
     name: nameOf(device, id),
     owner: device.world.state(s.owner)?.kind === "being" ? named(device, s.owner) : { id: s.owner, name: principalName(device, s.owner) },
     props: s.props,
-    contains: depth > 0 ? items(device, reader, id).map((c) => view(device, reader, c, depth - 1)) : [],
+    contains: [],
   };
+  if (depth > 0) {
+    const inside = items(device, reader, id);
+    thing.contains = inside.slice(-CONTAINS).map((c) => view(device, reader, c, depth - 1));
+    if (inside.length > CONTAINS) thing.more = true;
+  }
   thing.at = s.history[0]?.at ?? 0;
   thing.typed = decode(s.kind, s.props);
   Object.assign(thing, marksOf(device, reader, id));
-  thing.refs = refsTo(device, id);
+  thing.refs = device.catalogue().refs.get(id) ?? {};
   if (depth < 2) return thing;
   thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, r.to), pinned: r.at !== null }));
   thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p) }, roles }));
@@ -246,26 +269,17 @@ export function view(device: Device, reader: Identity, id: string, depth: number
 export interface Here {
   device: string;
   beings: Named[];
-  /** Everything this replica holds, by kind, but for items the core refused here. */
-  held: { kind: string; things: Named[] }[];
+  /** How many things this replica holds, by kind, but for items the core refused here. `held` (projection) lists them. */
+  held: { kind: string; count: number }[];
   /** Items made here that the core refused: the core keeps them, nothing sent them. */
   refusedHere: number;
 }
 
 export function here(device: Device): Here {
-  const byKind = new Map<string, Named[]>();
-  for (const id of device.world.heldScopes()) {
-    if (device.refusedHere.has(id)) continue;
-    const s = device.world.state(id);
-    if (!s) continue;
-    const list = byKind.get(s.kind) ?? [];
-    list.push(named(device, id));
-    byKind.set(s.kind, list);
-  }
   return {
     device: device.name,
     beings: [...device.beings.keys()].map((b) => named(device, b)),
-    held: [...byKind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kind, things]) => ({ kind, things })),
+    held: [...device.catalogue().byKind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kind, things]) => ({ kind, count: things.length })),
     refusedHere: device.refusedHere.size,
   };
 }
@@ -291,18 +305,12 @@ function marksOf(device: Device, reader: Identity, target: string): { marks: Rec
   return { marks: Object.fromEntries([...props].map((p) => [p, tally(device, reader, target, p)])), mine };
 }
 
-function refsTo(device: Device, id: string): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const s of device.world.heldScopes()) {
-    for (const r of device.world.state(s)?.relations ?? []) if (r.to === id) out[r.rel] = (out[r.rel] ?? 0) + 1;
-  }
-  return out;
-}
-
 /** What a named projection answers: ids in order, those things viewed, and edges for a graph. */
 export interface Projection {
   ids: string[];
   things: Thing[];
   edges?: { from: string; to: string }[];
   outside?: Record<string, number>;
+  /** For a page: the cursor of the page after it, null at the oldest. */
+  next?: string | null;
 }

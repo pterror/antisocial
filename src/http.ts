@@ -1,0 +1,169 @@
+/**
+ * The HTTP API over a set of devices: generic projections, views, blobs and actions. It holds no
+ * state of its own; every answer is read from a device's replica when asked.
+ */
+import { ActionError, parseAction, perform } from "./actions.ts";
+import { DeviceError, type Device } from "./device.ts";
+import type { Identity } from "./core.ts";
+import { decode } from "./kinds.ts";
+import { backlinks, chain, feed, graph, here, items, mutual, page, view, type Projection } from "./views.ts";
+import type { Directory } from "./world.ts";
+
+export interface Served {
+  devices: Map<string, Device>;
+  directory: Directory;
+}
+
+class BadRequest extends Error {}
+
+const json = (body: unknown, status = 200): Response => Response.json(body, { status });
+
+function param(url: URL, k: string): string {
+  const v = url.searchParams.get(k);
+  if (v === null || v === "") throw new BadRequest(`missing ${k}`);
+  return v;
+}
+
+function whole(url: URL, k: string, fallback: number, max: number): number {
+  const raw = url.searchParams.get(k);
+  const n = raw === null ? fallback : Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > max) throw new BadRequest(`${k} must be a whole number up to ${String(max)}`);
+  return n;
+}
+
+/** Most items one page, feed or batch of things answers. */
+const MAX_PAGE = 200;
+
+function depthFrom(url: URL): number {
+  return whole(url, "depth", 1, 6);
+}
+
+export function api(served: Served): (req: Request) => Promise<Response> {
+  const deviceFrom = (url: URL): Device => {
+    const name = url.searchParams.get("device");
+    const device = name === null ? undefined : served.devices.get(name);
+    if (!device) throw new BadRequest(`no device ${String(name)}`);
+    return device;
+  };
+
+  const readerFrom = (url: URL): { device: Device; reader: Identity } => {
+    const device = deviceFrom(url);
+    const as = param(url, "as");
+    if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+    return { device, reader: device.identity(as) };
+  };
+
+  /** A generic projection, by name, as ids and those things viewed to `depth`. */
+  const project = async (device: Device, reader: Identity, url: URL): Promise<Projection> => {
+    const fn = param(url, "fn");
+    const n = whole(url, "n", 50, MAX_PAGE);
+    const things = (ids: string[]): Projection => ({ ids, things: ids.map((i) => view(device, reader, i, depthFrom(url))) });
+    switch (fn) {
+      case "items":
+        return things(items(device, reader, param(url, "scope")));
+      case "page": {
+        const p = await page(device, reader, param(url, "scope"), url.searchParams.get("after") ?? undefined, n);
+        return { ...things(p.ids), next: p.next };
+      }
+      case "feed":
+        return things(feed(device, reader, param(url, "scope"), param(url, "rel"), n));
+      case "chain":
+        return things(chain(device, param(url, "scope"), param(url, "rel")));
+      case "backlinks":
+        return things(backlinks(device, param(url, "scope"), url.searchParams.get("rel") ?? undefined));
+      case "held":
+        return things(device.heldOfKind(param(url, "kind")));
+      case "mutual":
+        return things(mutual(device, param(url, "scope"), param(url, "rel")));
+      case "graph": {
+        const g = graph(device, reader, param(url, "scope"), param(url, "kind"), param(url, "rel"));
+        return { ...things(g.nodes), edges: g.edges, outside: g.outside };
+      }
+      default:
+        throw new BadRequest(`no projection ${fn}`);
+    }
+  };
+
+  const route = async (req: Request, url: URL): Promise<Response> => {
+    switch (url.pathname) {
+      case "/api/devices":
+        return json({ devices: [...served.devices.values()].map((d) => here(d)), directory: served.directory.entries });
+      case "/api/here":
+        return json(here(deviceFrom(url)));
+      case "/api/view": {
+        const { device, reader } = readerFrom(url);
+        return json(view(device, reader, param(url, "scope"), depthFrom(url)));
+      }
+      case "/api/things": {
+        const { device, reader } = readerFrom(url);
+        const ids = param(url, "ids").split(",");
+        if (ids.length > MAX_PAGE) throw new BadRequest(`at most ${String(MAX_PAGE)} ids`);
+        return json(ids.map((id) => view(device, reader, id, depthFrom(url))));
+      }
+      case "/api/project": {
+        const { device, reader } = readerFrom(url);
+        return json(await project(device, reader, url));
+      }
+      case "/api/blob": {
+        const { device, reader } = readerFrom(url);
+        const scope = param(url, "scope");
+        await device.fetchBlobs(scope, reader);
+        const typed = device.world.state(scope);
+        const ref = typed?.props[param(url, "prop")];
+        const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
+        const decoded = typed ? decode(typed.kind, typed.props) : null;
+        const type = decoded?.kind === "message" && decoded.image ? decoded.image.type : "application/octet-stream";
+        return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": type, "cache-control": "max-age=3600" } });
+      }
+      case "/api/act": {
+        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        const device = deviceFrom(url);
+        const as = param(url, "as");
+        if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+        return json(await perform(device, as, parseAction(await req.json())));
+      }
+      case "/api/meet": {
+        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        const a = deviceFrom(url);
+        const other = served.devices.get(param(url, "with"));
+        if (!other) throw new BadRequest("no such device to meet");
+        const [mine] = a.beings.values();
+        const [theirs] = other.beings.values();
+        if (!mine || !theirs) throw new BadRequest("both devices need a being to read as");
+        return json({ ok: true, moved: a.meet(other, mine, theirs) });
+      }
+      case "/api/events": {
+        const device = deviceFrom(url);
+        let stop = (): void => undefined;
+        const stream = new ReadableStream<string>({
+          start(controller) {
+            controller.enqueue("retry: 1000\n\n");
+            const off = device.onChange(() => {
+              controller.enqueue("data: change\n\n");
+            });
+            stop = () => {
+              off();
+            };
+          },
+          cancel() {
+            stop();
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+      }
+      default:
+        return json({ error: "not found" }, 404);
+    }
+  };
+
+  return async (req) => {
+    const url = new URL(req.url);
+    try {
+      return await route(req, url);
+    } catch (e) {
+      if (e instanceof BadRequest || e instanceof ActionError || e instanceof DeviceError || e instanceof SyntaxError) return json({ error: e.message }, 400);
+      console.error(e);
+      return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  };
+}

@@ -29,7 +29,7 @@ export interface Scenario {
 }
 
 export async function buildWorld(port = 0): Promise<Scenario> {
-  const relay = startRelay(port);
+  const relay = startRelay({ port });
   const phone = new Device("priya's phone");
   const laptop = new Device("tomek's laptop");
   const tablet = new Device("dae's tablet");

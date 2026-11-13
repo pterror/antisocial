@@ -5,6 +5,14 @@
  *
  * Ops always travel in the core's wire form and are never decoded on the way. The header carries only
  * what the core asks for alongside them (a scope, a read proof, heads), all strings.
+ *
+ * Versions. A device opens with `hello` naming the newest version it speaks; the relay answers `ok`
+ * with the version both will use (the lower of the two). Version 1 had no `hello`: a version 1 relay
+ * closes the connection on it, and a device then reconnects and speaks version 1. A relay treats a
+ * device that never says `hello` as version 1. From version 2 on, a request kind a peer doesn't know
+ * is answered `unsupported` and the connection stays open, and header fields it doesn't know are
+ * ignored, so a field whose meaning a peer must not miss is only sent once `hello` has agreed a
+ * version that has it.
  */
 import type { Proof } from "./core.ts";
 
@@ -33,8 +41,18 @@ export const Kind = {
   getBlob: 11,
   /** device -> relay: the genesis of `scope`, served to anyone with its id (enough to write to it). Answered by `ops` or `denied`. */
   peek: 12,
+  /** device -> relay: the newest version the device speaks (`v`). Answered by `ok` with the agreed `v`. Since version 2. */
+  hello: 13,
+  /** Answer to a request kind the peer doesn't know. Since version 2. */
+  unsupported: 14,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
+
+/**
+ * The newest protocol version this code speaks. 2 added `hello`, `unsupported`, and `after` on
+ * `items`.
+ */
+export const PROTOCOL = 2;
 
 export interface Header {
   scope?: string;
@@ -42,6 +60,10 @@ export interface Header {
   heads?: string[];
   /** How many items, for `items`. */
   n?: number;
+  /** On `items`: start after this item, the last of the page before (newest first). Since version 2. */
+  after?: string;
+  /** On `hello` and its answer: a protocol version. */
+  v?: number;
   hash?: string;
   /**
    * On a push: the item this push brings and the container it says it was born in, so the relay can
@@ -76,11 +98,21 @@ export function encode(m: Message): Uint8Array {
 
 export class ProtocolError extends Error {}
 
+/** A message of a kind this version doesn't know; `id` is its request id, to answer `unsupported` to. */
+export class UnknownKind extends ProtocolError {
+  constructor(
+    readonly id: number,
+    kind: number,
+  ) {
+    super(`unknown message kind ${String(kind)}`);
+  }
+}
+
 export function decode(bytes: Uint8Array): Message {
   if (bytes.length < 9) throw new ProtocolError("message shorter than its fixed header");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const kind = view.getUint8(0);
-  if (!kinds.has(kind)) throw new ProtocolError(`unknown message kind ${String(kind)}`);
+  if (!kinds.has(kind)) throw new UnknownKind(view.getUint32(1, true), kind);
   const id = view.getUint32(1, true);
   const length = view.getUint32(5, true);
   if (9 + length > bytes.length) throw new ProtocolError("header runs past the message");
@@ -98,7 +130,7 @@ function asHeader(v: unknown): Header {
   }
   if (o.heads !== undefined) header.heads = strings(o.heads, "heads");
   if (o.proof !== undefined) header.proof = asProof(o.proof);
-  for (const k of ["hash", "item", "in"] as const) {
+  for (const k of ["hash", "item", "in", "after"] as const) {
     const v = o[k];
     if (v === undefined) continue;
     if (typeof v !== "string") throw new ProtocolError(`${k} is not a string`);
@@ -107,6 +139,10 @@ function asHeader(v: unknown): Header {
   if (o.n !== undefined) {
     if (typeof o.n !== "number" || !Number.isInteger(o.n) || o.n < 0) throw new ProtocolError("n is not a whole number");
     header.n = o.n;
+  }
+  if (o.v !== undefined) {
+    if (typeof o.v !== "number" || !Number.isInteger(o.v) || o.v < 1) throw new ProtocolError("v is not a version");
+    header.v = o.v;
   }
   return header;
 }
