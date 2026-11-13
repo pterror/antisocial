@@ -4,6 +4,7 @@
  */
 import { ActionError, parseAction, perform } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
+import { LinkError } from "./link.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
 import { backlinks, chain, feed, graph, here, items, mutual, page, view, type Projection } from "./views.ts";
@@ -161,7 +162,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
     try {
       return await route(req, url);
     } catch (e) {
-      if (e instanceof BadRequest || e instanceof ActionError || e instanceof DeviceError || e instanceof SyntaxError) return json({ error: e.message }, 400);
+      if (e instanceof BadRequest || e instanceof ActionError || e instanceof DeviceError || e instanceof LinkError || e instanceof SyntaxError) return json({ error: e.message }, 400);
       console.error(e);
       return json({ error: e instanceof Error ? e.message : String(e) }, 500);
     }

@@ -5,6 +5,7 @@
  * game's moves) are the kind's own verbs, reached through `verb`, and judged by the core.
  */
 import { DeviceError, type Device, type JsonObject, type LoroChange } from "./device.ts";
+import { LinkError } from "./link.ts";
 import { items } from "./views.ts";
 
 export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
@@ -101,7 +102,7 @@ export async function perform(device: Device, as: string, action: Action): Promi
         return { ok: true };
     }
   } catch (e) {
-    if (e instanceof DeviceError || e instanceof ActionError) return { ok: false, reason: e.message };
+    if (e instanceof DeviceError || e instanceof LinkError || e instanceof ActionError) return { ok: false, reason: e.message };
     // The core reports refusals it can't express as a rejected op (an unheld scope, bad Loro input) by throwing strings.
     if (typeof e === "string") return { ok: false, reason: e };
     throw e;

@@ -8,7 +8,8 @@
  *
  * Versions. A device opens with `hello` naming the newest version it speaks; the relay answers `ok`
  * with the version both will use (the lower of the two). Version 1 had no `hello`: a version 1 relay
- * closes the connection on it, and a device then reconnects and speaks version 1. A relay treats a
+ * closes the connection on it with code 1008 (policy violation), and a device then reconnects and
+ * speaks version 1; any other close is a lost connection (src/link.ts). A relay treats a
  * device that never says `hello` as version 1. From version 2 on, a request kind a peer doesn't know
  * is answered `unsupported` and the connection stays open, and header fields it doesn't know are
  * ignored, so a field whose meaning a peer must not miss is only sent once `hello` has agreed a

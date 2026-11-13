@@ -13,7 +13,8 @@
  */
 import { World, type Identity } from "./core.ts";
 import { newestAfter, type Page } from "./paging.ts";
-import { decode, encode, Kind, PROTOCOL, ProtocolError, type Header, type Message } from "./protocol.ts";
+import { Link, LinkError, type Backoff } from "./link.ts";
+import { Kind, PROTOCOL, ProtocolError, type Header, type Message } from "./protocol.ts";
 
 export type JsonObject = NonNullable<Parameters<World["create"]>[2]>;
 export type LoroChange = Parameters<World["changeLoro"]>[3][number];
@@ -39,11 +40,11 @@ const ITEMS_PER_FETCH = 200;
 
 export class Device {
   readonly world: World;
-  private ws: WebSocket | null = null;
-  private readonly waiting = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
-  private nextId = 1;
+  private readonly link: Link;
   /** Scopes subscribed to at the relay, and as whom: new items in them are subscribed to as the same reader. */
   private readonly subscribed = new Map<string, Identity>();
+  /** Containers whose items were listed from the relay, and as whom; listed again after a reconnect. */
+  private readonly listed = new Map<string, Identity>();
   private readonly listeners = new Set<() => void>();
   /** Beings whose keys this device holds, by being id. */
   readonly beings = new Map<string, Identity>();
@@ -51,58 +52,69 @@ export class Device {
   readonly refusedHere = new Set<string>();
   private lastItemAt = 0;
   private catalogued: Catalogue | null = null;
-  /** The protocol version agreed with the relay. */
-  protocol = 1;
 
   constructor(
     readonly name: string,
     /** The newest protocol version to speak, for testing against older relays. */
-    private readonly speaks = PROTOCOL,
+    speaks = PROTOCOL,
+    backoff?: Backoff,
   ) {
     this.world = new World(name);
     this.listeners.add(() => {
       this.catalogued = null;
     });
+    this.link = new Link(name, speaks, { unasked: (m) => { this.forwarded(m); }, resumed: () => void this.resume() }, backoff);
   }
 
-  /** Connect, and agree a protocol version: a relay that closes on `hello` is version 1, and is reconnected to as such. */
-  async connect(url: string): Promise<void> {
-    await this.open(url);
-    if (this.speaks < 2) return;
-    try {
-      const answer = await this.ask(Kind.hello, { v: this.speaks });
-      this.protocol = answer.kind === Kind.ok ? Math.min(this.speaks, answer.header.v ?? 1) : 1;
-    } catch (e) {
-      if (!(e instanceof DeviceError)) throw e;
-      this.protocol = 1;
-      await this.open(url);
-    }
+  /** The protocol version agreed with the relay on the current connection. */
+  get protocol(): number {
+    return this.link.protocol;
   }
 
-  private async open(url: string): Promise<void> {
-    const ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-    await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => {
-        resolve();
-      };
-      ws.onerror = () => {
-        reject(new DeviceError(`${this.name} couldn't reach the relay at ${url}`));
-      };
-    });
-    ws.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-      this.take(new Uint8Array(event.data));
-    };
-    ws.onclose = () => {
-      this.ws = null;
-      for (const w of this.waiting.values()) w.reject(new DeviceError(`${this.name} lost the relay`));
-      this.waiting.clear();
-    };
-    this.ws = ws;
+  get connected(): boolean {
+    return this.link.connected;
+  }
+
+  /** Connect, agreeing a protocol version; from then on the device reconnects by itself until `close`. */
+  connect(url: string): Promise<void> {
+    return this.link.connect(url);
   }
 
   close(): void {
-    this.ws?.close();
+    this.link.close();
+  }
+
+  /**
+   * After a reconnect: the relay forgot this device's subscriptions, and anything forwarded while
+   * the device was away never came. Subscribe again, then catch up every subscribed scope and listed
+   * container. One round trip per scope; a batched pull would be cheaper (CORE-FINDINGS 6).
+   */
+  private async resume(): Promise<void> {
+    const subs = [...this.subscribed];
+    const lists = [...this.listed];
+    try {
+      await Promise.all([
+        ...subs.map(async ([scope, reader]) => {
+          const proof = this.world.proveSession(reader.key);
+          const sub = await this.link.ask(Kind.subscribe, { scope, proof, heads: [] });
+          if (sub.kind !== Kind.ok) {
+            this.subscribed.delete(scope);
+            return;
+          }
+          const answer = await this.link.ask(Kind.pull, { scope, proof, heads: this.world.heads(scope) });
+          if (answer.kind === Kind.ops) this.world.receiveWire(answer.body);
+        }),
+        ...lists.map(async ([container, reader]) => {
+          const before = new Set(this.world.heldScopes());
+          const answer = await this.link.ask(Kind.items, { scope: container, proof: this.world.proveSession(reader.key), n: ITEMS_PER_FETCH });
+          if (answer.kind === Kind.ops && this.world.receiveWire(answer.body) > 0) this.subscribeNewItems(before);
+        }),
+      ]);
+    } catch (e) {
+      // Lost again mid-way: the next reconnect resumes from the start.
+      if (!(e instanceof LinkError)) throw e;
+    }
+    this.changed();
   }
 
   catalogue(): Catalogue {
@@ -144,31 +156,12 @@ export class Device {
     for (const fn of this.listeners) fn();
   }
 
-  private take(bytes: Uint8Array): void {
-    let m: Message;
-    try {
-      m = decode(bytes);
-    } catch (e) {
-      console.error(`${this.name}: dropping a malformed message from the relay:`, e instanceof Error ? e.message : e);
-      return;
+  private forwarded(m: Message): void {
+    const before = new Set(this.world.heldScopes());
+    if (this.world.receiveWire(m.body) > 0) {
+      this.subscribeNewItems(before);
+      this.changed();
     }
-    if (m.kind === Kind.forward) {
-      const before = new Set(this.world.heldScopes());
-      if (this.world.receiveWire(m.body) > 0) {
-        this.subscribeNewItems(before);
-        this.changed();
-      }
-      return;
-    }
-    if (m.kind === Kind.unsupported) {
-      this.waiting.get(m.id)?.reject(new ProtocolError("the relay doesn't support that request"));
-      this.waiting.delete(m.id);
-      return;
-    }
-    const w = this.waiting.get(m.id);
-    if (!w) return;
-    this.waiting.delete(m.id);
-    w.resolve(m);
   }
 
   /** Items that arrived in a subscribed container get subscribed to as that container's reader, so what's born in them arrives too. */
@@ -181,18 +174,11 @@ export class Device {
   }
 
   private send(kind: Kind, header: Header, body: Uint8Array = new Uint8Array()): void {
-    if (!this.ws) throw new DeviceError(`${this.name} isn't connected`);
-    this.ws.send(encode({ kind, id: 0, header, body }));
+    this.link.send(kind, header, body);
   }
 
   private ask(kind: Kind, header: Header): Promise<Message> {
-    const ws = this.ws;
-    if (!ws) return Promise.reject(new DeviceError(`${this.name} isn't connected`));
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
-      ws.send(encode({ kind, id, header, body: new Uint8Array() }));
-    });
+    return this.link.ask(kind, header);
   }
 
   /** Resolves once the relay has taken everything this device sent it. */
@@ -248,6 +234,7 @@ export class Device {
     if (depth <= 0) return;
     const answer = await this.ask(Kind.items, { scope: container, proof: this.world.proveSession(reader.key), n: ITEMS_PER_FETCH });
     if (answer.kind !== Kind.ops) return;
+    this.listed.set(container, reader);
     this.world.receiveWire(answer.body);
     for (const item of this.world.newestIn(container, ITEMS_PER_FETCH)) {
       if (!this.subscribed.has(item)) this.subscribe(item, reader);
