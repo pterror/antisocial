@@ -5,13 +5,15 @@
  */
 import { ActionError, parseAction, perform } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
-import { here, view } from "./views.ts";
+import type { Identity } from "./core.ts";
+import { decode } from "./kinds.ts";
+import { backlinks, chain, feed, graph, here, items, mutual, view, type Projection } from "./views.ts";
 import { buildWorld } from "./world.ts";
 
 const port = Number(process.env.PORT ?? 8787);
 const scenario = await buildWorld();
 
-const built = await Bun.build({ entrypoints: [new URL("../public/app.ts", import.meta.url).pathname], target: "browser", minify: false });
+const built = await Bun.build({ entrypoints: [new URL("../public/main.tsx", import.meta.url).pathname], target: "browser", minify: false });
 if (!built.success) throw new AggregateError(built.logs, "building the UI failed");
 const [bundle] = built.outputs;
 if (!bundle) throw new Error("building the UI produced nothing");
@@ -36,6 +38,46 @@ function param(url: URL, k: string): string {
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
+function readerFrom(url: URL): { device: Device; reader: Identity } {
+  const device = deviceFrom(url);
+  const as = param(url, "as");
+  if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+  return { device, reader: device.identity(as) };
+}
+
+function depthFrom(url: URL): number {
+  const d = Number(url.searchParams.get("depth") ?? "1");
+  if (!Number.isInteger(d) || d < 0 || d > 6) throw new BadRequest("depth must be 0 to 6");
+  return d;
+}
+
+/** A generic projection, by name, as ids and those things viewed to `depth`. */
+function project(device: Device, reader: Identity, url: URL): Projection {
+  const fn = param(url, "fn");
+  const n = Number(url.searchParams.get("n") ?? "50");
+  const things = (ids: string[]): Projection => ({ ids, things: ids.map((i) => view(device, reader, i, depthFrom(url))) });
+  switch (fn) {
+    case "items":
+      return things(items(device, reader, param(url, "scope")));
+    case "feed":
+      return things(feed(device, reader, param(url, "scope"), param(url, "rel"), n));
+    case "chain":
+      return things(chain(device, param(url, "scope"), param(url, "rel")));
+    case "backlinks":
+      return things(backlinks(device, param(url, "scope"), url.searchParams.get("rel") ?? undefined));
+    case "held":
+      return things(device.world.heldScopes().filter((s) => !device.refusedHere.has(s) && device.world.state(s)?.kind === param(url, "kind")));
+    case "mutual":
+      return things(mutual(device, param(url, "scope"), param(url, "rel")));
+    case "graph": {
+      const edges = graph(device, param(url, "rel"));
+      return { ...things([...new Set(edges.flatMap((e) => [e.from, e.to]))]), edges };
+    }
+    default:
+      throw new BadRequest(`no projection ${fn}`);
+  }
+}
+
 async function api(req: Request, url: URL): Promise<Response> {
   switch (url.pathname) {
     case "/api/devices":
@@ -45,11 +87,25 @@ async function api(req: Request, url: URL): Promise<Response> {
       });
     case "/api/here":
       return json(here(deviceFrom(url)));
-    case "/api/view":
-      {
-        const device = deviceFrom(url);
-        return json(view(device, device.identity(param(url, "as")), param(url, "scope"), 3));
-      }
+    case "/api/view": {
+      const { device, reader } = readerFrom(url);
+      return json(view(device, reader, param(url, "scope"), depthFrom(url)));
+    }
+    case "/api/project": {
+      const { device, reader } = readerFrom(url);
+      return json(project(device, reader, url));
+    }
+    case "/api/blob": {
+      const { device, reader } = readerFrom(url);
+      const scope = param(url, "scope");
+      await device.fetchBlobs(scope, reader);
+      const typed = device.world.state(scope);
+      const ref = typed?.props[param(url, "prop")];
+      const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
+      const decoded = typed ? decode(typed.kind, typed.props) : null;
+      const type = decoded?.kind === "message" && decoded.image ? decoded.image.type : "application/octet-stream";
+      return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": type, "cache-control": "max-age=3600" } });
+    }
     case "/api/act": {
       if (req.method !== "POST") return json({ error: "POST only" }, 405);
       const device = deviceFrom(url);

@@ -1,0 +1,96 @@
+/**
+ * Typed shapes for the kinds this prototype makes, decoded once from a scope's props where they
+ * leave the core. Nothing past this point reads a prop by name or renders a raw value. A prop that
+ * doesn't decode is reported as a `malformed` thing, never guessed at.
+ *
+ * The core keeps props as JSON, and the tic-tac-toe kind (the spike's own) keeps its board as a
+ * nine-character string; that is decoded here into cells and not passed on.
+ */
+import type { State } from "./core.ts";
+
+type Json = State["props"][string];
+
+export type Mark = "x" | "o";
+export type Cell = Mark | null;
+export type Board = readonly [Cell, Cell, Cell, Cell, Cell, Cell, Cell, Cell, Cell];
+
+export interface BlobRef {
+  blob: string;
+  type: string;
+}
+
+export interface ListEntry {
+  title: string;
+  where: string;
+}
+
+export type Typed =
+  | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
+  | { kind: "message"; text: string; image: BlobRef | null }
+  | { kind: "mark"; values: Record<string, string | number> }
+  | { kind: "page"; title: string; body: string; day: string | null }
+  | { kind: "block"; text: string }
+  | { kind: "list"; name: string; entries: ListEntry[] }
+  | { kind: "being"; name: string; bio: string; posts: string | null; follows: string | null; stories: string | null; avatar: string | null }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[] }
+  | { kind: "malformed"; of: string; problem: string }
+  | { kind: "other"; of: string };
+
+const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
+const isObj = (v: Json | undefined): v is Record<string, Json> => typeof v === "object" && v !== null && !Array.isArray(v);
+const mark = (v: Json | undefined): Mark | null => (v === "x" || v === "o" ? v : null);
+
+export function parseBoard(cells: Json | undefined): Board | null {
+  if (typeof cells !== "string" || !/^[xo ]{9}$/.test(cells)) return null;
+  const at = (i: number): Cell => mark(cells.charAt(i));
+  return [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)];
+}
+
+function blobRef(v: Json | undefined): BlobRef | null | "bad" {
+  if (v === undefined || v === null) return null;
+  if (!isObj(v) || typeof v.blob !== "string") return "bad";
+  return { blob: v.blob, type: typeof v.kind === "string" ? v.kind : "application/octet-stream" };
+}
+
+/** Places: anything people put things in. Their kinds are the prototype's own names for them. */
+const PLACES = new Set(["place.chat", "place.server", "place.channel", "posts", "follows", "stories", "gallery", "community", "vault", "journal", "database", "tag", "blog"]);
+
+export function decode(kind: string, props: Record<string, Json>): Typed {
+  const bad = (problem: string): Typed => ({ kind: "malformed", of: kind, problem });
+  switch (kind) {
+    case "game.tictactoe": {
+      const board = parseBoard(props.cells);
+      if (board === null) return bad("its board isn't nine cells of x, o or blank");
+      const w = props.winner;
+      const winner = w === "draw" ? "draw" : mark(w);
+      return { kind: "game", board, turn: mark(props.turn), x: str(props.x), o: str(props.o), winner };
+    }
+    case "message": {
+      const image = blobRef(props.image);
+      if (image === "bad") return bad("its image isn't a blob reference");
+      return { kind: "message", text: str(props.text) ?? "", image };
+    }
+    case "mark": {
+      const values: Record<string, string | number> = {};
+      for (const [k, v] of Object.entries(props)) if (typeof v === "string" || typeof v === "number") values[k] = v;
+      return { kind: "mark", values };
+    }
+    case "page":
+      return { kind: "page", title: str(props.title) ?? str(props.name) ?? "Untitled", body: str(props.body) ?? "", day: str(props.day) };
+    case "block":
+      return { kind: "block", text: str(props.text) ?? "" };
+    case "list": {
+      const doc = props.doc;
+      const raw = isObj(doc) && Array.isArray(doc.items) ? doc.items : [];
+      const entries = raw.filter(isObj).map((e) => ({ title: str(e.title) ?? "", where: str(e.where) ?? "" }));
+      return { kind: "list", name: str(props.name) ?? "", entries };
+    }
+    case "being":
+      return { kind: "being", name: str(props.name) ?? "", bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), avatar: str(props.avatar) };
+    default: {
+      if (!PLACES.has(kind)) return { kind: "other", of: kind };
+      const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns };
+    }
+  }
+}

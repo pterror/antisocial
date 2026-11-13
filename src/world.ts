@@ -3,10 +3,10 @@
  * carol on their own devices, and dave, who knows only mira's page. A chat, a page, a game and a
  * playlist are made with the same generic actions anyone can use from the UI, none set up specially.
  */
-import { perform, type Action } from "./actions.ts";
 import { make, say } from "./inputs.ts";
 import { beingOf, Device, DeviceError } from "./device.ts";
 import { startRelay, type Relay } from "./relay.ts";
+import { furnish, made, must } from "./furnish.ts";
 
 export interface Directory {
   /** Ids people would have been given out of band (a link, a QR code). Nothing here is shared state. */
@@ -17,19 +17,6 @@ export interface Scenario {
   relay: Relay;
   devices: Map<string, Device>;
   directory: Directory;
-}
-
-async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
-  const out = await perform(device, as, action);
-  if (!out.ok) throw new DeviceError(`setting up the world: ${action.do} by ${device.name} failed: ${out.reason}`);
-  await device.settle();
-  return out.made;
-}
-
-async function made(device: Device, as: string, action: Action): Promise<string> {
-  const id = await must(device, as, action);
-  if (id === undefined) throw new DeviceError(`setting up the world: ${action.do} made nothing`);
-  return id;
 }
 
 export async function buildWorld(port = 0): Promise<Scenario> {
@@ -87,6 +74,7 @@ export async function buildWorld(port = 0): Promise<Scenario> {
   await must(laptop, bob, { do: "fetch", scope: bobsInbox });
   for (const invited of laptop.world.invitations(bob)) await must(laptop, bob, { do: "fetch", scope: invited });
 
+  const everyday = await furnish({ phone, laptop, tablet, desktop }, { alice, mira, bob, carol, dave }, game, playlist);
   await must(desktop, dave, { do: "fetch", scope: page });
   for (const [d, me] of [[phone, alice], [laptop, bob], [tablet, carol]] as const) await d.refresh(d.identity(me));
 
@@ -106,6 +94,7 @@ export async function buildWorld(port = 0): Promise<Scenario> {
         known(game, "noughts (game)", phone, laptop),
         known(playlist, "songs for the drive (list)", tablet),
         known(links, "alice = mira (links)", phone, laptop),
+        ...everyday.map((e) => known(e.id, e.name, ...e.knownTo)),
       ],
     },
   };

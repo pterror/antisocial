@@ -6,6 +6,7 @@
  */
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
+import { decode, type Typed } from "./kinds.ts";
 
 type Json = State["props"][string];
 
@@ -15,7 +16,9 @@ export interface Thing {
   kind?: string;
   name?: string;
   owner?: Named;
+  /** Raw props, for the developer inspector only. Product views read `typed`. */
   props?: Record<string, Json>;
+  typed?: Typed;
   /** What's in it: items born in it and things placed in it, in order, each viewed to one less depth. */
   contains?: Thing[];
   relations?: { rel: string; to: Named; pinned: boolean }[];
@@ -25,6 +28,14 @@ export interface Thing {
   waiting?: number;
   linkedTo?: Named[];
   invitations?: Named[];
+  /** When it was made, as its genesis claims (ms since the epoch). */
+  at?: number;
+  /** For each prop carried by marks in it: how many authors chose each value. */
+  marks?: Record<string, Record<string, number>>;
+  /** The reader's own latest mark value per prop. */
+  mine?: Record<string, Json>;
+  /** How many held things relate to it, by relation (reposts, links, follows). */
+  refs?: Record<string, number>;
 }
 
 export interface Named {
@@ -179,6 +190,10 @@ export function view(device: Device, reader: Identity, id: string, depth: number
     props: s.props,
     contains: depth > 0 ? items(device, reader, id).map((c) => view(device, reader, c, depth - 1)) : [],
   };
+  thing.at = s.history[0]?.at ?? 0;
+  thing.typed = decode(s.kind, s.props);
+  Object.assign(thing, marksOf(device, reader, id));
+  thing.refs = refsTo(device, id);
   if (depth < 2) return thing;
   thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, r.to), pinned: r.at !== null }));
   thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p) }, roles }));
@@ -217,4 +232,40 @@ export function here(device: Device): Here {
     held: [...byKind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kind, things]) => ({ kind, things })),
     refusedHere: device.refusedHere.size,
   };
+}
+
+/** Tallies and the reader's own values for every prop that marks in `target` carry. */
+function marksOf(device: Device, reader: Identity, target: string): { marks: Record<string, Record<string, number>>; mine: Record<string, Json> } {
+  const props = new Set<string>();
+  const mine: Record<string, Json> = {};
+  const me = reader.as;
+  let mineAt: Record<string, number> = {};
+  for (const id of items(device, reader, target)) {
+    const s = device.world.state(id);
+    if (s?.kind !== "mark") continue;
+    for (const [k, v] of Object.entries(s.props)) {
+      props.add(k);
+      const at = s.history[0]?.at ?? 0;
+      if (s.owner === me && at >= (mineAt[k] ?? -1)) {
+        mine[k] = v;
+        mineAt = { ...mineAt, [k]: at };
+      }
+    }
+  }
+  return { marks: Object.fromEntries([...props].map((p) => [p, tally(device, reader, target, p)])), mine };
+}
+
+function refsTo(device: Device, id: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of device.world.heldScopes()) {
+    for (const r of device.world.state(s)?.relations ?? []) if (r.to === id) out[r.rel] = (out[r.rel] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** What a named projection answers: ids in order, those things viewed, and edges for a graph. */
+export interface Projection {
+  ids: string[];
+  things: Thing[];
+  edges?: { from: string; to: string }[];
 }
