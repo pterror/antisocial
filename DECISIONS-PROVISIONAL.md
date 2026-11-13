@@ -149,6 +149,31 @@ What in interact didn't fit as is:
 - **Grouping.** interact's grouping is `withHeaders` and `groupMount` (`docs/design.md` lines 142-156; `packages/list/src/with-headers.js` line 12: `groupOf: (key) => G`, `headerOf: (group) => K`): a group is a property of each key, with a header row and a `role=group` element, and a group's keys must come together. Chat grouping is a relation between neighbours (same author as the message above, within 5 minutes), with no header; its "group" isn't a function of one key. So it is a `mark` facet over a Test that compares a key with the key at the next rank, re-applied when ranks or items change.
 - **Bottom-up placement.** `place` sets only `style.top` (`packages/list/src/place.js` line 36). A chat counts ranks from the bottom, so `windowed.tsx` hands `place` a layout that converts (`fromTop`) rather than placing from the bottom itself. It fits through that adapter; nothing in interact changed.
 
+## Round 9 — commands and data through the app
+
+The user directed that Round 8's two remaining breaks of interact's rules be closed: the central command registry, and modules calling `public/api.ts` with a `Session`. Behaviour and UI are unchanged. Everything marked *provisional* is mine, for the user to confirm.
+
+What changed:
+
+- **Commands.** Each module declares the commands it brings as data (`feedCommands`, `composerCommands`, `channelsCommands`, `threadCommands`, `storiesCommands`; `browserCommands` in `browser.tsx`, `keyCommands` in `keyui.tsx`, `editorCommands` in `text/editor.tsx`). The app collects them by hand (`MODULE_COMMANDS` in `public/space/modules.tsx`, `APP_COMMANDS` in `public/app-commands.ts`) and makes one command set from them (`commandSet` in `public/commands.ts`, made in `main.tsx`). Keybinds, the cheatsheet, the settings page and the palette take that set as a parameter. Modules provide what a command does through a `provide` function the app hands them (`public/use-command.ts` has the hooks). Round 5's "one registry" is now this collected set: still one list for every key UI, but no module's commands live in another's file.
+- **Data.** Each module declares the reads and acts it uses as functions in its `…Needs`: `thing(id, depth) → later Thing`, `held(kind, depth) → later Thing[]`, `items`, `followed`, `backlinks`, `graph`, `page(container, after, n)`, `things(ids, depth)`, `blob(item, prop) → url`, `act(action) → later Outcome`, `me() → being id`, and `changes(listener) → stop` for when answers may be out of date. The app implements them once per session (`world(s)` in `api.ts`) and hands each module the ones it declares (`modules.tsx`). `public/space/read.ts` is a hook library over any such read (`useRead`): it asks again on each change and drops an answer to a question that has since been replaced. Navigation (`go`) is handed in too. The editor and `Writer` take their command shape (`EditorCommands`: `provide`, `keysOf`) as a prop.
+- The pure functions over a thing's view (`textOf`, `titleOf`, `marked`, `when`, …) moved from `api.ts` to `public/things.ts`, a helper library like `options.ts`.
+- Tests: `test/module-shapes.test.tsx` adds a command from a module defined in the test and finds it in the real palette; checks that two declarations of one command must agree; and draws `links` against fakes of its declared shapes (no Session, no `api.ts`), answering an older question after a newer one, and checks only the newer answer is shown and that its act goes through the handed `act`. These run on `happy-dom`, a new dev dependency.
+
+Options left open (the rules don't settle them):
+
+1. **Act shape.** *Provisional: `act(action: Action) → later Outcome`, the core's generic action vocabulary (`src/actions.ts`).* (a) As now: one shape for every module; modules still build core actions (with `src/inputs.ts`). (b) Narrow verbs per module (`mark(item, prop, value)`, `say(into, text, access)`): modules stop depending on the core's action types; costs an adapter per verb in the app and a wider wiring table.
+2. **Read granularity.** *Provisional: one function per projection a module uses (`held`, `backlinks`, …).* (a) As now. (b) A generic `project(fn, args)` shape: fewer declarations, but modules name server projections as strings again.
+3. **Change notices.** *Provisional: one `changes` per module, firing on any change the device hears, so every read re-asks.* (a) As now: same as before this round. (b) A watch per question (`watch(id, depth)`): fewer re-asks at scale; needs per-thing notices from the server.
+4. **A command two modules bring** (`panel.close`, from `thread` and `stories`). *Provisional: each declares it; the set keeps one, and declarations that differ throw when the app starts.* (a) As now. (b) The first declaration wins silently. (c) Different ids per module: changes key settings people may have saved.
+5. **Where a module's commands are collected.** *Provisional: a hand-written list beside the table (`MODULE_COMMANDS`).* (a) As now: wiring a module is two lines in one file. (b) A `commands` field on each table entry: one line, but the table's type grows and commands of modules not in any composition still need listing for the settings page.
+6. **Order in the cheatsheet and settings** now follows collection order (browser, palette and cheatsheet, modules, editor); before, it was the registry's order. Which order people see is a UI choice.
+7. **The view's data types.** Modules import the `Thing` type and `things.ts` helpers rather than each declaring the item fields it reads. Declaring per module matches "two modules each declare it" more strictly; it costs a type per module over the view's large shape.
+
+What still doesn't follow the rules:
+
+- **Keys read.** `beingsIn` (`things.ts`) tells beings from other principals by reading the id (`@`, `key:`); `handle` (`common.tsx`) shows a short form of an id; `hueOf` (`common.tsx`) colours an avatar from an id's characters. Fixing them needs the view to say what a principal is and a colour that isn't derived from the key, which are server and UI decisions.
+
 ## CORE-FINDINGS
 
 Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native backend. Nothing in the core was changed; each item says what it would take.

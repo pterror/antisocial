@@ -95,7 +95,7 @@ See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave op
 
 ## Writing and keys
 
-Every composer is interact's markdown editor (`~/git/interact`, linked as a dependency; that checkout has to exist), and posts are drawn by its reader with the same grammar and Look. Every shortcut is a command in `public/commands.ts`, routed through interact's keybinds: **Ctrl+K** opens the command palette, **?** the cheatsheet, and **about:keys** (profile menu → Keyboard shortcuts) rebinds them.
+Every composer is interact's markdown editor (`~/git/interact`, linked as a dependency; that checkout has to exist), and posts are drawn by its reader with the same grammar and Look. Every shortcut is a command declared by the module that brings it and collected by the app (`public/app-commands.ts`), routed through interact's keybinds: **Ctrl+K** opens the command palette, **?** the cheatsheet, and **about:keys** (profile menu → Keyboard shortcuts) rebinds them.
 
 ## Platforms are compositions
 
