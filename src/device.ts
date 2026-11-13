@@ -36,6 +36,7 @@ export class Device {
   readonly beings = new Map<string, Identity>();
   /** Items made here that the core refused; held by this replica, never sent. */
   readonly refusedHere = new Set<string>();
+  private lastItemAt = 0;
 
   constructor(readonly name: string) {
     this.world = new World(name);
@@ -243,7 +244,9 @@ export class Device {
   create(who: Identity, kind: string, args: JsonObject = {}, timedGrants: JsonObject[] = []): Made {
     const container = typeof args.in === "string" ? args.in : undefined;
     if (container !== undefined && !this.world.holds(container)) return { ok: false, reason: `${this.name} doesn't hold the container` };
+    this.afterLastItem();
     const id = this.world.create(who, kind, args);
+    this.lastItemAt = Date.now();
     if (container !== undefined) {
       const belongs = this.world.belongsIn(id);
       if (belongs !== true) {
@@ -257,6 +260,17 @@ export class Device {
     this.subscribe(id, who);
     this.changed();
     return { ok: true, id };
+  }
+
+  /**
+   * Items order by the time their op claims (in ms) and then by id, so two made here in the same
+   * millisecond would come out in either order. Waiting out the millisecond keeps a device's items
+   * in the order it made them; it costs at most a millisecond per item.
+   */
+  private afterLastItem(): void {
+    while (Date.now() <= this.lastItemAt) {
+      // the clock moves within a millisecond
+    }
   }
 
   private subscribe(scope: string, who: Identity): void {

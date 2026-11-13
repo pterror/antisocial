@@ -5,6 +5,7 @@
  * game's moves) are the kind's own verbs, reached through `verb`, and judged by the core.
  */
 import { DeviceError, type Device, type JsonObject, type LoroChange } from "./device.ts";
+import { items } from "./views.ts";
 
 export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
@@ -114,7 +115,8 @@ export async function perform(device: Device, as: string, action: Action): Promi
 async function copy(device: Device, as: string, scope: string, into: string | null, depth: number): Promise<Outcome> {
   const s = device.world.state(scope);
   if (!s?.ready) return { ok: false, reason: "can't copy what isn't held here" };
-  const plain = Object.fromEntries(Object.entries(s.props).filter(([, v]) => isJson(v))) as Record<string, Json>;
+  // `order` names the source's own children; the copy gets an order of its copies instead.
+  const plain = Object.fromEntries(Object.entries(s.props).filter(([k, v]) => k !== "order" && isJson(v))) as Record<string, Json>;
   const made = await perform(device, as, {
     do: "make",
     kind: s.kind,
@@ -127,10 +129,18 @@ async function copy(device: Device, as: string, scope: string, into: string | nu
     until: null,
   });
   if (!made.ok || made.made === undefined || depth <= 1) return made;
-  for (const child of device.world.newestIn(scope, 1000).reverse()) {
+  const who = device.identity(as);
+  const copies: string[] = [];
+  for (const child of items(device, who, scope)) {
     if (device.world.belongsIn(child) !== true) continue;
     const c = await copy(device, as, child, made.made, depth - 1);
     if (!c.ok) return c;
+    if (c.made !== undefined) copies.push(c.made);
+  }
+  // Copies are made within the same moment, and items of the same moment order by id.
+  if (copies.length > 1) {
+    const ordered = await perform(device, as, { do: "set", scope: made.made, prop: "order", value: copies });
+    if (!ordered.ok) return ordered;
   }
   return made;
 }
