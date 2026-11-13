@@ -578,6 +578,7 @@ export function Browser(props: { devices: Devices; session: Session; state: Brow
 /** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. */
 function ThemeChoice(props: { s: Session }) {
   const prefs = usePrefs(props.s);
+  if (!prefs.ready) return null;
   const current = THEMES.find((t) => t.css === prefs.theme);
   return (
     <fieldset class="menu-themes">

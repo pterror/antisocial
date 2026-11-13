@@ -20,6 +20,9 @@ export const THEMES: readonly Theme[] = [
   --accent: #8ab4ff;
   --accent-text: #0d1526;
   --line: #333844;
+  --chrome: #0f1115;
+  --chrome-2: #1a1d23;
+  color-scheme: dark;
 }
 `,
   },
@@ -34,6 +37,8 @@ export const THEMES: readonly Theme[] = [
   --accent: #4f7a3a;
   --accent-text: #f4f8ee;
   --line: #cdd6bd;
+  --chrome: #d9e0cb;
+  --chrome-2: #e8edde;
   --radius: 14px;
   --font: "Iowan Old Style", Georgia, serif;
 }

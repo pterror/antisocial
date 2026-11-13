@@ -79,8 +79,8 @@ function App() {
 function ThemeOf(props: { s: Session }) {
   const prefs = usePrefs(props.s);
   useEffect(() => {
-    setTheme(prefs.theme);
-  }, [prefs.theme]);
+    if (prefs.ready) setTheme(prefs.theme);
+  }, [prefs.ready, prefs.theme]);
   return null;
 }
 

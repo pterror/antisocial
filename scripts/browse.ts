@@ -424,13 +424,17 @@ async function main(): Promise<void> {
   const surface = () => page.evaluate(() => { const i = deepAll(".channels")[0]; return i ? getComputedStyle(i).backgroundColor : ""; });
   const themeWas = { body: await page.evaluate(() => getComputedStyle(document.body).backgroundColor), space: await surface() };
   await page.click("[data-profile-button]");
+  await page.waitForSelector('[data-theme="Night"]');
   await page.click('[data-theme="Night"]');
   await Bun.sleep(1500);
   const now = { body: await page.evaluate(() => getComputedStyle(document.body).backgroundColor), space: await surface() };
   await check(`the Night theme reaches the page (${themeWas.body} -> ${now.body}) and inside the space (${themeWas.space} -> ${now.space})`, now.body === "rgb(21, 23, 28)" && now.space !== themeWas.space);
   await shot(page, "25-theme-night");
   await page.click("[data-profile-button]");
+  await page.waitForSelector('[data-theme="Daylight"]');
   await page.click('[data-theme="Daylight"]');
+  await Bun.sleep(1000);
+  await check("back to the Daylight theme", (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === themeWas.body);
   await Bun.sleep(1000);
 
   // Photos and stories as Tomek.

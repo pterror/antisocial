@@ -8,7 +8,9 @@
  *   takes a URL or an image (`url()`, `image()`, `image-set()`, `cross-fade()`, `element()`,
  *   `src()`, `paint()`); no `attr()`, which could feed attribute values to one
  * - text the owner didn't write in the page (spoofing what someone else said): no non-empty string
- *   values, so `content`, `quotes`, string list markers and `hyphenate-character` can't add words;
+ *   values, so `content`, `quotes`, string list markers and `hyphenate-character` can't add words,
+ *   and those properties may not use `var()` either, so strings in custom properties (a font token)
+ *   can't reach them;
  *   font family and grid area names are the exceptions, since they're never drawn
  * - hiding any of the above from this reader: no backslash escapes anywhere in a declaration, and a
  *   declaration the grammar can't parse is dropped whole
@@ -32,6 +34,8 @@ export interface Sanitised {
 
 const FETCHING = /\b(url|image|image-set|-webkit-image-set|cross-fade|-webkit-cross-fade|element|-moz-element|src|paint|attr|expression)\s*\(/i;
 const STRING_NAMES = new Set(["font-family", "font", "grid-template-areas", "grid-template", "grid", "font-feature-settings", "font-variation-settings"]);
+/** Properties that draw text of their own; they may name no string, and no variable that could hold one. */
+const TEXT_DRAWING = new Set(["content", "quotes", "list-style", "list-style-type", "hyphenate-character", "text-emphasis", "text-emphasis-style", "text-overflow"]);
 const KEPT_AT = new Set(["MediaStatement", "SupportsStatement", "KeyframesStatement"]);
 const KEPT_AT_KEYWORDS = new Set(["@container", "@layer"]);
 
@@ -66,7 +70,8 @@ export function sanitise(source: string): Sanitised {
     if (hasError(d)) drop(d, "isn't valid CSS");
     else if (text.includes("\\")) drop(d, "uses an escape");
     else if (FETCHING.test(text)) drop(d, "would load something from elsewhere");
-    else if (!STRING_NAMES.has(property) && nonEmptyString(d, read)) drop(d, "adds text to the page");
+    else if (TEXT_DRAWING.has(property) && /\bvar\s*\(/i.test(text)) drop(d, "could add text to the page");
+    else if (!STRING_NAMES.has(property) && !property.startsWith("--") && nonEmptyString(d, read)) drop(d, "adds text to the page");
   };
 
   const block = (b: SyntaxNode) => {

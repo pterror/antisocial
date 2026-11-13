@@ -75,14 +75,16 @@ function meOf(t: Thing | null, id: string): Me {
 }
 
 /** The viewer's prefs thing: their theme and patches, kept in the core, read only by them. */
-export function usePrefs(s: Session): { id: string | null; theme: string; patches: Record<string, Patch> } {
+export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; patches: Record<string, Patch> } {
   const me = useThing(s, s.as, 0);
   const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
   const prefs = useThing(s, id, 0);
   const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
   const patches: Record<string, Patch> = {};
   for (const [space, p] of Object.entries(typed?.patches ?? {})) patches[space] = p.value;
-  return { id, theme: typed?.theme ?? "", patches };
+  // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
+  const ready = me.state === "ready" && (id === null || prefs.state === "ready");
+  return { ready, id, theme: typed?.theme ?? "", patches };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */

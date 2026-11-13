@@ -40,9 +40,11 @@ test("escapes can't smuggle a URL past the check", () => {
 test("no words can be added to someone else's page", () => {
   const out = sanitise(`.byline-name::after { content: "admin ✓" }
 .item { quotes: "«" "»" } .list { list-style-type: "★ " }
-.p { --say: "you have been logged out"; hyphenate-character: "x" }
+.p { --say: "you have been logged out"; hyphenate-character: "x" } .p::after { content: var(--say) } .q { list-style-type: var(--say) }
 .n::before { content: attr(data-id) }`);
-  expect(out.css).not.toMatch(/admin|logged|★|«|attr/);
+  expect(out.css).not.toMatch(/admin|★|«|attr|content: var|list-style-type|hyphenate/);
+  // A string may sit in a custom property (a font token needs one), but nothing that draws text can use it.
+  expect(out.css).toContain("--say");
 });
 
 test("unknown at-rules and broken declarations are dropped, the rest kept", () => {
