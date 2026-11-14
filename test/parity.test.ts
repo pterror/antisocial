@@ -76,7 +76,8 @@ test("set up, join, act and administer the node with nothing but HTTP and tokens
   expect((await admin.account("node/change", { change: { set: "signups", value: "open" } })).body.ok).toBe(true);
   expect(((await admin.account("node/settings")).body.settings as { signups: { value: string } }).signups.value).toBe("open");
   const listed = (await admin.account("node/members")).body.members as { names: string[]; role: string }[];
-  expect(listed.map((m) => [m.names, m.role])).toEqual([[["owner program"], "owner"]]);
+  // The demo's announcement program joined before the owner, as a member like any other.
+  expect(listed.map((m) => [m.names, m.role])).toEqual([[["announcements"], "member"], [["owner program"], "owner"]]);
   const plain = String((await client(owner.token).account("tokens/make", { label: "plain" })).body.token);
   expect((await client(plain).account("node/settings")).status).toBe(403);
 

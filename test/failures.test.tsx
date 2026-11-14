@@ -349,7 +349,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(toggled);
 
     const me = being("me", "my-posts");
-    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), backlinks: () => Promise.resolve([]), findPerson: () => Promise.resolve(null), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon, picture: () => "", upload: w.upload }).draw());
+    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, more: () => [], thing: () => Promise.resolve(me), backlinks: () => Promise.resolve([]), findPerson: () => Promise.resolve(null), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon, picture: () => "", upload: w.upload }).draw());
     await answered();
     const displayName = settings.querySelector<HTMLInputElement>('[data-field="name"] input');
     await fire(displayName, "change", "someone else");

@@ -18,7 +18,8 @@
  * Reddit crosspost is a titled post quoting the source; a reblog without words is a reference.
  */
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import type { Action, Json, Outcome } from "../../../src/actions.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { declared, shareActions } from "../../../src/share.ts";
 import { make } from "../../../src/inputs.ts";
 import { textOf, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
@@ -85,43 +86,7 @@ export function shareTo(o: ShareToOptions, n: ShareToNeeds) {
   };
 }
 
-type Make = Extract<Action, { do: "make" }>;
-
-const isBlob = (v: Json | undefined): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.blob === "string" && typeof v.type === "string";
-
-/** The files `attachments` declares, as they're kept: each with the blob prop its bytes are in. */
-const declared = (v: Json | undefined): { prop: string; name: string; decl: Json }[] =>
-  Array.isArray(v) ? v.flatMap((a) => (typeof a === "object" && a !== null && !Array.isArray(a) && typeof a.prop === "string" ? [{ prop: a.prop, name: typeof a.name === "string" ? a.name : a.prop, decl: a }] : [])) : [];
-
-/**
- * The new item's parts, from the source and the options, as the actions that make them; the
- * provenance record is made in the new item once it exists. `bytes` are the blob props whose bytes
- * are to be attached to it again: props a blob is kept in aren't copied as values.
- */
-export function shareActions(o: ShareToOptions, source: Thing, from: { id: string; label: string } | null, into: string, title: string): { item: Make; provenance: (made: string) => Make | null; bytes: { prop: string; name: string }[] } {
-  const props: Record<string, Json> = {};
-  const bytes: { prop: string; name: string }[] = [];
-  for (const p of o.copy) {
-    const v = source.props?.[p];
-    if (v === undefined) continue;
-    if (isBlob(v)) bytes.push({ prop: p, name: p });
-    else props[p] = v;
-    if (p === "attachments") for (const a of declared(v)) if (!bytes.some((b) => b.prop === a.prop)) bytes.push({ prop: a.prop, name: a.name });
-  }
-  if (o.title && title !== "") props.title = title;
-  if (props.text === undefined) props.text = "";
-  const item = make("message", { in: into, props, readers: [`read@${into}`], relations: o.relate.map((rel) => ({ rel, to: source.id })) });
-  const provenance = (made: string) =>
-    o.provenance.length === 0
-      ? null
-      : make("provenance", {
-          in: made,
-          props: { label: from?.label ?? "", at: source.at ?? 0 },
-          readers: o.provenance.flatMap((p) => (p.includes("{from}") && from === null ? [] : [p.replaceAll("{into}", into).replaceAll("{from}", from?.id ?? "")])),
-          relations: [{ rel: "source", to: source.id }],
-        });
-  return { item, provenance, bytes };
-}
+export { shareActions };
 
 export type Shared = { ok: true; made: string; left: string[] } | { ok: false; reason: string };
 

@@ -42,6 +42,8 @@ export interface UserSettingsNeeds extends PresentersNeeds, ProfilePicturesNeeds
   isOpen: () => boolean;
   close: () => void;
   density: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
+  /** Sections other parts bring to the viewer's own settings (their data). */
+  more: () => readonly { label: string; draw: () => JSX.Element }[];
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -57,7 +59,7 @@ export function userSettings(o: UserSettingsOptions, n: UserSettingsNeeds) {
 
 function Settings(props: { o: UserSettingsOptions; n: UserSettingsNeeds }) {
   const { o, n } = props;
-  const [section, setSection] = createSignal<"account" | "profiles" | "appearance">("account");
+  const [section, setSection] = createSignal<string>("account");
   const t = createRead(n.changes, n.thing, () => [n.me(), 0]);
   const saving = useFailure();
   const density = () => (n.density.get() === "compact" ? "compact" : "cozy");
@@ -73,6 +75,13 @@ function Settings(props: { o: UserSettingsOptions; n: UserSettingsNeeds }) {
             Profiles
           </button>
         </Show>
+        <For each={n.more()}>
+          {(m) => (
+            <button type="button" data-section="more" aria-current={section() === m.label ? "page" : undefined} onClick={() => { setSection(m.label); }}>
+              {m.label}
+            </button>
+          )}
+        </For>
         <h2 class="settings-group">App settings</h2>
         <button type="button" aria-current={section() === "appearance" ? "page" : undefined} onClick={() => { setSection("appearance"); }}>
           Appearance
@@ -132,6 +141,7 @@ function Settings(props: { o: UserSettingsOptions; n: UserSettingsNeeds }) {
               <Failed reason={saving.failed()} />
             </fieldset>
           </Match>
+          <For each={n.more()}>{(m) => <Match when={section() === m.label}>{m.draw()}</Match>}</For>
         </Switch>
       </section>
     </Modal>

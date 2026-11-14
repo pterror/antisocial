@@ -24,7 +24,8 @@ export interface Thing {
   contains?: Thing[];
   /** Whether it holds more than `contains` shows; `page` reads the rest. */
   more?: boolean;
-  relations?: { rel: string; to: Named; pinned: boolean }[];
+  /** `at`: when the op that made the relation claims it was made (ms since the epoch). */
+  relations?: { rel: string; to: Named; pinned: boolean; at?: number }[];
   roles?: { principal: Named; roles: string[] }[];
   history?: { verb: string; by: string; at: number }[];
   rejected?: { op: string; reason: string }[];
@@ -65,6 +66,8 @@ export interface Named {
   handle?: string;
   /** A being's avatar, as its profile for everywhere gives it. */
   avatar?: Picture;
+  /** The label a being shows by its name (its profile's `tag`), where it shows one. */
+  tag?: string;
 }
 
 /** What a principal string means, in words, as far as this replica can tell. */
@@ -102,7 +105,7 @@ export function nameOf(device: Device, id: string, reader?: Identity): string {
 function named(device: Device, reader: Identity, id: string): Named {
   if (device.world.state(id)?.kind !== "being") return { id, name: nameOf(device, id) };
   const p = profileOf(device, reader, id, null);
-  return { id, name: nameOf(device, id, reader), ...(p.handle === "" ? {} : { handle: p.handle }), ...(p.avatar === undefined ? {} : { avatar: p.avatar }) };
+  return { id, name: nameOf(device, id, reader), ...(p.handle === "" ? {} : { handle: p.handle }), ...(p.avatar === undefined ? {} : { avatar: p.avatar }), ...(p.tag === "" ? {} : { tag: p.tag }) };
 }
 
 /**
@@ -376,7 +379,11 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   const edited = editedProps(device, id);
   if (edited !== null) thing.edited = edited;
   if (depth < 2) return thing;
-  thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null }));
+  const related = relatedAt(device, id);
+  thing.relations = s.relations.map((r) => {
+    const at = related.get(`${r.rel} ${r.to}`);
+    return { rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null, ...(at === undefined ? {} : { at }) };
+  });
   thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: device.world.state(p)?.kind === "being" ? named(device, reader, p) : { id: p, name: principalName(device, p, reader) }, roles }));
   thing.history = s.history.slice(-30).map((h) => ({ verb: h.verb, by: h.via ? `${principalName(device, h.by, reader)} (via ${principalName(device, h.via, reader)})` : principalName(device, h.by, reader), at: h.at }));
   thing.rejected = Object.entries(s.rejected).map(([op, reason]) => ({ op, reason }));
@@ -425,6 +432,18 @@ function marksOf(device: Device, reader: Identity, target: string): { marks: Rec
     }
   }
   return { marks: Object.fromEntries([...props].map((p) => [p, tally(device, reader, target, p)])), mine };
+}
+
+/** When each relation a thing holds was last made, by `rel to`; the ops are read only when the history has a `relate`. */
+function relatedAt(device: Device, id: string): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!(device.world.state(id)?.history ?? []).some((h) => h.verb === "relate")) return out;
+  for (const op of device.world.opsOf(id)) {
+    if (op.verb !== "relate" || typeof op.args.rel !== "string" || typeof op.args.to !== "string") continue;
+    const k = `${op.args.rel} ${op.args.to}`;
+    if (op.at >= (out.get(k) ?? -1)) out.set(k, op.at);
+  }
+  return out;
 }
 
 /** What a named projection answers: ids in order, those things viewed, and edges for a graph. */

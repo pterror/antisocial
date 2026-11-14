@@ -114,13 +114,15 @@ export interface ProfileFields {
   flair: string;
   /** The flair's colours, where it has any. */
   flairColours?: FlairColours;
+  /** A label shown by the name, as a platform marks what isn't a person (Discord's APP and SERVER). */
+  tag: string;
 }
 
-export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair"] as const satisfies readonly (keyof ProfileFields)[];
+export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair", "tag"] as const satisfies readonly (keyof ProfileFields)[];
 
 export function profileFields(props: Record<string, Json>): ProfileFields {
   const flair = flairValue(props.flair);
-  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: flair?.text ?? "", ...(flair?.colours ? { flairColours: flair.colours } : {}) };
+  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: flair?.text ?? "", ...(flair?.colours ? { flairColours: flair.colours } : {}), tag: str(props.tag) ?? "" };
 }
 
 export type Typed =
@@ -132,7 +134,7 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; /** The colours of those labels that have any, by label. */ flairColours?: Readonly<Record<string, FlairColours>>; icon?: Picture; bannerImage?: Picture }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; /** The colours of those labels that have any, by label. */ flairColours?: Readonly<Record<string, FlairColours>>; icon?: Picture; bannerImage?: Picture; /** Where those who follow it record their follows: a container of its own (an announcement channel). */ followers?: string }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
@@ -142,7 +144,7 @@ export type Typed =
   /** One of a space's own emoji: a picture (`image`) used by name, written `:name:`. */
   | { kind: "emoji"; name: string; image: BlobRef | null }
   /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
-  | { kind: "provenance"; label: string; at: number }
+  | { kind: "provenance"; label: string; at: number; /** How its maker words the copy ("Forwarded"), where it says; empty for no word. */ verb?: string }
   /** A line in a conversation saying what someone did there (`verb`: "pinned"), made by whoever did it beside what they did; what it's about is its `subject` relation. */
   | { kind: "notice"; verb: string }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
@@ -220,7 +222,7 @@ export function decode(kind: string, props: Record<string, Json>, id = ""): Type
       return { kind: "emoji", name: str(props.name) ?? "", image };
     }
     case "provenance":
-      return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
+      return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0, ...(typeof props.verb === "string" ? { verb: props.verb } : {}) };
     case "profile":
       return { kind: "profile", for: str(props.for), fields: profileFields(props), ...picturesOf(id, props, PROFILE_PICTURES) };
     case "notice":
@@ -237,7 +239,8 @@ export function decode(kind: string, props: Record<string, Json>, id = ""): Type
       const list = (Array.isArray(props.flairs) ? props.flairs : []).flatMap((f) => flairValue(f) ?? []);
       const flairs = list.map((f) => f.text);
       const flairColours = Object.fromEntries(list.flatMap((f) => (f.colours === null ? [] : [[f.text, f.colours]])));
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...(Object.keys(flairColours).length === 0 ? {} : { flairColours }), ...picturesOf(id, props, PLACE_PICTURES) };
+      const followers = str(props.followers);
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...(Object.keys(flairColours).length === 0 ? {} : { flairColours }), ...picturesOf(id, props, PLACE_PICTURES), ...(followers === null ? {} : { followers }) };
     }
   }
 }

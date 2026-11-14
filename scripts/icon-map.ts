@@ -75,6 +75,7 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   eye: { lucide: "eye", tabler: "outline/eye", phosphor: "regular/eye", material: "visibility", remix: "eye-line" },
   "eye-off": { lucide: "eye-off", tabler: "outline/eye-off", phosphor: "regular/eye-slash", material: "visibility_off", remix: "eye-off-line" },
   at: { lucide: "at-sign", tabler: "outline/at", phosphor: "regular/at", material: "alternate_email", remix: "at-line" },
+  announce: { lucide: "megaphone", tabler: "outline/speakerphone", phosphor: "regular/megaphone", material: "campaign", remix: "megaphone-line" },
   hash: { lucide: "hash", tabler: "outline/hash", phosphor: "regular/hash", material: "tag", remix: "hashtag" },
   "user-plus": { lucide: "user-plus", tabler: "outline/user-plus", phosphor: "regular/user-plus", material: "person_add", remix: "user-add-line" },
   server: { lucide: "server", tabler: "outline/server", phosphor: "regular/hard-drives", material: "dns", remix: "server-line" },

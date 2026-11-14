@@ -90,6 +90,10 @@ import { decodeSpaceInvites, spaceInvites, spaceInvitesSection } from "./modules
 import type { CustomEmoji } from "../emoji/emoji.ts";
 import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
+import { decodePublish, publish } from "./modules/publish.tsx";
+import { decodeFollow, follow } from "./modules/follow.tsx";
+import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
+import type { ExportApi } from "../../src/export.ts";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
 import { toUrl } from "../urls.ts";
 
@@ -269,7 +273,24 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
   icon: iconOf(app),
 }) });
 
-export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { upload: uploadOf(app), picture: app.world.picture, changes: app.world.changes, thing: app.world.thing, backlinks: app.world.backlinks, findPerson: findPerson(app), act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: iconOf(app) }) });
+export const ExportData = module({ decode: decodeExportData, make: () => exportData() });
+
+/** The export reads through the page's own reads: the same endpoints a program's export uses (src/export.ts `httpExportApi`). */
+const exportApiOf = (app: App): ExportApi => ({
+  things: (ids, depth) => app.world.things(ids, depth),
+  items: (scope) => app.world.items(scope, 0),
+  held: (kind) => app.world.held(kind, 0),
+  blob: async (scope, prop) => {
+    const r = await fetch(app.world.blob(scope, prop));
+    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+  },
+});
+
+export const UserSettings = module({ decode: decodeUserSettings, make: (o, app, of) => userSettings(o, {
+  more: () => {
+    const exporting = of(ExportData);
+    return exporting === undefined ? [] : [{ label: exporting.label, draw: () => <ExportPanel o={exporting} n={{ api: exportApiOf(app), me: () => ({ id: app.me.id, name: app.me.name }), icon: iconOf(app) }} /> }];
+  }, upload: uploadOf(app), picture: app.world.picture, changes: app.world.changes, thing: app.world.thing, backlinks: app.world.backlinks, findPerson: findPerson(app), act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: iconOf(app) }) });
 
 /** The question the space's actions ask before going ahead, one per space drawn. */
 const askers = new WeakMap<App, Asker>();
@@ -550,6 +571,8 @@ export const MODULES: Table = {
   mentions: Mentions,
   emoji: Emoji,
   "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, bytes: blobOf(app), attach: (scope, prop, bytes) => app.world.upload(scope, prop, bytes, () => undefined), sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
+  publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
+  follow: module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo(), picture: app.world.picture }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
@@ -635,6 +658,7 @@ export const MODULES: Table = {
   confirm: Confirm,
   "space-profile": SpaceProfile,
   "user-settings": UserSettings,
+  "export-data": ExportData,
   "community-header": module({ decode: decodeCommunityHeader, make: (o, app, of) => communityHeader(o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: iconOf(app), picture: app.world.picture }) }),
   moderators: module({ decode: decodeModerators, make: (o, app, of) => moderators(o, { space: () => app.space, person: (id) => app.links.person(id), avatarOf: avatarOf(app, of) }) }),
   about: module({ decode: none, make: (o, app) => about(o, { space: () => app.space }) }),

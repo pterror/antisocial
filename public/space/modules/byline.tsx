@@ -57,6 +57,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
       <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
         {o.prefix === "" && o.name === "name" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
       </button>
+      <Show when={who().tag}>{(t) => <span class="byline-tag">{t()}</span>}</Show>
       <Show when={n.flairOf(who())}>
         {(f) => {
           const c = () => f().colours;

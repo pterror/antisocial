@@ -19,6 +19,8 @@ export interface ChannelsOptions {
   from: "contained" | "held";
   /** Offer starting a new one with people the viewer knows. */
   create: boolean;
+  /** The icon of a channel others can follow (one naming its followers); empty for the usual. */
+  followed: string;
 }
 
 export const channelsOptions = options({
@@ -26,6 +28,7 @@ export const channelsOptions = options({
   label: opt.text("Channels"),
   from: opt.choice(["contained", "held"] as const, "contained"),
   create: opt.bool(false),
+  followed: opt.text(""),
 });
 
 export const decodeChannels = (o: Obj): ChannelsOptions => channelsOptions.decode(o);
@@ -99,7 +102,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : n.icon("hash")}
+                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? n.icon(o.followed) : n.icon("hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
               </a>
             </li>

@@ -114,7 +114,7 @@ test("bylines and member lists draw the picture avatarOf gives, as the space sho
 });
 
 test("a person card draws the picture of whoever it's latest open for, though an earlier answer comes later", async () => {
-  const being = (id: string): Thing => ({ id, held: true, kind: "being", typed: { kind: "being", name: id, posts: null, follows: null, stories: null, notes: null, gallery: null, prefs: null, look: { composition: null, style: "" } }, profile: { id: `${id}-profile`, here: false, name: id, handle: id, bio: "", pronouns: "", banner: "", flair: "", avatar: pic(`${id}-profile`), bannerImage: pic(`${id}-profile`, "bannerImage") } });
+  const being = (id: string): Thing => ({ id, held: true, kind: "being", typed: { kind: "being", name: id, posts: null, follows: null, stories: null, notes: null, gallery: null, prefs: null, look: { composition: null, style: "" } }, profile: { id: `${id}-profile`, here: false, name: id, handle: id, bio: "", pronouns: "", banner: "", flair: "", tag: "", avatar: pic(`${id}-profile`), bannerImage: pic(`${id}-profile`, "bannerImage") } });
   const waiting = new Map<string, (t: Thing) => void>();
   const [open, setOpen] = createSignal<{ id: string; from: null } | null>({ id: "dae", from: null });
   const card = personCard(undefined, {
