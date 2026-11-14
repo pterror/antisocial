@@ -1,6 +1,7 @@
 /**
  * The node's account API, as the account pages use it. Every request is a JSON POST to
- * `/account/api/*` from this origin, which the node requires (CSRF). Every failure comes back as an
+ * `/account/api/*` from this origin, which the node requires of a request its session cookie
+ * authenticates (CSRF); a program sends the same requests with a bearer token. Every failure comes back as an
  * answer with a reason in plain words, a node that isn't answering included, so the page can say
  * it where the person acted.
  */
