@@ -19,6 +19,8 @@ export type SpaceProfileField = keyof typeof SPACE_PROFILE_FIELDS;
 export const spaceProfileOptions = options({
   title: opt.text("Profile here"),
   fields: opt.choices(Object.keys(SPACE_PROFILE_FIELDS) as SpaceProfileField[], ["name"]),
+  /** Drawn as this button where it's placed, opening it, if set; else something else opens it (a space's menu). */
+  button: opt.textOrNone(),
 });
 
 export type SpaceProfileOptions = ReturnType<typeof spaceProfileOptions.decode>;
@@ -32,6 +34,7 @@ export interface SpaceProfileNeeds {
   mine: () => Thing | null;
   act: (action: Action) => Promise<Outcome>;
   isOpen: () => boolean;
+  open: () => void;
   close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -39,9 +42,18 @@ export interface SpaceProfileNeeds {
 export function spaceProfile(o: SpaceProfileOptions, n: SpaceProfileNeeds) {
   return {
     draw: () => (
-      <Show when={n.isOpen()}>
-        <SpaceProfile o={o} n={n} />
-      </Show>
+      <>
+        <Show when={o.button}>
+          {(label) => (
+            <button type="button" class="space-profile-open" onClick={() => { n.open(); }}>
+              {label()}
+            </button>
+          )}
+        </Show>
+        <Show when={n.isOpen()}>
+          <SpaceProfile o={o} n={n} />
+        </Show>
+      </>
     ),
   };
 }

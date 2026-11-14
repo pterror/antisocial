@@ -11,6 +11,7 @@
  * Sheets in a space's root, in cascade order: the base stylesheet, the viewer's client theme, the
  * owner's stylesheet. The viewer's theme also applies to the page outside spaces.
  */
+import { illustration } from "../illustrations.ts";
 import { createRenderEffect, onCleanup, type JSX } from "solid-js";
 import { insert } from "solid-js/web";
 import { sanitise } from "../../src/owner-css.ts";
@@ -73,6 +74,9 @@ export function Frame(props: FrameProps) {
   createRenderEffect(() => {
     if (props.site === undefined) delete host.dataset.site;
     else host.dataset.site = props.site;
+    const art = illustration(props.site);
+    if (art === null) host.style.removeProperty("--empty-art");
+    else host.style.setProperty("--empty-art", art);
   });
   const root = host.attachShadow({ mode: "open" });
   createRenderEffect(() => {

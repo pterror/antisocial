@@ -29,6 +29,8 @@ export interface BylineNeeds {
   person: (id: string, from: From | null) => void;
   /** The name the space shows a person by: their own, or one they gave themselves there. */
   nameOf: (who: { id: string; name: string }) => string;
+  /** The flair a person shows in this space, if any (their profile here). */
+  flairOf: (who: { id: string }) => string;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -48,6 +50,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
       <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
         {o.prefix === "" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
       </button>
+      <Show when={n.flairOf(who())}>{(f) => <span class="byline-flair">{f()}</span>}</Show>
       <Show when={o.handle}>
         <span class="byline-handle">{handle(who())}</span>
       </Show>

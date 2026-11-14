@@ -1084,3 +1084,25 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) .profile-tabs { display: flex; }
 :where(.space[data-composition="photo-profile"]) .profile-tabs button::after { display: none; }
 :where(.space[data-composition="photo-profile"]) .profile-bar-count { font-size: 1em; color: var(--text); }
+
+/* Flair: a post's label beside its title, a member's beside their name. */
+.post-flair { display: inline-flex; align-items: center; gap: 6px; }
+.post-flair-pill, .byline-flair { display: inline-block; padding: 1px 8px; border-radius: 99px; background: color-mix(in oklch, var(--accent) 18%, var(--surface-2)); color: var(--text); font-size: .75em; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.byline-flair { background: var(--surface-2); font-weight: 500; }
+.post-flair-open { border: 0; padding: 2px 6px; border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .75em; cursor: pointer; }
+.post-flair-open:hover { background: var(--surface-2); }
+.post-flair-menu { margin: 0; border: 0; padding: 6px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+.post-flair-menu:popover-open { display: grid; min-inline-size: 160px; }
+.post-flair-menu button { padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.post-flair-menu button:hover, .post-flair-menu button[aria-checked="true"] { background: var(--surface-2); }
+.post-flair-body { position: relative; display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); }
+.post-flair-body > .close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+.post-flair-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.post-flair-row { display: flex; justify-content: space-between; align-items: center; }
+.post-flair-add { display: flex; gap: 8px; }
+.space-profile-open { margin: 0 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.item-title { align-items: baseline; gap: 8px; }
+
+/* A site's own illustration over a page that has nothing yet (--empty-art, from the site's frame). */
+:is(.space-items, .space-main, .space-inbox) :is(.empty, .notifications-empty, .gallery-empty, .saved-empty):not(.closed)::before { content: ""; display: block; inline-size: min(220px, 60%); aspect-ratio: 4 / 3; margin: 8px auto 16px; background: var(--empty-art, none) center / contain no-repeat; }
+:is(.notifications-empty, .gallery-empty, .saved-empty, .space-items > .empty) { text-align: center; }

@@ -43,6 +43,7 @@ import { profileOptions } from "./modules/profile.tsx";
 import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
+import { postFlairOptions } from "./modules/post-flair.tsx";
 import { galleryOptions } from "./modules/gallery.tsx";
 import { savedOptions } from "./modules/saved.tsx";
 import { personActionsOptions } from "./modules/person-actions.tsx";
@@ -79,6 +80,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   saved: d("Bookmarks", "Saving items for later in a place of the viewer's own no one else reads: inside items the button, in the layout the list.", "either", savedOptions.fields),
   gallery: d("Picture grid", "What's shown as a grid of pictures with their like and comment counts on hover, each opening over the page.", "layout", galleryOptions.fields),
   "post-modal": d("Opened post", "One item opened over the page, drawn whole, with the ones before and after it.", "layout"),
+  "post-flair": d("Post flair", "A label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", postFlairOptions.fields),
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),

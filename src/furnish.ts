@@ -215,6 +215,11 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const f2 = await thread(b.dae, 9 * H, "frog drawing thread 🖍️", "post your frog drawings. any skill level. mine are bad");
   const f3 = await thread(b.priya, 3 * D, "PSA: pond etiquette", "don't move the frogs. they live there. thank you");
   for (const being of [b.priya, b.dae]) await fetch(being, forum);
+  // Post flair the community offers, chosen by each post's author, and a member's own flair there.
+  await run(b.priya, { do: "set", scope: forum, prop: "flairs", value: ["discussion", "art", "PSA"] });
+  for (const [being, p, flair] of [[b.tomek, f1, "discussion"], [b.dae, f2, "art"], [b.priya, f3, "PSA"]] as const) await run(being, { do: "set", scope: p, prop: "flair", value: flair });
+  const flaired = await by(b.priya, profile(b.priya, forum, { flair: "tree frog enthusiast" }, forum));
+  await run(b.priya, presentProfile(b.priya, flaired));
   const c11 = await comment(b.priya, f1, 2 * D - 40, "tree frogs. it isn't close");
   await fetch(b.dae, f1);
   const c12 = await comment(b.dae, c11, 2 * D - 35, "the little suction feet!!");

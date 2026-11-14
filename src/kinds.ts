@@ -68,14 +68,14 @@ export function profileFields(props: Record<string, Json>): ProfileFields {
 
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** A label its author chose from its place's (post flair). */ flair?: string }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[] }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
@@ -125,7 +125,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       if (image === "bad") return bad("its image isn't a blob reference");
       const attachments = attachmentsOf(props);
       if (attachments === null) return bad("its attachments aren't a list of files");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo) };
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo), ...(str(props.flair) === null || props.flair === "" ? {} : { flair: str(props.flair) ?? "" }) };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -162,7 +162,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props) };
+      const flairs = Array.isArray(props.flairs) ? props.flairs.filter((f): f is string => typeof f === "string" && f !== "") : [];
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }) };
     }
   }
 }

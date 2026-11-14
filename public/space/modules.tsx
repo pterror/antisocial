@@ -71,6 +71,7 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodePostFlair, postFlair } from "./modules/post-flair.tsx";
 import { decodeGallery, gallery, galleryItems } from "./modules/gallery.tsx";
 import { postModal } from "./modules/post-modal.tsx";
 import { decodeSaved, saved } from "./modules/saved.tsx";
@@ -164,6 +165,8 @@ const suggestOf = (app: App, of: Of): Suggest[] => {
   ];
 };
 
+export const PostFlair = module({ decode: decodePostFlair, make: (o, app) => postFlair(o, { me: app.world.me, space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "post-flair") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+
 export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
 
 export const Emoji = module({ decode: decodeEmoji, make: (o, app, of) => emoji(o, { custom: customOf(app, of), space: () => app.space.id, act: app.world.act, isOpen: () => openFor(app, "emoji") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
@@ -225,7 +228,7 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
   close: () => { app.open.set(null); },
   editLook: () => app.tools.editLook,
   editLayout: () => app.tools.editLayout,
-  more: () => of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })),
+  more: () => [...of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })), ...of.all(PostFlair).map((f) => ({ label: f.title, open: () => { opener(app, "post-flair")(app.space.id); } }))],
   icon: iconOf(app),
 }) });
 
@@ -268,6 +271,13 @@ const nameOf = (app: App, of: Of): ((who: { id: string; name: string }) => strin
   };
 };
 
+/** The flair a person's profile for the space drawn gives them, where the composition offers such profiles. */
+const flairOf = (app: App, of: Of): ((who: { id: string }) => string) => {
+  if (of(SpaceProfile) === undefined) return () => "";
+  const profiles = spaceProfilesOf(app);
+  return (who) => profiles()[who.id]?.flair ?? "";
+};
+
 export const SpaceProfile = module({ decode: decodeSpaceProfile, make: (o, app) => {
   const profiles = spaceProfilesOf(app);
   const mine = createRead(app.world.changes, app.world.thing, () => {
@@ -280,6 +290,7 @@ export const SpaceProfile = module({ decode: decodeSpaceProfile, make: (o, app) 
     mine: () => readyValue(mine()) ?? null,
     act: app.world.act,
     isOpen: () => openFor(app, "space-profile") !== null,
+    open: () => { opener(app, "space-profile")(app.me.id); },
     close: () => { app.open.set(null); },
     icon: iconOf(app),
   });
@@ -404,6 +415,7 @@ const amongOf = (app: App): (() => readonly string[]) => {
 };
 
 export const MODULES: Table = {
+  "post-flair": PostFlair,
   gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, picture: pictureOf(app), open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
   "post-modal": module({ decode: none, make: (_o, app) => postModal(_o, {
     changes: app.world.changes,
@@ -458,7 +470,7 @@ export const MODULES: Table = {
   sort: Sort,
   composer: Composer,
   avatar: module({ decode: decodeAvatar, make: (o, app, of) => avatar(o, { person: person(app, of) }) }),
-  byline: module({ decode: decodeByline, make: (o, app, of) => byline(o, { linkTo: (id) => app.links.focus(id), person: person(app, of), nameOf: nameOf(app, of) }) }),
+  byline: module({ decode: decodeByline, make: (o, app, of) => byline(o, { linkTo: (id) => app.links.focus(id), person: person(app, of), nameOf: nameOf(app, of), flairOf: flairOf(app, of) }) }),
   heading: module({ decode: none, make: (o, app) => heading(o, { focus: () => app.focus, linkTo: (id) => app.links.focus(id) }) }),
   reactions: Reactions,
   "who-reacted": WhoReacted,
