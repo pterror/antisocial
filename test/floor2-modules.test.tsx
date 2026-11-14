@@ -75,6 +75,7 @@ test("the notifications list shows a tab's causes, draws replies whole, and mark
     seen,
     drawItem: (t) => <article data-drawn={t.id} />,
     linkTo: (id) => `/post/${id}`,
+    lists: () => null,
     icon,
   }).draw());
   await settled();

@@ -1,4 +1,8 @@
-/** Spaces inside this one, of a kind; choosing one shows its items. Where it's offered, a new group conversation can be started here. */
+/**
+ * Spaces inside this one, of a kind; choosing one shows its items. Where it's offered, a new group
+ * conversation can be started here. Where the wiring hands what the viewer hasn't read, a channel
+ * with unread items is marked `data-unread`, with how many mention them.
+ */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
@@ -55,7 +59,17 @@ export interface ChannelsNeeds {
   shown: () => string | null;
   linkTo: (sub: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** What the viewer hasn't read in each of `scopes` (a JSON list), where the composition shows it. */
+  unreads: ((scopes: string) => Promise<{ unreads: Readonly<Record<string, Count>> }>) | null;
 }
+
+/** What a channel list shows of what's unread. */
+export interface Count {
+  unread: number;
+  mentions: number;
+}
+
+const NONE: { unreads: Readonly<Record<string, Count>> } = { unreads: {} };
 
 export function channels(o: ChannelsOptions, n: ChannelsNeeds) {
   return { draw: () => <Channels o={o} n={n} /> };
@@ -66,6 +80,12 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
   const held = createRead(n.changes, n.held, () => (o.from === "held" ? [o.kind, 2] : null));
   const [creating, setCreating] = createSignal(false);
   const list = () => (o.from === "held" ? (readyValue(held()) ?? []).filter((t) => t.held) : (n.space().contains ?? []).filter((c) => c.kind === o.kind));
+  const { unreads } = n;
+  const counts = createRead(n.changes, (scopes: string) => (unreads === null ? Promise.resolve(NONE) : unreads(scopes)), () => (unreads === null ? null : [JSON.stringify(list().map((c) => c.id))] as const));
+  const countOf = (id: string): Count | null => {
+    const c = readyValue(counts())?.unreads[id];
+    return c === undefined || c.unread === 0 || id === n.shown() ? null : c;
+  };
   const step = (by: number) => {
     const l = list();
     const at = l.findIndex((c) => c.id === n.shown());
@@ -88,9 +108,12 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
         <For each={list()}>
           {(c) => (
             <li>
-              <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined}>
+              <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined} data-unread={countOf(c.id) === null ? undefined : ""}>
                 {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : n.icon("hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
+                <Show when={(countOf(c.id)?.mentions ?? 0) > 0}>
+                  <span class="channel-mentions" aria-label={`${String(countOf(c.id)?.mentions ?? 0)} mentions`}>{countOf(c.id)?.mentions}</span>
+                </Show>
               </a>
             </li>
           )}

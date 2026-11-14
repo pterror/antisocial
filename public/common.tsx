@@ -9,11 +9,15 @@ export function hueOf(id: string): number {
   return [12, 38, 160, 200, 260, 300, 340][h % 7] ?? 200;
 }
 
-/** A being's initial on its colour. Size and colour reach the stylesheet as `--avatar-size` and `--avatar-hue`. */
-export function Avatar(props: { id: string; name: string; size?: number }) {
+/**
+ * A being's initial on its colour. Size and colour reach the stylesheet as `--avatar-size` and
+ * `--avatar-hue`; a status, where one is given, as `data-presence` and a dot.
+ */
+export function Avatar(props: { id: string; name: string; size?: number; presence?: string | null }) {
   return (
-    <span class="avatar" data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
+    <span class="avatar" data-morph={`avatar:${props.id}`} data-presence={props.presence ?? undefined} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
       {(props.name.trim()[0] ?? "?").toUpperCase()}
+      <Show when={props.presence}>{(p) => <span class="avatar-presence" data-presence={p()} />}</Show>
     </span>
   );
 }

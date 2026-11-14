@@ -28,7 +28,9 @@ export interface Unread {
   /** How many of those mention the reader: by handle, a role they hold there, or everyone. */
   mentions: number;
   /** The oldest unread item, where a "new" line goes. */
-  first: string | null;
+  first: Position | null;
+  /** When the first unread item says it was written (ms): its claimed time, else its op's. */
+  since: number | null;
   read: Position | null;
   /** The newest item; reading to the end moves the position here. */
   newest: Position | null;
@@ -73,7 +75,7 @@ export function unreads(device: Device, reader: Identity, places: readonly strin
 
   const own = (place: string): Unread => {
     const at = read[place] ?? null;
-    const out: Unread = { unread: 0, more: false, mentions: 0, first: null, read: at, newest: null, places: [] };
+    const out: Unread = { unread: 0, more: false, mentions: 0, first: null, since: null, read: at, newest: null, places: [] };
     const chain = [place, ...index.chain(place)];
     for (const id of world.newestIn(place, COUNTED + 1)) {
       const s = world.state(id);
@@ -86,7 +88,8 @@ export function unreads(device: Device, reader: Identity, places: readonly strin
         break;
       }
       out.unread++;
-      out.first = id;
+      out.first = { item: id, at: opAt(s) };
+      out.since = typeof s.props.published === "number" ? s.props.published : opAt(s);
       const text = s.props.text;
       if (typeof text === "string" && mentionCauses(device, me, handle, mentionWords(text), chain).length > 0) out.mentions++;
     }

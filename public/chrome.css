@@ -64,7 +64,8 @@ button { cursor: pointer; }
 .browser-body { display: flex; flex: 1; min-height: 0; }
 .browser-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .browser-page { display: flex; flex: 1; min-height: 0; background: var(--bg); }
-.viewport { flex: 1; min-width: 0; overflow: auto; }
+/* A size container, so a space that fills the page (a chat client) can be as tall as the page shows (`100cqb`) wherever the shell puts it. */
+.viewport { flex: 1; min-width: 0; overflow: auto; container-type: size; }
 .inspector { inline-size: 380px; overflow: auto; border-inline-start: 1px solid var(--line); background: var(--surface); font: 11px/1.4 ui-monospace, monospace; }
 
 .tabs-h { display: flex; align-items: end; gap: 2px; padding: 6px 8px 0; }

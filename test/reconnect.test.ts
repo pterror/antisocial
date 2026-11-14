@@ -6,6 +6,7 @@ import { perform } from "../src/actions.ts";
 import { beingOf, Device } from "../src/device.ts";
 import { LinkError } from "../src/link.ts";
 import { say } from "../src/inputs.ts";
+import { PROTOCOL } from "../src/protocol.ts";
 import { startRelay } from "../src/relay.ts";
 import { page } from "../src/views.ts";
 
@@ -90,8 +91,8 @@ test("devices reconnect to a relay that was killed, subscribe again, and send ag
   // Read from bob's replica without asking the relay: only a resubscription or catching up brings it.
   const heldByBob = () => bob.world.newestIn(chan, 10).length;
   await until(bob, () => heldByBob() === 1);
-  expect(alice.protocol).toBe(2);
-  expect(bob.protocol).toBe(2);
+  expect(alice.protocol).toBe(PROTOCOL);
+  expect(bob.protocol).toBe(PROTOCOL);
   await until(alice, () => alice.connected);
   expect((await perform(alice, a, say(chan, "said after it came back"))).ok).toBe(true);
   await until(bob, () => heldByBob() === 2);
@@ -106,8 +107,8 @@ test("each connection agrees its version again, so a relay that changed version 
     device.close();
   });
   await device.connect(relay.url);
-  expect(device.protocol).toBe(2);
-  for (const v of [1, 2]) {
+  expect(device.protocol).toBe(PROTOCOL);
+  for (const v of [1, 2, PROTOCOL]) {
     await relay.stop();
     relay = startRelay({ port, protocol: v });
     await until(device, async () => device.connected && device.protocol === v && (await device.settle().then(() => true)));

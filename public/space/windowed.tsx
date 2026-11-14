@@ -109,7 +109,20 @@ export interface WindowedProps {
   linkTo: (item: string) => string;
   drawItem: (item: Thing, depth: number) => JSX.Element;
   motion: WindowedMotion;
+  /** Told when the newest item is in view while the page is visible: the viewer has read to it. */
+  reached: ((container: string, to: { item: string; at: number }) => void) | null;
+  /** The item the view starts at, if any (the first the viewer hasn't read), asked once; until it answers, nothing is `reached`. */
+  startAt: ((container: string) => Promise<string | null>) | null;
 }
+
+/** How near the newest end, in px, the list counts as scrolled to it. */
+const AT_END = 8;
+/** Room left over the item a list starts at (px), for what's laid over the list's top. */
+const START_MARGIN = 36;
+/** How long a list waits for the item it starts at to be drawn before it goes on without (ms). */
+const START_WAIT = 5000;
+/** How long the item a list starts at must stay put before the list counts as placed (ms). */
+const START_SETTLE = 300;
 
 /**
  * The list for one container, in one direction. Each row is a Solid component made through
@@ -241,7 +254,18 @@ export function Windowed(props: WindowedProps) {
     const busy = () => {
       list.setAttribute("aria-busy", String(windowed.keys().length === 0 && source.count.get() > 0));
     };
-    const stops = [windowed.watch(ask), windowed.watch(busy), source.count.watch(busy)];
+    const { reached, startAt } = props;
+    let started = startAt === null;
+    const seen = () => {
+      if (reached === null || !started || document.visibilityState !== "visible") return;
+      const newest = byRank().get(0);
+      const t = newest === undefined ? undefined : things[newest];
+      if (t?.held !== true) return;
+      const gap = fromEnd ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight : scroller.scrollTop;
+      if (gap <= AT_END) reached(container, { item: t.id, at: t.at ?? 0 });
+    };
+    document.addEventListener("visibilitychange", seen);
+    const stops = [windowed.watch(ask), windowed.watch(busy), source.count.watch(busy), shown.watch(seen), thingsChanged.watch(seen), () => { document.removeEventListener("visibilitychange", seen); }];
     const moves = move({ from: selected.get, step: source.step, to: (k) => { selected.set(k); } });
     live = {
       refresh: () => {
@@ -258,6 +282,60 @@ export function Windowed(props: WindowedProps) {
     ask();
     busy();
     if (fromEnd) scroller.scrollTop = scroller.scrollHeight;
+    if (startAt !== null) {
+      /** The item to start at, until it's drawn and placed at the top. */
+      let pending: string | null = null;
+      const begin = () => {
+        pending = null;
+        started = true;
+        seen();
+      };
+      /**
+       * Keeps `pending` at the top, frame by frame, while the rows around it are drawn and measured;
+       * true once nothing has moved for `START_SETTLE` ms (it's at the top, or as near as the list can scroll).
+       */
+      let moved = Date.now();
+      const place = (): boolean => {
+        if (pending === null || live === null) return true;
+        const row = list.querySelector(`article.item[data-id="${CSS.escape(pending)}"]`);
+        if (row === null) return false;
+        const before = scroller.scrollTop;
+        scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - START_MARGIN;
+        if (Math.abs(scroller.scrollTop - before) >= 1) moved = Date.now();
+        return Date.now() - moved >= START_SETTLE;
+      };
+      void startAt(container).then((key) => {
+        if (key === null || live === null) {
+          begin();
+          return;
+        }
+        pending = key;
+        moved = Date.now();
+        const until = Date.now() + START_WAIT;
+        // Its rank is known once the pages up to it are; then it's placed where the layout estimates, which draws it, and then exactly.
+        let rank: number | undefined;
+        let locating = false;
+        const step = () => {
+          if (live === null) return;
+          if (rank === undefined && !locating) {
+            locating = true;
+            void source.locate(key).then((r) => {
+              locating = false;
+              rank = r;
+              if (r !== undefined && live !== null) scroller.scrollTop = fromEnd ? fromTop(layout, source.count).place(r).y : layout.place(r).y;
+            });
+          }
+          if (rank !== undefined && place()) begin();
+          else if (Date.now() < until) requestAnimationFrame(step);
+          else {
+            // It couldn't be found or drawn: start where a list starts without one.
+            if (fromEnd) scroller.scrollTop = scroller.scrollHeight;
+            begin();
+          }
+        };
+        step();
+      }, begin);
+    }
     onCleanup(() => {
       live = null;
       for (const stop of stops) stop();

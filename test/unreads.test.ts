@@ -48,7 +48,8 @@ test("unread items and mentions since the read position, which the reader keeps 
   await fetch(alice, server);
 
   const before = unreads(alice.device, alice.who, [general, quiet, server]);
-  expect(before[general]).toMatchObject({ unread: 3, mentions: 1, first, read: null, places: [] });
+  expect(before[general]).toMatchObject({ unread: 3, mentions: 1, read: null, places: [] });
+  expect(before[general]?.first?.item).toBe(first);
   expect(before[general]?.newest?.item).toBe(mine);
   expect(before[quiet]).toMatchObject({ unread: 0, mentions: 0, first: null });
   expect(before[server]).toMatchObject({ unread: 3, mentions: 1, places: [general] });
@@ -60,7 +61,8 @@ test("unread items and mentions since the read position, which the reader keeps 
   await Bun.sleep(2);
   const fourth = await ok(bob, say(general, "where is everyone"));
   await world.settle();
-  expect(unreads(alice.device, alice.who, [general])[general]).toMatchObject({ unread: 1, mentions: 0, first: fourth });
+  expect(unreads(alice.device, alice.who, [general])[general]).toMatchObject({ unread: 1, mentions: 0 });
+  expect(unreads(alice.device, alice.who, [general])[general]?.first?.item).toBe(fourth);
   // Positions are the reader's own: bob has only what alice wrote unread, and a being that can't read the server is told nothing of it.
   expect(unreads(bob.device, bob.who, [general])[general]?.unread).toBe(1);
   expect(unreads(carol.device, carol.who, [server, general])).toEqual({});

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 import { FONT_FILES } from "../src/fonts.ts";
+import { UI_API } from "../src/ui-api.ts";
 
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
@@ -1509,6 +1510,107 @@ async function main(): Promise<void> {
   await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
   await settledMotion(page);
   await shot(page, "62-threadhouse-flair");
+
+  // --- Read state, typing and presence (70-72): others write, type and come online through the same API any program uses. ---
+  {
+    const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+    const being = (name: string) => {
+      for (const d of devices.devices) for (const b of d.beings) if (b.name.startsWith(name)) return { device: d.device, as: b.id };
+      throw new Error(`no demo device holds ${name}`);
+    };
+    const [tomek, dae, priya] = [being("tomek"), being("dae"), being("priya")];
+    const q = (who: { device: string; as: string }, extra: Record<string, string> = {}) => new URLSearchParams({ device: who.device, as: who.as, api: String(UI_API.speaks), ...extra }).toString();
+    const post = async (path: string, who: { device: string; as: string }, body: object) => (await (await fetch(`${base}${path}?${q(who)}`, { method: "POST", body: JSON.stringify(body) })).json()) as { ok: boolean; reason?: string };
+    const say = async (who: { device: string; as: string }, into: string, text: string) => {
+      const out = await post("/api/act", who, { do: "make", kind: "message", in: into, props: { text }, relations: [], readers: [`read@${into}`], writers: [], admins: [], until: null });
+      if (!out.ok) throw new Error(`posting as a demo being failed: ${out.reason ?? ""}`);
+    };
+    const servers = (await (await fetch(`${base}/api/project?${q(priya, { fn: "held", kind: "place.server", depth: "1" })}`)).json()) as { things: { id: string; name?: string; contains?: { id: string; kind?: string; name?: string }[] }[] };
+    const pets = servers.things.find((s) => s.name?.includes("pond") === true)?.contains?.find((c) => c.name === "pets")?.id;
+    if (pets === undefined) throw new Error("the demo's pond server has no #pets");
+    const chats = (await (await fetch(`${base}/api/project?${q(priya, { fn: "held", kind: "place.chat", depth: "2" })}`)).json()) as { things: { id: string; roles?: { principal: { id: string } }[] }[] };
+    const group = chats.things.find((c) => [tomek.as, dae.as].every((b) => c.roles?.some((r) => r.principal.id === b) === true))?.id;
+    if (group === undefined) throw new Error("the demo has no group chat with tomek and dae");
+
+    await address(page, "roomful.chat");
+    await waitDeep(page, ".spaces-item[data-home]");
+    const lines = ["newt spotted by the reeds", "two more under the lily pads", "one of them is enormous", "are they the same newts as last year?"];
+    for (let i = 0; i < 23; i++) await say(i % 3 === 2 ? dae : tomek, group, lines[i % 4] ?? "");
+    await say(dae, pets, "@pri.ya the newts are back, come look");
+    await page.waitForFunction(() => deepAll(".spaces-item[data-unread] .spaces-mentions").length > 0, { timeout: 8000 }).then(
+      () => check("a server with unread messages has the pill and its mention count", true),
+      () => check("a server with unread messages has the pill and its mention count", false),
+    );
+    await check("the mention count on the server says one", (await page.evaluate(() => deepAll(".spaces-item[data-unread] .spaces-mentions")[0]?.textContent)) === "1");
+    await page.waitForFunction((g) => deepAll(`.channel[data-unread][href*="${g}"]`).length === 1, { timeout: 8000 }, group).then(
+      () => check("a conversation with unread messages is bright in the list", true),
+      () => check("a conversation with unread messages is bright in the list", false),
+    );
+    await settledMotion(page);
+    await shot(page, "70-roomful-unread");
+
+    await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
+    await page.evaluate(() => { deepAll(".notifications-tab").find((t) => t.textContent === "Unreads")?.click(); });
+    await page.waitForFunction(() => deepAll(".space-inbox .unreads-place-name").some((e) => e.textContent.includes("#pets")), { timeout: 8000 }).then(
+      () => check("the inbox's Unreads lists the places with unread messages", true),
+      () => check("the inbox's Unreads lists the places with unread messages", false),
+    );
+    await shot(page, "70c-roomful-inbox-unreads");
+    await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
+
+    await clickDeep(page, `.channel[href*="${group}"]`);
+    await waitDeep(page, ".unread-line");
+    await waitDeep(page, ".unreads-bar");
+    await check("the bar says how many came since when", /^23 new messages since \d/.test(await page.evaluate(() => deepAll(".unreads-bar-text")[0]?.textContent ?? "")));
+    await check("the conversation opens at the first unread message, under its New line", await page.evaluate(() => {
+      const line = deepAll(".unread-line")[0]?.getBoundingClientRect();
+      const box = deepAll(".items-scroll")[0]?.getBoundingClientRect();
+      return line !== undefined && box !== undefined && line.top >= box.top && line.top < box.top + box.height / 2;
+    }));
+    if ((await deepCount(page, ".members")) === 0) await clickDeep(page, '.toggle[data-setting="roomful.members"]');
+    await settledMotion(page);
+    await shot(page, "70b-roomful-new-line");
+    await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => deepAll(".unreads-bar").length === 0, { timeout: 8000 }).then(
+      () => check("Escape marks the conversation read", true),
+      () => check("Escape marks the conversation read", false),
+    );
+    await check("the New line stays while the conversation is open", (await deepCount(page, ".unread-line")) === 1);
+
+    await post("/api/signal", tomek, { scope: group, payload: { typing: true } });
+    await post("/api/signal", dae, { scope: group, payload: { typing: true } });
+    await page.waitForFunction(() => deepAll(".typing .typing-name").length === 2, { timeout: 8000 }).then(
+      () => check("two people typing are named under the composer", true),
+      () => check("two people typing are named under the composer", false),
+    );
+    const typed = await page.evaluate(() => deepAll(".typing-text")[0]?.textContent ?? "");
+    await check(`the typing words are Discord's (${typed})`, / and .* are typing…$/.test(typed) && typed.includes("tomek") && typed.includes("dae"));
+    await shot(page, "71-roomful-typing");
+    await post("/api/signal", tomek, { scope: group, payload: { typing: false } });
+    await post("/api/signal", dae, { scope: group, payload: { typing: false } });
+
+    await post("/api/signal", tomek, { scope: tomek.as, payload: { presence: "online" } });
+    await post("/api/signal", dae, { scope: dae.as, payload: { presence: "dnd" } });
+    await page.waitForFunction(() => deepAll('.members-group[data-role="online"] .member').length >= 2 && deepAll('.member[data-presence="dnd"]').length === 1, { timeout: 8000 }).then(
+      () => check("members are grouped by status, each with their dot", true),
+      () => check("members are grouped by status, each with their dot", false),
+    );
+    await clickDeep(page, ".user-panel-who");
+    await waitDeep(page, ".user-panel-status:popover-open .user-panel-choice");
+    await shot(page, "72-roomful-presence");
+    await clickDeep(page, '.user-panel-choice[data-status="idle"]');
+    await page.waitForFunction(() => deepAll('.user-panel .avatar[data-presence="idle"]').length === 1, { timeout: 8000 }).then(
+      () => check("the status chosen shows on the viewer's own picture", true),
+      () => check("the status chosen shows on the viewer's own picture", false),
+    );
+
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+    await page.waitForFunction(() => deepAll(".channel[data-unread]").find((c) => c.textContent.includes("pets"))?.querySelector(".channel-mentions")?.textContent === "1", { timeout: 8000 }).then(
+      () => check("an unread channel is bright with its mention count", true),
+      () => check("an unread channel is bright with its mention count", false),
+    );
+  }
 
   // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.
   await address(page, "roomful.chat");

@@ -3,7 +3,8 @@
  * `Notice`), newest first, under tabs that each show some causes. What each cause is called, which
  * are grouped into one row ("tomek and 2 others liked your post"), and what is heard where the viewer
  * set nothing are the composition's. Rows newer than when the viewer last looked are marked unseen;
- * looking marks them seen.
+ * looking marks them seen. A tab may instead show a list another part brings (`list`: its name, as
+ * the wiring hands it), such as what's unread; a tab whose list isn't handed is left out.
  */
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import type { Json } from "../../../src/actions.ts";
@@ -17,11 +18,16 @@ import { Failed, useFailure, type Answered } from "../../failure.tsx";
 interface Tab {
   label: string;
   causes: string[];
+  list: string | null;
 }
 
 const tabsOf = (v: Json | undefined): Tab[] =>
   Array.isArray(v)
-    ? v.flatMap((t) => (typeof t === "object" && t !== null && !Array.isArray(t) && typeof t.label === "string" && Array.isArray(t.causes) ? [{ label: t.label, causes: t.causes.filter((c): c is string => typeof c === "string") }] : []))
+    ? v.flatMap((t): Tab[] => {
+        if (typeof t !== "object" || t === null || Array.isArray(t) || typeof t.label !== "string") return [];
+        if (typeof t.list === "string") return [{ label: t.label, causes: [], list: t.list }];
+        return Array.isArray(t.causes) ? [{ label: t.label, causes: t.causes.filter((c): c is string => typeof c === "string"), list: null }] : [];
+      })
     : [];
 
 const wordsOf = (v: Json | undefined): Record<string, string> => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {});
@@ -75,6 +81,8 @@ export interface NotificationsNeeds {
   drawItem: (item: Thing, depth: number) => JSX.Element;
   linkTo: (item: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** A list another part draws under a tab, by the name a tab gives it; null where nothing brings it. */
+  lists: (name: string) => (() => JSX.Element) | null;
 }
 
 const prefixOf = (cause: string, keys: readonly string[]): string | undefined =>
@@ -114,7 +122,12 @@ export function notifications(o: NotificationsOptions, n: NotificationsNeeds) {
 
 function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }) {
   const { o, n } = props;
+  const tabs = o.tabs.filter((t) => t.list === null || n.lists(t.list) !== null);
   const [tab, setTab] = createSignal(0);
+  const listOf = () => {
+    const name = tabs[tab()]?.list;
+    return name == null ? null : n.lists(name);
+  };
   const read = createRead(n.changes, n.notices, () => [JSON.stringify(o.defaults), JSON.stringify(o.within), 60]);
   const marking = useFailure();
   const lastSeen = (): number => {
@@ -128,7 +141,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
     if (newest > lastSeen()) void marking.attempt(n.seen.set(newest));
   });
   const shown = () => {
-    const t = o.tabs[tab()];
+    const t = tabs[tab()];
     const all = readyValue(read())?.notices ?? [];
     return t === undefined ? all : all.filter((x) => x.causes.some((c) => prefixOf(c, t.causes) !== undefined));
   };
@@ -139,9 +152,9 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
     <section class="notifications" aria-label={o.title}>
       <header class="notifications-head">
         <h2 class="notifications-title">{o.title}</h2>
-        <Show when={o.tabs.length > 1}>
+        <Show when={tabs.length > 1}>
           <div class="notifications-tabs" role="tablist">
-            <For each={o.tabs}>
+            <For each={tabs}>
               {(t, i) => (
                 <button type="button" role="tab" class="notifications-tab" aria-selected={tab() === i()} onClick={() => setTab(i())}>
                   {t.label}
@@ -151,7 +164,8 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
           </div>
         </Show>
       </header>
-      <Show when={read().state !== "loading"} fallback={<span class="loading" />}>
+      <Show when={listOf()} keyed>{(draw) => draw()}</Show>
+      <Show when={listOf() === null && read().state !== "loading"} fallback={listOf() === null ? <span class="loading" /> : null}>
         <Show when={shown().length > 0} fallback={<p class="empty notifications-empty">{o.empty}</p>}>
           <ol class="notifications-list">
             <For each={rowsOf(o, shown())}>
