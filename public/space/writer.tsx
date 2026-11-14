@@ -44,6 +44,10 @@ export interface WriterProps {
   more?: boolean;
   /** Controls of the composer's own at the start of the bar (choosing files). */
   bar?: JSX.Element;
+  /** Why it can't be sent yet, said on the send button, or null. */
+  hold?: string | null;
+  /** What goes between the field and the bar (a poll's answers). */
+  under?: JSX.Element;
 }
 
 export function Writer(props: WriterProps) {
@@ -54,7 +58,7 @@ export function Writer(props: WriterProps) {
   const blocked = () => {
     const empty = props.title ? props.title.value.trim() === "" : props.value.trim() === "" && props.more !== true;
     const l = left();
-    return empty || (l !== null && l < 0);
+    return empty || (l !== null && l < 0) || (props.hold ?? null) !== null;
   };
   return (
     <form
@@ -102,6 +106,7 @@ export function Writer(props: WriterProps) {
         tools={props.tools ?? props.enter === "newline"}
         suggest={props.suggest}
       />
+      {props.under}
       <footer class="composer-bar">
         {props.bar}
         <Show when={left() !== null}>
@@ -109,7 +114,7 @@ export function Writer(props: WriterProps) {
             {props.value.length > 0 ? left() : ""}
           </output>
         </Show>
-        <button class="composer-submit" type="submit" disabled={blocked()}>
+        <button class="composer-submit" type="submit" disabled={blocked()} title={props.hold ?? undefined}>
           {props.submit}
         </button>
       </footer>

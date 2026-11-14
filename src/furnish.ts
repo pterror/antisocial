@@ -247,14 +247,45 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
   const day = 24 * 60 * 60 * 1000;
-  await by(b.dae, say(stories.get(b.dae), "drawing outside today ☀️ my hands are cold", { until: Date.now() + day, props: at(2 * H) }));
-  await by(b.tomek, say(stories.get(b.tomek), "the pond is SO loud at night", { until: Date.now() + day, props: at(9 * H) }));
+  // Stories are pictures with words over them; each asks the core to end its readers' grants after a day (CF12: not yet enforced).
+  const story = async (being: string, minutesAgo: number, text: string, hue: number, shape: "circle" | "drop" | "leaf") => {
+    const s = await by(being, say(stories.get(being), text, { until: Date.now() + day, props: at(minutesAgo) }));
+    await run(being, { do: "attach", scope: s, prop: "image", base64: picture(hue, shape), type: "image/svg+xml" });
+    return s;
+  };
+  await story(b.dae, 2 * H, "drawing outside today ☀️ my hands are cold", 45, "leaf");
+  const loud = await story(b.tomek, 9 * H, "the pond is SO loud at night", 220, "drop");
+  await story(b.tomek, 3 * H, "frog count: 7 and rising", 150, "circle");
+  // Tomek keeps a story on his profile: a highlight in his stories, including it by reference.
+  const ponds = await by(b.tomek, make("highlight", { in: stories.get(b.tomek), props: { name: "ponds 🐸" }, readers: [`read@${stories.get(b.tomek)}`] }));
+  await by(b.tomek, make("message", { in: ponds, relations: [{ rel: "includes", to: loud }], readers: [`read@${ponds}`] }));
   for (const [me, them] of followGraph) {
     for (const t of them) {
       const g = galleries.get(t);
       if (g !== undefined) await fetch(me, g);
       await fetch(me, stories.get(t));
     }
+  }
+
+  // --- Polls and an event (Round 20) ---
+  // A Discord poll in #general: its own question, answers with emoji, votes as marks of the answers' keys.
+  const saturday = await by(b.tomek, say(general, "", { openTo: server, props: { poll: { question: "saturday: what are we doing", answers: [{ key: "0", text: "reservoir walk anyway", emoji: "🥾" }, { key: "1", text: "stay in and draw herons", emoji: "🖍️" }, { key: "2", text: "pond survey", emoji: "🐸" }], ends: Date.now() + 20 * 60 * 60_000, max: 1 }, ...at(100) } }));
+  for (const [being, value] of [[b.priya, "1"], [b.dae, "0"]] as const) {
+    await fetch(being, saturday);
+    await by(being, mark(saturday, "poll", value));
+  }
+  // An X poll on Quipline: the post's words ask it; one choice each.
+  const tomorrow = await by(b.dae, say(posts.get(b.dae), "what do i draw tomorrow. results are binding", { openTo: posts.get(b.dae), writers: [`read@${posts.get(b.dae)}`], props: { poll: { answers: [{ key: "0", text: "a heron (for real)" }, { key: "1", text: "a frog" }, { key: "2", text: "tomek" }], ends: Date.now() + 18 * 60 * 60_000, max: 1 }, ...at(3 * H) } }));
+  for (const [being, value] of [[b.tomek, "1"], [b.priya, "0"]] as const) {
+    await fetch(being, tomorrow);
+    await by(being, mark(tomorrow, "poll", value));
+  }
+  // A scheduled event in pond people, somewhere in words, with two people interested.
+  const startsAt = Math.ceil((Date.now() + 2 * day) / (60 * 60_000)) * 60 * 60_000;
+  const walk = await by(b.priya, make("event", { in: server, props: { name: "reservoir walk 🥾", description: "meet at the car park. bring a thermos. if it rains we go anyway", start: startsAt, end: startsAt + 3 * 60 * 60_000, where: { place: "reservoir car park" } }, readers: [`read@${server}`], writers: [`write@${server}`] }));
+  for (const being of [b.tomek, b.dae]) {
+    await fetch(being, walk);
+    await by(being, mark(walk, "interested", 1));
   }
 
   // --- A notes vault for Priya: a group of one ---

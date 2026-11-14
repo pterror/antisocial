@@ -39,8 +39,8 @@ export interface Tray {
   any: () => boolean;
   /** Starts uploading what was chosen into the item just made, and clears the choice. */
   sendInto: (scope: string) => void;
-  /** The button that chooses files, and the tray of chosen and uploading ones. */
-  Choose: () => JSX.Element;
+  /** The button that chooses files, with `words` beside its icon where given (an entry in a menu), and the tray of chosen and uploading ones. */
+  Choose: (words?: string) => JSX.Element;
   View: () => JSX.Element;
 }
 
@@ -105,9 +105,10 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
       setSending([...sending(), ...now]);
       for (const s of now) start(s);
     },
-    Choose: () => (
+    Choose: (words) => (
       <label class="attach-choose" data-full={chosen().length >= o.max ? "" : undefined}>
-        {o.accepts === "media" ? n.icon("image", "Add photos or video") : n.icon("add", "Upload a file")}
+        {o.accepts === "media" ? n.icon("image", words === undefined ? "Add photos or video" : undefined) : words === undefined ? n.icon("add", "Upload a file") : n.icon("upload")}
+        {words === undefined ? null : <span class="attach-choose-words">{words}</span>}
         <input ref={input} type="file" class="attach-input" multiple={o.max > 1} accept={ACCEPT[o.accepts]} disabled={chosen().length >= o.max} onChange={(e) => { pick(e.currentTarget.files); }} />
       </label>
     ),

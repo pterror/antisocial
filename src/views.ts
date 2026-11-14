@@ -226,18 +226,24 @@ export function tally(device: Device, reader: Identity, target: string, prop: st
   return out;
 }
 
-/** Who marked `target` with `prop`, each author once with their latest value: who reacted, and with what. */
-export function markers(device: Device, reader: Identity, target: string, prop: string): { by: string; value: string }[] {
-  const latest = new Map<string, { at: number; value: string }>();
+/**
+ * Who marked `target` with `prop`, each author once with their latest value: who reacted, and with
+ * what. With `before` (ms since the epoch), only marks whose ops claim an earlier time count: a poll's
+ * results as they stood when it ended, whatever was marked since.
+ */
+export function markers(device: Device, reader: Identity, target: string, prop: string, before?: number): { by: string; value: string }[] {
+  const latest = new Map<string, { at: number; value: Json }>();
   for (const id of items(device, reader, target)) {
     const s = device.world.state(id);
     const v = s?.props[prop];
-    if (!s || v === undefined || v === null || v === "" || v === 0) continue;
+    if (!s || v === undefined || v === null) continue;
     const at = s.history[0]?.at ?? 0;
+    if (before !== undefined && at >= before) continue;
     const prev = latest.get(s.owner);
-    if (!prev || prev.at <= at) latest.set(s.owner, { at, value: typeof v === "string" ? v : JSON.stringify(v) });
+    if (!prev || prev.at <= at) latest.set(s.owner, { at, value: v });
   }
-  return [...latest].map(([by, { value }]) => ({ by, value }));
+  // A mark of "" or 0 takes the author's mark back.
+  return [...latest].filter(([, { value }]) => value !== "" && value !== 0).map(([by, { value }]) => ({ by, value: typeof value === "string" ? value : JSON.stringify(value) }));
 }
 
 /** A numeric tally's sum: a score from votes of +1 and -1. */

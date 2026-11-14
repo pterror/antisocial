@@ -159,7 +159,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
       case "held":
         return things(device.heldOfKind(param(url, "kind")));
       case "markers": {
-        const list = markers(device, reader, param(url, "scope"), param(url, "prop"));
+        const before = url.searchParams.get("before");
+        const list = markers(device, reader, param(url, "scope"), param(url, "prop"), before === null ? undefined : whole(url, "before", 0, Number.MAX_SAFE_INTEGER));
         return { ...things(list.map((m) => m.by)), values: Object.fromEntries(list.map((m) => [m.by, m.value])) };
       }
       case "mutual":

@@ -309,8 +309,9 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
       const p = await project("page", after === undefined ? { scope: container, n } : { scope: container, n, after }, 0);
       return { ids: p.ids, next: p.next ?? undefined };
     },
-    markers: async (scope: string, prop: string) => {
-      const p = await project("markers", { scope, prop }, 0);
+    /** Each author's latest mark of `prop` in `scope`, of those claiming a time before `before` (ms) where given. */
+    markers: async (scope: string, prop: string, before?: number) => {
+      const p = await project("markers", before === undefined ? { scope, prop } : { scope, prop, before }, 0);
       return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "" }));
     },
     /** Full-text search as this session reads; the server's index is a stand-in until the core has one (src/search.ts). */
