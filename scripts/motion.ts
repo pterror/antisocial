@@ -157,6 +157,16 @@ async function main(): Promise<void> {
   }, 700);
   await record(page, cdp, "picker-close", () => press(page, ".items-scroll li:last-child .reaction-open"), 600);
 
+  await page.click(".omni-input");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("a");
+  await page.keyboard.up("Control");
+  await page.keyboard.type("threadhouse.forum");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => deepAll(".sort-choice").length > 1 && deepAll(".item").length > 2, { timeout: 8000 });
+  await Bun.sleep(800);
+  await record(page, cdp, "sort-reorder", () => press(page, ".sort-choice:nth-child(3)"));
+
   await browser.close();
   await writeFile(`${out}/results.json`, JSON.stringify(results, null, 1));
   for (const r of results) console.log(`${r.name}: ${String(r.frames)} frames, long tasks [${r.longTasks.join(", ")}] ms, frame gaps [${r.gaps.join(", ")}] ms`);
