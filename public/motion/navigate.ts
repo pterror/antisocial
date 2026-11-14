@@ -23,8 +23,6 @@ export type Navigation = "forward" | "back" | "site";
 const SOURCE_MS = 1500;
 /** How long the old page is held while the new one draws, in ms; past this the transition runs with what's there. */
 const SETTLE_MS = 350;
-/** Elements copied into a proxy with their computed style; a morph of anything larger is left out. */
-const PROXY_ELEMENTS = 150;
 /** How long after a transition ends a press begun under it may still end in a click, in ms. */
 const PRESS_MS = 1000;
 
@@ -63,29 +61,39 @@ function counterpart(page: Element, key: string): HTMLElement | null {
   return best;
 }
 
-/** A copy of `el` drawn where it is, outside every shadow root, looking as it does. */
+/**
+ * A copy of `el` drawn where it is, outside its shadow root, looking as it does: inside a shadow
+ * root of its own with the same sheets, and inside shallow copies of its ancestors made
+ * `display: contents`, so every selector that matched it still does and what it inherits still
+ * reaches it, while none of the ancestors draws a box. Costs a copy per ancestor, not per property.
+ */
 function proxyOf(el: HTMLElement, into: Element): HTMLElement | null {
-  const elements = [el, ...el.querySelectorAll<HTMLElement>("*")];
-  if (elements.length > PROXY_ELEMENTS) return null;
   const copy = el.cloneNode(true);
   if (!(copy instanceof HTMLElement)) return null;
-  const copies = [copy, ...copy.querySelectorAll<HTMLElement>("*")];
-  elements.forEach((from, i) => {
-    const to = copies[i];
-    if (to === undefined) return;
-    const computed = getComputedStyle(from);
-    for (const prop of computed) to.style.setProperty(prop, computed.getPropertyValue(prop));
-  });
-  copy.style.margin = "0";
-  copy.style.position = "static";
-  copy.style.transform = "none";
-  copy.style.visibility = "visible";
   const r = el.getBoundingClientRect();
+  Object.assign(copy.style, { margin: "0", position: "static", transform: "none", visibility: "visible", boxSizing: "border-box", width: `${String(r.width)}px`, height: `${String(r.height)}px` });
+  let wrapped: HTMLElement = copy;
+  for (let a = el.parentElement; a !== null; a = a.parentElement) {
+    const shell = a.cloneNode(false);
+    if (!(shell instanceof HTMLElement)) break;
+    shell.removeAttribute("id");
+    shell.style.display = "contents";
+    shell.append(wrapped);
+    wrapped = shell;
+  }
+  const at = into.getBoundingClientRect();
   const proxy = document.createElement("div");
   proxy.className = "morph-proxy";
   proxy.setAttribute("aria-hidden", "true");
-  Object.assign(proxy.style, { left: `${String(r.left)}px`, top: `${String(r.top)}px`, width: `${String(r.width)}px`, height: `${String(r.height)}px` });
-  proxy.attachShadow({ mode: "open" }).append(copy);
+  Object.assign(proxy.style, { left: `${String(r.left - at.left)}px`, top: `${String(r.top - at.top)}px`, width: `${String(r.width)}px`, height: `${String(r.height)}px` });
+  const home = el.getRootNode();
+  if (home instanceof ShadowRoot) {
+    const root = proxy.attachShadow({ mode: "open" });
+    root.adoptedStyleSheets = [...home.adoptedStyleSheets];
+    root.append(wrapped);
+  } else {
+    proxy.append(wrapped);
+  }
   into.append(proxy);
   return proxy;
 }
@@ -95,10 +103,14 @@ const tick = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /** Waits until the new page has drawn what it's waiting for, `SETTLE_MS` has passed, or `cut` says to stop. */
 async function settled(page: () => Element | null, cut: () => boolean): Promise<void> {
   const end = performance.now() + SETTLE_MS;
+  // A part that loads only once another has shows its own loading a moment later, so the page is settled when it's been quiet twice running.
+  let quiet = false;
   await tick(0);
   while (performance.now() < end && !cut()) {
     const p = page();
-    if (p !== null && deepAll(p, ".loading, [aria-busy='true']").length === 0 && (p.querySelector(".space-host") === null || deepAll(p, ".space").length > 0)) return;
+    const done = p !== null && deepAll(p, ".loading, [aria-busy='true']").length === 0 && (p.querySelector(".space-host") === null || deepAll(p, ".space").length > 0);
+    if (done && quiet) return;
+    quiet = done;
     await tick(16);
   }
 }
@@ -130,8 +142,8 @@ function deepAt(x: number, y: number): Element | null {
 /**
  * While a scoped transition runs, presses in the scope land on an element around it once anything
  * in it is named (Chromium 157), so the page would be dead for the transition's length. A press
- * there ends the transition at once (`skip`), and its click is given to what's under it once the
- * page is live again.
+ * there ends the transition at once (`skip`), and the press (down, focus, up, click) is given again
+ * to what's under it once the page is live.
  */
 function holdPresses(scope: Element, skip: () => void): { pressed: () => boolean; release: () => void } {
   let pressed = false;
@@ -140,9 +152,16 @@ function holdPresses(scope: Element, skip: () => void): { pressed: () => boolean
   // A press begun under the transition clicks the element around the scope, even when it ends after the transition has.
   let pending = false;
   const replay = (c: MouseEvent) => {
-    requestAnimationFrame(() => {
-      deepAt(c.clientX, c.clientY)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: c.clientX, clientY: c.clientY, button: c.button, ctrlKey: c.ctrlKey, metaKey: c.metaKey, shiftKey: c.shiftKey, altKey: c.altKey }));
-    });
+    const at = deepAt(c.clientX, c.clientY);
+    if (at === null) return;
+    const init = { bubbles: true, cancelable: true, composed: true, clientX: c.clientX, clientY: c.clientY, button: c.button, ctrlKey: c.ctrlKey, metaKey: c.metaKey, shiftKey: c.shiftKey, altKey: c.altKey };
+    at.dispatchEvent(new PointerEvent("pointerdown", init));
+    at.dispatchEvent(new MouseEvent("mousedown", init));
+    const focusable = at.closest("input, textarea, select, button, a[href], [contenteditable=\"true\"], [tabindex]");
+    if (focusable instanceof HTMLElement) focusable.focus();
+    at.dispatchEvent(new PointerEvent("pointerup", init));
+    at.dispatchEvent(new MouseEvent("mouseup", init));
+    at.dispatchEvent(new MouseEvent("click", init));
   };
   const missed = (e: MouseEvent) => {
     if (e.composedPath().includes(scope)) return false;
@@ -212,7 +231,7 @@ export function transition(update: () => void, how: Navigation, scope: Element |
     }
   });
   running = t;
-  // A transition the browser abandons (the page's layout changed under it) still runs `update`.
+  // Chromium sometimes abandons a transition carrying a morph ("Prepaint layout check failed", cause not found); `update` has still run, without motion.
   t.ready.catch(() => undefined);
   const end = () => {
     held.release();

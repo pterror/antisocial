@@ -239,19 +239,21 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); bord
 .browser-page::view-transition { pointer-events: none; }
 .browser-page::view-transition-group(root), .browser-page::view-transition-old(root), .browser-page::view-transition-new(root) { animation: none; }
 ::view-transition-group(page) { animation-duration: var(--motion-page); }
-::view-transition-old(page) { animation: var(--motion-quick) var(--motion-ease-exit) both motion-page-out; }
-::view-transition-new(page) { animation: var(--motion-page) var(--motion-ease-enter) both motion-page-in; }
-[data-navigation="back"]::view-transition-old(page) { animation-name: motion-page-out-back; }
-[data-navigation="back"]::view-transition-new(page) { animation-name: motion-page-in-back; }
-[data-navigation="site"]::view-transition-new(page) { animation-name: motion-page-in-site; }
+/* Fade through: the old page is gone before the new one comes in, so the two never show at once. */
+::view-transition-old(page) { animation: var(--motion-instant) var(--motion-ease-exit) both motion-fade-out; }
+::view-transition-new(page) { animation: var(--motion-spring-duration) var(--motion-spring) var(--motion-instant) both motion-page-in, var(--motion-base) var(--motion-ease) var(--motion-instant) both motion-fade-in; }
+[data-navigation="back"]::view-transition-new(page) { animation-name: motion-page-in-back, motion-fade-in; }
+[data-navigation="site"]::view-transition-new(page) { animation-name: motion-page-in-site, motion-fade-in; }
 ::view-transition-group(morph) { animation-duration: var(--motion-spring-duration); animation-timing-function: var(--motion-spring); }
-::view-transition-old(morph), ::view-transition-new(morph) { animation-duration: var(--motion-base); mix-blend-mode: normal; height: 100%; }
-@keyframes motion-page-out { to { opacity: 0; transform: translateX(calc(var(--motion-slide) * -.5)); } }
-@keyframes motion-page-in { from { opacity: 0; transform: translateX(var(--motion-slide)); } }
-@keyframes motion-page-out-back { to { opacity: 0; transform: translateX(calc(var(--motion-slide) * .5)); } }
-@keyframes motion-page-in-back { from { opacity: 0; transform: translateX(calc(var(--motion-slide) * -1)); } }
-@keyframes motion-page-in-site { from { opacity: 0; transform: scale(.985); } }
-.morph-proxy { position: fixed; inset: auto; z-index: 60; margin: 0; pointer-events: none; view-transition-name: morph; contain: layout paint; }
+/* The copy it was fades out faster than the copy it becomes fades in, so the two are rarely seen at once. */
+::view-transition-old(morph) { animation-duration: var(--motion-quick); }
+::view-transition-new(morph) { animation-duration: var(--motion-base); }
+@keyframes motion-fade-out { to { opacity: 0; } }
+@keyframes motion-page-in { from { transform: translateX(var(--motion-slide)); } }
+@keyframes motion-page-in-back { from { transform: translateX(calc(var(--motion-slide) * -1)); } }
+@keyframes motion-page-in-site { from { transform: scale(.98); } }
+.browser-page { position: relative; }
+.morph-proxy { position: absolute; inset: auto; z-index: 60; margin: 0; pointer-events: none; view-transition-name: morph; contain: layout paint; }
 
 
 /* The shell's own surfaces and controls. */
