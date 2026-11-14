@@ -1,8 +1,7 @@
 /** Who marked an item, by value: the people behind each reaction. */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
-import { Avatar, Show } from "../../common.tsx";
-import { useRead } from "../read.ts";
+import { createSignal, For, Show, type JSX } from "solid-js";
+import { Avatar, Ready } from "../../common.tsx";
+import { createRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
 
 export interface WhoReactedNeeds {
@@ -23,46 +22,58 @@ export function whoReacted(_o: unknown, n: WhoReactedNeeds) {
 
 function WhoReacted(props: { n: WhoReactedNeeds }) {
   const { n } = props;
-  const open = n.open();
-  const list = useRead(n.changes, n.markers, open === null ? null : [open.item, open.prop]);
-  const [tab, setTab] = useState<string | null>(null);
-  if (open === null) return null;
+  return (
+    <Show when={n.open()} keyed>
+      {(open) => <Opened n={n} item={open.item} prop={open.prop} />}
+    </Show>
+  );
+}
+
+function Opened(props: { n: WhoReactedNeeds; item: string; prop: string }) {
+  const { n } = props;
+  const list = createRead(n.changes, n.markers, () => [props.item, props.prop]);
+  const [tab, setTab] = createSignal<string | null>(null);
   return (
     <Modal label="Reactions" class="who-reacted" onClose={n.close}>
-      <Show load={list}>
+      <Ready load={list()}>
         {(all) => {
-          const values = [...new Set(all.map((m) => m.value))];
-          const current = tab !== null && values.includes(tab) ? tab : (values[0] ?? null);
+          const values = () => [...new Set(all.map((m) => m.value))];
+          const current = () => {
+            const t = tab();
+            return t !== null && values().includes(t) ? t : (values()[0] ?? null);
+          };
           return (
             <div class="who-reacted-body">
               <ul class="who-reacted-tabs" role="tablist" aria-label="Reactions">
-                {values.map((v) => (
-                  <li key={v}>
-                    <button type="button" role="tab" aria-selected={v === current} onClick={() => { setTab(v); }}>
-                      <span class="who-reacted-value">{v}</span> <span class="who-reacted-count">{all.filter((m) => m.value === v).length}</span>
-                    </button>
-                  </li>
-                ))}
+                <For each={values()}>
+                  {(v) => (
+                    <li>
+                      <button type="button" role="tab" aria-selected={v === current()} onClick={() => { setTab(v); }}>
+                        <span class="who-reacted-value">{v}</span> <span class="who-reacted-count">{all.filter((m) => m.value === v).length}</span>
+                      </button>
+                    </li>
+                  )}
+                </For>
               </ul>
               <ul class="who-reacted-people" role="tabpanel">
-                {all
-                  .filter((m) => m.value === current)
-                  .map((m) => (
-                    <li key={m.id}>
+                <For each={all.filter((m) => m.value === current())}>
+                  {(m) => (
+                    <li>
                       <button type="button" class="who-reacted-person" onClick={() => { n.person(m.id); }}>
                         <Avatar id={m.id} name={m.name} size={32} />
                         <span>{m.name}</span>
                       </button>
                     </li>
-                  ))}
+                  )}
+                </For>
               </ul>
-              <button type="button" class="close" aria-label="Close" onClick={n.close}>
+              <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
                 {n.icon("close")}
               </button>
             </div>
           );
         }}
-      </Show>
+      </Ready>
     </Modal>
   );
 }

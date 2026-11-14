@@ -6,8 +6,6 @@
  */
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { render } from "preact";
-import { act } from "preact/test-utils";
 
 const window = new Window({ url: "http://localhost/" });
 // Bun has no DOM: every name the window has and the global scope lacks comes from happy-dom.
@@ -16,6 +14,8 @@ const from = window as unknown as Record<string, unknown>;
 for (const name of Object.getOwnPropertyNames(window)) if (!(name in scope)) scope[name] = from[name];
 scope.window = window;
 
+const { createSignal } = await import("solid-js");
+const { render } = await import("solid-js/web");
 const { APP_COMMANDS } = await import("../public/app-commands.ts");
 const { commandSet } = await import("../public/commands.ts");
 const { palette } = await import("../public/palette.ts");
@@ -68,7 +68,7 @@ function later<T>() {
 test("a module works against fakes of its declared shapes, applying only the answer to its latest question", async () => {
   const asked = new Map<string, ReturnType<typeof later<Thing[]>>>();
   const acted: Action[] = [];
-  let shown = page("a", "A");
+  const [shown, setShown] = createSignal(page("a", "A"));
   const n = {
     changes: () => () => undefined,
     backlinks: (scope: string) => {
@@ -81,24 +81,28 @@ test("a module works against fakes of its declared shapes, applying only the ans
       acted.push(a);
       return Promise.resolve({ ok: true as const });
     },
-    shown: () => shown,
+    shown,
     linkTo: (sub: string) => `#${sub}`,
   };
   const made = links({ rel: "links" }, n);
-  const { draw } = made;
   const host = document.createElement("div");
-  await act(() => { render(draw(), host); });
-  shown = page("b", "B");
-  await act(() => { render(draw(), host); });
+  document.body.append(host);
+  const dispose = render(() => made.draw(), host);
+  setShown(page("b", "B"));
+  await Promise.resolve();
   expect([...asked.keys()]).toEqual(["a", "b"]);
-  await act(() => { asked.get("b")?.give([page("from-b", "Links to B")]); });
-  await act(() => { asked.get("a")?.give([page("from-a", "Links to A")]); });
+  asked.get("b")?.give([page("from-b", "Links to B")]);
+  await Promise.resolve();
+  asked.get("a")?.give([page("from-a", "Links to A")]);
+  await Promise.resolve();
   expect([...host.querySelectorAll(".backlink-title")].map((e) => e.textContent)).toEqual(["Links to B"]);
 
   const select = host.querySelector("select");
   if (select === null) throw new Error("no link picker");
   select.value = "c";
-  await act(() => { select.dispatchEvent(new window.Event("change", { bubbles: true }) as unknown as Event); });
+  select.dispatchEvent(new window.Event("change", { bubbles: true }) as unknown as Event);
+  await Promise.resolve();
   expect(acted).toEqual([{ do: "relate", scope: "b", rel: "links", to: "c" }]);
-  render(null, host);
+  dispose();
+  host.remove();
 });

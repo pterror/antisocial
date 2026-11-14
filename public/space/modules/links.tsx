@@ -1,9 +1,10 @@
 /** A page's outgoing links, tags and backlinks. */
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { textOf, titleOf, type Thing } from "../../things.ts";
-import { Empty, Show } from "../../common.tsx";
+import { For, Show } from "solid-js";
+import { Empty, Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import { useRead } from "../read.ts";
+import { createRead, readyValue } from "../read.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 
 export interface LinksOptions {
@@ -33,68 +34,79 @@ export function links(o: LinksOptions, n: LinksNeeds) {
 }
 
 function Links(props: { o: LinksOptions; n: LinksNeeds }) {
-  const { n, o } = props;
-  const page = n.shown();
-  const back = useRead(n.changes, n.backlinks, page === null ? null : [page.id, o.rel, 1]);
-  const pages = useRead(n.changes, n.held, ["page", 0]);
+  const { n } = props;
+  const page = () => {
+    const p = n.shown();
+    return p !== null && p.typed?.kind === "page" ? p : null;
+  };
+  return (
+    <Show when={page()} keyed>
+      {(p) => <PageLinks o={props.o} n={n} page={p} />}
+    </Show>
+  );
+}
+
+function PageLinks(props: { o: LinksOptions; n: LinksNeeds; page: Thing }) {
+  const { n, o, page } = props;
+  const back = createRead(n.changes, n.backlinks, () => [page.id, o.rel, 1]);
+  const pages = createRead(n.changes, n.held, () => ["page", 0]);
   const linking = useFailure();
-  if (page === null || page.typed?.kind !== "page") return null;
-  const outgoing = (page.relations ?? []).filter((r) => r.rel === o.rel);
-  const tags = (page.relations ?? []).filter((r) => r.rel === "tagged");
+  const outgoing = () => (page.relations ?? []).filter((r) => r.rel === o.rel);
+  const tags = () => (page.relations ?? []).filter((r) => r.rel === "tagged");
   return (
     <section class="links" aria-label="Links">
-      {tags.length > 0 && (
+      <Show when={tags().length > 0}>
         <ul class="tags">
-          {tags.map((t) => (
-            <li key={t.to.id} class="tag">
-              {t.to.name}
-            </li>
-          ))}
+          <For each={tags()}>{(t) => <li class="tag">{t.to.name}</li>}</For>
         </ul>
-      )}
+      </Show>
       <h2 class="links-label">Links to</h2>
       <ul class="links-out">
-        {outgoing.map((r) => (
-          <li key={r.to.id}>
-            <a class="link" href={n.linkTo(r.to.id)}>
-              {r.to.name}
-            </a>
-          </li>
-        ))}
+        <For each={outgoing()}>
+          {(r) => (
+            <li>
+              <a class="link" href={n.linkTo(r.to.id)}>
+                {r.to.name}
+              </a>
+            </li>
+          )}
+        </For>
         <li>
-          <select class="links-add" aria-label="Link a page" value="" onChange={(e) => { const to = e.currentTarget.value; if (to !== "") void linking.attempt(n.act({ do: "relate", scope: page.id, rel: o.rel, to })); }}>
+          <select
+            class="links-add"
+            aria-label="Link a page"
+            value=""
+            onChange={(e) => {
+              const to = e.currentTarget.value;
+              e.currentTarget.value = "";
+              if (to !== "") void linking.attempt(n.act({ do: "relate", scope: page.id, rel: o.rel, to }));
+            }}
+          >
             <option value="">Link a page…</option>
-            {pages.state === "ready" &&
-              pages.value
-                .filter((p) => p.id !== page.id)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {titleOf(p)}
-                  </option>
-                ))}
+            <For each={(readyValue(pages()) ?? []).filter((p) => p.id !== page.id)}>{(p) => <option value={p.id}>{titleOf(p)}</option>}</For>
           </select>
-          <Failed reason={linking.failed} />
+          <Failed reason={linking.failed()} />
         </li>
       </ul>
       <h2 class="links-label">Linked references</h2>
-      <Show load={back}>
-        {(v) =>
-          v.length === 0 ? (
-            <Empty>No other page links here.</Empty>
-          ) : (
+      <Ready load={back()}>
+        {(v) => (
+          <Show when={v.length > 0} fallback={<Empty>No other page links here.</Empty>}>
             <ul class="backlinks">
-              {v.map((p) => (
-                <li key={p.id}>
-                  <a class="backlink" href={n.linkTo(p.id)}>
-                    <span class="backlink-title">{titleOf(p)}</span>
-                    <span class="backlink-excerpt">{(p.contains ?? []).map(textOf).find((x) => x !== "") ?? ""}</span>
-                  </a>
-                </li>
-              ))}
+              <For each={v}>
+                {(p) => (
+                  <li>
+                    <a class="backlink" href={n.linkTo(p.id)}>
+                      <span class="backlink-title">{titleOf(p)}</span>
+                      <span class="backlink-excerpt">{(p.contains ?? []).map(textOf).find((x) => x !== "") ?? ""}</span>
+                    </a>
+                  </li>
+                )}
+              </For>
             </ul>
-          )
-        }
-      </Show>
+          </Show>
+        )}
+      </Ready>
     </section>
   );
 }

@@ -1,4 +1,5 @@
 /** An item's own title, where it has one. */
+import { Show } from "solid-js";
 import type { Thing } from "../../things.ts";
 
 export interface HeadingNeeds {
@@ -11,13 +12,21 @@ export function heading(_o: unknown, n: HeadingNeeds) {
 }
 
 function Heading(props: { n: HeadingNeeds; item: Thing; depth: number }) {
-  const title = props.item.typed?.kind === "message" ? props.item.typed.title : null;
-  if (title === null || props.depth > 0) return null;
-  return props.n.focus() === props.item.id ? (
-    <h2 class="heading">{title}</h2>
-  ) : (
-    <h3 class="heading">
-      <a href={props.n.linkTo(props.item.id)}>{title}</a>
-    </h3>
+  const title = () => (props.item.typed?.kind === "message" && props.depth === 0 ? props.item.typed.title : null);
+  return (
+    <Show when={title()}>
+      {(title) => (
+        <Show
+          when={props.n.focus() === props.item.id}
+          fallback={
+            <h3 class="heading">
+              <a href={props.n.linkTo(props.item.id)}>{title()}</a>
+            </h3>
+          }
+        >
+          <h2 class="heading">{title()}</h2>
+        </Show>
+      )}
+    </Show>
   );
 }

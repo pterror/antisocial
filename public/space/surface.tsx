@@ -1,11 +1,11 @@
 /**
  * Surfaces opened over a space: a popout beside what opened it, and a modal over everything. Both
- * close on Escape and on a press outside, and give focus back to what opened them. They carry
- * `data-surface` and the box they opened from (`--from-x`, `--from-y`, viewport px) for the
- * stylesheet to animate from; nothing here animates.
+ * close on Escape and on a press outside (interact's `dismiss`), and give focus back to what opened
+ * them. They carry `data-surface` and the box they opened from (`--from-x`, `--from-y`, viewport
+ * px) for the stylesheet to animate from; nothing here animates.
  */
-import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { dismiss } from "@pterror/interact-list";
 
 export interface From {
   x: number;
@@ -22,29 +22,19 @@ export function fromEvent(e: Event): From | null {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 
-function useDismiss(onClose: () => void) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const back = document.activeElement;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    const press = (e: PointerEvent) => {
-      const el = box.current;
-      if (el !== null && !e.composedPath().includes(el)) onClose();
-    };
-    window.addEventListener("keydown", key, true);
-    window.addEventListener("pointerdown", press, true);
-    return () => {
-      window.removeEventListener("keydown", key, true);
-      window.removeEventListener("pointerdown", press, true);
-      if (back instanceof HTMLElement) back.focus();
-    };
-  }, []);
-  return box;
+/** Closes on Escape or a press outside `box`, and gives focus back to what had it when it goes. */
+function dismissed(box: HTMLElement, onClose: () => void): void {
+  const back = document.activeElement;
+  const stop = dismiss({
+    elements: [box],
+    to: (v) => {
+      if (!v) onClose();
+    },
+  });
+  onCleanup(() => {
+    stop();
+    if (back instanceof HTMLElement) back.focus();
+  });
 }
 
 /** Where a popout of this size goes beside `from`: to its right, else its left, kept inside the window. */
@@ -56,32 +46,44 @@ function place(from: From, w: number, h: number): { left: number; top: number } 
   return { left, top };
 }
 
-export function Popout(props: { from: From | null; label: string; class: string; onClose: () => void; children: ComponentChildren }) {
-  const box = useDismiss(props.onClose);
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el === null || props.from === null) return;
-    const r = el.getBoundingClientRect();
+export function Popout(props: { from: From | null; label: string; class: string; onClose: () => void; children: JSX.Element }) {
+  let box!: HTMLDivElement;
+  const [at, setAt] = createSignal<{ left: number; top: number } | null>(null);
+  onMount(() => {
+    dismissed(box, () => {
+      props.onClose();
+    });
+    const from = props.from;
+    if (from === null) return;
+    const r = box.getBoundingClientRect();
     // Fixed inside a space resolves against the space's frame (its containment makes it the containing block), the host's parent.
-    const root = el.getRootNode();
+    const root = box.getRootNode();
     const frame = (root instanceof ShadowRoot ? root.host.parentElement : null)?.getBoundingClientRect() ?? { left: 0, top: 0 };
-    const p = place(props.from, r.width, r.height);
+    const p = place(from, r.width, r.height);
     setAt({ left: p.left - frame.left, top: p.top - frame.top });
-  }, [props.from?.x, props.from?.y]);
-  const style = {
-    ...(at === null ? { visibility: "hidden" } : { left: `${String(at.left)}px`, top: `${String(at.top)}px` }),
-    ...(props.from === null ? {} : { "--from-x": `${String(props.from.x)}px`, "--from-y": `${String(props.from.y)}px` }),
+  });
+  const style = (): JSX.CSSProperties => {
+    const a = at();
+    const from = props.from;
+    return {
+      ...(a === null ? { visibility: "hidden" } : { left: `${String(a.left)}px`, top: `${String(a.top)}px` }),
+      ...(from === null ? {} : { "--from-x": `${String(from.x)}px`, "--from-y": `${String(from.y)}px` }),
+    };
   };
   return (
-    <div ref={box} class={`popout ${props.class}`} role="dialog" aria-label={props.label} data-surface="popout" data-state="open" style={style}>
+    <div ref={box} class={`popout ${props.class}`} role="dialog" aria-label={props.label} data-surface="popout" data-state="open" style={style()}>
       {props.children}
     </div>
   );
 }
 
-export function Modal(props: { label: string; class: string; onClose: () => void; children: ComponentChildren }) {
-  const box = useDismiss(props.onClose);
+export function Modal(props: { label: string; class: string; onClose: () => void; children: JSX.Element }) {
+  let box!: HTMLDivElement;
+  onMount(() => {
+    dismissed(box, () => {
+      props.onClose();
+    });
+  });
   return (
     <div class="modal-backdrop" data-surface="backdrop" data-state="open">
       <div ref={box} class={`modal ${props.class}`} role="dialog" aria-modal="true" aria-label={props.label} data-surface="modal" data-state="open">

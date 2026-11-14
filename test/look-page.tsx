@@ -4,8 +4,8 @@
  * its entry point. What it publishes is kept on `window.published` (or `window.refuse` answered instead), and clicks that reach the page
  * are counted on `window.clicks`.
  */
-import { render } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, For, Show } from "solid-js";
+import { render } from "solid-js/web";
 import { Frame, loadSpaceSheet } from "../public/space/frame.tsx";
 import { LookEditor } from "../public/style/index.ts";
 
@@ -40,8 +40,9 @@ function Space() {
         </header>
         <div class="space-items">
           <ol class="items" role="feed">
-            {items.map((i) => (
-              <li key={i.id}>
+            <For each={items}>
+              {(i) => (
+              <li>
                 <article class="item" data-id={i.id}>
                   <header class="item-head">
                     <span class="byline">
@@ -65,7 +66,8 @@ function Space() {
                   </footer>
                 </article>
               </li>
-            ))}
+              )}
+            </For>
           </ol>
         </div>
         <form class="composer" onSubmit={(e) => { e.preventDefault(); }}>
@@ -81,35 +83,37 @@ function Space() {
 }
 
 function Page() {
-  const [root, setRoot] = useState<ShadowRoot | null>(null);
-  const [published, setPublished] = useState(localStorage.getItem("test-published") ?? "");
-  const [preview, setPreview] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
+  const [root, setRoot] = createSignal<ShadowRoot | null>(null);
+  const [published, setPublished] = createSignal(localStorage.getItem("test-published") ?? "");
+  const [preview, setPreview] = createSignal<string | null>(null);
+  const [open, setOpen] = createSignal(true);
   return (
-    <div class="hosted" data-editing={open ? "look" : undefined}>
+    <div class="hosted" data-editing={open() ? "look" : undefined}>
       <div class="hosted-body">
-        <Frame style={preview ?? published} plain={false} onRoot={setRoot}>
+        <Frame style={preview() ?? published()} plain={false} onRoot={setRoot}>
           <Space />
         </Frame>
-        {open && root !== null && (
-          <LookEditor
-            sheet="owner"
-            published={published}
-            draftKey="test-space"
-            root={root}
-            preview={setPreview}
-            publish={(css) => {
-              if (window.refuse !== null) return Promise.resolve(window.refuse);
-              window.published.push(css);
-              localStorage.setItem("test-published", css);
-              setPublished(css);
-              return Promise.resolve({ ok: true as const });
-            }}
-            commands={{ provide: () => () => undefined, keysOf: () => undefined }}
-            title="The pier's look"
-            onClose={() => { setOpen(false); }}
-          />
-        )}
+        <Show when={open() ? root() : null}>
+          {(r) => (
+            <LookEditor
+              sheet="owner"
+              published={published()}
+              draftKey="test-space"
+              root={r()}
+              preview={setPreview}
+              publish={(css) => {
+                if (window.refuse !== null) return Promise.resolve(window.refuse);
+                window.published.push(css);
+                localStorage.setItem("test-published", css);
+                setPublished(css);
+                return Promise.resolve({ ok: true as const });
+              }}
+              commands={{ provide: () => () => undefined, keysOf: () => undefined }}
+              title="The pier's look"
+              onClose={() => { setOpen(false); }}
+            />
+          )}
+        </Show>
       </div>
     </div>
   );
@@ -117,4 +121,4 @@ function Page() {
 
 await loadSpaceSheet();
 const app = document.getElementById("app");
-if (app) render(<Page />, app);
+if (app) render(() => <Page />, app);

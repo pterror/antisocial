@@ -1,4 +1,5 @@
 /** Choosing the order items are shown in. */
+import { For, Show } from "solid-js";
 import { opt, options, type Obj } from "../options.ts";
 
 type Order = "newest" | "oldest" | "hot" | "top";
@@ -26,14 +27,17 @@ const sortLabel: Record<Order, string> = { hot: "Hot", newest: "New", oldest: "O
 
 function Sort(props: { o: SortOptions; n: SortNeeds }) {
   const { n } = props;
-  if (n.focused()) return null;
   return (
-    <div class="sort" role="radiogroup" aria-label="Sort by">
-      {props.o.choices.map((c) => (
-        <button key={c} type="button" role="radio" class="sort-choice" aria-checked={n.order.get() === c} onClick={() => { n.order.set(c); }}>
-          {sortLabel[c]}
-        </button>
-      ))}
-    </div>
+    <Show when={!n.focused()}>
+      <div class="sort" role="radiogroup" aria-label="Sort by">
+        <For each={props.o.choices}>
+          {(c) => (
+            <button type="button" role="radio" class="sort-choice" aria-checked={n.order.get() === c} onClick={() => { n.order.set(c); }}>
+              {sortLabel[c]}
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
   );
 }

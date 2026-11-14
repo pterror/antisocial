@@ -6,6 +6,7 @@
  * radius. Dragging a side's handle changes that side (Shift: every side, Alt: the opposite side
  * too); dragging a corner's toward the middle rounds it (Alt: that corner alone).
  */
+import { For, Index, Show } from "solid-js";
 import type { Side } from "./element-panel.tsx";
 
 export interface Box {
@@ -86,10 +87,11 @@ function dragFrom(e: PointerEvent, move: (dx: number, dy: number, m: PointerEven
   el.addEventListener("pointercancel", onUp);
 }
 
-export function Canvas(p: CanvasProps) {
-  const m = p.picked;
-  const bands = (kind: "padding" | "margin") => {
-    if (m === null) return null;
+/** The bands and handles of the picked element's padding or margin; each handle stays the same element while the element is picked, so a drag holds its pointer. */
+function Bands(p: { kind: "padding" | "margin"; m: Measure; onSide: CanvasProps["onSide"]; onEnd: () => void }) {
+  const geometry = () => {
+    const m = p.m;
+    const kind = p.kind;
     const b = m.border;
     const [t = 0, r = 0, bo = 0, l = 0] = kind === "padding" ? m.padding : m.margin;
     const [bt = 0, br = 0, bb = 0, bl = 0] = m.borderWidth;
@@ -110,25 +112,28 @@ export function Canvas(p: CanvasProps) {
       if (s === "left") return { x: edge.x, y: edge.y + edge.h / 2 };
       return { x: edge.x + edge.w, y: edge.y + edge.h / 2 };
     };
-    const growth = (s: Side, dx: number, dy: number) => {
-      const along = s === "top" || s === "bottom" ? dy : dx;
-      const inward = s === "top" || s === "left" ? along : -along;
-      return kind === "padding" ? inward : -inward;
-    };
-    return SIDE_ORDER.map((s) => {
-      const h = handleAt(s);
-      return (
-        <span key={`${kind}-${s}`}>
-          <span class="look-band" data-kind={kind} data-side={s} style={place(rects[s])} />
+    return { sizes, rects, handleAt };
+  };
+  const growth = (s: Side, dx: number, dy: number) => {
+    const along = s === "top" || s === "bottom" ? dy : dx;
+    const inward = s === "top" || s === "left" ? along : -along;
+    return p.kind === "padding" ? inward : -inward;
+  };
+  return (
+    <For each={SIDE_ORDER}>
+      {(s) => (
+        <span>
+          <span class="look-band" data-kind={p.kind} data-side={s} style={place(geometry().rects[s])} />
           <span
             class="look-handle"
-            data-kind={kind}
+            data-kind={p.kind}
             data-side={s}
             role="presentation"
-            title={`${kind} ${s}: ${String(sizes[s])}px`}
-            style={{ left: `${String(h.x)}px`, top: `${String(h.y)}px` }}
+            title={`${p.kind} ${s}: ${String(geometry().sizes[s])}px`}
+            style={{ left: `${String(geometry().handleAt(s).x)}px`, top: `${String(geometry().handleAt(s).y)}px` }}
             onPointerDown={(e) => {
-              const start = sizes[s];
+              const start = geometry().sizes[s];
+              const kind = p.kind;
               dragFrom(
                 e,
                 (dx, dy, ev) => {
@@ -140,54 +145,68 @@ export function Canvas(p: CanvasProps) {
             }}
           />
         </span>
-      );
-    });
-  };
-  const corners = () => {
-    if (m === null) return null;
-    const b = m.border;
-    return CORNERS.map((c, i) => {
-      const r = m.radius[i] ?? 0;
-      const inset = Math.min(Math.max(r, 10), b.w / 2, b.h / 2) * 0.7;
-      const right = c.endsWith("right");
-      const bottom = c.startsWith("bottom");
-      const x = right ? b.x + b.w - inset : b.x + inset;
-      const y = bottom ? b.y + b.h - inset : b.y + inset;
-      return (
-        <span
-          key={c}
-          class="look-corner-handle"
-          data-corner={c}
-          role="presentation"
-          title={`${c} radius: ${String(r)}px`}
-          style={{ left: `${String(x)}px`, top: `${String(y)}px` }}
-          onPointerDown={(e) => {
-            dragFrom(
-              e,
-              (dx, dy, ev) => {
-                const inward = ((right ? -dx : dx) + (bottom ? -dy : dy)) / 2;
-                p.onCorner(ev.altKey ? c : null, Math.max(0, Math.round(r + inward)));
-              },
-              p.onEnd,
-            );
-          }}
-        />
-      );
-    });
-  };
+      )}
+    </For>
+  );
+}
+
+function Corners(p: { m: Measure; onCorner: CanvasProps["onCorner"]; onEnd: () => void }) {
+  return (
+    <For each={CORNERS}>
+      {(c, i) => {
+        const right = c.endsWith("right");
+        const bottom = c.startsWith("bottom");
+        const r = () => p.m.radius[i()] ?? 0;
+        const at = () => {
+          const b = p.m.border;
+          const inset = Math.min(Math.max(r(), 10), b.w / 2, b.h / 2) * 0.7;
+          return { x: right ? b.x + b.w - inset : b.x + inset, y: bottom ? b.y + b.h - inset : b.y + inset };
+        };
+        return (
+          <span
+            class="look-corner-handle"
+            data-corner={c}
+            role="presentation"
+            title={`${c} radius: ${String(r())}px`}
+            style={{ left: `${String(at().x)}px`, top: `${String(at().y)}px` }}
+            onPointerDown={(e) => {
+              const start = r();
+              dragFrom(
+                e,
+                (dx, dy, ev) => {
+                  const inward = ((right ? -dx : dx) + (bottom ? -dy : dy)) / 2;
+                  p.onCorner(ev.altKey ? c : null, Math.max(0, Math.round(start + inward)));
+                },
+                p.onEnd,
+              );
+            }}
+          />
+        );
+      }}
+    </For>
+  );
+}
+
+export function Canvas(p: CanvasProps) {
   return (
     <div class="pick-layer look-canvas" aria-hidden="true">
-      {p.reached.map((b, i) => (
-        <span key={i} class="pick-box" data-state="selected" style={place(b)} />
-      ))}
-      {bands("margin")}
-      {bands("padding")}
-      {corners()}
-      {p.hover !== null && (
-        <span class="pick-box" data-state="hover" style={place(p.hover.box)}>
-          <span class="pick-label">{p.hover.label}</span>
-        </span>
-      )}
+      <Index each={p.reached}>{(b) => <span class="pick-box" data-state="selected" style={place(b())} />}</Index>
+      <Show when={p.picked}>
+        {(m) => (
+          <>
+            <Bands kind="margin" m={m()} onSide={p.onSide} onEnd={p.onEnd} />
+            <Bands kind="padding" m={m()} onSide={p.onSide} onEnd={p.onEnd} />
+            <Corners m={m()} onCorner={p.onCorner} onEnd={p.onEnd} />
+          </>
+        )}
+      </Show>
+      <Show when={p.hover}>
+        {(h) => (
+          <span class="pick-box" data-state="hover" style={place(h().box)}>
+            <span class="pick-label">{h().label}</span>
+          </span>
+        )}
+      </Show>
     </div>
   );
 }

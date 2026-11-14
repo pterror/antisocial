@@ -1,4 +1,5 @@
 /** A side card naming who moderates the space. */
+import { For, Show } from "solid-js";
 import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -21,26 +22,32 @@ export interface ModeratorsNeeds {
 }
 
 export function moderators(o: ModeratorsOptions, n: ModeratorsNeeds) {
-  return {
-    draw: () => {
-      const space = n.space();
-      const mods = beingsIn(space).filter((b) => b.roles.includes(o.role) || b.id === space.owner?.id);
-      if (mods.length === 0) return null;
-      return (
-        <section class="moderators card" aria-label="Moderators">
-          <h2 class="card-title">Moderators</h2>
-          <ul>
-            {mods.map((m) => (
-              <li key={m.id}>
+  return { draw: () => <Moderators o={o} n={n} /> };
+}
+
+function Moderators(props: { o: ModeratorsOptions; n: ModeratorsNeeds }) {
+  const { o, n } = props;
+  const mods = () => {
+    const space = n.space();
+    return beingsIn(space).filter((b) => b.roles.includes(o.role) || b.id === space.owner?.id);
+  };
+  return (
+    <Show when={mods().length > 0}>
+      <section class="moderators card" aria-label="Moderators">
+        <h2 class="card-title">Moderators</h2>
+        <ul>
+          <For each={mods()}>
+            {(m) => (
+              <li>
                 <a class="moderator" href={n.person(m.id) ?? undefined}>
                   <Avatar id={m.id} name={m.name} size={28} /> {o.prefix}
                   {m.name}
                 </a>
               </li>
-            ))}
-          </ul>
-        </section>
-      );
-    },
-  };
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
+  );
 }

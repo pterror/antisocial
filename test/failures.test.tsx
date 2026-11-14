@@ -6,9 +6,7 @@
  */
 import { afterEach, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
-import { render, type JSX } from "preact";
-import { useEffect, useRef } from "preact/hooks";
-import { act as settle } from "preact/test-utils";
+import type { JSX } from "solid-js";
 import { EditorView } from "@codemirror/view";
 
 const window = new Window({ url: "http://localhost/" });
@@ -26,14 +24,17 @@ Object.assign(window.HTMLElement.prototype, { showPopover: () => undefined, hide
  * back the text through the view all the same.
  */
 function BareEditor(props: { value: string; name?: string; onChange: (text: string) => void; onView?: (view: EditorView | null) => void; onBlur?: () => void }) {
-  const parent = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const view = new EditorView({ doc: props.value, parent: parent.current ?? undefined, extensions: [EditorView.updateListener.of((u) => { if (u.docChanged) props.onChange(u.state.doc.toString()); })] });
+  const { onCleanup, onMount } = solid;
+  let parent!: HTMLDivElement;
+  onMount(() => {
+    const view = new EditorView({ doc: props.value, parent, extensions: [EditorView.updateListener.of((u) => { if (u.docChanged) props.onChange(u.state.doc.toString()); })] });
     props.onView?.(view);
-    return () => { view.destroy(); };
-  }, []);
+    onCleanup(() => { view.destroy(); });
+  });
   return <div ref={parent} data-editor={props.name} onFocusOut={() => { props.onBlur?.(); }} />;
 }
+const solid = await import("solid-js");
+const { render } = await import("solid-js/web");
 void mock.module("../public/text/editor.tsx", () => ({ Editor: BareEditor }));
 
 const api = await import("../public/api.ts");
@@ -85,11 +86,27 @@ const space: Thing = { id: "space", held: true, typed: { kind: "place", place: "
 const post: Thing = { id: "post", held: true, kind: "message", typed: { kind: "message", text: "hello", title: null, image: null, published: null, replyTo: null } };
 const being = (id: string, posts: string): Thing => ({ id, held: true, typed: { kind: "being", name: id, handle: null, bio: "", posts, follows: null, stories: null, notes: null, gallery: null, prefs: null, banner: null, pronouns: "", look } });
 
-async function draw(node: JSX.Element | null | undefined): Promise<HTMLElement> {
+const drawn = new Map<Element, () => void>();
+
+/** Draws `node` into a new element in the page, in a root of its own, until `undraw`. */
+async function draw(node: () => JSX.Element): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
-  await settle(() => { render(node ?? null, host); });
+  drawn.set(host, render(node, host));
+  await settle();
   return host;
+}
+
+function undraw(host: Element): void {
+  drawn.get(host)?.();
+  drawn.delete(host);
+  host.remove();
+}
+
+/** Lets answers already given, and what they set off, land. */
+async function settle(run?: () => unknown): Promise<void> {
+  await run?.();
+  await Promise.resolve();
 }
 
 async function answered(): Promise<void> {
@@ -134,7 +151,7 @@ for (const how of ["refuses", "down"] as const) {
   test(`a reaction, by its button and by the like key, when the node ${how}`, async () => {
     const sent = node(how);
     const o = decodeReactions({ prop: "like", values: ["♥"] });
-    const host = await draw(reactions(o, { act: w.act, who: null, icon }).item(post));
+    const host = await draw(() => reactions(o, { act: w.act, who: null, icon }).item(post));
     await click(host.querySelector(".reaction"));
     await answered();
     expect(said(host.querySelector(".reactions"))).toBe(reason);
@@ -143,38 +160,38 @@ for (const how of ["refuses", "down"] as const) {
     await answered();
     expect(sent.acted.length).toBe(2);
     expect(said(host.querySelector(".reactions"))).toBe(reason);
-    render(null, host);
+    undraw(host);
   });
 
   test(`a post, put back in the field with why, when the node ${how}`, async () => {
     node(how);
     const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), icon });
-    const host = await draw(made.draw());
+    const host = await draw(() => made.draw());
     await answered();
     await type(host, "a post");
     await submit(host);
     await answered();
     expect(said(host.querySelector(".composer-wrap"))).toBe(reason);
     expect(editorText(host)).toBe("a post");
-    render(null, host);
+    undraw(host);
   });
 
   test(`a reply when the node ${how}`, async () => {
     node(how);
     const made = thread(decodeThread({ show: "nested", depth: 2 }), { changes: none, thing: () => Promise.resolve(post), act: w.act, editor, space: () => space, focus: () => "post", panel: { get: () => null, set: () => undefined }, linkTo: (id) => `#${id}`, drawItem: () => <span />, enter: "newline", replyOrder: "oldest", icon });
-    const host = await draw(made.item(post, 0));
+    const host = await draw(() => made.item(post, 0));
     await answered();
     await type(host, "a reply");
     await submit(host);
     await answered();
     expect(said(host.querySelector(".replies"))).toBe(reason);
     expect(editorText(host)).toBe("a reply");
-    render(null, host);
+    undraw(host);
   });
 
   test(`a repost and a quote when the node ${how}`, async () => {
     node(how);
-    const host = await draw(repost({ quote: true }, { act: w.act, editor, posts: () => "mine", icon }).item(post));
+    const host = await draw(() => repost({ quote: true }, { act: w.act, editor, posts: () => "mine", icon }).item(post));
     await click(host.querySelector(".repost-open"));
     await click(button(host, "Repost"));
     await answered();
@@ -187,7 +204,7 @@ for (const how of ["refuses", "down"] as const) {
     await answered();
     expect(said(host.querySelector(".repost"))).toBe(reason);
     expect(editorText(host)).toBe("my comment");
-    render(null, host);
+    undraw(host);
   });
 
   test(`following, from a profile and from who to follow, when the node ${how}`, async () => {
@@ -195,60 +212,59 @@ for (const how of ["refuses", "down"] as const) {
     const wren = being("wren", "wren-posts");
     const follows: Thing = { id: "my-follows", held: true, relations: [] };
     const made = profile(null, { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon });
-    const host = await draw(made.draw());
+    const host = await draw(() => made.draw());
     await answered();
     await click(host.querySelector(".profile-follow"));
     await answered();
     expect(said(host.querySelector(".profile-head"))).toBe(reason);
     expect(host.querySelector(".profile-follow")?.getAttribute("aria-pressed")).toBe("false");
-    render(null, host);
+    undraw(host);
 
     const suggest = whoToFollow(decodeWhoToFollow({}), { changes: none, thing: () => Promise.resolve(follows), held: () => Promise.resolve([wren]), act: w.act, me: () => "me", follows: () => "my-follows", person: () => null, icon });
-    const card = await draw(suggest.draw());
+    const card = await draw(() => suggest.draw());
     await answered();
     await click(card.querySelector(".follow"));
     await answered();
     expect(said(card.querySelector(".who-to-follow"))).toBe(reason);
-    render(null, card);
+    undraw(card);
   });
 
   test(`a game move, joining a game and adding to a list when the node ${how}`, async () => {
     node(how);
     const board: import("../src/kinds.ts").Board = [null, null, null, null, null, null, null, null, null];
     const game: Thing = { id: "game", held: true, typed: { kind: "game", board, turn: "x", x: "me", o: "them", winner: null } };
-    const host = await draw(<Embed n={{ act: w.act, me: () => "me" }} t={game} />);
+    const host = await draw(() => <Embed n={{ act: w.act, me: () => "me" }} t={game} />);
     await click(host.querySelector(".cell"));
     await answered();
     expect(said(host.querySelector('[data-embed="game"]'))).toBe(reason);
-    render(null, host);
+    undraw(host);
 
     const open: Thing = { ...game, typed: { kind: "game", board, turn: "x", x: null, o: null, winner: null } };
-    const joining = await draw(<Embed n={{ act: w.act, me: () => "me" }} t={open} />);
+    const joining = await draw(() => <Embed n={{ act: w.act, me: () => "me" }} t={open} />);
     await click(joining.querySelector(".embed-actions button"));
     await answered();
     expect(said(joining.querySelector('[data-embed="game"]'))).toBe(reason);
-    render(null, joining);
+    undraw(joining);
 
     const list: Thing = { id: "list", held: true, typed: { kind: "list", name: "Songs", entries: [] } };
-    const listHost = await draw(<Embed n={{ act: w.act, me: () => "me" }} t={list} />);
+    const listHost = await draw(() => <Embed n={{ act: w.act, me: () => "me" }} t={list} />);
     const input = listHost.querySelector("input");
     await fire(input, "input", "a song");
     await submit(listHost);
     await answered();
     expect(said(listHost.querySelector('[data-embed="list"]'))).toBe(reason);
     expect(input?.value).toBe("a song");
-    render(null, listHost);
+    undraw(listHost);
   });
 
   test(`editing a page, its blocks, links and the tree when the node ${how}`, async () => {
     node(how);
     const block: Thing = { id: "b1", held: true, typed: { kind: "block", text: "saved" } };
     const page: Thing = { id: "page", held: true, typed: { kind: "page", title: "Saved title", body: "", day: null }, contains: [block] };
-    const host = await draw(blocks(null, { act: w.act, editor, go: () => undefined, space: () => space, shown: () => page, linkTo: (id) => `#${id}` }).draw());
+    const host = await draw(() => blocks(null, { act: w.act, editor, go: () => undefined, space: () => space, shown: () => page, linkTo: (id) => `#${id}` }).draw());
     await answered();
     const titleField = host.querySelector<HTMLInputElement>(".page-title");
-    // `preact/compat` is loaded (public/space/frame.tsx), so `onChange` on a text field listens for `input`.
-    await fire(titleField, "input", "New title");
+    await fire(titleField, "change", "New title");
     await answered();
     expect(said(host.querySelector(".page"))).toBe(reason);
     expect(titleField?.value).toBe("Saved title");
@@ -261,27 +277,27 @@ for (const how of ["refuses", "down"] as const) {
     await settle(() => { host.querySelector(".block .cm-content")?.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }) as unknown as Event); });
     await answered();
     expect(said(host.querySelector(".block"))).toBe(reason);
-    render(null, host);
+    undraw(host);
 
     const other: Thing = { ...page, id: "other", typed: { kind: "page", title: "Other", body: "", day: null } };
-    const linksHost = await draw(links({ rel: "links" }, { changes: none, backlinks: () => Promise.resolve([]), held: () => Promise.resolve([page, other]), act: w.act, shown: () => page, linkTo: (id) => `#${id}` }).draw());
+    const linksHost = await draw(() => links({ rel: "links" }, { changes: none, backlinks: () => Promise.resolve([]), held: () => Promise.resolve([page, other]), act: w.act, shown: () => page, linkTo: (id) => `#${id}` }).draw());
     await answered();
     await fire(linksHost.querySelector("select"), "change", "other");
     await answered();
     expect(said(linksHost.querySelector(".links-out"))).toBe(reason);
-    render(null, linksHost);
+    undraw(linksHost);
 
-    const treeHost = await draw(tree(decodeTree({}), { changes: none, thing: () => Promise.resolve(page), held: () => Promise.resolve([]), act: w.act, go: () => undefined, space: () => space, shown: () => null, linkTo: (id) => `#${id}`, linkToSpace: (id) => `#${id}` }).draw());
+    const treeHost = await draw(() => tree(decodeTree({}), { changes: none, thing: () => Promise.resolve(page), held: () => Promise.resolve([]), act: w.act, go: () => undefined, space: () => space, shown: () => null, linkTo: (id) => `#${id}`, linkToSpace: (id) => `#${id}` }).draw());
     await click(treeHost.querySelector(".tree-new"));
     await answered();
     expect(said(treeHost.querySelector(".tree"))).toBe(reason);
-    render(null, treeHost);
+    undraw(treeHost);
   });
 
   test(`renaming a conversation when the node ${how}`, async () => {
     node(how);
     const chat: Thing = { ...space, typed: { kind: "place", place: "chat", name: "Old", topic: "", columns: [], look } };
-    const host = await draw(title(decodeTitle({ rename: true }), { shown: () => chat, me: () => "me", act: w.act }).draw());
+    const host = await draw(() => title(decodeTitle({ rename: true }), { shown: () => chat, me: () => "me", act: w.act }).draw());
     await click(host.querySelector("button.title-name"));
     const field = host.querySelector<HTMLInputElement>(".title-rename");
     if (field === null) throw new Error("no rename field");
@@ -290,23 +306,23 @@ for (const how of ["refuses", "down"] as const) {
     await answered();
     expect(said(host.querySelector(".title"))).toBe(reason);
     expect(host.querySelector(".title-name")?.textContent).toBe("Old");
-    render(null, host);
+    undraw(host);
   });
 
   test(`making a space and changing its settings and roles when the node ${how}`, async () => {
     node(how);
-    const creating = await draw(createSpace(decodeCreateSpace({}), { act: w.act, myName: () => "me", goTo: () => undefined, icon }).draw());
+    const creating = await draw(() => createSpace(decodeCreateSpace({}), { act: w.act, myName: () => "me", goTo: () => undefined, icon }).draw());
     await click(creating.querySelector(".create-space"));
     await submit(creating);
     await answered();
     expect(said(creating.querySelector(".create-space-dialog"))).toBe(reason);
     expect(creating.querySelector(".create-space-dialog")).not.toBeNull();
-    render(null, creating);
+    undraw(creating);
 
     const held: Thing = { ...space, roles: [{ principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
-    const settings = await draw(spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: null, editLayout: null, icon }).draw());
+    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, icon }).draw());
     const name = settings.querySelector<HTMLInputElement>(".identity-field input");
-    await fire(name, "input", "Renamed");
+    await fire(name, "change", "Renamed");
     await answered();
     expect(said(name?.closest(".identity-field") ?? null)).toBe(reason);
     expect(name?.value).toBe("S");
@@ -318,25 +334,25 @@ for (const how of ["refuses", "down"] as const) {
     await answered();
     expect(said(settings.querySelector(".settings-content"))).toBe(reason);
     expect(box.checked).toBe(false);
-    render(null, settings);
+    undraw(settings);
   });
 
   test(`a setting, the density and one's identity when the node ${how}`, async () => {
     node(how);
     const s = { device: "phone", as: "me" };
     const setting = { get: () => undefined, set: (v: import("../src/actions.ts").Json) => setPref(s, "prefs", "settings", { members: v }) };
-    const toggled = await draw(toggle(decodeToggle({ setting: "members" }), { setting, icon }).draw());
+    const toggled = await draw(() => toggle(decodeToggle({ setting: "members" }), { setting, icon }).draw());
     await click(toggled.querySelector(".toggle"));
     await answered();
     expect(said(toggled)).toBe(reason);
     expect(toggled.querySelector(".toggle")?.getAttribute("aria-pressed")).toBe("true");
-    render(null, toggled);
+    undraw(toggled);
 
     const me = being("me", "my-posts");
-    const settings = await draw(userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon }).draw());
+    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon }).draw());
     await answered();
     const displayName = settings.querySelector<HTMLInputElement>('[data-field="name"] input');
-    await fire(displayName, "input", "someone else");
+    await fire(displayName, "change", "someone else");
     await answered();
     expect(said(settings.querySelector('[data-field="name"]'))).toBe(reason);
     expect(displayName?.value).toBe("me");
@@ -348,17 +364,17 @@ for (const how of ["refuses", "down"] as const) {
     await answered();
     expect(said(settings.querySelector(".settings-choice"))).toBe(reason);
     expect(compact.checked).toBe(false);
-    render(null, settings);
+    undraw(settings);
   });
 
   test(`removing someone from a space when the node ${how}`, async () => {
     node(how);
-    const host = await draw(removePeople(null, { members: () => [{ id: "dae", name: "dae" }], remove: (m) => api.removeFrom({ device: "phone", as: "me" }, "space", m), name: () => "S", isOpen: () => true, close: () => undefined, icon }).draw());
+    const host = await draw(() => removePeople(null, { members: () => [{ id: "dae", name: "dae" }], remove: (m) => api.removeFrom({ device: "phone", as: "me" }, "space", m), name: () => "S", isOpen: () => true, close: () => undefined, icon }).draw());
     await click(host.querySelector('[data-member="dae"] button'));
     await answered();
     expect(said(host.querySelector('[data-member="dae"]'))).toBe(reason);
     expect(host.querySelector(".remove-people-note")).toBeNull();
-    render(null, host);
+    undraw(host);
   });
 
   test(`a theme or owner-style preference answers why it wasn't saved when the node ${how}`, async () => {
@@ -386,13 +402,13 @@ test("only the answer to the latest attempt is said", async () => {
   const first = new Promise<{ ok: false; reason: string }>((r) => { give = r; });
   function Show() {
     const f = useFailure("k");
-    return <Failed reason={f.failed} />;
+    return <Failed reason={f.failed()} />;
   }
-  const host = await draw(<Show />);
+  const host = await draw(() => <Show />);
   const older = attempt("k", first);
   await settle(async () => { await attempt("k", Promise.resolve({ ok: true as const })); });
   give({ ok: false, reason: "old" });
   await settle(async () => { await older; });
   expect(said(host)).toBe(null);
-  render(null, host);
+  undraw(host);
 });

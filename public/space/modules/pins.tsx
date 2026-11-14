@@ -1,5 +1,5 @@
 /** Items the shown space pins, marked. */
-import type { JSX } from "preact";
+import { Show, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 
 export interface PinsNeeds {
@@ -12,6 +12,10 @@ export function pins(_o: unknown, n: PinsNeeds) {
 }
 
 function Pinned(props: { n: PinsNeeds; item: Thing }) {
-  const pinned = (props.n.shown()?.relations ?? []).some((r) => r.rel === "pins" && r.to.id === props.item.id);
-  return pinned ? <span class="pin">{props.n.icon("pin")} pinned</span> : null;
+  const pinned = () => (props.n.shown()?.relations ?? []).some((r) => r.rel === "pins" && r.to.id === props.item.id);
+  return (
+    <Show when={pinned()}>
+      <span class="pin">{props.n.icon("pin")} pinned</span>
+    </Show>
+  );
 }

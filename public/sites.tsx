@@ -5,25 +5,24 @@
  * look and layout open beside it, from the space's own settings; the viewer's theme opens from the
  * browser.
  */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createMemo, createSignal, Match, Show, Switch, type Accessor, type JSX } from "solid-js";
 import type { Json, Outcome } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
-import { act, useProjection, useThing, type Session } from "./api.ts";
+import { act, createProjection, createThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
 import { Logo, type SiteMark } from "./logos.tsx";
 import { beingsIn, titleOf, type Thing } from "./things.ts";
-import { Closed, Empty, Show } from "./common.tsx";
+import { Closed, Empty, Ready, Skeleton } from "./common.tsx";
 import { LookEditor } from "./style/index.ts";
-import { compositionOf, Composed, load, useShown, type Here, type Links, type Me } from "./space/compose.tsx";
+import { compositionOf, Composed, createShown, load, type Here, type Links, type Me } from "./space/compose.tsx";
 import type { IconElementFn, IconFn } from "./icons/icons.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { FLAT_PLACES, MODULES } from "./space/modules.tsx";
 import { CATALOG } from "./space/catalog.ts";
 import { LayoutEditor } from "./layout/editor.tsx";
 import { useTitle } from "./title.ts";
-import { useSettled } from "./space/read.ts";
+import { createSettled, readyValue } from "./space/read.ts";
 import { href, siteOf, toUrl, type Route } from "./urls.ts";
 import type { MotionSetting } from "./motion/motion.ts";
 
@@ -128,17 +127,6 @@ export interface Prefs {
   plain: readonly string[];
 }
 
-/** The viewer's prefs thing: their theme, icons, motion, their own compositions and their settings, kept in the core, read only by them. */
-export function usePrefs(s: Session): Prefs {
-  const me = useThing(s, s.as, 0);
-  const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
-  const prefs = useThing(s, id, 0);
-  const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
-  // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
-  const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, motion: typed?.motion ?? "system", patches: typed?.patches ?? {}, settings: typed?.settings ?? {}, plain: typed?.plain ?? [] };
-}
-
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
 export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<Outcome> {
   let id = prefs;
@@ -165,7 +153,7 @@ export interface SitePageProps {
   route: SiteRoute;
   here: Here;
   icon: IconFn;
-  /** The same icons as DOM elements, for the editor's toolbar (CodeMirror draws outside Preact). */
+  /** The same icons as DOM elements, for the editor's toolbar (CodeMirror draws outside Solid). */
   iconElement: IconElementFn;
   /** The viewer is editing their own theme, opened from the browser. */
   editingTheme: boolean;
@@ -175,126 +163,213 @@ export interface SitePageProps {
   onLayoutClose: () => void;
 }
 
-export function SitePage(props: SitePageProps) {
-  const { s } = props;
-  const p = plan(props.route);
-  const meThing = useThing(s, s.as, 0);
-  const me = meOf(meThing.state === "ready" ? meThing.value : null, s.as);
-  const prefs = usePrefs(s);
-  const first = useProjection(s, "held", "first" in p.where ? { kind: p.where.first } : null, 0);
-  const id = "id" in p.where ? p.where.id : "first" in p.where ? (first.state === "ready" ? (first.value.ids[0] ?? null) : null) : p.where.mine === "self" ? s.as : p.where.mine === "follows" ? me.follows : me.notes;
-  const space = useThing(s, id, 2);
-  const spaceValue = space.state === "ready" && space.value.held ? space.value : null;
-  const composition = spaceValue === null || !prefs.ready ? null : compositionOf(spaceValue, p.preset, prefs.patches[spaceValue.id], FLAT_PLACES).composition;
-  const target = useShown(MODULES, s, spaceValue, composition, p.sub);
-  const ready = meThing.state === "ready" && spaceValue !== null && composition !== null && target.state === "ready" ? { plan: p, me, space: spaceValue, composition, shown: target.value } : null;
-  // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
-  const view = useSettled(ready);
-  const loading = meThing.state === "loading" || !prefs.ready || (id === null && first.state === "loading") || (id !== null && space.state === "loading") || (spaceValue !== null && target.state === "loading");
-  if (ready === null && !loading) {
-    if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
-    if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
-    if (space.state !== "ready" || !space.value.held) return <Show load={space}>{() => <Closed what="space" />}</Show>;
-    return <Show load={target}>{() => null}</Show>;
-  }
-  if (view === null) return <Show load={{ state: "loading" }}>{() => null}</Show>;
-  return <Hosted key={view.space.id} {...props} plan={view.plan} me={view.me} space={view.space} composition={view.composition} shown={view.shown} prefs={prefs} />;
+/** The viewer's prefs thing: their theme, icons, motion, their own compositions and their settings, kept in the core, read only by them. */
+export function createPrefs(s: Accessor<Session>): Accessor<Prefs> {
+  const me = createThing(s, () => s().as, 0);
+  const id = () => {
+    const m = me();
+    return m.state === "ready" && m.value.typed?.kind === "being" ? m.value.typed.prefs : null;
+  };
+  const prefs = createThing(s, id, 0);
+  return () => {
+    const p = prefs();
+    const typed = p.state === "ready" && p.value.typed?.kind === "prefs" ? p.value.typed : null;
+    // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
+    const ready = me().state === "ready" && (id() === null || p.state === "ready");
+    return { ready, id: id(), theme: typed?.theme ?? "", icons: typed?.icons ?? null, motion: typed?.motion ?? "system", patches: typed?.patches ?? {}, settings: typed?.settings ?? {}, plain: typed?.plain ?? [] };
+  };
 }
 
-function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; composition: Composition; shown: Thing | null; prefs: Prefs }) {
-  const { s, plan: p, space, prefs } = props;
-  useTitle(p.title(space, s.as));
-  const [editing, setEditing] = useState<"look" | "layout" | null>(null);
-  const [root, setRoot] = useState<ShadowRoot | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Composition | null>(null);
-  const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
-  const resolved = compositionOf(space, p.preset, prefs.patches[space.id], FLAT_PLACES);
-  const composition = draft ?? props.composition;
-  const style = look?.style ?? "";
-  const mine = space.owner?.id === s.as || space.id === s.as || beingsIn(space).some((b) => b.id === s.as && b.roles.includes("admin"));
-  const arranging = editing === "layout" || props.editingLayout;
+/** Two values that are the same JSON: a composition decoded again from the same stored text is the same composition. */
+const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+interface View {
+  plan: Plan;
+  me: Me;
+  space: Thing;
+  composition: Composition;
+  shown: Thing | null;
+}
+
+export function SitePage(props: SitePageProps) {
+  const s = () => props.s;
+  const p = createMemo(() => plan(props.route));
+  const meThing = createThing(s, () => props.s.as, 0);
+  const me = () => meOf(readyValue(meThing()), props.s.as);
+  const prefs = createPrefs(s);
+  const first = createProjection(s, "held", () => {
+    const w = p().where;
+    return "first" in w ? { kind: w.first } : null;
+  }, 0);
+  const id = createMemo(() => {
+    const w = p().where;
+    if ("id" in w) return w.id;
+    if ("first" in w) {
+      const f = first();
+      return f.state === "ready" ? (f.value.ids[0] ?? null) : null;
+    }
+    return w.mine === "self" ? props.s.as : w.mine === "follows" ? me().follows : me().notes;
+  });
+  const space = createThing(s, id, 2);
+  const spaceValue = () => {
+    const sp = space();
+    return sp.state === "ready" && sp.value.held ? sp.value : null;
+  };
+  const composition = createMemo<Composition | null>(
+    () => {
+      const sv = spaceValue();
+      const pr = prefs();
+      return sv === null || !pr.ready ? null : compositionOf(sv, p().preset, pr.patches[sv.id], FLAT_PLACES).composition;
+    },
+    null,
+    { equals: sameJson },
+  );
+  const target = createShown(MODULES, s, spaceValue, composition, () => p().sub);
+  const ready = createMemo<View | null>(() => {
+    const sv = spaceValue();
+    const c = composition();
+    const t = target();
+    return meThing().state === "ready" && sv !== null && c !== null && t.state === "ready" ? { plan: p(), me: me(), space: sv, composition: c, shown: t.value } : null;
+  });
+  // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
+  const view = createSettled(ready);
+  const loading = () => meThing().state === "loading" || !prefs().ready || (id() === null && first().state === "loading") || (id() !== null && space().state === "loading") || (spaceValue() !== null && target().state === "loading");
+  const failed = () => ready() === null && !loading();
+  const v = (): View => {
+    const held = view();
+    if (held === null) throw new Error("a view is drawn only once there is one");
+    return held;
+  };
+  return (
+    <Switch
+      fallback={
+        <Show when={view()?.space.id} keyed>
+          <Hosted {...props} plan={v().plan} me={v().me} space={v().space} composition={v().composition} shown={v().shown} prefs={prefs()} />
+        </Show>
+      }
+    >
+      <Match when={failed() && meThing().state !== "ready"}>
+        <Ready load={meThing()}>{() => null}</Ready>
+      </Match>
+      <Match when={failed() && id() === null}>
+        <Empty>This persona has nothing here yet.</Empty>
+      </Match>
+      <Match when={failed() && spaceValue() === null}>
+        <Ready load={space()}>{() => <Closed what="space" />}</Ready>
+      </Match>
+      <Match when={failed()}>
+        <Ready load={target()}>{() => null}</Ready>
+      </Match>
+      <Match when={view() === null}>
+        <Skeleton />
+      </Match>
+    </Switch>
+  );
+}
+
+function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
+  const s = () => props.s;
+  useTitle(() => props.plan.title(props.space, props.s.as));
+  const [editing, setEditing] = createSignal<"look" | "layout" | null>(null);
+  const [root, setRoot] = createSignal<ShadowRoot | null>(null);
+  const [preview, setPreview] = createSignal<string | null>(null);
+  const [draft, setDraft] = createSignal<Composition | null>(null);
+  const look = () => (props.space.typed?.kind === "place" || props.space.typed?.kind === "being" ? props.space.typed.look : null);
+  const resolved = createMemo(() => compositionOf(props.space, props.plan.preset, props.prefs.patches[props.space.id], FLAT_PLACES));
+  const composition = () => draft() ?? props.composition;
+  const style = () => look()?.style ?? "";
+  const mine = () => props.space.owner?.id === props.s.as || props.space.id === props.s.as || beingsIn(props.space).some((b) => b.id === props.s.as && b.roles.includes("admin"));
+  const arranging = () => (editing() === "layout" ? "everyone" : props.editingLayout ? "mine" : null);
   const closeLayout = () => {
     setEditing(null);
     props.onLayoutClose();
   };
   // Whether owners' styles are off for this site is the viewer's, per site, set from the browser's site information.
-  const plain = prefs.plain.includes(siteOf(props.route)?.host ?? "");
-  const logo = (): JSX.Element => <Logo mark={p.mark} size={30} mono />;
+  const plain = () => props.prefs.plain.includes(siteOf(props.route)?.host ?? "");
+  const logo = (): JSX.Element => <Logo mark={props.plan.mark} size={30} mono />;
+  const links = createMemo(() => props.plan.links(props.space.id, props.s.as));
   return (
-    <div class="hosted" data-editing={editing ?? (props.editingTheme ? "theme" : undefined)}>
+    <div class="hosted" data-editing={editing() ?? (props.editingTheme ? "theme" : undefined)}>
       <div class="hosted-body">
-        <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
+        <Frame site={props.plan.mark} style={preview() ?? style()} plain={plain() && editing() !== "look"} onRoot={setRoot}>
           <Composed
             table={MODULES}
-            s={s}
+            s={props.s}
             commands={props.commands}
             me={props.me}
-            space={space}
-            composition={composition}
+            space={props.space}
+            composition={composition()}
             shown={props.shown}
-            sub={p.sub}
-            focus={p.focus}
-            page={p.page === "profile-of" ? (space.id === s.as ? "profile" : null) : p.page}
-            links={p.links(space.id, s.as)}
-            settings={prefs.settings}
-            setSetting={(key, value) => setPref(s, prefs.id, "settings", { ...prefs.settings, [key]: value })}
+            sub={props.plan.sub}
+            focus={props.plan.focus}
+            page={props.plan.page === "profile-of" ? (props.space.id === props.s.as ? "profile" : null) : props.plan.page}
+            links={links()}
+            settings={props.prefs.settings}
+            setSetting={(key, value) => setPref(s(), props.prefs.id, "settings", { ...props.prefs.settings, [key]: value })}
             here={props.here}
-            tools={{ editLook: mine ? () => { setEditing("look"); } : null, editLayout: mine ? () => { setEditing("layout"); } : null }}
+            tools={{ editLook: mine() ? () => { setEditing("look"); } : null, editLayout: mine() ? () => { setEditing("layout"); } : null }}
             icon={props.icon}
             logo={logo}
             iconElement={props.iconElement}
-            marks={arranging}
+            marks={arranging() !== null}
           />
         </Frame>
-        {editing === "look" && root !== null && (
-          <LookEditor
-            sheet="owner"
-            commands={editorKeys(props.commands, props.iconElement)}
-            root={root}
-            published={style}
-            draftKey={`space:${space.id}`}
-            preview={setPreview}
-            title={`${titleOf(space)}'s look`}
-            publish={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css })}
-            onClose={() => { setEditing(null); }}
-          />
-        )}
-        {props.editingTheme && root !== null && (
-          <LookEditor
-            sheet="theme"
-            commands={editorKeys(props.commands, props.iconElement)}
-            root={root}
-            published={prefs.theme}
-            draftKey={`theme:${s.as}`}
-            preview={(css) => { setTheme(css ?? prefs.theme); }}
-            title="Your theme"
-            publish={(css) => setPref(s, prefs.id, "theme", css)}
-            onClose={props.onThemeClose}
-          />
-        )}
-        {arranging && root !== null && (
-          <LayoutEditor
-            key={editing === "layout" ? "everyone" : "mine"}
-            root={root}
-            initial={editing === "layout" ? resolved.base : resolved.composition}
-            check={(c) => [...resolved.problems, ...load(MODULES, c).problems]}
-            catalog={CATALOG}
-            modes={editing === "layout" ? ["everyone", "mine"] : mine ? ["mine", "everyone"] : ["mine"]}
-            title={`Layout of ${titleOf(space) || "this page"}`}
-            preview={setDraft}
-            save={(mode, c) =>
-              mode === "everyone"
-                ? act(s, { do: "set", scope: space.id, prop: "composition", value: encodeComposition(c) })
-                : setPref(s, prefs.id, "patches", { ...prefs.patches, [space.id]: encodeComposition(c) })
-            }
-            reset={prefs.patches[space.id] === undefined ? null : () => setPref(s, prefs.id, "patches", Object.fromEntries(Object.entries(prefs.patches).filter(([k]) => k !== space.id)))}
-            icon={props.icon}
-            onClose={closeLayout}
-          />
-        )}
+        <Show when={editing() === "look" ? root() : null}>
+          {(r) => (
+            <LookEditor
+              sheet="owner"
+              commands={editorKeys(props.commands, props.iconElement)}
+              root={r()}
+              published={style()}
+              draftKey={`space:${props.space.id}`}
+              preview={setPreview}
+              title={`${titleOf(props.space)}'s look`}
+              publish={(css) => act(s(), { do: "set", scope: props.space.id, prop: "style", value: css })}
+              onClose={() => { setEditing(null); }}
+            />
+          )}
+        </Show>
+        <Show when={props.editingTheme ? root() : null}>
+          {(r) => (
+            <LookEditor
+              sheet="theme"
+              commands={editorKeys(props.commands, props.iconElement)}
+              root={r()}
+              published={props.prefs.theme}
+              draftKey={`theme:${props.s.as}`}
+              preview={(css) => { setTheme(css ?? props.prefs.theme); }}
+              title="Your theme"
+              publish={(css) => setPref(s(), props.prefs.id, "theme", css)}
+              onClose={props.onThemeClose}
+            />
+          )}
+        </Show>
+        <Show when={root()}>
+          {(r) => (
+            <Show when={arranging()} keyed>
+              {(mode) => (
+                <LayoutEditor
+                  root={r()}
+                  initial={mode === "everyone" ? resolved().base : resolved().composition}
+                  check={(c) => [...resolved().problems, ...load(MODULES, c).problems]}
+                  catalog={CATALOG}
+                  modes={mode === "everyone" ? ["everyone", "mine"] : mine() ? ["mine", "everyone"] : ["mine"]}
+                  title={`Layout of ${titleOf(props.space) || "this page"}`}
+                  preview={setDraft}
+                  save={(m, c) =>
+                    m === "everyone"
+                      ? act(s(), { do: "set", scope: props.space.id, prop: "composition", value: encodeComposition(c) })
+                      : setPref(s(), props.prefs.id, "patches", { ...props.prefs.patches, [props.space.id]: encodeComposition(c) })
+                  }
+                  reset={props.prefs.patches[props.space.id] === undefined ? null : () => setPref(s(), props.prefs.id, "patches", Object.fromEntries(Object.entries(props.prefs.patches).filter(([k]) => k !== props.space.id)))}
+                  icon={props.icon}
+                  onClose={closeLayout}
+                />
+              )}
+            </Show>
+          )}
+        </Show>
       </div>
     </div>
   );
 }
-

@@ -10,7 +10,7 @@ import type { Tool } from "@pterror/interact-editor/tool-buttons";
 import { hasStyle, inLink, inList, inQuote, link, list, markdownPaste, overtype, quote, toggleStyle } from "@pterror/interact-markdown";
 import type { Style } from "@pterror/interact-markdown/format";
 import { modifierHeld } from "@pterror/interact-keybinds";
-import { useEffect, useRef } from "preact/hooks";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { cssGrammar, cssLook } from "./css.ts";
 import { grammar, look, TEXT_CLASS } from "./markdown.ts";
 
@@ -111,21 +111,15 @@ const extensions = (label: string, placeholder: string, language: Language): Ext
  * as is.
  */
 export function Editor(props: EditorProps) {
-  const host = useRef<HTMLDivElement>(null);
-  const latest = useRef(props);
-  latest.current = props;
-  // `sent` holds the texts given to `onChange` that no `value` has echoed yet, oldest first: a render can carry a value from before the latest keystroke, which is not a change from outside.
-  const draft = useRef<{ text: string; includes: string | undefined; listeners: Set<() => void>; sent: string[] }>({ text: props.value, includes: undefined, listeners: new Set(), sent: [] });
-  const editor = useRef<ReturnType<typeof textEditor> | null>(null);
+  let host!: HTMLDivElement;
+  // `sent` holds the texts given to `onChange` that no `value` has echoed yet, oldest first: a value can come from before the latest keystroke, which is not a change from outside.
+  const draft: { text: string; includes: string | undefined; listeners: Set<() => void>; sent: string[] } = { text: props.value, includes: undefined, listeners: new Set(), sent: [] };
+  let made: ReturnType<typeof textEditor> | null = null;
 
-  // Made once per mount; later props are read through `latest`.
-
-  useEffect(() => {
-    const parent = host.current;
-    if (!parent) return;
-    const d = draft.current;
-    const made = textEditor({
-      parent,
+  onMount(() => {
+    const d = draft;
+    const editor = textEditor({
+      parent: host,
       text: {
         get: () => ({ text: d.text, includes: d.includes }),
         watch: (l) => {
@@ -143,28 +137,28 @@ export function Editor(props: EditorProps) {
         d.sent.push(text);
         d.includes = id;
         for (const l of d.listeners) l();
-        latest.current.onChange(text);
+        props.onChange(text);
       },
       extensions: extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown"),
     });
-    editor.current = made;
-    props.onView?.(made.view);
-    const view = made.view;
-    const formatTools = toolsWith(latest.current.commands.icon);
+    made = editor;
+    props.onView?.(editor.view);
+    const view = editor.view;
+    const formatTools = toolsWith(props.commands.icon);
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
-      const { provide } = latest.current.commands;
-      const tools = (latest.current.language ?? "markdown") === "markdown" ? formatTools.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
+      const { provide } = props.commands;
+      const tools = (props.language ?? "markdown") === "markdown" ? formatTools.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
       unprovide.forEach((u) => {
         u();
       });
       const submit = () => {
-        const p = latest.current;
-        if (!p.onSubmit) return false;
-        p.onSubmit();
+        const send = props.onSubmit;
+        if (!send) return false;
+        send();
         return true;
       };
-      unprovide = [...tools, provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => latest.current.enter === "submit", run: submit })];
+      unprovide = [...tools, provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => props.enter === "submit", run: submit })];
     };
     const onBlur = (e: FocusEvent) => {
       if (e.relatedTarget instanceof Node && view.dom.contains(e.relatedTarget)) return;
@@ -172,7 +166,7 @@ export function Editor(props: EditorProps) {
         u();
       });
       unprovide = [];
-      latest.current.onBlur?.();
+      props.onBlur?.();
     };
     view.dom.addEventListener("focusin", onFocus);
     view.dom.addEventListener("focusout", onBlur);
@@ -180,21 +174,21 @@ export function Editor(props: EditorProps) {
     if (props.tools === true) {
       const bar = toolbar({ view, tools: { get: () => formatTools, watch: () => () => undefined } });
       bar.element.classList.add("editor-tools");
-      parent.append(bar.element);
+      host.append(bar.element);
       stops.push(bar.stop);
       stops.push(
         keyHints({
           buttons: bar.buttons,
           keyOf: (id) => {
             const tool = formatTools.find((t) => t.id === id);
-            return tool === undefined ? undefined : latest.current.commands.keysOf(tool.id);
+            return tool === undefined ? undefined : props.commands.keysOf(tool.id);
           },
           ...(held ? { held } : {}),
         }),
       );
     }
     if (props.autofocus === true) view.focus();
-    return () => {
+    onCleanup(() => {
       view.dom.removeEventListener("focusin", onFocus);
       view.dom.removeEventListener("focusout", onBlur);
       unprovide.forEach((u) => {
@@ -203,28 +197,39 @@ export function Editor(props: EditorProps) {
       stops.forEach((s) => {
         s();
       });
-      made.stop();
-      editor.current = null;
-      latest.current.onView?.(null);
-    };
-  }, []);
+      editor.stop();
+      made = null;
+      props.onView?.(null);
+    });
+  });
 
-  useEffect(() => {
-    const d = draft.current;
-    const echoed = d.sent.indexOf(props.value);
-    if (echoed >= 0) {
-      d.sent.splice(0, echoed + 1);
-      return;
-    }
-    d.sent = [];
-    if (props.value === d.text) return;
-    d.text = props.value;
-    for (const l of d.listeners) l();
-  }, [props.value]);
+  createEffect(
+    on(
+      () => props.value,
+      (value) => {
+        const d = draft;
+        const echoed = d.sent.indexOf(value);
+        if (echoed >= 0) {
+          d.sent.splice(0, echoed + 1);
+          return;
+        }
+        d.sent = [];
+        if (value === d.text) return;
+        d.text = value;
+        for (const l of d.listeners) l();
+      },
+      { defer: true },
+    ),
+  );
 
-  useEffect(() => {
-    if ((props.focusKey ?? 0) > 0) editor.current?.view.focus();
-  }, [props.focusKey]);
+  createEffect(
+    on(
+      () => props.focusKey ?? 0,
+      (key) => {
+        if (key > 0) made?.view.focus();
+      },
+    ),
+  );
 
   return <div class="editor" data-editor={props.name} data-language={props.language ?? "markdown"} data-enter={props.enter ?? "newline"} ref={host} />;
 }

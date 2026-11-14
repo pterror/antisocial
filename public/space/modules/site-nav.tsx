@@ -1,5 +1,5 @@
 /** A site's own navigation: its pages, by name, each with its icon, and the site's main action. */
-import type { JSX } from "preact";
+import { For, Show, type JSX } from "solid-js";
 import { opt, options, type Obj } from "../options.ts";
 
 export interface SiteNavOptions {
@@ -46,39 +46,46 @@ export function siteNav(o: SiteNavOptions, n: SiteNavNeeds) {
 
 function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
   const { o, n } = props;
-  const current = n.current();
   return (
     <nav class="site-nav" aria-label="Primary">
       <a class="site-nav-logo" href={n.linkTo("home") ?? undefined} aria-label="Home">
         {n.logo()}
       </a>
       <ul>
-        {o.items.map((name) => {
-          const to = n.linkTo(name);
-          const label = PAGES[name]?.label ?? name;
-          const icon = n.icon(PAGES[name]?.icon ?? "dot");
-          return (
-            <li key={name}>
-              {to === null ? (
-                <span class="site-nav-item" data-page={name} aria-disabled="true" title={`${label} isn't built`}>
-                  {icon}
-                  <span class="site-nav-label">{label}</span>
-                </span>
-              ) : (
-                <a class="site-nav-item" data-page={name} href={to} aria-current={current === name ? "page" : undefined}>
-                  {icon}
-                  <span class="site-nav-label">{label}</span>
-                </a>
-              )}
-            </li>
-          );
-        })}
+        <For each={o.items}>
+          {(name) => {
+            const label = PAGES[name]?.label ?? name;
+            const icon = () => n.icon(PAGES[name]?.icon ?? "dot");
+            return (
+              <li>
+                <Show
+                  when={n.linkTo(name)}
+                  fallback={
+                    <span class="site-nav-item" data-page={name} aria-disabled="true" title={`${label} isn't built`}>
+                      {icon()}
+                      <span class="site-nav-label">{label}</span>
+                    </span>
+                  }
+                >
+                  {(to) => (
+                    <a class="site-nav-item" data-page={name} href={to()} aria-current={n.current() === name ? "page" : undefined}>
+                      {icon()}
+                      <span class="site-nav-label">{label}</span>
+                    </a>
+                  )}
+                </Show>
+              </li>
+            );
+          }}
+        </For>
       </ul>
-      {o.action !== null && n.act !== null && (
-        <button type="button" class="site-nav-action" onClick={n.act}>
-          {o.action}
-        </button>
-      )}
+      <Show when={o.action !== null ? n.act : null}>
+        {(act) => (
+          <button type="button" class="site-nav-action" onClick={() => { act()(); }}>
+            {o.action}
+          </button>
+        )}
+      </Show>
     </nav>
   );
 }

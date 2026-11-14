@@ -1,4 +1,5 @@
 /** Who holds roles in a space, grouped by the named roles. Opening a member shows them. */
+import { For, Show } from "solid-js";
 import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -31,34 +32,41 @@ const LABELS: Readonly<Record<string, string>> = { mod: "Moderators", admin: "Ad
 
 function Members(props: { o: MembersOptions; n: MembersNeeds }) {
   const { o, n } = props;
-  const of = o.of === "shown" ? n.shown() : n.space();
-  if (of === null) return null;
-  const holders = beingsIn(of).filter((h) => !h.name.includes("(not here)"));
-  const groups: [string, typeof holders][] = [
-    ...o.roles.map((r): [string, typeof holders] => [r, holders.filter((h) => h.roles.includes(r))]),
-    ["member", holders.filter((h) => !h.roles.some((r) => o.roles.includes(r)))],
-  ];
+  const of = () => (o.of === "shown" ? n.shown() : n.space());
+  const groups = () => {
+    const t = of();
+    if (t === null) return [];
+    const holders = beingsIn(t).filter((h) => !h.name.includes("(not here)"));
+    return [
+      ...o.roles.map((r): [string, typeof holders] => [r, holders.filter((h) => h.roles.includes(r))]),
+      ["member", holders.filter((h) => !h.roles.some((r) => o.roles.includes(r)))] as [string, typeof holders],
+    ].filter(([, list]) => list.length > 0);
+  };
   return (
-    <aside class="members" aria-label="Members">
-      {groups.map(([role, list]) =>
-        list.length === 0 ? null : (
-          <section key={role} class="members-group" data-role={role}>
-            <h2 class="members-label">
-              {LABELS[role] ?? role} <span class="members-count">— {list.length}</span>
-            </h2>
-            <ul>
-              {list.map((m) => (
-                <li key={m.id}>
-                  <button type="button" class="member" data-member={m.name} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
-                    <Avatar id={m.id} name={m.name} size={32} />
-                    <span class="member-name">{m.name}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ),
-      )}
-    </aside>
+    <Show when={of() !== null}>
+      <aside class="members" aria-label="Members">
+        <For each={groups()}>
+          {([role, list]) => (
+            <section class="members-group" data-role={role}>
+              <h2 class="members-label">
+                {LABELS[role] ?? role} <span class="members-count">— {list.length}</span>
+              </h2>
+              <ul>
+                <For each={list}>
+                  {(m) => (
+                    <li>
+                      <button type="button" class="member" data-member={m.name} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
+                        <Avatar id={m.id} name={m.name} size={32} />
+                        <span class="member-name">{m.name}</span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          )}
+        </For>
+      </aside>
+    </Show>
   );
 }

@@ -2,10 +2,10 @@
  * Full-text search in a notes vault: every word must match, results grouped by page with the lines
  * that matched, each leading to its page.
  */
-import { useState } from "preact/hooks";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
 import { get, type Obj } from "../options.ts";
-import { usePages } from "../pages.ts";
+import { createPages } from "../pages.ts";
 
 export interface NoteSearchOptions {
   label: string;
@@ -47,44 +47,44 @@ export function noteSearch(o: NoteSearchOptions, n: NoteSearchNeeds) {
 
 function NoteSearch(props: { o: NoteSearchOptions; n: NoteSearchNeeds }) {
   const { o, n } = props;
-  const [text, setText] = useState("");
-  const q: NoteQuery | null = text.trim() === "" ? null : { text, sort: "relevance", n: o.n, filters: { in: [n.space().id], kinds: ["page", "journal", "database", "block"] } };
-  const pages = usePages(n.search, q);
-  const groups = new Map<string, { title: string; lines: string[] }>();
-  if (pages.state === "ready") {
-    for (const h of pages.hits) {
+  const [text, setText] = createSignal("");
+  const pages = createPages(n.search, (): NoteQuery | null => (text().trim() === "" ? null : { text: text(), sort: "relevance", n: o.n, filters: { in: [n.space().id], kinds: ["page", "journal", "database", "block"] } }));
+  const groups = createMemo(() => {
+    const out = new Map<string, { title: string; lines: string[] }>();
+    const p = pages();
+    if (p.state !== "ready") return out;
+    for (const h of p.hits) {
       const page = PAGES.has(h.kind) ? h.id : h.within.find((w) => PAGES.has(w.kind))?.id;
       if (page === undefined) continue;
-      const g = groups.get(page) ?? { title: page === h.id ? titleOf(h.thing) : n.nameOf(page), lines: [] };
+      const g = out.get(page) ?? { title: page === h.id ? titleOf(h.thing) : n.nameOf(page), lines: [] };
       if (page !== h.id) g.lines.push(h.snippet);
-      groups.set(page, g);
+      out.set(page, g);
     }
-  }
+    return out;
+  });
   return (
     <section class="note-search" aria-label={o.label}>
-      <input type="search" class="note-search-input" aria-label={o.label} placeholder={o.label} value={text} onInput={(e) => { setText(e.currentTarget.value); }} />
-      {pages.state === "ready" && (
+      <input type="search" class="note-search-input" aria-label={o.label} placeholder={o.label} value={text()} onInput={(e) => { setText(e.currentTarget.value); }} />
+      <Show when={pages().state === "ready"}>
         <p class="note-search-count" role="status">
-          {groups.size === 0 ? "No matches" : `${String(groups.size)} ${groups.size === 1 ? "page" : "pages"}`}
+          {groups().size === 0 ? "No matches" : `${String(groups().size)} ${groups().size === 1 ? "page" : "pages"}`}
         </p>
-      )}
+      </Show>
       <ul class="note-search-results">
-        {[...groups].map(([id, g]) => (
-          <li key={id} class="note-search-page">
-            <a class="note-search-title" href={n.linkTo(id)}>
-              {g.title}
-            </a>
-            {g.lines.length > 0 && (
-              <ul class="note-search-lines">
-                {g.lines.map((l, i) => (
-                  <li key={i} class="note-search-line">
-                    {l}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
+        <For each={[...groups()]}>
+          {([id, g]) => (
+            <li class="note-search-page">
+              <a class="note-search-title" href={n.linkTo(id)}>
+                {g.title}
+              </a>
+              <Show when={g.lines.length > 0}>
+                <ul class="note-search-lines">
+                  <For each={g.lines}>{(l) => <li class="note-search-line">{l}</li>}</For>
+                </ul>
+              </Show>
+            </li>
+          )}
+        </For>
       </ul>
     </section>
   );

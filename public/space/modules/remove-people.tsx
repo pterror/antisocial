@@ -1,6 +1,5 @@
 /** "Remove people", beside "Invite people" in a server's menu: the space's other members, each of whom can be removed (a kick, not a ban). */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { Modal } from "../surface.tsx";
 import { Failed, useFailure } from "../../failure.tsx";
 
@@ -16,15 +15,20 @@ export interface RemovePeopleNeeds {
 }
 
 export function removePeople(_o: unknown, n: RemovePeopleNeeds) {
-  return { draw: () => (n.isOpen() ? <RemovePeople n={n} /> : null) };
+  return {
+    draw: () => (
+      <Show when={n.isOpen()}>
+        <RemovePeople n={n} />
+      </Show>
+    ),
+  };
 }
 
 function RemovePeople(props: { n: RemovePeopleNeeds }) {
   const { n } = props;
-  const [said, setSaid] = useState<{ who: string; text: string } | null>(null);
+  const [said, setSaid] = createSignal<{ who: string; text: string } | null>(null);
   const removing = useFailure();
-  const members = n.members();
-  const [tried, setTried] = useState<string | null>(null);
+  const [tried, setTried] = createSignal<string | null>(null);
   const remove = (m: { id: string; name: string }) => {
     setTried(m.id);
     setSaid({ who: m.id, text: "Removing…" });
@@ -36,24 +40,32 @@ function RemovePeople(props: { n: RemovePeopleNeeds }) {
     <Modal label={`Remove people from ${n.name()}`} class="remove-people-dialog" onClose={n.close}>
       <div class="remove-people-body">
         <h2>Remove people from {n.name()}</h2>
-        {members.length === 0 && <p class="empty">Nobody else is a member.</p>}
+        <Show when={n.members().length === 0}>
+          <p class="empty">Nobody else is a member.</p>
+        </Show>
         <ul class="remove-people-list">
-          {members.map((m) => (
-            <li key={m.id} data-member={m.name}>
-              <span>{m.name}</span>
-              <button type="button" onClick={() => { remove(m); }}>
-                Remove
-              </button>
-              {tried === m.id && <Failed reason={removing.failed} />}
-            </li>
-          ))}
+          <For each={n.members()}>
+            {(m) => (
+              <li data-member={m.name}>
+                <span>{m.name}</span>
+                <button type="button" onClick={() => { remove(m); }}>
+                  Remove
+                </button>
+                <Show when={tried() === m.id}>
+                  <Failed reason={removing.failed()} />
+                </Show>
+              </li>
+            )}
+          </For>
         </ul>
-        {said !== null && (
-          <p class="remove-people-note" role="status" data-said-for={said.who}>
-            {said.text}
-          </p>
-        )}
-        <button type="button" class="close" aria-label="Close" onClick={n.close}>
+        <Show when={said()}>
+          {(s) => (
+            <p class="remove-people-note" role="status" data-said-for={s().who}>
+              {s().text}
+            </p>
+          )}
+        </Show>
+        <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
           {n.icon("close")}
         </button>
       </div>

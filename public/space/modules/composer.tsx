@@ -2,8 +2,7 @@
  * Writing something new into the space, or, placed inside items, into each item (a comment). Where
  * replies are offered, the message being answered shows over the field, and the one sent carries it.
  */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, Show, type JSX } from "solid-js";
 import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { textOf, type Thing } from "../../things.ts";
@@ -12,7 +11,7 @@ import { Avatar, owner } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
-import { useRead } from "../read.ts";
+import { createRead, readyValue } from "../read.ts";
 import { sendDraft } from "../draft.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import type { Drafts } from "../writer.tsx";
@@ -29,6 +28,8 @@ export interface ComposerOptions {
   avatar: boolean;
   /** Drawn as this button until pressed, if set. */
   collapsed: string | null;
+  /** Formatting buttons under the field; `auto`: where Enter is a new line. */
+  tools: "auto" | "on" | "off";
 }
 
 export const composerOptions = options({
@@ -39,6 +40,7 @@ export const composerOptions = options({
   replies: opt.bool(false),
   avatar: opt.bool(false),
   collapsed: opt.textOrNone(),
+  tools: opt.choice(["auto", "on", "off"] as const, "auto"),
 });
 
 export const decodeComposer = (o: Obj): ComposerOptions => composerOptions.decode(o);
@@ -77,72 +79,86 @@ export function composer(o: ComposerOptions, n: ComposerNeeds) {
 }
 
 function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | null }) {
-  const { o, n, into } = props;
-  const [text, setText] = useState("");
-  const [title, setTitle] = useState("");
-  const [focusKey, setFocusKey] = useState(0);
-  const [open, setOpen] = useState(o.collapsed === null);
-  const [mention, setMention] = useState(true);
+  const { o, n } = props;
+  const [text, setText] = createSignal("");
+  const [title, setTitle] = createSignal("");
+  const [focusKey, setFocusKey] = createSignal(0);
+  const [open, setOpen] = createSignal(o.collapsed === null);
+  const [mention, setMention] = createSignal(true);
   const posting = useFailure();
-  const answering = o.replies ? n.replying.get() : null;
-  const read = useRead(n.changes, n.thing, answering === null ? null : [answering, 0]);
-  const answered = read.state === "ready" ? read.value : null;
-  useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && into !== null);
-  if (into === null || n.focused()) return null;
-  if (!open) {
-    return (
-      <button type="button" class="composer-expand" onClick={() => { setOpen(true); setFocusKey((k) => k + 1); }}>
-        {n.icon("add")} {o.collapsed}
-      </button>
-    );
-  }
-  // A post in someone's own posts is open to their readers; in a shared place, to its writers.
-  const own = into === n.posts();
-  const space = n.space();
-  const send = async (d: Drafts) => {
+  const answering = () => (o.replies ? n.replying.get() : null);
+  const read = createRead(n.changes, n.thing, () => {
+    const a = answering();
+    return a === null ? null : [a, 0] as const;
+  });
+  const answered = () => readyValue(read());
+  const answeredName = () => {
+    const a = answered();
+    return a === null ? "a message" : owner(a).name;
+  };
+  useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && props.into !== null);
+  const send = async (into: string, d: Drafts) => {
+    // A post in someone's own posts is open to their readers; in a shared place, to its writers.
+    const own = into === n.posts();
+    const space = n.space();
+    const replyTo = answering();
     const sentTitle = d.title?.take() ?? "";
-    const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(answering === null ? {} : { replyTo: answering, replyMention: mention }) };
+    const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { replyTo, replyMention: mention() }) };
     const ok = await sendDraft(d.text, (body) =>
       posting.attempt(n.act(say(into, body.trim(), { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra }))),
     );
     if (!ok) d.title?.putBack(sentTitle);
-    else if (answering !== null) n.replying.set(null);
+    else if (replyTo !== null) n.replying.set(null);
     if (ok && o.collapsed !== null) setOpen(false);
   };
-  const me = n.me();
   return (
-    <div class="composer-wrap" data-replying={answering === null ? undefined : ""}>
-      {answering !== null && (
-        <div class="reply-bar" role="status">
-          <span class="reply-bar-to">
-            Replying to <b>{answered === null ? "a message" : owner(answered).name}</b>
-          </span>
-          <button type="button" class="reply-bar-mention" aria-pressed={mention} title={mention ? "The author will be mentioned" : "The author won't be mentioned"} onClick={() => { setMention(!mention); }}>
-            {n.icon("at")} {mention ? "On" : "Off"}
-          </button>
-          <button type="button" class="reply-bar-cancel" onClick={() => { n.replying.set(null); }}>
-            {n.icon("close", "Cancel reply")}
-          </button>
-          {answered !== null && <span class="reply-bar-snippet">{textOf(answered)}</span>}
-        </div>
+    <Show when={props.into !== null && !n.focused() ? props.into : null} keyed>
+      {(into) => (
+        <Show
+          when={open()}
+          fallback={
+            <button type="button" class="composer-expand" onClick={() => { setOpen(true); setFocusKey((k) => k + 1); }}>
+              {n.icon("add")} {o.collapsed}
+            </button>
+          }
+        >
+          <div class="composer-wrap" data-replying={answering() === null ? undefined : ""}>
+            <Show when={answering() !== null}>
+              <div class="reply-bar" role="status">
+                <span class="reply-bar-to">
+                  Replying to <b>{answeredName()}</b>
+                </span>
+                <button type="button" class="reply-bar-mention" aria-pressed={mention()} title={mention() ? "The author will be mentioned" : "The author won't be mentioned"} onClick={() => { setMention(!mention()); }}>
+                  {n.icon("at")} {mention() ? "On" : "Off"}
+                </button>
+                <button type="button" class="reply-bar-cancel" onClick={() => { n.replying.set(null); }}>
+                  {n.icon("close", "Cancel reply")}
+                </button>
+                <Show when={answered()}>{(a) => <span class="reply-bar-snippet">{textOf(a())}</span>}</Show>
+              </div>
+            </Show>
+            <div class="composer-row">
+              <Show when={o.avatar}>
+                <Avatar id={n.me().id} name={n.me().name} size={40} />
+              </Show>
+              <Writer
+                commands={n.editor}
+                label={o.label.replace("{name}", n.name())}
+                value={text()}
+                onChange={setText}
+                onSend={(d) => void send(into, d)}
+                enter={o.enter}
+                submit={o.enter === "submit" ? "Send" : "Post"}
+                limit={o.limit}
+                title={o.title ? { value: title(), onChange: setTitle } : null}
+                focusKey={focusKey() + (answering() === null ? 0 : 1000)}
+                tools={o.tools === "auto" ? o.enter === "newline" : o.tools === "on"}
+              />
+            </div>
+            <Failed reason={posting.failed()} />
+          </div>
+        </Show>
       )}
-      <div class="composer-row">
-        {o.avatar && <Avatar id={me.id} name={me.name} size={40} />}
-        <Writer
-          key={into}
-          commands={n.editor}
-          label={o.label.replace("{name}", n.name())}
-          value={text}
-          onChange={setText}
-          onSend={(d) => void send(d)}
-          enter={o.enter}
-          submit={o.enter === "submit" ? "Send" : "Post"}
-          limit={o.limit}
-          title={o.title ? { value: title, onChange: setTitle } : null}
-          focusKey={focusKey + (answering === null ? 0 : 1000)}
-        />
-      </div>
-      <Failed reason={posting.failed} />
-    </div>
+    </Show>
   );
 }

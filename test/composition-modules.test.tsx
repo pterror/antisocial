@@ -5,6 +5,8 @@
  * app's own by extending the table, with no existing module, union or renderer changed.
  */
 import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { createRoot } from "solid-js";
 import { decodeComposition, encodeComposition, entriesOf, isRegion, PRESETS, regionNamed, standardLayout, withFlatPatch, type Composition } from "../src/composition.ts";
 import { load, module, type App, type Table } from "../public/space/compose.tsx";
 import { FLAT_PLACES, MODULES } from "../public/space/modules.tsx";
@@ -71,6 +73,16 @@ test("a new module is added by the app's table alone", () => {
   expect(loaded.map((l) => l.name)).toContain("shout");
   const app = { me: { id: "me", name: "ana", posts: null, follows: null, notes: null } } as unknown as App;
   const made = loaded.find((l) => l.name === "shout")?.make(app, of);
-  expect((made?.draw?.()?.props as { children: string }).children).toBe("oi, ana");
+  const window = new Window({ url: "http://localhost/" });
+  // Bun has no DOM: what Solid draws with comes from happy-dom.
+  const scope = globalThis as unknown as Record<string, unknown>;
+  scope.document ??= window.document;
+  const drawn = createRoot((dispose) => {
+    const el = made?.draw?.();
+    const text = el instanceof window.HTMLElement ? el.textContent : null;
+    dispose();
+    return text;
+  });
+  expect(drawn).toBe("oi, ana");
   expect(load(MODULES, c?.value ?? empty).problems.map((p) => p.message)).toEqual(["no module shout"]);
 });

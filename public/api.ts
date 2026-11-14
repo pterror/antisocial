@@ -3,9 +3,9 @@
  * the server's generic endpoints. Every app reads projections and sends generic actions; none has
  * an endpoint of its own.
  */
-import { createContext } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { createComputed, createContext, createSignal, onCleanup, untrack, useContext, type Accessor } from "solid-js";
 import type { Action, Outcome } from "../src/actions.ts";
+import { createLoaded, type Loaded } from "./space/read.ts";
 import type { Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing } from "../src/views.ts";
 import type { SearchQuery } from "../src/search.ts";
@@ -47,17 +47,16 @@ function bump(): void {
   for (const fn of listeners) fn();
 }
 
-export function useVersion(): number {
-  const [v, setV] = useState(version);
-  useEffect(() => {
-    const fn = () => {
-      setV(version);
-    };
-    listeners.add(fn);
-    return () => {
-      listeners.delete(fn);
-    };
-  }, []);
+/** The world's version, as a signal for as long as the computation that makes it lives. */
+export function createVersion(): Accessor<number> {
+  const [v, setV] = createSignal(version);
+  const fn = () => {
+    setV(version);
+  };
+  listeners.add(fn);
+  onCleanup(() => {
+    listeners.delete(fn);
+  });
   return v;
 }
 
@@ -126,34 +125,44 @@ function current<T>(reads: FirstReads | null, path: string): Promise<T> {
   return held?.version === version ? Promise.resolve(held.value as T) : readJson<T>(reads, path);
 }
 
-export type Loaded<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
+export type { Loaded };
 
 /**
- * Load `path` whenever it or the world changes. An answer already held for `path` is drawn in the
- * same render that asks for it, and stays drawn while it's asked again.
+ * Loads `path()` whenever it or the world changes. An answer already held for a path is there in
+ * the same pass that asks for it, and stays while it's asked again.
  */
-export function useLoad<T>(path: string | null): Loaded<T> {
-  const v = useVersion();
+export function createLoad<T>(path: Accessor<string | null>): Accessor<Loaded<T>> {
+  const v = createVersion();
   const reads = useContext(FirstReadsContext);
-  const [out, setOut] = useState<{ path: string | null; loaded: Loaded<T> }>({ path: null, loaded: { state: "loading" } });
-  useEffect(() => {
-    if (path === null) return;
-    let live = true;
-    readJson<T>(reads, path).then(
-      (value) => {
-        if (live) setOut({ path, loaded: { state: "ready", value } });
-      },
-      (e: unknown) => {
-        if (live) setOut({ path, loaded: { state: "error", message: e instanceof Error ? e.message : String(e) } });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [path, v, reads]);
-  if (out.path === path && out.loaded.state !== "loading") return out.loaded;
-  const held = path === null ? undefined : answers.get(path);
-  return held === undefined ? { state: "loading" } : { state: "ready", value: held.value as T };
+  const out = createLoaded<T>();
+  let asked = 0;
+  let last: string | null = null;
+  createComputed(() => {
+    v();
+    const p = path();
+    untrack(() => {
+      const n = ++asked;
+      if (p === null) {
+        last = null;
+        out.set({ state: "loading" });
+        return;
+      }
+      if (p !== last || out.loaded().state !== "ready") {
+        const held = answers.get(p);
+        out.set(held === undefined ? { state: "loading" } : { state: "ready", value: held.value as T });
+      }
+      last = p;
+      readJson<T>(reads, p).then(
+        (value) => {
+          if (n === asked) out.set({ state: "ready", value });
+        },
+        (e: unknown) => {
+          if (n === asked) out.set({ state: "error", message: e instanceof Error ? e.message : String(e) });
+        },
+      );
+    });
+  });
+  return out.loaded;
 }
 
 export const paths = {
@@ -163,12 +172,18 @@ export const paths = {
   blob: (s: Session, scope: string, prop: string) => `/api/blob?${q(s, { scope, prop })}`,
 };
 
-export function useThing(s: Session, scope: string | null, depth = 1): Loaded<Thing> {
-  return useLoad<Thing>(scope === null ? null : paths.view(s, scope, depth));
+export function createThing(s: Accessor<Session>, scope: Accessor<string | null>, depth = 1): Accessor<Loaded<Thing>> {
+  return createLoad<Thing>(() => {
+    const id = scope();
+    return id === null ? null : paths.view(s(), id, depth);
+  });
 }
 
-export function useProjection(s: Session, fn: string, args: Record<string, string | number> | null, depth = 1): Loaded<Projection> {
-  return useLoad<Projection>(args === null ? null : paths.project(s, fn, args, depth));
+export function createProjection(s: Accessor<Session>, fn: string, args: Accessor<Record<string, string | number> | null>, depth = 1): Accessor<Loaded<Projection>> {
+  return createLoad<Projection>(() => {
+    const a = args();
+    return a === null ? null : paths.project(s(), fn, a, depth);
+  });
 }
 
 export type Notify = (message: string) => void;

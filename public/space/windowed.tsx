@@ -2,16 +2,17 @@
  * A container's items as a windowed list: only those in view and a screen either side are fetched
  * and drawn, whatever the container's size. Built from interact list's modules: `cursorPages` over
  * the server's `page` projection, `measuredRows`, `viewport`, `visibleRanks`, `windowing`, `sizer`,
- * and `render` with `flowMount` and the facets `content`, `place`, `measure`, `posInSet`, `mark`
+ * and `render` with `flowMount` and the facets `place`, `measure`, `posInSet`, `mark`
  * (selection, grouping) and `reveal`; `move` steps the selection. Rank 0 is the newest item; with
  * `fromEnd` it's drawn at the bottom and the view starts there, as a chat does.
  */
-import { cell, content, cursorPages, flowMount, mark, measure, measuredRows, move, place, posInSet, render, reveal, sizer, viewport, visibleRanks, windowing } from "@pterror/interact-list";
-import { render as draw, type JSX } from "preact";
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { cell, cursorPages, flowMount, mark, measure, measuredRows, move, place, posInSet, render, reveal, sizer, viewport, visibleRanks, windowing } from "@pterror/interact-list";
+import { createEffect, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { componentItems } from "@pterror/interact-solid";
 import { when, type Thing } from "../things.ts";
 import { useCommand, type Provide } from "../use-command.ts";
-import { useChanges } from "./read.ts";
+import { createChanges } from "./read.ts";
 import { owner } from "../common.tsx";
 
 const PAGE = 50;
@@ -23,10 +24,6 @@ const GROUP_MS = 5 * 60 * 1000;
 interface Watched<T> {
   get: () => T;
   watch: (listener: () => void) => () => void;
-}
-
-interface Changes {
-  watch: (listener: (keys?: readonly string[]) => void) => () => void;
 }
 
 /** What a scroll container shows, measured from its bottom: the shape `viewport` gives, for lists drawn bottom up. */
@@ -114,26 +111,35 @@ export interface WindowedProps {
   motion: WindowedMotion;
 }
 
-interface Live {
-  redraw: () => void;
-  refresh: () => void;
-  by: (n: number) => void;
-  selected: () => Thing | undefined;
-}
-
+/**
+ * The list for one container, in one direction. Each row is a Solid component made through
+ * interact's `componentItems` and placed by `render`'s facets; its item is drawn as soon as it has
+ * loaded and follows it as it changes. Made for the container it's first given: draw another one
+ * for another container.
+ */
 export function Windowed(props: WindowedProps) {
   const { container, fromEnd, group, page, things: readThings, motion } = props;
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLOListElement>(null);
-  const latest = useRef(props);
-  latest.current = props;
-  const live = useRef<Live | null>(null);
-  const version = useChanges(props.changes);
+  let scroller!: HTMLDivElement;
+  let list!: HTMLOListElement;
+  const version = createChanges(props.changes);
+  const [things, setThings] = createStore<Record<string, Thing>>({});
+  let live: { refresh: () => void; by: (n: number) => void; selected: () => Thing | undefined } | null = null;
 
-  useLayoutEffect(() => {
-    const scroller = scrollerRef.current;
-    const list = listRef.current;
-    if (!scroller || !list) return;
+  function Row(p: { key: string }) {
+    const held = () => {
+      const t = things[p.key];
+      return t?.held === true ? t : undefined;
+    };
+    return (
+      <li>
+        <Show when={held()} keyed fallback={<div class="loading" data-row aria-hidden="true" style={{ "block-size": `${String(ESTIMATE)}px` }} />}>
+          {(t) => props.drawItem(t, 0)}
+        </Show>
+      </li>
+    );
+  }
+
+  onMount(() => {
     const listChanged = listeners<() => void>();
     const source = cursorPages<string, string>({
       async read(from, pages) {
@@ -161,20 +167,18 @@ export function Windowed(props: WindowedProps) {
     });
     const stopSizer = sizer({ count: source.count, element: list, layout });
 
-    const things = new Map<string, Thing>();
     const thingsChanged = listeners<(keys?: readonly string[]) => void>();
-    const redraws = listeners<(keys?: readonly string[]) => void>();
     let asked = 0;
     let stale = false;
     const ask = () => {
       const drawn = windowed.keys();
-      const want = stale ? drawn : drawn.filter((k) => !things.has(k));
+      const want = stale ? drawn : drawn.filter((k) => !(k in things));
       if (want.length === 0) return;
       const question = ++asked;
       void readThings(want, 2).then((got) => {
         if (question !== asked) return;
         stale = false;
-        for (const t of got) things.set(t.id, t);
+        for (const t of got) setThings(t.id, reconcile(structuredClone(t), { key: "id", merge: true }));
         for (const fn of thingsChanged.set) fn(got.map((t) => t.id));
       });
     };
@@ -192,8 +196,8 @@ export function Windowed(props: WindowedProps) {
         if (!group) return false;
         const r = windowed.rank(key);
         const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
-        const t = things.get(key);
-        const prev = above === undefined ? undefined : things.get(above);
+        const t = things[key];
+        const prev = above === undefined ? undefined : things[above];
         return t !== undefined && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
       },
       watch: (listener: (keys?: readonly string[]) => void) => {
@@ -208,33 +212,21 @@ export function Windowed(props: WindowedProps) {
       has: (key: string) => {
         const r = windowed.rank(key);
         const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
-        const t = things.get(key);
+        const t = things[key];
         if (t === undefined) return false;
-        const prev = above === undefined ? undefined : things.get(above);
+        const prev = above === undefined ? undefined : things[above];
         return prev === undefined ? source.ended.get() : new Date(when(t)).toDateString() !== new Date(when(prev)).toDateString();
       },
       watch: grouped.watch,
     };
     const setSize: Watched<number> = { get: () => (source.ended.get() ? source.count.get() : -1), watch: (listener) => source.count.watch(listener) };
-    const changes: Changes = {
-      watch: (listener) => {
-        const stops = [thingsChanged.watch(listener), redraws.watch(listener)];
-        return () => {
-          for (const stop of stops) stop();
-        };
-      },
-    };
-    const row = (key: string) => {
-      const t = things.get(key);
-      return t?.held ? latest.current.drawItem(t, 0) : <div class="loading" data-row aria-hidden="true" style={{ blockSize: `${String(ESTIMATE)}px` }} />;
-    };
+    const rows = componentItems(Row);
     const rendered = render<string>({
       drawn: windowed,
-      create: () => document.createElement("li"),
-      drop: (_key, element) => { draw(null, element); },
+      create: rows.create,
+      drop: rows.drop,
       mount: motion.exit(flowMount(list), list, scroller),
       facets: [
-        content({ show: (key: string, element: Element) => { draw(row(key), element); }, changes }),
         place({ rank: windowed, layout: fromEnd ? fromTop(layout, source.count) : layout }),
         motion.move(windowed, scroller),
         motion.enter(windowed, fromEnd ? "below" : "above"),
@@ -251,10 +243,7 @@ export function Windowed(props: WindowedProps) {
     };
     const stops = [windowed.watch(ask), windowed.watch(busy), source.count.watch(busy)];
     const moves = move({ from: selected.get, step: source.step, to: (k) => { selected.set(k); } });
-    live.current = {
-      redraw: () => {
-        for (const fn of redraws.set) fn();
-      },
+    live = {
       refresh: () => {
         stale = true;
         for (const fn of listChanged.set) fn();
@@ -263,44 +252,39 @@ export function Windowed(props: WindowedProps) {
       by: (n) => void moves.by(n),
       selected: () => {
         const k = selected.get();
-        return k === undefined ? undefined : things.get(k);
+        return k === undefined ? undefined : things[k];
       },
     };
     ask();
     busy();
     if (fromEnd) scroller.scrollTop = scroller.scrollHeight;
-    return () => {
-      live.current = null;
+    onCleanup(() => {
+      live = null;
       for (const stop of stops) stop();
       rendered.stop();
       stopSizer();
       shown.stop();
       list.replaceChildren();
-    };
-  }, [container, fromEnd, group, page, readThings, motion]);
-
-  useEffect(() => {
-    live.current?.refresh();
-  }, [version]);
-  useEffect(() => {
-    live.current?.redraw();
+    });
   });
 
-  const keyed = () => latest.current.keys;
-  useCommand(props.provide, "feed.next", () => { live.current?.by(1); }, keyed);
-  useCommand(props.provide, "feed.previous", () => { live.current?.by(-1); }, keyed);
+  createEffect(on(version, () => { live?.refresh(); }, { defer: true }));
+
+  const keyed = () => props.keys;
+  useCommand(props.provide, "feed.next", () => { live?.by(1); }, keyed);
+  useCommand(props.provide, "feed.previous", () => { live?.by(-1); }, keyed);
   useCommand(props.provide, "feed.like", () => {
-    const t = live.current?.selected();
-    if (t) latest.current.like?.(t);
-  }, () => latest.current.keys && latest.current.like !== null && live.current?.selected() !== undefined);
+    const t = live?.selected();
+    if (t) props.like?.(t);
+  }, () => props.keys && props.like !== null && live?.selected() !== undefined);
   useCommand(props.provide, "feed.reply", () => {
-    const t = live.current?.selected();
-    if (t) latest.current.go(latest.current.linkTo(t.id));
-  }, () => latest.current.keys && live.current?.selected() !== undefined);
+    const t = live?.selected();
+    if (t) props.go(props.linkTo(t.id));
+  }, () => props.keys && live?.selected() !== undefined);
 
   return (
-    <div class="items-scroll" data-from={fromEnd ? "end" : "start"} ref={scrollerRef}>
-      <ol class="items" role="feed" aria-label={props.label} ref={listRef} />
+    <div class="items-scroll" data-from={fromEnd ? "end" : "start"} ref={scroller}>
+      <ol class="items" role="feed" aria-label={props.label} ref={list} />
     </div>
   );
 }

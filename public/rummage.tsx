@@ -3,7 +3,7 @@
  * results are the searcher's own: only what the persona browsing may read. Built from the same
  * search modules the sites use, wired here by hand.
  */
-import { useMemo } from "preact/hooks";
+import { Show } from "solid-js";
 import type { Json } from "../src/actions.ts";
 import { world, type Session } from "./api.ts";
 import { hitUrl } from "./search-links.ts";
@@ -26,56 +26,56 @@ const TABS: Json[] = [
 ];
 
 export function Rummage(props: { s: Session; q: string | null; tab: string | null }) {
-  const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
-  useTitle(props.q === null ? "Rummage" : `${props.q} - Rummage`);
+  const data = () => world(props.s);
+  useTitle(() => (props.q === null ? "Rummage" : `${props.q} - Rummage`));
   const link = (text: string, tab: string | null = null) => toUrl({ app: "search", q: text, tab });
-  const box = useMemo(
-    () =>
-      searchBox(decodeSearchBox({ label: "Rummage through everything you can see", suggest: true }), {
-        search: data.search,
-        initial: () => props.q ?? "",
-        linkTo: (text) => link(text),
-        person: (id) => toUrl({ app: "profile", id }),
-        go,
-      }),
-    [data, props.q],
-  );
-  const results = useMemo(
-    () =>
-      searchResults(decodeSearchResults({ tabs: TABS, n: 10, empty: "Nothing you can see matches that." }), {
-        search: data.search,
-        query: () => (props.q === null ? null : { text: props.q, tab: props.tab }),
-        linkTo: (text, tab) => link(text, tab),
-        scope: () => null,
-        hitUrl: (h: SearchHit) => hitUrl(h),
-        drawItem: () => <></>,
-        blob: data.blob,
-        me: data.me,
-      }),
-    [data, props.q, props.tab],
-  );
-  if (props.q === null) {
-    return (
-      <div class="rummage" data-page="home">
-        <header class="rummage-brand">
-          <RummageMark size={72} />
-          <h1 class="rummage-name">Rummage</h1>
-        </header>
-        {box.draw()}
-        <p class="rummage-note">Finds only what this persona may read.</p>
-      </div>
-    );
-  }
+  const box = (q: string) =>
+    searchBox(decodeSearchBox({ label: "Rummage through everything you can see", suggest: true }), {
+      search: (query) => data().search(query),
+      initial: () => q,
+      linkTo: (text) => link(text),
+      person: (id) => toUrl({ app: "profile", id }),
+      go,
+    }).draw();
   return (
-    <div class="rummage" data-page="results">
-      <header class="rummage-top">
-        <a class="rummage-home" href={toUrl({ app: "search", q: null, tab: null })} aria-label="Rummage home">
-          <RummageMark size={34} />
-          <span class="rummage-name">Rummage</span>
-        </a>
-        {box.draw()}
-      </header>
-      <main class="rummage-results">{results.draw()}</main>
-    </div>
+    <Show
+      when={props.q}
+      keyed
+      fallback={
+        <div class="rummage" data-page="home">
+          <header class="rummage-brand">
+            <RummageMark size={72} />
+            <h1 class="rummage-name">Rummage</h1>
+          </header>
+          {box("")}
+          <p class="rummage-note">Finds only what this persona may read.</p>
+        </div>
+      }
+    >
+      {(q) => {
+        const results = searchResults(decodeSearchResults({ tabs: TABS, n: 10, empty: "Nothing you can see matches that." }), {
+          search: (query) => data().search(query),
+          query: () => ({ text: q, tab: props.tab }),
+          linkTo: (text, tab) => link(text, tab),
+          scope: () => null,
+          hitUrl: (h: SearchHit) => hitUrl(h),
+          drawItem: () => null,
+          blob: (scope, prop) => data().blob(scope, prop),
+          me: () => data().me(),
+        });
+        return (
+          <div class="rummage" data-page="results">
+            <header class="rummage-top">
+              <a class="rummage-home" href={toUrl({ app: "search", q: null, tab: null })} aria-label="Rummage home">
+                <RummageMark size={34} />
+                <span class="rummage-name">Rummage</span>
+              </a>
+              {box(q)}
+            </header>
+            <main class="rummage-results">{results.draw()}</main>
+          </div>
+        );
+      }}
+    </Show>
   );
 }

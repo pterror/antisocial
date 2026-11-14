@@ -4,7 +4,7 @@
  * component's own failures have a key of its own; actions taken away from their control (a key
  * press, a double-click) name a key the control's component also reads, so it says them.
  */
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { createSignal, onCleanup, Show, type Accessor } from "solid-js";
 
 /** What an action answers: done, or failed with a reason in plain words. */
 export type Answered = { ok: true } | { ok: false; reason: string };
@@ -40,33 +40,50 @@ export async function attempt<T extends Answered>(key: string, run: Promise<T>):
   return out;
 }
 
-/** The failure kept under `key` (a key of the component's own when none is given), a way to attempt under it, and to stop saying it. */
-export function useFailure(key?: string): { failed: string | null; attempt: <T extends Answered>(run: Promise<T>) => Promise<T | { ok: false; reason: string }>; clear: () => void } {
-  const own = useMemo(() => `own:${String(++keys)}`, []);
-  const k = key ?? own;
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const set = listeners.get(k) ?? new Set();
-    const fn = () => {
-      redraw((v) => v + 1);
-    };
-    set.add(fn);
-    listeners.set(k, set);
-    return () => {
-      set.delete(fn);
-      if (set.size === 0) listeners.delete(k);
-      if (key === undefined) failures.delete(k);
-    };
-  }, [k]);
-  return { failed: failures.get(k) ?? null, attempt: (run) => attempt(k, run), clear: () => { said(k, null); } };
+export interface Failure {
+  failed: Accessor<string | null>;
+  attempt: <T extends Answered>(run: Promise<T>) => Promise<T | { ok: false; reason: string }>;
+  clear: () => void;
+}
+
+/** The failure kept under `key` (a key of the caller's own when none is given), a way to attempt under it, and to stop saying it. */
+export function useFailure(key?: string): Failure {
+  const k = key ?? `own:${String(++keys)}`;
+  const [failed, setFailed] = createSignal<string | null>(failures.get(k) ?? null);
+  const set = listeners.get(k) ?? new Set();
+  const fn = () => {
+    setFailed(failures.get(k) ?? null);
+  };
+  set.add(fn);
+  listeners.set(k, set);
+  onCleanup(() => {
+    set.delete(fn);
+    if (set.size === 0) listeners.delete(k);
+    if (key === undefined) failures.delete(k);
+  });
+  return { failed, attempt: (run) => attempt(k, run), clear: () => { said(k, null); } };
 }
 
 /** A kept failure, drawn beside the control that caused it. */
 export function Failed(props: { reason: string | null }) {
-  if (props.reason === null) return null;
   return (
-    <span class="problem" role="alert" data-failed="">
-      {props.reason}
-    </span>
+    <Show when={props.reason}>
+      {(reason) => (
+        <span class="problem" role="alert" data-failed="">
+          {reason()}
+        </span>
+      )}
+    </Show>
   );
+}
+
+/**
+ * Saves a field's committed value under `attempt`. The field shows what the node holds, so a save
+ * that fails puts that back in it, with the failure said beside it.
+ */
+export function saveField(attempt: (run: Promise<Answered>) => Promise<{ ok: boolean }>, act: () => Promise<Answered>, field: HTMLInputElement | HTMLTextAreaElement, held: () => string): Promise<boolean> {
+  return attempt(act()).then((out) => {
+    if (!out.ok) field.value = held();
+    return out.ok;
+  });
 }

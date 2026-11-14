@@ -1,4 +1,5 @@
 /** A database's pages as rows of named props. */
+import { For, Show } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
 
 export interface TableNeeds {
@@ -17,31 +18,31 @@ function cellText(r: Thing, column: string): string {
 }
 
 function Table(props: { n: TableNeeds }) {
-  const t = props.n.shown();
-  if (t?.typed?.kind !== "place" || t.typed.place !== "database") return null;
-  const columns = t.typed.columns;
-  const rows = (t.contains ?? []).filter((r) => r.typed?.kind === "page");
+  const database = () => {
+    const t = props.n.shown();
+    return t?.typed?.kind === "place" && t.typed.place === "database" ? { t, columns: t.typed.columns } : null;
+  };
   return (
-    <table class="table">
-      <caption>{titleOf(t)}</caption>
-      <thead>
-        <tr>
-          {columns.map((c) => (
-            <th key={c} scope="col">
-              {c}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id}>
-            {columns.map((c) => (
-              <td key={c}>{c === "title" ? <a href={props.n.linkTo(r.id)}>{titleOf(r)}</a> : cellText(r, c)}</td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Show when={database()}>
+      {(db) => (
+        <table class="table">
+          <caption>{titleOf(db().t)}</caption>
+          <thead>
+            <tr>
+              <For each={db().columns}>{(c) => <th scope="col">{c}</th>}</For>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={(db().t.contains ?? []).filter((r) => r.typed?.kind === "page")}>
+              {(r) => (
+                <tr>
+                  <For each={db().columns}>{(c) => <td>{c === "title" ? <a href={props.n.linkTo(r.id)}>{titleOf(r)}</a> : cellText(r, c)}</td>}</For>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      )}
+    </Show>
   );
 }

@@ -157,7 +157,7 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await reply(b.tomek, p1, 3 * D - 20, "i'd join that. if it has a frog emoji");
   await reply(b.dae, p1, 3 * D - 45, "can it have a forum. for frogs. asking for tomek");
   await reply(b.priya, t1, 2 * D + 4 * H, "ELEVEN??");
-  await post(b.tomek, D + 2 * H, "", [{ rel: "reposts", to: p2 }]);
+  await post(b.tomek, D + 2 * H, "", [{ rel: "includes", to: p2 }]);
   await post(b.dae, D + 1 * H, "this is genuinely the whole idea and it's so good", [{ rel: "reposts", to: p2 }]);
   for (const [being, target] of [[b.tomek, p1], [b.dae, p1], [b.priya, t1], [b.dae, t1], [b.priya, d1], [b.tomek, d1], [b.tomek, w1], [b.dae, w1]] as const) {
     await fetch(being, target);

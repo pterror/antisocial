@@ -12,7 +12,7 @@ export interface Navigation {
 
 /**
  * How long, in ms, to wait for a page to start the reads its answers lead to, as a fallback where
- * frames don't come (a hidden tab). Longer than Preact's own fallback for running effects (100ms).
+ * frames don't come (a hidden tab).
  */
 const QUIET_MS = 200;
 

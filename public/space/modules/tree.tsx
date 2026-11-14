@@ -1,11 +1,11 @@
 /** Pages and folders under the space, as a tree; choosing one shows it. */
-import { useState } from "preact/hooks";
+import { createSignal, For, Show } from "solid-js";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { titleOf, type Thing } from "../../things.ts";
-import { Show } from "../../common.tsx";
+import { Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import { useRead } from "../read.ts";
+import { createRead } from "../read.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 
 export interface TreeOptions {
@@ -42,58 +42,56 @@ export function tree(o: TreeOptions, n: TreeNeeds) {
 
 function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: number }) {
   const { n } = props;
-  const t = useRead(n.changes, n.thing, [props.id, 1]);
-  const [expanded, setExpanded] = useState(props.depth < 1);
+  const t = createRead(n.changes, n.thing, () => [props.id, 1]);
+  const [expanded, setExpanded] = createSignal(props.depth < 1);
   return (
-    <Show load={t}>
+    <Ready load={t()}>
       {(node) => {
-        const kids = (node.contains ?? []).filter((c) => props.o.kinds.includes(c.kind ?? ""));
+        const kids = () => (node.contains ?? []).filter((c) => props.o.kinds.includes(c.kind ?? ""));
         return (
-          <li class="tree-node" aria-expanded={kids.length === 0 ? undefined : expanded} data-kind={node.kind}>
+          <li class="tree-node" aria-expanded={kids().length === 0 ? undefined : expanded()} data-kind={node.kind}>
             <span class="tree-row" style={{ "--depth": String(props.depth) }}>
-              <button type="button" class="tree-toggle" aria-label={expanded ? "Collapse" : "Expand"} disabled={kids.length === 0} onClick={() => { setExpanded(!expanded); }} />
+              <button type="button" class="tree-toggle" aria-label={expanded() ? "Collapse" : "Expand"} disabled={kids().length === 0} onClick={() => { setExpanded(!expanded()); }} />
               <a class="tree-link" href={n.linkTo(node.id)} aria-current={node.id === n.shown()?.id ? "page" : undefined}>
                 {titleOf(node)}
               </a>
             </span>
-            {expanded && kids.length > 0 && (
+            <Show when={expanded() && kids().length > 0}>
               <ul role="group">
-                {kids.map((k) => (
-                  <TreeNode key={k.id} n={n} o={props.o} id={k.id} depth={props.depth + 1} />
-                ))}
+                <For each={kids()}>{(k) => <TreeNode n={n} o={props.o} id={k.id} depth={props.depth + 1} />}</For>
               </ul>
-            )}
+            </Show>
           </li>
         );
       }}
-    </Show>
+    </Ready>
   );
 }
 
 function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
   const { n } = props;
-  const vault = n.space();
   const making = useFailure();
   return (
     <nav class="tree" aria-label="Pages">
-      <a class="tree-home" href={n.linkToSpace(vault.id)} aria-current={n.shown() === null ? "page" : undefined}>
+      <a class="tree-home" href={n.linkToSpace(n.space().id)} aria-current={n.shown() === null ? "page" : undefined}>
         Graph view
       </a>
       <ul role="tree">
-        {(vault.contains ?? [])
-          .filter((c) => props.o.kinds.includes(c.kind ?? ""))
-          .map((c) => (
-            <TreeNode key={c.id} n={n} o={props.o} id={c.id} depth={0} />
-          ))}
+        <For each={(n.space().contains ?? []).filter((c) => props.o.kinds.includes(c.kind ?? ""))}>{(c) => <TreeNode n={n} o={props.o} id={c.id} depth={0} />}</For>
       </ul>
       <button
         type="button"
         class="tree-new"
-        onClick={() => void making.attempt(n.act(make("page", { in: vault.id, props: { title: "Untitled" }, readers: [`read@${vault.id}`] }))).then((o) => { if (o.ok && o.made !== undefined) n.go(n.linkTo(o.made)); })}
+        onClick={() => {
+          const vault = n.space().id;
+          void making.attempt(n.act(make("page", { in: vault, props: { title: "Untitled" }, readers: [`read@${vault}`] }))).then((o) => {
+            if (o.ok && o.made !== undefined) n.go(n.linkTo(o.made));
+          });
+        }}
       >
         New page
       </button>
-      <Failed reason={making.failed} />
+      <Failed reason={making.failed()} />
     </nav>
   );
 }

@@ -1,9 +1,9 @@
 /** Other spaces this person holds, of the given kinds, to move between. */
-import type { JSX } from "preact";
+import { For, Show, type JSX } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
-import { Avatar, Show } from "../../common.tsx";
+import { Avatar, Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import { useRead } from "../read.ts";
+import { createRead } from "../read.ts";
 
 export interface SpacesOptions {
   kinds: string[];
@@ -38,35 +38,37 @@ export function spaces(o: SpacesOptions, n: SpacesNeeds) {
 
 function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
   const { o, n } = props;
-  const held = useRead(n.changes, n.held, [o.kinds[0] ?? "", 0]);
-  const here = n.space().id;
+  const held = createRead(n.changes, n.held, () => [o.kinds[0] ?? "", 0]);
+  const here = () => n.space().id;
   return (
     <nav class="spaces" aria-label={o.label}>
       <ul>
-        {o.home !== null && (
-          <li>
-            <a class="spaces-item" data-home href={n.linkTo(o.home)} aria-current={here === n.me() ? "page" : undefined} title="Home">
-              <span class="spaces-glyph" aria-hidden="true">
-                {n.logo()}
-              </span>
-              <span class="spaces-name">Home</span>
-            </a>
-          </li>
-        )}
-        <Show load={held}>
+        <Show when={o.home}>
+          {(home) => (
+            <li>
+              <a class="spaces-item" data-home href={n.linkTo(home())} aria-current={here() === n.me() ? "page" : undefined} title="Home">
+                <span class="spaces-glyph" aria-hidden="true">
+                  {n.logo()}
+                </span>
+                <span class="spaces-name">Home</span>
+              </a>
+            </li>
+          )}
+        </Show>
+        <Ready load={held()}>
           {(v) => (
-            <>
-              {v.map((t) => (
-                <li key={t.id}>
-                  <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here ? "page" : undefined} title={titleOf(t)}>
+            <For each={v}>
+              {(t) => (
+                <li>
+                  <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here() ? "page" : undefined} title={titleOf(t)}>
                     <Avatar id={t.id} name={titleOf(t)} size={44} />
                     <span class="spaces-name">{titleOf(t)}</span>
                   </a>
                 </li>
-              ))}
-            </>
+              )}
+            </For>
           )}
-        </Show>
+        </Ready>
       </ul>
     </nav>
   );

@@ -4,6 +4,8 @@
  */
 import type { BunPlugin } from "bun";
 import { isAccountPage, isShellPath } from "../public/real-paths.ts";
+import { solidJsx } from "./solid-jsx.ts";
+import { FONT_FILES, fontFaces, type FontFile } from "./fonts.ts";
 
 export interface UiFiles {
   appJs: string;
@@ -12,6 +14,8 @@ export interface UiFiles {
   spaceCss: string;
   manifest: string;
   serviceWorker: string;
+  /** Each shipped font file by its name in `FONT_FILES`. */
+  fonts: Readonly<Record<string, Uint8Array>>;
 }
 
 const root = new URL("..", import.meta.url).pathname;
@@ -29,7 +33,7 @@ export const onePerPage: BunPlugin = {
 };
 
 export async function bundleApp(minify: boolean, entry = "public/main.tsx"): Promise<string> {
-  const built = await Bun.build({ entrypoints: [`${root}${entry}`], target: "browser", minify, plugins: [onePerPage] });
+  const built = await Bun.build({ entrypoints: [`${root}${entry}`], target: "browser", minify, plugins: [solidJsx, onePerPage] });
   if (!built.success) throw new AggregateError(built.logs, "building the UI failed");
   const [bundle] = built.outputs;
   if (!bundle) throw new Error("building the UI produced nothing");
@@ -54,6 +58,7 @@ export async function buildUi(): Promise<UiFiles> {
     spaceCss: await text("public/space.css"),
     manifest: await text("public/pwa/manifest.webmanifest"),
     serviceWorker: await bundleWorker(false),
+    fonts: await readFonts((f) => Bun.file(Bun.resolveSync(f.source, root)).bytes()),
   };
 }
 
@@ -64,14 +69,20 @@ export async function buildUi(): Promise<UiFiles> {
  * public/pwa/sw.js).
  */
 export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => Response | null; shell: () => Response } {
-  const hash = (s: string) => Bun.hash(s).toString(36);
+  const hash = (s: string | Uint8Array) => Bun.hash(s).toString(36);
   const app = `/app.${hash(ui.appJs)}.js`;
-  const chrome = `/chrome.${hash(ui.chromeCss)}.css`;
+  const fonts = new Map<string, { file: FontFile; bytes: Uint8Array }>(FONT_FILES.flatMap((f) => {
+    const bytes = ui.fonts[f.name];
+    return bytes === undefined ? [] : [[`/fonts/${f.name}.${hash(bytes)}.woff2`, { file: f, bytes }] as const];
+  }));
+  const fontUrl = new Map([...fonts].map(([url, { file }]) => [file.name, url]));
+  const chromeCss = `${fontFaces(fontUrl)}\n${ui.chromeCss}`;
+  const chrome = `/chrome.${hash(chromeCss)}.css`;
   const space = `/space.${hash(ui.spaceCss)}.css`;
   const index = ui.indexHtml.replaceAll("/app.js", app).replaceAll("/chrome.css", chrome).replaceAll("/space.css", space);
   const indexPath = `/index.${hash(index)}.html`;
   const build = `${version}+${hash(index)}`;
-  const shell = ["/", app, chrome, space, "/manifest.webmanifest"];
+  const shell = ["/", app, chrome, space, "/manifest.webmanifest", ...fonts.keys()];
   const sw = ui.serviceWorker.replaceAll("__BUILD__", build).replaceAll("__SHELL__", JSON.stringify(shell)).replaceAll("__INDEX__", indexPath);
   const typed = (body: string, type: string, cache = "no-cache") => new Response(body, { headers: { "content-type": type, "cache-control": cache } });
   const immutable = "public, max-age=31536000, immutable";
@@ -85,7 +96,7 @@ export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => 
       case app:
         return typed(ui.appJs, "text/javascript", immutable);
       case chrome:
-        return typed(ui.chromeCss, "text/css", immutable);
+        return typed(chromeCss, "text/css", immutable);
       case space:
         return typed(ui.spaceCss, "text/css", immutable);
       case "/manifest.webmanifest":
@@ -96,10 +107,17 @@ export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => 
         return Response.json({ build });
       case "/favicon.ico":
         return new Response(null, { status: 204 });
-      default:
-        return null;
+      default: {
+        const font = fonts.get(url.pathname);
+        return font === undefined ? null : new Response(new Uint8Array(font.bytes), { headers: { "content-type": "font/woff2", "cache-control": immutable } });
+      }
     }
   };
   return { answer, shell: page };
 }
 
+
+/** Every shipped font file's bytes, by name, each read through `read`. */
+export async function readFonts(read: (file: FontFile) => Promise<Uint8Array>): Promise<Record<string, Uint8Array>> {
+  return Object.fromEntries(await Promise.all(FONT_FILES.map(async (f) => [f.name, await read(f)] as const)));
+}

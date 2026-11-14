@@ -15,7 +15,7 @@
  */
 import { cp, mkdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { bundleApp, bundleWorker } from "../src/ui.ts";
+import { bundleApp, bundleWorker, readFonts } from "../src/ui.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const out = `${root}dist/antisocial-network`;
@@ -24,6 +24,7 @@ await rm(`${root}dist`, { recursive: true, force: true });
 await mkdir(`${out}/ui`, { recursive: true });
 await Bun.write(`${out}/ui/app.js`, await bundleApp(true));
 await Bun.write(`${out}/ui/sw.js`, await bundleWorker(true));
+for (const [name, bytes] of Object.entries(await readFonts((f) => Bun.file(Bun.resolveSync(f.source, root)).bytes()))) await Bun.write(`${out}/ui/fonts/${name}.woff2`, bytes);
 for (const [from, to] of [
   ["public/index.html", "index.html"],
   ["public/chrome.css", "chrome.css"],

@@ -46,7 +46,7 @@ pkgs.stdenvNoCC.mkDerivation {
     cp -r ${nodeModules} node_modules
     chmod -R u+w node_modules
     mkdir -p node_modules/@pterror
-    for p in editor keybinds list markdown; do ln -s ../../deps/interact/packages/$p node_modules/@pterror/interact-$p; done
+    for p in editor keybinds list markdown solid; do ln -s ../../deps/interact/packages/$p node_modules/@pterror/interact-$p; done
     bun run scripts/package.ts
   '';
   installPhase = "cp -r dist/antisocial-network $out";

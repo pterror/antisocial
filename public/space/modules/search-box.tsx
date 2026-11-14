@@ -2,11 +2,11 @@
  * A search field: submitting goes to the results for what was typed, and while typing it can
  * suggest people (as a timeline's or a photo site's box does), each leading to the person.
  */
-import { useState } from "preact/hooks";
+import { createSignal, For, Show } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
-import { usePages } from "../pages.ts";
+import { createPages } from "../pages.ts";
 
 export interface SearchBoxOptions {
   label: string;
@@ -42,20 +42,23 @@ export function searchBox(o: SearchBoxOptions, n: SearchBoxNeeds) {
 
 function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
   const { o, n } = props;
-  const [text, setText] = useState(n.initial());
-  const [open, setOpen] = useState(false);
-  const asking = o.suggest && open && text.trim() !== "";
-  const people = usePages(n.search, asking ? { text, filters: { kinds: ["being"] }, sort: "relevance", n: 5 } : null);
-  const suggestions = asking && people.state === "ready" ? people.hits : [];
+  const [text, setText] = createSignal(n.initial());
+  const [open, setOpen] = createSignal(false);
+  const asking = () => o.suggest && open() && text().trim() !== "";
+  const people = createPages(n.search, () => (asking() ? { text: text(), filters: { kinds: ["being"] }, sort: "relevance" as const, n: 5 } : null));
+  const suggestions = () => {
+    const p = people();
+    return asking() && p.state === "ready" ? p.hits : [];
+  };
   return (
     <div class="search-box">
       <form
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim() === "") return;
+          if (text().trim() === "") return;
           setOpen(false);
-          n.go(n.linkTo(text.trim()));
+          n.go(n.linkTo(text().trim()));
         }}
       >
         <input
@@ -63,9 +66,9 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
           class="search-box-input"
           aria-label={o.label}
           placeholder={o.label}
-          value={text}
+          value={text()}
           autocomplete="off"
-          aria-expanded={suggestions.length > 0}
+          aria-expanded={suggestions().length > 0}
           onInput={(e) => {
             setText(e.currentTarget.value);
             setOpen(true);
@@ -76,27 +79,29 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
           }}
         />
       </form>
-      {suggestions.length > 0 && (
+      <Show when={suggestions().length > 0}>
         <ul class="search-box-suggestions" role="listbox" aria-label="People">
-          {suggestions.map((h) => {
-            const b = h.thing.typed?.kind === "being" ? h.thing.typed : null;
-            return (
-              <li key={h.id} role="option" aria-selected={false}>
-                <a class="search-box-person" href={n.person(h.id)}>
-                  <Avatar id={h.id} name={b?.name ?? ""} size={32} />
-                  <span class="search-box-person-name">{b?.name}</span>
-                  <span class="search-box-person-handle">{handle({ id: h.id, handle: b?.handle ?? null })}</span>
-                </a>
-              </li>
-            );
-          })}
+          <For each={suggestions()}>
+            {(h) => {
+              const b = () => (h.thing.typed?.kind === "being" ? h.thing.typed : null);
+              return (
+                <li role="option" aria-selected={false}>
+                  <a class="search-box-person" href={n.person(h.id)}>
+                    <Avatar id={h.id} name={b()?.name ?? ""} size={32} />
+                    <span class="search-box-person-name">{b()?.name}</span>
+                    <span class="search-box-person-handle">{handle({ id: h.id, handle: b()?.handle ?? null })}</span>
+                  </a>
+                </li>
+              );
+            }}
+          </For>
           <li role="option" aria-selected={false}>
-            <a class="search-box-all" href={n.linkTo(text.trim())}>
-              Search for “{text.trim()}”
+            <a class="search-box-all" href={n.linkTo(text().trim())}>
+              Search for “{text().trim()}”
             </a>
           </li>
         </ul>
-      )}
+      </Show>
     </div>
   );
 }

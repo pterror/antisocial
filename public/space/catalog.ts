@@ -19,6 +19,7 @@ import { membersOptions } from "./modules/members.tsx";
 import { moderatorsOptions } from "./modules/moderators.tsx";
 import { reactionsOptions } from "./modules/reactions.tsx";
 import { repostOptions } from "./modules/repost.tsx";
+import { includedByOptions } from "./modules/included-by.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
 import { spaceMenuOptions } from "./modules/space-menu.tsx";
@@ -67,7 +68,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   thread: d("Replies", "An item's replies: counted, nested in place, or opened beside the list.", "item", threadOptions.fields),
   "thread-panel": d("Thread panel", "An item's replies beside the list.", "layout"),
   repost: d("Repost", "Reposting and quoting an item.", "item", repostOptions.fields),
-  quote: d("Quoted post", "What an item reposts, drawn inside it.", "item"),
+  quote: d("Quoted post", "What an item quotes, drawn inside it.", "item"),
+  "included-by": d("Included by", "Who reposted or shared an item, over it, where it's drawn in their place.", "item", includedByOptions.fields),
   media: d("Image", "An item's picture.", "item"),
   embeds: d("Embeds", "Games and lists posted into an item.", "item"),
   pins: d("Pinned mark", "Marks the items the space pins.", "item"),

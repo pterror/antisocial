@@ -1,6 +1,6 @@
 /** The tools on a message under the pointer: react, reply, start a thread. */
-import type { JSX } from "preact";
-import { useMenu } from "../../menu.ts";
+import { For, Show, type JSX } from "solid-js";
+import { createMenu } from "../../menu.ts";
 import { mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker } from "../picker.tsx";
@@ -35,41 +35,44 @@ export function itemTools(o: ItemToolsOptions, n: ItemToolsNeeds) {
 
 function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
   const { o, n, item } = props;
-  const picker = useMenu<HTMLButtonElement, HTMLDivElement>();
+  const picker = createMenu<HTMLButtonElement, HTMLDivElement>();
   const r = n.reacting;
+  const { reply, thread } = n;
   return (
-    <menu class="message-tools" aria-label="Message actions" data-open={picker.open ? "" : undefined}>
+    <menu class="message-tools" aria-label="Message actions" data-open={picker.open() ? "" : undefined}>
       {o.react && r !== null && (
         <>
-          {r.values.slice(0, 3).map((v) => (
-            <li key={v}>
-              <button type="button" class="item-tool" data-tool="quick-react" aria-label={`React ${String(v)}`} onClick={() => { r.toggle(item, v); }}>
-                {v}
-              </button>
-            </li>
-          ))}
+          <For each={r.values.slice(0, 3)}>
+            {(v) => (
+              <li>
+                <button type="button" class="item-tool" data-tool="quick-react" aria-label={`React ${String(v)}`} onClick={() => { r.toggle(item, v); }}>
+                  {v}
+                </button>
+              </li>
+            )}
+          </For>
           <li class="item-tool-anchor">
-            <button ref={picker.button} type="button" class="item-tool" data-tool="react" aria-haspopup="dialog" aria-expanded={picker.open} onClick={picker.toggle}>
+            <button ref={picker.button} type="button" class="item-tool" data-tool="react" aria-haspopup="dialog" aria-expanded={picker.open()} onClick={() => { picker.toggle(); }}>
               {n.icon("emoji", "Add reaction")}
             </button>
-            <ReactionPicker panel={picker.panel} open={picker.open} values={r.values} mine={mine(item, r.prop)} onPick={(v) => { picker.set(false); r.toggle(item, v); }} />
+            <ReactionPicker panel={picker.panel} open={picker.open()} values={r.values} mine={mine(item, r.prop)} onPick={(v) => { picker.set(false); r.toggle(item, v); }} />
           </li>
         </>
       )}
-      {o.reply && n.reply !== null && (
+      <Show when={o.reply && reply !== null}>
         <li>
-          <button type="button" class="item-tool" data-tool="reply" onClick={() => { n.reply?.(item.id); }}>
+          <button type="button" class="item-tool" data-tool="reply" onClick={() => { reply?.(item.id); }}>
             {n.icon("reply", "Reply")}
           </button>
         </li>
-      )}
-      {o.thread && n.thread !== null && (
+      </Show>
+      <Show when={o.thread && thread !== null}>
         <li>
-          <button type="button" class="item-tool" data-tool="thread" onClick={() => { n.thread?.(item.id); }}>
+          <button type="button" class="item-tool" data-tool="thread" onClick={() => { thread?.(item.id); }}>
             {n.icon("threads", "Create thread")}
           </button>
         </li>
-      )}
+      </Show>
     </menu>
   );
 }

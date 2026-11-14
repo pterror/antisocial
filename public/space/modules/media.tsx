@@ -1,4 +1,5 @@
 /** An item's attached image. */
+import { Show } from "solid-js";
 import { textOf, type Thing } from "../../things.ts";
 
 export interface MediaNeeds {
@@ -13,8 +14,11 @@ export function media(_o: unknown, n: MediaNeeds) {
 }
 
 function Media(props: { n: MediaNeeds; item: Thing }) {
-  const image = props.item.typed?.kind === "message" ? props.item.typed.image : null;
-  if (image === null) return null;
+  const image = () => (props.item.typed?.kind === "message" ? props.item.typed.image : null);
   const { activate } = props.n;
-  return <img class="media-image" src={props.n.blob(props.item.id, "image")} alt={textOf(props.item)} onDblClick={activate === null ? undefined : () => { activate(props.item); }} />;
+  return (
+    <Show when={image() !== null}>
+      <img class="media-image" src={props.n.blob(props.item.id, "image")} alt={textOf(props.item)} onDblClick={activate === null ? undefined : () => { activate(props.item); }} />
+    </Show>
+  );
 }

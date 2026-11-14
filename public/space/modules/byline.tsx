@@ -1,4 +1,5 @@
 /** Who wrote an item and when. Opening the name shows the person. */
+import { Show } from "solid-js";
 import { when, type Thing } from "../../things.ts";
 import { Avatar, handle, owner, Time } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -34,18 +35,20 @@ export function byline(o: BylineOptions, n: BylineNeeds) {
 
 function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
   const { o, n } = props;
-  const who = owner(props.item);
+  const who = () => owner(props.item);
   return (
     <header class="byline">
-      {o.avatar && (
-        <button type="button" class="byline-avatar" tabIndex={-1} aria-hidden="true" onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
-          <Avatar id={who.id} name={who.name} size={22} />
+      <Show when={o.avatar}>
+        <button type="button" class="byline-avatar" tabIndex={-1} aria-hidden="true" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
+          <Avatar id={who().id} name={who().name} size={22} />
         </button>
-      )}
-      <button type="button" class="byline-name" onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
-        {o.prefix === "" ? who.name : `${o.prefix}${who.handle ?? who.name}`}
+      </Show>
+      <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
+        {o.prefix === "" ? who().name : `${o.prefix}${who().handle ?? who().name}`}
       </button>
-      {o.handle && <span class="byline-handle">{handle(who)}</span>}
+      <Show when={o.handle}>
+        <span class="byline-handle">{handle(who())}</span>
+      </Show>
       <a class="byline-time" href={n.linkTo(props.item.id)}>
         <Time at={when(props.item)} as={o.time} />
       </a>

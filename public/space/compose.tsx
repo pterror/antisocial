@@ -3,19 +3,19 @@
  * module with the values the app hands it, and drawing what they made where the composition places
  * them. Modules never see the table or each other; only the wiring in the table does.
  */
-import type { JSX } from "preact";
-import { useContext, useMemo, useState } from "preact/hooks";
+import { createMemo, createSignal, Show, untrack, useContext, type Accessor, type JSX } from "solid-js";
 import type { Json } from "../../src/actions.ts";
 import type { Answered } from "../failure.tsx";
 import type { SearchFilters } from "../../src/search.ts";
 import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
-import { FirstReadsContext, useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
+import { createThing, FirstReadsContext, world, type Loaded as Answer, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
 import { editorKeys } from "../keys.ts";
 import type { EditorCommands } from "../text/editor.tsx";
-import type { Thing } from "../things.ts";
+import { inclusion, type Thing } from "../things.ts";
 import { go } from "../urls.ts";
-import { Closed } from "../common.tsx";
+import { Closed, Ready } from "../common.tsx";
+import { createRead } from "./read.ts";
 import { Bad, type Obj } from "./options.ts";
 import { ItemView, Regions, type ItemTree, type Made } from "./space.tsx";
 import { motion, type AppMotion } from "../motion/index.ts";
@@ -214,14 +214,27 @@ export function compositionOf(space: Thing, preset: PresetName, own: Json | unde
  * space itself; null when that module chooses nothing. Ready only once that thing has loaded, so the
  * caller can hold what it drew before until the whole next view can be drawn at once.
  */
-export function useShown(table: Table, s: Session, space: Thing | null, composition: Composition | null, sub: string | null): Answer<Thing | null> {
-  const chooser = space === null || composition === null ? undefined : load(table, composition).loaded.find((l) => l.target !== undefined);
-  const targetId = space === null ? null : chooser?.target === undefined ? space.id : chooser.target({ space, sub });
-  const target = useThing(s, space === null || targetId === space.id ? null : targetId, 3);
-  if (space === null) return { state: "loading" };
-  if (targetId === null) return { state: "ready", value: null };
-  if (targetId === space.id) return { state: "ready", value: space };
-  return target;
+export function createShown(table: Table, s: Accessor<Session>, space: Accessor<Thing | null>, composition: Accessor<Composition | null>, sub: Accessor<string | null>): Accessor<Answer<Thing | null>> {
+  const targetId = createMemo(() => {
+    const sp = space();
+    const c = composition();
+    if (sp === null) return null;
+    const chooser = c === null ? undefined : load(table, c).loaded.find((l) => l.target !== undefined);
+    return chooser?.target === undefined ? sp.id : chooser.target({ space: sp, sub: sub() });
+  });
+  const target = createThing(s, () => {
+    const sp = space();
+    const id = targetId();
+    return sp === null || id === sp.id ? null : id;
+  }, 3);
+  return () => {
+    const sp = space();
+    if (sp === null) return { state: "loading" };
+    const id = targetId();
+    if (id === null) return { state: "ready", value: null };
+    if (id === sp.id) return { state: "ready", value: sp };
+    return target();
+  };
 }
 
 export interface ComposedProps {
@@ -231,7 +244,7 @@ export interface ComposedProps {
   me: Me;
   space: Thing;
   composition: Composition;
-  /** What the space shows, from `useShown`. */
+  /** What the space shows, from `createShown`. */
   shown: Thing | null;
   sub: string | null;
   focus: string | null;
@@ -248,57 +261,105 @@ export interface ComposedProps {
   marks?: boolean;
 }
 
-/** A space drawn from its composition, with every module made from what the app hands it. */
+/**
+ * A space drawn from its composition, with every module made from what the app hands it. Modules
+ * are made once per composition; what they're handed reads the current props and the view's own
+ * state, so a module asking for the space, what's shown or a cell when it draws sees the latest.
+ */
 export function Composed(props: ComposedProps) {
-  const { space, composition, shown } = props;
-  const [order, setOrder] = useState<Order | undefined>(undefined);
-  const [panelState, setPanelState] = useState<{ in: string | null; item: string | null }>({ in: null, item: null });
-  const [open, setOpen] = useState<Opened | null>(null);
-  const [replying, setReplying] = useState<string | null>(null);
-  const [tab, setTab] = useState<string | null>(null);
-  const [query, setQuery] = useState<{ text: string; filters: SearchFilters } | null>(null);
+  const [order, setOrder] = createSignal<Order | undefined>(undefined);
+  const [panelState, setPanelState] = createSignal<{ in: string | null; item: string | null }>({ in: null, item: null });
+  const [open, setOpen] = createSignal<Opened | null>(null);
+  const [replying, setReplying] = createSignal<string | null>(null);
+  const [tab, setTab] = createSignal<string | null>(null);
+  const [query, setQuery] = createSignal<{ text: string; filters: SearchFilters } | null>(null);
   const reads = useContext(FirstReadsContext);
-  const data = useMemo(() => world(props.s, reads), [props.s.device, props.s.as, reads]);
-  const editor = useMemo(() => editorKeys(props.commands, props.iconElement), [props.commands, props.iconElement]);
-  const { loaded, of } = load(props.table, composition);
-  if (shown !== null && !shown.held) return <Closed what="space" />;
+  const data = createMemo(() => world({ device: props.s.device, as: props.s.as }, reads));
+  const editor = createMemo(() => editorKeys(props.commands, props.iconElement));
   // An open panel belongs to what's shown; showing something else closes it.
-  const panel = panelState.in === (shown?.id ?? null) ? panelState.item : null;
+  const panel = () => (panelState().in === (props.shown?.id ?? null) ? panelState().item : null);
   const setPanel = (item: string | null) => {
-    setPanelState({ in: shown?.id ?? null, item });
+    setPanelState({ in: untrack(() => props.shown?.id ?? null), item });
   };
+  const loaded = createMemo(() => load(props.table, props.composition));
 
-  const made = new Map<Entry, Made>();
-  const tree: ItemTree = { root: composition.item, made, marks: props.marks === true };
-  const app: App = {
-    world: data,
-    provide: props.commands.provide,
-    editor,
-    go,
-    me: props.me,
-    space,
-    shown,
-    sub: props.sub,
-    focus: props.focus,
-    links: props.links,
-    order: { get: () => order, set: setOrder },
-    panel: { get: () => panel, set: setPanel },
-    open: { get: () => open, set: setOpen },
-    replying: { get: () => replying, set: setReplying },
-    query: { get: () => query, set: setQuery },
-    setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
-    here: props.here,
-    tools: props.tools,
-    icon: props.icon,
-    logo: props.logo,
-    page: props.page,
-    tab: { get: () => tab, set: setTab },
-    reveal,
-    motion,
-    drawItem: (item, depth) => <ItemView tree={tree} item={item} depth={depth} focused={props.focus === item.id} />,
-  };
-  for (const l of loaded) made.set(l.entry, l.make(app, of));
-  return <Regions layout={composition.layout} made={made} shown={(key) => props.settings[key] !== false} flags={Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"))} preset={composition.preset} names={loaded.map((l) => l.name)} kind={space.kind} marks={props.marks === true} />;
+  const made = createMemo(() => {
+    const { loaded: entries, of } = loaded();
+    const composition = props.composition;
+    return untrack(() => {
+      const byEntry = new Map<Entry, Made>();
+      const tree: ItemTree = {
+        root: composition.item,
+        made: byEntry,
+        get marks() {
+          return props.marks === true;
+        },
+      };
+      const app: App = {
+        get world() {
+          return data();
+        },
+        get provide() {
+          return props.commands.provide;
+        },
+        get editor() {
+          return editor();
+        },
+        go,
+        get me() {
+          return props.me;
+        },
+        get space() {
+          return props.space;
+        },
+        get shown() {
+          return props.shown;
+        },
+        get sub() {
+          return props.sub;
+        },
+        get focus() {
+          return props.focus;
+        },
+        get links() {
+          return props.links;
+        },
+        order: { get: order, set: setOrder },
+        panel: { get: panel, set: setPanel },
+        open: { get: open, set: setOpen },
+        replying: { get: replying, set: setReplying },
+        query: { get: query, set: setQuery },
+        setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
+        get here() {
+          return props.here;
+        },
+        get tools() {
+          return props.tools;
+        },
+        get icon() {
+          return props.icon;
+        },
+        get logo() {
+          return props.logo;
+        },
+        get page() {
+          return props.page;
+        },
+        tab: { get: tab, set: setTab },
+        reveal,
+        motion,
+        drawItem: (item, depth) => <Drawn tree={tree} item={item} depth={depth} focus={() => props.focus} read={(id) => data().thing(id, 2)} changes={(l) => data().changes(l)} />,
+      };
+      for (const l of entries) byEntry.set(l.entry, l.make(app, of));
+      return byEntry;
+    });
+  });
+  const flags = () => Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"));
+  return (
+    <Show when={props.shown === null || props.shown.held} fallback={<Closed what="space" />}>
+      <Regions layout={props.composition.layout} made={made()} shown={(key) => props.settings[key] !== false} flags={flags()} preset={props.composition.preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
+    </Show>
+  );
 }
 
 /** Finds an item drawn in any space on the page, scrolls it into view and marks it for a moment. */
@@ -312,4 +373,24 @@ function reveal(item: string): boolean {
     return true;
   }
   return false;
+}
+
+/** An item as the space draws it: an inclusion is drawn as what it includes, with the including item handed to the parts as `via`. */
+function Drawn(props: { tree: ItemTree; item: Thing; depth: number; focus: () => string | null; read: (id: string) => Promise<Thing>; changes: (listener: () => void) => () => void }) {
+  const included = () => inclusion(props.item);
+  const target = createRead(props.changes, props.read, () => {
+    const id = included();
+    return id === null ? null : [id];
+  });
+  return (
+    <Show when={included() !== null} fallback={<ItemView tree={props.tree} item={props.item} depth={props.depth} focused={props.focus() === props.item.id} via={null} />}>
+      <Ready load={target()}>
+        {(t) => (
+          <Show when={t.held} fallback={<Closed what="post" />}>
+            <ItemView tree={props.tree} item={t} depth={props.depth} focused={props.focus() === t.id} via={props.item} />
+          </Show>
+        )}
+      </Ready>
+    </Show>
+  );
 }

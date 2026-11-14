@@ -1,8 +1,8 @@
-/** What an item reposts, drawn inside it. A repost with no words of its own is drawn as what it reposts. */
-import type { JSX } from "preact";
-import { textOf, type Thing } from "../../things.ts";
-import { Closed, owner, Show } from "../../common.tsx";
-import { useRead } from "../read.ts";
+/** What an item quotes, drawn inside it. */
+import { Show, type JSX } from "solid-js";
+import type { Thing } from "../../things.ts";
+import { Closed, Ready } from "../../common.tsx";
+import { createRead } from "../read.ts";
 
 export interface QuoteNeeds {
   /** Tells when answers already given may be out of date. */
@@ -17,13 +17,22 @@ export function quote(_o: unknown, n: QuoteNeeds) {
 }
 
 function Quoted(props: { n: QuoteNeeds; item: Thing; depth: number }) {
-  const of = props.item.relations?.find((r) => r.rel === "reposts")?.to.id;
-  const t = useRead(props.n.changes, props.n.thing, of === undefined ? null : [of, 2]);
-  if (of === undefined || props.depth > 1) return null;
+  const of = () => props.item.relations?.find((r) => r.rel === "reposts")?.to.id;
+  const t = createRead(props.n.changes, props.n.thing, () => {
+    const id = of();
+    return id === undefined ? null : [id, 2];
+  });
   return (
-    <div class="quoted" data-bare={textOf(props.item) === "" ? "" : undefined}>
-      {textOf(props.item) === "" && <p class="reposted-by">{owner(props.item).name} reposted</p>}
-      <Show load={t}>{(q) => (q.held ? props.n.drawItem(q, props.depth + 1) : <Closed what="post" />)}</Show>
-    </div>
+    <Show when={of() !== undefined && props.depth <= 1}>
+      <div class="quoted">
+        <Ready load={t()}>
+          {(q) => (
+            <Show when={q.held} fallback={<Closed what="post" />}>
+              {props.n.drawItem(q, props.depth + 1)}
+            </Show>
+          )}
+        </Ready>
+      </div>
+    </Show>
   );
 }

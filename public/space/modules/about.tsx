@@ -1,4 +1,5 @@
 /** A side card about the space. */
+import { Show } from "solid-js";
 import { messages, type Thing } from "../../things.ts";
 
 export interface AboutNeeds {
@@ -10,12 +11,16 @@ export function about(_o: unknown, n: AboutNeeds) {
 }
 
 function About(props: { n: AboutNeeds }) {
-  const t = props.n.space();
+  const t = () => props.n.space();
+  const topic = () => {
+    const typed = t().typed;
+    return typed?.kind === "place" && typed.topic !== "" ? typed.topic : null;
+  };
   return (
     <aside class="about" aria-label="About">
       <h2>About this community</h2>
-      {t.typed?.kind === "place" && t.typed.topic !== "" && <p>{t.typed.topic}</p>}
-      <p class="about-count">{messages(t).length} posts</p>
+      <Show when={topic()}>{(topic) => <p>{topic()}</p>}</Show>
+      <p class="about-count">{messages(t()).length} posts</p>
     </aside>
   );
 }

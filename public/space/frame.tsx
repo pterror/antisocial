@@ -11,9 +11,8 @@
  * Sheets in a space's root, in cascade order: the base stylesheet, the viewer's client theme, the
  * owner's stylesheet. The viewer's theme also applies to the page outside spaces.
  */
-import type { ComponentChildren } from "preact";
-import { createPortal } from "preact/compat";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { createRenderEffect, onCleanup, type JSX } from "solid-js";
+import { insert } from "solid-js/web";
 import { sanitise } from "../../src/owner-css.ts";
 
 let base: CSSStyleSheet | null = null;
@@ -60,33 +59,33 @@ export interface FrameProps {
   style: string;
   /** Draw without the owner's stylesheet, as the viewer chose. */
   plain: boolean;
+  /** The site the space is drawn on, as `data-site` on the host, so its default look (space.css, layer `site`) applies. */
+  site?: string;
   /** The shadow root, once there is one, for tools that work inside it (the style editor's picker). */
   onRoot?: (root: ShadowRoot | null) => void;
-  children: ComponentChildren;
+  children: JSX.Element;
 }
 
 export function Frame(props: FrameProps) {
-  const host = useRef<HTMLDivElement>(null);
-  const [root, setRoot] = useState<ShadowRoot | null>(null);
-  useLayoutEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    const r = el.shadowRoot ?? el.attachShadow({ mode: "open" });
-    setRoot(r);
-    props.onRoot?.(r);
-    return () => props.onRoot?.(null);
-  }, []);
-  useLayoutEffect(() => {
-    if (root === null) return;
+  // Made in the page's own document: elements from Solid's templates start in an inert one, whose shadow roots can't adopt the page's sheets.
+  const host = document.createElement("div");
+  host.className = "space-host";
+  createRenderEffect(() => {
+    if (props.site === undefined) delete host.dataset.site;
+    else host.dataset.site = props.site;
+  });
+  const root = host.attachShadow({ mode: "open" });
+  createRenderEffect(() => {
     const sheets = [...(base === null ? [] : [base]), theme];
     if (!props.plain && props.style.trim() !== "") sheets.push(ownerSheet(props.style));
     root.adoptedStyleSheets = sheets;
-  }, [root, props.style, props.plain]);
+  });
+  insert(root, () => props.children);
+  props.onRoot?.(root);
+  onCleanup(() => props.onRoot?.(null));
   return (
     <div class="space-frame" data-styled={props.style.trim() !== "" && !props.plain ? "" : undefined}>
-      <div class="space-host" ref={host}>
-        {root !== null && createPortal(<>{props.children}</>, root)}
-      </div>
+      {host}
     </div>
   );
 }

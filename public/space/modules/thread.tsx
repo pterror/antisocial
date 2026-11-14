@@ -1,14 +1,13 @@
 /** Replies in an item: counted, nested in place, or opened beside the list. */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
-import { Show } from "../../common.tsx";
+import { Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { sorted } from "../order.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
-import { useRead } from "../read.ts";
+import { createRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
 import { sendDraft } from "../draft.ts";
 import { Failed, useFailure } from "../../failure.tsx";
@@ -62,66 +61,86 @@ const openTo = (space: Thing) => (space.typed?.kind === "place" ? space.id : nul
 
 function Replies(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: number }) {
   const { o, n, item, depth } = props;
-  const replies = sorted(messages(item), n.replyOrder);
-  const [open, setOpen] = useState(true);
-  const [replying, setReplying] = useState(false);
-  if (o.show === "count" && n.focus() === null) {
-    return (
-      <a class="thread-link" href={n.linkTo(item.id)} aria-label={o.words ? undefined : `${String(replies.length)} replies`} data-words={o.words ? "" : undefined}>
-        {n.icon("comment")}
-        <span class="thread-count">{o.words ? `${String(replies.length)} ${replies.length === 1 ? "comment" : "comments"}` : replies.length > 0 ? replies.length : ""}</span>
-      </a>
-    );
-  }
-  if (o.show === "panel") {
-    if (depth > 0 || replies.length === 0 || n.panel.get() === item.id) return null;
-    return (
-      <button type="button" class="thread-link" data-thread={item.id} data-count={replies.length} aria-label={replies.length === 0 ? "Reply in thread" : undefined} onClick={() => { n.panel.set(item.id); }}>
-        <span class="thread-count">{replies.length > 0 ? `${String(replies.length)} ${replies.length === 1 ? "reply" : "replies"}` : ""}</span>
-      </button>
-    );
-  }
-  // The item replied to has its field open; replies deeper down open theirs on asking.
+  const replies = () => sorted(messages(item), n.replyOrder);
+  const [open, setOpen] = createSignal(true);
+  const [replying, setReplying] = createSignal(false);
+  const count = () => replies().length;
+  return (
+    <Switch fallback={<Nested o={o} n={n} item={item} depth={depth} replies={replies()} open={open()} setOpen={setOpen} replying={replying()} setReplying={setReplying} />}>
+      <Match when={o.show === "count" && n.focus() === null}>
+        <a class="thread-link" href={n.linkTo(item.id)} aria-label={o.words ? undefined : `${String(count())} replies`} data-words={o.words ? "" : undefined}>
+          {n.icon("comment")}
+          <span class="thread-count">{o.words ? `${String(count())} ${count() === 1 ? "comment" : "comments"}` : count() > 0 ? count() : ""}</span>
+        </a>
+      </Match>
+      <Match when={o.show === "panel"}>
+        <Show when={!(depth > 0 || count() === 0 || n.panel.get() === item.id)}>
+          <button type="button" class="thread-link" data-thread={item.id} data-count={count()} aria-label={count() === 0 ? "Reply in thread" : undefined} onClick={() => { n.panel.set(item.id); }}>
+            <span class="thread-count">{count() > 0 ? `${String(count())} ${count() === 1 ? "reply" : "replies"}` : ""}</span>
+          </button>
+        </Show>
+      </Match>
+    </Switch>
+  );
+}
+
+/** The item replied to has its field open; replies deeper down open theirs on asking. */
+function Nested(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: number; replies: Thing[]; open: boolean; setOpen: (v: boolean) => void; replying: boolean; setReplying: (v: boolean) => void }) {
+  const { o, n, item, depth } = props;
   return (
     <section class="replies" aria-label="Replies">
-      {depth > 0 && replies.length > 0 && <button type="button" class="replies-toggle" aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} onClick={() => { setOpen(!open); }} />}
-      {depth > 0 && depth < o.depth && (
-        <button type="button" class="reply-open" aria-expanded={replying} onClick={() => { setReplying(!replying); }}>
+      <Show when={depth > 0 && props.replies.length > 0}>
+        <button type="button" class="replies-toggle" aria-expanded={props.open} aria-label={props.open ? "Collapse" : "Expand"} onClick={() => { props.setOpen(!props.open); }} />
+      </Show>
+      <Show when={depth > 0 && depth < o.depth}>
+        <button type="button" class="reply-open" aria-expanded={props.replying} onClick={() => { props.setReplying(!props.replying); }}>
           Reply
         </button>
-      )}
-      {((depth === 0 && o.reply) || replying) && depth < o.depth && <ReplyBox n={n} on={item.id} openTo={openTo(n.space())} onDone={() => { setReplying(false); }} autofocus={depth > 0} />}
-      {open && depth < o.depth && replies.length > 0 && (
+      </Show>
+      <Show when={((depth === 0 && o.reply) || props.replying) && depth < o.depth}>
+        <ReplyBox n={n} on={item.id} openTo={openTo(n.space())} onDone={() => { props.setReplying(false); }} autofocus={depth > 0} />
+      </Show>
+      <Show when={props.open && depth < o.depth && props.replies.length > 0}>
         <ol class="items" data-depth={depth + 1}>
-          {replies.map((c) => (
-            <li key={c.id}>
-              <ReplyLoader n={n} id={c.id} depth={depth + 1} />
-            </li>
-          ))}
+          <For each={props.replies}>
+            {(c) => (
+              <li>
+                <ReplyLoader n={n} id={c.id} depth={depth + 1} />
+              </li>
+            )}
+          </For>
         </ol>
-      )}
+      </Show>
     </section>
   );
 }
 
 /** Each reply loads its own replies, so a deep thread costs what's open on screen. */
 function ReplyLoader(props: { n: ThreadNeeds; id: string; depth: number }) {
-  const t = useRead(props.n.changes, props.n.thing, [props.id, 2]);
-  return <Show load={t}>{(c) => (c.held ? props.n.drawItem(c, props.depth) : null)}</Show>;
-}
-
-function ReplyBox(props: { n: ThreadNeeds; on: string; openTo: string | null; onDone: () => void; autofocus: boolean }) {
-  const [text, setText] = useState("");
-  const replying = useFailure();
-  const send = async (d: Drafts) => {
-    if (text.trim() === "") return;
-    if (await sendDraft(d.text, (body) => replying.attempt(props.n.act(say(props.on, body.trim(), props.openTo === null ? {} : { openTo: props.openTo }))))) props.onDone();
-  };
+  const t = createRead(props.n.changes, props.n.thing, () => [props.id, 2]);
   return (
-    <>
-      <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={(d) => void send(d)} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />
-      <Failed reason={replying.failed} />
-    </>
+    <Ready load={t()}>
+      {(c) => (
+        <Show when={c.held}>
+          {props.n.drawItem(c, props.depth)}
+        </Show>
+      )}
+    </Ready>
   );
 }
 
+function ReplyBox(props: { n: ThreadNeeds; on: string; openTo: string | null; onDone: () => void; autofocus: boolean }) {
+  const [text, setText] = createSignal("");
+  const replying = useFailure();
+  const send = async (d: Drafts) => {
+    if (text().trim() === "") return;
+    const to = props.openTo;
+    if (await sendDraft(d.text, (body) => replying.attempt(props.n.act(say(props.on, body.trim(), to === null ? {} : { openTo: to }))))) props.onDone();
+  };
+  return (
+    <>
+      <Writer commands={props.n.editor} label="Reply" value={text()} onChange={setText} onSend={(d) => void send(d)} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />
+      <Failed reason={replying.failed()} />
+    </>
+  );
+}

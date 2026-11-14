@@ -8,6 +8,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
+import { FONT_FILES } from "../src/fonts.ts";
 
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
@@ -235,7 +236,7 @@ async function main(): Promise<void> {
     const manifest = await (await fetch(document.querySelector("link[rel=manifest]").href)).json();
     return { active: reg.active !== null, caches: keys.length, shell, display: manifest.display };
   })()`)) as { active: boolean; caches: number; shell: number; display: string };
-  await check("the service worker is active and cached the app shell", pwa.active && pwa.caches === 1 && pwa.shell === 5);
+  await check("the service worker is active and cached the app shell", pwa.active && pwa.caches === 1 && pwa.shell === 5 + FONT_FILES.length);
   await check("the manifest makes it installable as a standalone app", pwa.display === "standalone");
 
   // Motion: moving to a profile is a view transition over the page, with the pressed avatar morphing; the person's Reduced setting turns it off.
@@ -951,7 +952,8 @@ async function main(): Promise<void> {
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/view*" }, { urlPattern: "*/api/project*" }] });
     // A request for the document itself: the history API's same-document navigations make none.
     const reloaded = page.waitForRequest((r) => r.isNavigationRequest() && r.frame() === page.mainFrame(), { timeout: 8000 }).then(() => true, () => false);
-    for (const tab of await page.$$("[data-tab]")) await tab.click();
+    // The reload may come before every tab is pressed (a read the page makes by itself is refused too), which ends the presses with it.
+    for (const tab of await page.$$("[data-tab]").catch(() => [])) if (!(await tab.click().then(() => true, () => false))) break;
     const ok = await reloaded;
     await cdp.send("Fetch.disable");
     await check("a page told its API is too old reloads into the server's build", ok && refused > 0);

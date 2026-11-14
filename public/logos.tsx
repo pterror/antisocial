@@ -4,7 +4,7 @@
  * icon sets and doesn't follow the viewer's choice of set. Every mark is drawn on a 24-unit square in
  * the site's colours; `mono` draws it in currentColor instead.
  */
-import type { JSX } from "preact";
+import { Show, type JSX } from "solid-js";
 
 export type SiteMark = "quipline" | "roomful" | "threadhouse" | "photoloop" | "jotter" | "rummage" | "node";
 
@@ -94,13 +94,15 @@ function figure(mark: SiteMark, ink: string, ground: string): JSX.Element {
 }
 
 export function Logo(props: { mark: SiteMark; size?: number; mono?: boolean; label?: string }) {
-  const c = MARK_COLOURS[props.mark];
-  const ink = props.mono === true ? "currentColor" : c.figure;
-  const size = props.size ?? 24;
+  const c = () => MARK_COLOURS[props.mark];
+  const ink = () => (props.mono === true ? "currentColor" : c().figure);
+  const size = () => props.size ?? 24;
   return (
-    <svg class="logo" data-mark={props.mark} viewBox="0 0 24 24" width={size} height={size} {...(props.label === undefined ? { "aria-hidden": "true" } : { role: "img", "aria-label": props.label })}>
-      {props.mono !== true && <rect width="24" height="24" rx="6" fill={c.ground} />}
-      {figure(props.mark, ink, props.mono === true ? "transparent" : c.ground)}
+    <svg class="logo" data-mark={props.mark} viewBox="0 0 24 24" width={size()} height={size()} aria-hidden={props.label === undefined ? "true" : undefined} role={props.label === undefined ? undefined : "img"} aria-label={props.label}>
+      <Show when={props.mono !== true}>
+        <rect width="24" height="24" rx="6" fill={c().ground} />
+      </Show>
+      {figure(props.mark, ink(), props.mono === true ? "transparent" : c().ground)}
     </svg>
   );
 }

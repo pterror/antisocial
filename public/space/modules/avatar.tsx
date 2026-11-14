@@ -1,4 +1,5 @@
 /** An item's author's picture beside it; opening it shows the person. Beside a grouped item, its time instead. */
+import { Show } from "solid-js";
 import { when, type Thing } from "../../things.ts";
 import { Avatar, owner, Time } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -23,17 +24,17 @@ export interface AvatarNeeds {
 export function avatar(o: AvatarOptions, n: AvatarNeeds) {
   return {
     item: (item: Thing, depth: number) => {
-      const who = owner(item);
+      const who = () => owner(item);
       return (
         <span class="avatar-slot" data-grouped-shows={o.grouped}>
-          <button type="button" class="avatar-open" aria-label={who.name} onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
-            <Avatar id={who.id} name={who.name} size={depth > 0 ? 26 : 40} />
+          <button type="button" class="avatar-open" aria-label={who().name} onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
+            <Avatar id={who().id} name={who().name} size={depth > 0 ? 26 : 40} />
           </button>
-          {o.grouped === "time" && (
+          <Show when={o.grouped === "time"}>
             <span class="avatar-time">
               <Time at={when(item)} as="clock" />
             </span>
-          )}
+          </Show>
         </span>
       );
     },

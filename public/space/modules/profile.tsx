@@ -2,10 +2,10 @@
  * A being as a profile page: a bar with their name and post count, banner, picture, Edit profile or
  * Follow, names, bio, when they joined, following and follower counts, and tabs over their posts.
  */
-import type { JSX } from "preact";
+import { For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
-import { useRead } from "../read.ts";
+import { createRead, readyValue } from "../read.ts";
 import { Avatar, handle } from "../../common.tsx";
 import { Failed, useFailure } from "../../failure.tsx";
 import { bannerColour, identityOf } from "../identity.tsx";
@@ -42,87 +42,120 @@ const TABS: [string | null, string][] = [[null, "Posts"], ["media", "Media"]];
 
 function Profile(props: { n: ProfileNeeds }) {
   const { n } = props;
-  const b = n.space();
-  const p = identityOf(b);
-  const posts = b.typed?.kind === "being" ? b.typed.posts : null;
-  const theirFollows = b.typed?.kind === "being" ? b.typed.follows : null;
-  const following = useRead(n.changes, n.thing, theirFollows === null ? null : [theirFollows, 2]);
-  const followers = useRead(n.changes, n.backlinks, posts === null ? null : [posts, "follows", 0]);
-  if (p === null) return null;
-  const follows = n.follows();
-  const count = messages(n.shown() ?? b).length;
-  const tab = n.tab.get();
-  const back = n.back();
+  const b = () => n.space();
+  const being = () => {
+    const t = b().typed;
+    return t?.kind === "being" ? t : null;
+  };
+  const posts = () => being()?.posts ?? null;
+  const following = createRead(n.changes, n.thing, () => {
+    const f = being()?.follows ?? null;
+    return f === null ? null : [f, 2];
+  });
+  const followers = createRead(n.changes, n.backlinks, () => {
+    const p = posts();
+    return p === null ? null : [p, "follows", 0];
+  });
+  const followingCount = () => {
+    const v = readyValue(following());
+    return v === null ? "–" : (v.relations ?? []).filter((r) => r.rel === "follows").length;
+  };
+  const followersCount = () => readyValue(followers())?.length ?? "–";
+  const followTarget = () => {
+    const f = n.follows();
+    const p = posts();
+    return f !== null && p !== null ? { follows: f, posts: p } : null;
+  };
   return (
-    <header class="profile">
-      <div class="profile-bar">
-        {back !== null && (
-          <a class="profile-back" href={back}>
-            {n.icon("back", "Back")}
-          </a>
-        )}
-        <span class="profile-bar-names">
-          <span class="profile-bar-name">{p.name}</span>
-          <span class="profile-bar-count">{count} posts</span>
-        </span>
-      </div>
-      <div class="profile-banner" style={{ "--banner": bannerColour(p) }} />
-      <div class="profile-head">
-        <Avatar id={b.id} name={p.name} size={134} />
-        {b.id === n.me() ? (
-          <button type="button" class="profile-edit" onClick={n.edit}>
-            Edit profile
-          </button>
-        ) : (
-          posts !== null && follows !== null && <Follow n={n} follows={follows} posts={posts} />
-        )}
-      </div>
-      <h1 class="profile-name">{p.name}</h1>
-      <p class="profile-handle">{handle({ id: b.id, handle: p.handle })}</p>
-      {p.bio !== "" && <p class="profile-bio">{p.bio}</p>}
-      <p class="profile-facts">
-        {p.pronouns !== "" && <span class="profile-fact">{p.pronouns}</span>}
-        {p.since > 0 && (
-          <span class="profile-fact" data-fact="joined">
-            {n.icon("calendar")} Joined {new Date(p.since).toLocaleDateString([], { month: "long", year: "numeric" })}
-          </span>
-        )}
-      </p>
-      <p class="profile-counts">
-        <span class="profile-count">
-          <b>{following.state === "ready" ? (following.value.relations ?? []).filter((r) => r.rel === "follows").length : "–"}</b> Following
-        </span>
-        <span class="profile-count">
-          <b>{followers.state === "ready" ? followers.value.length : "–"}</b> Followers
-        </span>
-      </p>
-      {(b.linkedTo ?? []).length > 0 && <p class="profile-linked">You can see this is also {(b.linkedTo ?? []).map((l) => l.name).join(", ")}.</p>}
-      <nav class="profile-tabs" role="tablist" aria-label="Posts">
-        {TABS.map(([k, label]) => (
-          <button key={label} type="button" role="tab" aria-selected={tab === k} data-tab={k ?? "posts"} onClick={() => { n.tab.set(k); }}>
-            {label}
-          </button>
-        ))}
-      </nav>
-    </header>
+    <Show when={identityOf(b())}>
+      {(p) => (
+        <header class="profile">
+          <div class="profile-bar">
+            <Show when={n.back()}>
+              {(back) => (
+                <a class="profile-back" href={back()}>
+                  {n.icon("back", "Back")}
+                </a>
+              )}
+            </Show>
+            <span class="profile-bar-names">
+              <span class="profile-bar-name">{p().name}</span>
+              <span class="profile-bar-count">{messages(n.shown() ?? b()).length} posts</span>
+            </span>
+          </div>
+          <div class="profile-banner" style={{ "--banner": bannerColour(p()) }} />
+          <div class="profile-head">
+            <Avatar id={b().id} name={p().name} size={134} />
+            <Show
+              when={b().id === n.me()}
+              fallback={
+                <Show when={followTarget()} keyed>
+                  {(f) => <Follow n={n} follows={f.follows} posts={f.posts} />}
+                </Show>
+              }
+            >
+              <button type="button" class="profile-edit" onClick={() => { n.edit(); }}>
+                Edit profile
+              </button>
+            </Show>
+          </div>
+          <h1 class="profile-name">{p().name}</h1>
+          <p class="profile-handle">{handle({ id: b().id, handle: p().handle })}</p>
+          <Show when={p().bio !== ""}>
+            <p class="profile-bio">{p().bio}</p>
+          </Show>
+          <p class="profile-facts">
+            <Show when={p().pronouns !== ""}>
+              <span class="profile-fact">{p().pronouns}</span>
+            </Show>
+            <Show when={p().since > 0}>
+              <span class="profile-fact" data-fact="joined">
+                {n.icon("calendar")} Joined {new Date(p().since).toLocaleDateString([], { month: "long", year: "numeric" })}
+              </span>
+            </Show>
+          </p>
+          <p class="profile-counts">
+            <span class="profile-count">
+              <b>{followingCount()}</b> Following
+            </span>
+            <span class="profile-count">
+              <b>{followersCount()}</b> Followers
+            </span>
+          </p>
+          <Show when={(b().linkedTo ?? []).length > 0}>
+            <p class="profile-linked">You can see this is also {(b().linkedTo ?? []).map((l) => l.name).join(", ")}.</p>
+          </Show>
+          <nav class="profile-tabs" role="tablist" aria-label="Posts">
+            <For each={TABS}>
+              {([k, label]) => (
+                <button type="button" role="tab" aria-selected={n.tab.get() === k} data-tab={k ?? "posts"} onClick={() => { n.tab.set(k); }}>
+                  {label}
+                </button>
+              )}
+            </For>
+          </nav>
+        </header>
+      )}
+    </Show>
   );
 }
 
 function Follow(props: { n: ProfileNeeds; follows: string; posts: string }) {
   const { n } = props;
-  const f = useRead(n.changes, n.thing, [props.follows, 2]);
-  const following = f.state === "ready" && (f.value.relations ?? []).some((r) => r.rel === "follows" && r.to.id === props.posts);
+  const f = createRead(n.changes, n.thing, () => [props.follows, 2]);
+  const following = () => (readyValue(f())?.relations ?? []).some((r) => r.rel === "follows" && r.to.id === props.posts);
   const changing = useFailure();
   const change = async () => {
-    const out = await n.act({ do: following ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts });
-    return !out.ok || following ? out : n.act({ do: "fetch", scope: props.posts });
+    const was = following();
+    const out = await n.act({ do: was ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts });
+    return !out.ok || was ? out : n.act({ do: "fetch", scope: props.posts });
   };
   return (
     <>
-      <button type="button" class="profile-follow" aria-pressed={following} onClick={() => void changing.attempt(change())}>
-        <span class="profile-follow-label">{following ? "Following" : "Follow"}</span>
+      <button type="button" class="profile-follow" aria-pressed={following()} onClick={() => void changing.attempt(change())}>
+        <span class="profile-follow-label">{following() ? "Following" : "Follow"}</span>
       </button>
-      <Failed reason={changing.failed} />
+      <Failed reason={changing.failed()} />
     </>
   );
 }

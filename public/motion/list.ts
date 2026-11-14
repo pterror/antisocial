@@ -1,7 +1,7 @@
 /**
  * Motion for lists: rows that arrive enter, rows that go collapse out, rows that move slide from
  * where they were (FLIP). For lists drawn by interact list's `render`, as facets and a mount; for
- * lists drawn by Preact, as `settle`, called after each render. Only transform and opacity animate.
+ * lists drawn by Solid, as `settle`, called after each change. Only transform and opacity animate.
  *
  * A row counts as arriving only when few arrive at once and it's near the list's start: a page of
  * history loading, or rows windowed in by scrolling, appear without motion.
@@ -70,7 +70,7 @@ interface Seen {
 const lists = new WeakMap<HTMLElement, Map<string, Seen>>();
 
 /**
- * For a list Preact draws: compares its rows (children with `data-key`) with where they were at the
+ * For a list Solid draws: compares its rows (children with `data-key`) with where they were at the
  * last call and animates the difference. The first call for a list only remembers. The list is the
  * rows' containing block (`position: relative`).
  */

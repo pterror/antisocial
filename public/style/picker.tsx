@@ -3,12 +3,12 @@
  * strip and an alpha strip, entry as hex, rgb or oklch, an eyedropper, swatches from the tokens and
  * recent colours, where the colour is in gamut, and its contrast (WCAG 2 and APCA) against what it
  * is seen with. Every part works from the keyboard. `ColourField` is a swatch button that opens it
- * in a popover (interact's `popover`, `dismiss` and `focusWhen`).
+ * in a popover (interact's `popover`, `inView`, `dismiss` and `focusWhen`).
  */
-import { cell, dismiss, focusWhen, popover } from "@pterror/interact-list";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { cell, dismiss, focusWhen, inView, popover } from "@pterror/interact-list";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { area } from "./controls/area.ts";
-import { useId, useWatched, Choice } from "./controls.tsx";
+import { makeId, watched, Choice } from "./controls.tsx";
 import { slider } from "./controls/slider.ts";
 import {
   apcaLc,
@@ -150,19 +150,28 @@ function drawStrip(canvas: HTMLCanvasElement, colourAt: (f: number) => Oklch, ch
 
 /** One strip (hue or alpha): a canvas track with a slider thumb. */
 function Strip(p: { label: string; value: number; min: number; max: number; step: number; text: (n: number) => string; draw: (c: HTMLCanvasElement) => void; drawKey: string; onChange: (n: number) => void; onEnd: () => void; name: string }) {
-  const track = useRef<HTMLDivElement>(null);
-  const thumb = useRef<HTMLSpanElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const value = useWatched(p.value, p.onChange);
-  const end = useRef(p.onEnd);
-  end.current = p.onEnd;
-  useLayoutEffect(() => {
-    if (!track.current || !thumb.current) return;
-    return slider({ track: track.current, thumb: thumb.current, value, min: p.min, max: p.max, step: p.step, text: p.text, end: () => { end.current(); } });
-  }, []);
-  useLayoutEffect(() => {
-    if (canvas.current) p.draw(canvas.current);
-  }, [p.drawKey]);
+  let track!: HTMLDivElement;
+  let thumb!: HTMLSpanElement;
+  let canvas!: HTMLCanvasElement;
+  const value = watched(
+    () => p.value,
+    (n) => {
+      p.onChange(n);
+    },
+  );
+  onMount(() => {
+    onCleanup(slider({ track, thumb, value, min: p.min, max: p.max, step: p.step, text: p.text, end: () => { p.onEnd(); } }));
+  });
+  createEffect(
+    on(
+      () => p.drawKey,
+      () => {
+        untrack(() => {
+          p.draw(canvas);
+        });
+      },
+    ),
+  );
   return (
     <div class="look-strip" data-name={p.name} ref={track}>
       <canvas ref={canvas} width={240} height={12} aria-hidden="true" />
@@ -172,88 +181,104 @@ function Strip(p: { label: string; value: number; min: number; max: number; step
 }
 
 export function ColourPicker(p: PickerProps) {
-  const [mode, setMode] = useState<Mode>("oklch");
-  const [format, setFormat] = useState<Format>("hex");
-  const [colour, setColour] = useState<Oklch>(p.value);
+  const initial = untrack(() => p.value);
+  const [mode, setMode] = createSignal<Mode>("oklch");
+  const [format, setFormat] = createSignal<Format>("hex");
+  const [colour, setColour] = createSignal<Oklch>(initial);
   // Hue is kept apart so it survives passing through grey, where a colour has none.
-  const [hue, setHue] = useState(p.value.c > 0.002 ? p.value.h : 250);
-  const [hsvHue, setHsvHue] = useState(rgbToHsv(oklchToRgb(toSrgbGamut(p.value))).h);
-  const [typed, setTyped] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [recent, setRecent] = useState(readRecent);
-  const areaEl = useRef<HTMLDivElement>(null);
-  const areaThumb = useRef<HTMLSpanElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const mine = useRef<Oklch | null>(null);
-  const id = useId("picker");
+  const [hue, setHue] = createSignal(initial.c > 0.002 ? initial.h : 250);
+  const [hsvHue, setHsvHue] = createSignal(rgbToHsv(oklchToRgb(toSrgbGamut(initial))).h);
+  const [typed, setTyped] = createSignal<string | null>(null);
+  const [picking, setPicking] = createSignal(false);
+  const [recent, setRecent] = createSignal(readRecent());
+  let areaEl!: HTMLDivElement;
+  let areaThumb!: HTMLSpanElement;
+  let canvas!: HTMLCanvasElement;
+  let mine: Oklch | null = null;
+  const id = makeId("picker");
 
-  useEffect(() => {
-    if (mine.current !== null && sameColour(mine.current, p.value)) return;
-    setColour(p.value);
-    if (p.value.c > 0.002) setHue(p.value.h);
-    const hsv = rgbToHsv(oklchToRgb(toSrgbGamut(p.value)));
-    if (hsv.s > 0.002) setHsvHue(hsv.h);
-  }, [p.value.l, p.value.c, p.value.h, p.value.alpha]);
+  createEffect(
+    on(
+      () => [p.value.l, p.value.c, p.value.h, p.value.alpha] as const,
+      () => {
+        const v = p.value;
+        if (mine !== null && sameColour(mine, v)) return;
+        setColour(v);
+        if (v.c > 0.002) setHue(v.h);
+        const hsv = rgbToHsv(oklchToRgb(toSrgbGamut(v)));
+        if (hsv.s > 0.002) setHsvHue(hsv.h);
+      },
+      { defer: true },
+    ),
+  );
 
   const write = (c: Oklch) => {
-    mine.current = c;
+    mine = c;
     setColour(c);
     if (c.c > 0.002) setHue(c.h);
     const hsvNow = rgbToHsv(oklchToRgb(toSrgbGamut(c)));
     if (hsvNow.s > 0.002) setHsvHue(hsvNow.h);
     setTyped(null);
-    p.onChange(formatColour(c, format));
+    p.onChange(formatColour(c, format()));
   };
   const end = () => {
-    keepRecent(formatColour(colour, format));
+    keepRecent(formatColour(colour(), format()));
     setRecent(readRecent());
     p.onEnd();
   };
-  const hsv = rgbToHsv(oklchToRgb(toSrgbGamut(colour)));
-  const fromHsv = (h: number, s: number, v: number) => ({ ...rgbToOklch(hsvToRgb({ h, s, v })), alpha: colour.alpha });
+  const hsv = createMemo(() => rgbToHsv(oklchToRgb(toSrgbGamut(colour()))));
+  const fromHsv = (h: number, s: number, v: number) => ({ ...rgbToOklch(hsvToRgb({ h, s, v })), alpha: colour().alpha });
 
-  const xVal = mode === "oklch" ? colour.c : hsv.s;
-  const yVal = mode === "oklch" ? colour.l : hsv.v;
-  const x = useWatched(xVal, (n) => {
-    write(mode === "oklch" ? { ...colour, c: n, h: hue } : fromHsv(hsvHue, n, hsv.v));
-  });
-  const y = useWatched(yVal, (n) => {
-    write(mode === "oklch" ? { ...colour, l: n, h: hue } : fromHsv(hsvHue, hsv.s, n));
-  });
-  const endRef = useRef(end);
-  endRef.current = end;
-  useLayoutEffect(() => {
-    if (!areaEl.current || !areaThumb.current) return;
-    const xMax = mode === "oklch" ? C_MAX : 1;
-    return area({
-      element: areaEl.current,
-      thumb: areaThumb.current,
-      x: { value: x, min: 0, max: xMax, step: mode === "oklch" ? 0.002 : 0.01 },
-      y: { value: y, min: 0, max: 1, step: 0.01 },
-      text: (a, b) => (mode === "oklch" ? `chroma ${a.toFixed(3)}, lightness ${String(Math.round(b * 100))}%` : `saturation ${String(Math.round(a * 100))}%, value ${String(Math.round(b * 100))}%`),
-      end: () => {
-        endRef.current();
+  const x = watched(
+    () => (mode() === "oklch" ? colour().c : hsv().s),
+    (n) => {
+      write(mode() === "oklch" ? { ...colour(), c: n, h: hue() } : fromHsv(hsvHue(), n, hsv().v));
+    },
+  );
+  const y = watched(
+    () => (mode() === "oklch" ? colour().l : hsv().v),
+    (n) => {
+      write(mode() === "oklch" ? { ...colour(), l: n, h: hue() } : fromHsv(hsvHue(), hsv().s, n));
+    },
+  );
+  createEffect(
+    on(mode, (m) => {
+      const xMax = m === "oklch" ? C_MAX : 1;
+      onCleanup(
+        area({
+          element: areaEl,
+          thumb: areaThumb,
+          x: { value: x, min: 0, max: xMax, step: m === "oklch" ? 0.002 : 0.01 },
+          y: { value: y, min: 0, max: 1, step: 0.01 },
+          text: (a, b) => (m === "oklch" ? `chroma ${a.toFixed(3)}, lightness ${String(Math.round(b * 100))}%` : `saturation ${String(Math.round(a * 100))}%, value ${String(Math.round(b * 100))}%`),
+          end,
+        }),
+      );
+    }),
+  );
+  const areaHue = () => (mode() === "oklch" ? hue() : hsvHue());
+  createEffect(
+    on(
+      () => [mode(), areaHue(), p.against?.colour.l, p.against?.colour.c, p.against?.colour.h, p.against?.role] as const,
+      ([m, h]) => {
+        drawArea(canvas, m, h, untrack(() => p.against));
       },
-    });
-  }, [mode]);
-  const areaHue = mode === "oklch" ? hue : hsvHue;
-  useLayoutEffect(() => {
-    if (canvas.current) drawArea(canvas.current, mode, areaHue, p.against);
-  }, [mode, areaHue, p.against?.colour.l, p.against?.colour.c, p.against?.colour.h, p.against?.role]);
+    ),
+  );
 
-  const gamut = gamutOf(colour);
-  const contrast =
-    p.against === null
-      ? null
-      : (() => {
-          const [text, bg] = p.against.role === "text" ? [colour, p.against.colour] : [p.against.colour, { ...colour, alpha: 1 }];
-          const ratio = wcagRatio(text, bg);
-          return { ratio, level: wcagLevel(ratio), lc: apcaLc(text, bg) };
-        })();
-  const shown = typed ?? formatColour(colour, format);
+  const gamut = () => gamutOf(colour());
+  const contrast = () => {
+    const against = p.against;
+    if (against === null) return null;
+    const [text, bg] = against.role === "text" ? [colour(), against.colour] : [against.colour, { ...colour(), alpha: 1 }];
+    const ratio = wcagRatio(text, bg);
+    return { ratio, level: wcagLevel(ratio), lc: apcaLc(text, bg) };
+  };
+  const shown = () => typed() ?? formatColour(colour(), format());
   const takeTyped = () => {
-    if (typed === null) return;
-    const c = parseColour(typed);
+    const t = typed();
+    if (t === null) return;
+    const c = parseColour(t);
     if (c !== null) {
       write(c);
       end();
@@ -277,38 +302,41 @@ export function ColourPicker(p: PickerProps) {
       p.onPicking?.(false);
     }
   };
+  const stripColour = () => ({ l: Math.min(0.85, Math.max(0.6, colour().l)), c: Math.max(colour().c, 0.12) });
 
   return (
-    <div class="look-picker" role="group" aria-labelledby={id} data-mode={mode}>
+    <div class="look-picker" role="group" aria-labelledby={id} data-mode={mode()}>
       <div class="look-picker-head">
         <span id={id} class="look-picker-title">
           {p.label}
         </span>
-        <Choice<Mode> label="Colour space" value={mode} onChange={setMode} options={[{ key: "oklch", label: "OKLCH" }, { key: "hsv", label: "HSV" }]} name="mode" />
+        <Choice<Mode> label="Colour space" value={mode()} onChange={setMode} options={[{ key: "oklch", label: "OKLCH" }, { key: "hsv", label: "HSV" }]} name="mode" />
       </div>
-      <div class="look-area" ref={areaEl} data-gamut-edge={mode === "oklch" ? "" : undefined}>
+      <div class="look-area" ref={areaEl} data-gamut-edge={mode() === "oklch" ? "" : undefined}>
         <canvas ref={canvas} width={240} height={150} aria-hidden="true" />
-        <span class="look-area-thumb" ref={areaThumb} aria-label={`${p.label}: ${mode === "oklch" ? "chroma and lightness" : "saturation and value"}`} style={{ "--swatch": css({ ...colour, alpha: 1 }) }} />
+        <span class="look-area-thumb" ref={areaThumb} aria-label={`${p.label}: ${mode() === "oklch" ? "chroma and lightness" : "saturation and value"}`} style={{ "--swatch": css({ ...colour(), alpha: 1 }) }} />
       </div>
       <Strip
         name="hue"
         label="Hue"
-        value={Math.round(areaHue)}
+        value={Math.round(areaHue())}
         min={0}
         max={360}
         step={1}
         text={(n) => `${String(n)}°`}
-        drawKey={`${mode}:${mode === "oklch" ? `${Math.min(0.85, Math.max(0.6, colour.l)).toFixed(2)}:${Math.max(colour.c, 0.12).toFixed(3)}` : ""}`}
+        drawKey={`${mode()}:${mode() === "oklch" ? `${stripColour().l.toFixed(2)}:${stripColour().c.toFixed(3)}` : ""}`}
         draw={(c) => {
-          drawStrip(c, (f) => (mode === "oklch" ? toSrgbGamut({ l: Math.min(0.85, Math.max(0.6, colour.l)), c: Math.max(colour.c, 0.12), h: f * 360, alpha: 1 }) : rgbToOklch(hsvToRgb({ h: f * 360, s: 1, v: 1 }))), false);
+          const s = stripColour();
+          const m = mode();
+          drawStrip(c, (f) => (m === "oklch" ? toSrgbGamut({ l: s.l, c: s.c, h: f * 360, alpha: 1 }) : rgbToOklch(hsvToRgb({ h: f * 360, s: 1, v: 1 }))), false);
         }}
         onChange={(n) => {
-          if (mode === "oklch") {
+          if (mode() === "oklch") {
             setHue(n);
-            write({ ...colour, h: n });
+            write({ ...colour(), h: n });
           } else {
             setHsvHue(n);
-            write(fromHsv(n, hsv.s, hsv.v));
+            write(fromHsv(n, hsv().s, hsv().v));
           }
         }}
         onEnd={end}
@@ -316,26 +344,27 @@ export function ColourPicker(p: PickerProps) {
       <Strip
         name="alpha"
         label="Opacity"
-        value={Math.round(colour.alpha * 100)}
+        value={Math.round(colour().alpha * 100)}
         min={0}
         max={100}
         step={1}
         text={(n) => `${String(n)}%`}
-        drawKey={css({ ...colour, alpha: 1 })}
+        drawKey={css({ ...colour(), alpha: 1 })}
         draw={(c) => {
-          drawStrip(c, (f) => ({ ...colour, alpha: f }), true);
+          const now = colour();
+          drawStrip(c, (f) => ({ ...now, alpha: f }), true);
         }}
         onChange={(n) => {
-          write({ ...colour, alpha: n / 100 });
+          write({ ...colour(), alpha: n / 100 });
         }}
         onEnd={end}
       />
       <div class="look-picker-entry">
-        <Choice<Format> label="Format" value={format} onChange={(f) => { setFormat(f); setTyped(null); }} options={[{ key: "hex", label: "Hex" }, { key: "rgb", label: "RGB" }, { key: "oklch", label: "OKLCH" }]} name="format" />
+        <Choice<Format> label="Format" value={format()} onChange={(f) => { setFormat(f); setTyped(null); }} options={[{ key: "hex", label: "Hex" }, { key: "rgb", label: "RGB" }, { key: "oklch", label: "OKLCH" }]} name="format" />
         <input
           class="look-picker-text"
-          aria-label={`${p.label} as ${format}`}
-          value={shown}
+          aria-label={`${p.label} as ${format()}`}
+          value={shown()}
           spellcheck={false}
           autocomplete="off"
           onInput={(e) => { setTyped(e.currentTarget.value); }}
@@ -344,42 +373,44 @@ export function ColourPicker(p: PickerProps) {
             if (e.key === "Enter") {
               e.preventDefault();
               takeTyped();
-            } else if (e.key === "Escape" && typed !== null) {
+            } else if (e.key === "Escape" && typed() !== null) {
               e.stopPropagation();
               setTyped(null);
             }
           }}
-          data-state={typed !== null && parseColour(typed) === null ? "invalid" : undefined}
+          data-state={typed() !== null && parseColour(typed() ?? "") === null ? "invalid" : undefined}
         />
-        <button type="button" class="look-eyedropper" aria-pressed={picking} onClick={() => void dropper()} title={eyeDropper() ? "Pick a colour from the screen" : "Pick a colour from the page"}>
+        <button type="button" class="look-eyedropper" aria-pressed={picking()} onClick={() => void dropper()} title={eyeDropper() ? "Pick a colour from the screen" : "Pick a colour from the page"}>
           <span aria-hidden="true">⌖</span>
           <span class="look-visually-hidden">{eyeDropper() ? "Pick a colour from the screen" : "Pick a colour from the page"}</span>
         </button>
       </div>
-      <p class="look-gamut" data-gamut={gamut}>
-        {gamut === "srgb" ? "In sRGB: every screen shows it" : gamut === "p3" ? "Wide gamut (Display P3): sRGB screens show the nearest" : "Beyond Display P3: screens show the nearest"}
+      <p class="look-gamut" data-gamut={gamut()}>
+        {gamut() === "srgb" ? "In sRGB: every screen shows it" : gamut() === "p3" ? "Wide gamut (Display P3): sRGB screens show the nearest" : "Beyond Display P3: screens show the nearest"}
       </p>
-      {contrast !== null && (
-        <dl class="look-contrast" data-level={contrast.level}>
-          <div>
-            <dt>WCAG 2</dt>
-            <dd>
-              <b>{contrast.ratio.toFixed(2)}:1</b> <span class="look-badge" data-pass={contrast.level !== "fails" ? "" : undefined}>{contrast.level === "fails" ? "below AA" : contrast.level}</span>
-            </dd>
-          </div>
-          <div>
-            <dt>APCA</dt>
-            <dd>
-              <b>Lc {Math.round(contrast.lc)}</b> <span class="look-badge">{apcaUse(contrast.lc)}</span>
-            </dd>
-          </div>
-        </dl>
-      )}
-      <SwatchRow label="Tokens" swatches={p.swatches} onPick={(s) => { mine.current = s.colour; setColour(s.colour); p.onChange(s.css); p.onEnd(); }} />
-      {recent.length > 0 && (
+      <Show when={contrast()}>
+        {(c) => (
+          <dl class="look-contrast" data-level={c().level}>
+            <div>
+              <dt>WCAG 2</dt>
+              <dd>
+                <b>{c().ratio.toFixed(2)}:1</b> <span class="look-badge" data-pass={c().level !== "fails" ? "" : undefined}>{c().level === "fails" ? "below AA" : c().level}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>APCA</dt>
+              <dd>
+                <b>Lc {Math.round(c().lc)}</b> <span class="look-badge">{apcaUse(c().lc)}</span>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </Show>
+      <SwatchRow label="Tokens" swatches={p.swatches} onPick={(s) => { mine = s.colour; setColour(s.colour); p.onChange(s.css); p.onEnd(); }} />
+      <Show when={recent().length > 0}>
         <SwatchRow
           label="Recent"
-          swatches={recent.flatMap((r) => {
+          swatches={recent().flatMap((r) => {
             const c = parseColour(r);
             return c === null ? [] : [{ label: r, css: r, colour: c }];
           })}
@@ -388,24 +419,26 @@ export function ColourPicker(p: PickerProps) {
             p.onEnd();
           }}
         />
-      )}
+      </Show>
     </div>
   );
 }
 
 function SwatchRow(p: { label: string; swatches: readonly Swatch[]; onPick: (s: Swatch) => void }) {
-  const id = useId("swatches");
+  const id = makeId("swatches");
   return (
     <div class="look-swatches">
       <span class="look-swatches-label" id={id}>
         {p.label}
       </span>
       <ul aria-labelledby={id}>
-        {p.swatches.map((s) => (
-          <li key={s.css}>
-            <button type="button" class="look-swatch" style={{ "--swatch": css(s.colour) }} aria-label={s.label} title={s.label} onClick={() => { p.onPick(s); }} />
-          </li>
-        ))}
+        <For each={p.swatches}>
+          {(s) => (
+            <li>
+              <button type="button" class="look-swatch" style={{ "--swatch": css(s.colour) }} aria-label={s.label} title={s.label} onClick={() => { p.onPick(s); }} />
+            </li>
+          )}
+        </For>
       </ul>
     </div>
   );
@@ -423,54 +456,32 @@ export interface ColourFieldProps extends Omit<PickerProps, "value" | "label"> {
   dropped?: string | undefined;
 }
 
-/**
- * An anchor for `popover` that keeps the popover on screen: under the button if it fits there,
- * otherwise above it, moved in from the right edge.
- */
-function fitted(button: HTMLElement, pop: HTMLElement) {
-  return {
-    getBoundingClientRect: () => {
-      const b = button.getBoundingClientRect();
-      const h = pop.offsetHeight || 480;
-      const w = pop.offsetWidth || 300;
-      const below = b.bottom + h + 8 <= innerHeight;
-      const top = below ? b.bottom : Math.max(8, b.top - h - 12);
-      const left = Math.max(8, Math.min(b.left, innerWidth - w - 8));
-      return { left, right: left, top, bottom: top };
-    },
-  };
-}
-
 /** A swatch button showing the colour and what's written; pressing it opens the picker beside it. */
 export function ColourField(p: ColourFieldProps) {
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const open = useMemo(() => cell(false), []);
-  const [isOpen, setOpen] = useState(false);
-  const picking = useRef(false);
-  useEffect(() => open.watch(() => { setOpen(open.get()); }), []);
-  useLayoutEffect(() => {
-    const el = panel.current;
-    const anchor = button.current;
-    if (!el || !anchor) return;
+  let button!: HTMLButtonElement;
+  let panel!: HTMLDivElement;
+  const open = cell(false);
+  const [isOpen, setOpen] = createSignal(false);
+  let picking = false;
+  onCleanup(open.watch(() => { setOpen(open.get()); }));
+  onMount(() => {
     const stops = [
-      popover({ element: el, anchor: fitted(anchor, el), open, side: "below" }),
-      dismiss({ elements: [el, anchor], to: (v) => { if (!v && !picking.current) open.set(false); } }),
-      focusWhen({ element: el, when: { get: open.get, watch: (l) => open.watch(() => { l(); }) } }),
+      popover({ element: panel, anchor: button, open, side: "below" }),
+      inView({ element: panel, open }),
+      dismiss({ elements: [panel, button], to: (v) => { if (!v && !picking) open.set(false); } }),
+      focusWhen({ element: panel, when: open }),
     ];
-    return () => {
-      stops.forEach((s) => {
-        s();
-      });
-    };
-  }, []);
+    onCleanup(() => {
+      for (const s of stops) s();
+    });
+  });
   return (
     <div class="look-colour-field" data-name={p.name} data-state={p.value === null ? "inherited" : "set"} data-dropped={p.dropped === undefined ? undefined : ""}>
       <button
         type="button"
         class="look-colour"
         ref={button}
-        aria-expanded={isOpen}
+        aria-expanded={isOpen()}
         aria-haspopup="dialog"
         onClick={() => { open.set(!open.get()); }}
       >
@@ -478,10 +489,23 @@ export function ColourField(p: ColourFieldProps) {
         <span class="look-colour-label">{p.label}</span>
         <span class="look-colour-value">{p.value ?? formatColour(p.resolved, "hex")}</span>
       </button>
-      {p.value !== null && p.onReset && <button type="button" class="look-reset" aria-label={`Reset ${p.label}`} title={`Reset ${p.label}`} onClick={p.onReset} />}
-      {p.dropped !== undefined && <span class="look-dropped" role="note">Not applied: {p.dropped}</span>}
+      <Show when={p.value !== null ? p.onReset : undefined}>
+        {(reset) => <button type="button" class="look-reset" aria-label={`Reset ${p.label}`} title={`Reset ${p.label}`} onClick={() => { reset()(); }} />}
+      </Show>
+      <Show when={p.dropped}>{(d) => <span class="look-dropped" role="note">Not applied: {d()}</span>}</Show>
       <div class="look-popover" ref={panel} role="dialog" aria-label={`${p.label} colour`} tabIndex={-1}>
-        {isOpen && <ColourPicker {...p} value={p.resolved} label={p.label} onPicking={(on) => { picking.current = on; }} />}
+        <Show when={isOpen()}>
+          <ColourPicker
+            label={p.label}
+            value={p.resolved}
+            onChange={(c) => { p.onChange(c); }}
+            onEnd={() => { p.onEnd(); }}
+            swatches={p.swatches}
+            against={p.against}
+            pickFromPage={() => p.pickFromPage()}
+            onPicking={(on) => { picking = on; }}
+          />
+        </Show>
       </div>
     </div>
   );

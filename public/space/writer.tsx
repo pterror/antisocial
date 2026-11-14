@@ -1,5 +1,5 @@
 /** Writing something: the markdown editor, an optional title and length limit, and the button that sends it. */
-import { useRef } from "preact/hooks";
+import { Show } from "solid-js";
 import type { EditorView } from "@codemirror/view";
 import { Editor, type EditorCommands, type EnterDoes } from "../text/editor.tsx";
 import { inputDraft, type Draft } from "./draft.ts";
@@ -42,12 +42,15 @@ export interface WriterProps {
 }
 
 export function Writer(props: WriterProps) {
-  const form = useRef<HTMLFormElement>(null);
-  const view = useRef<EditorView | null>(null);
-  const titleInput = useRef<HTMLInputElement>(null);
-  const left = props.limit === undefined || props.limit === null ? null : props.limit - props.value.length;
-  const empty = props.title ? props.title.value.trim() === "" : props.value.trim() === "";
-  const blocked = empty || (left !== null && left < 0);
+  let form!: HTMLFormElement;
+  let view: EditorView | null = null;
+  let titleInput: HTMLInputElement | undefined;
+  const left = () => (props.limit === undefined || props.limit === null ? null : props.limit - props.value.length);
+  const blocked = () => {
+    const empty = props.title ? props.title.value.trim() === "" : props.value.trim() === "";
+    const l = left();
+    return empty || (l !== null && l < 0);
+  };
   return (
     <form
       ref={form}
@@ -55,47 +58,51 @@ export function Writer(props: WriterProps) {
       data-enter={props.enter}
       onSubmit={(e) => {
         e.preventDefault();
-        if (blocked || view.current === null) return;
+        if (blocked() || view === null) return;
         const title = props.title;
-        props.onSend({ text: editorDraft(view.current), title: title ? inputDraft(titleInput.current, title.onChange) : null });
+        props.onSend({ text: editorDraft(view), title: title ? inputDraft(titleInput ?? null, title.onChange) : null });
       }}
     >
-      {props.title && (
-        <input
-          ref={titleInput}
-          class="composer-title"
-          aria-label="Title"
-          placeholder="Title"
-          value={props.title.value}
-          onInput={(e) => {
-            props.title?.onChange(e.currentTarget.value);
-          }}
-        />
-      )}
+      <Show when={props.title}>
+        {(title) => (
+          <input
+            ref={titleInput}
+            class="composer-title"
+            aria-label="Title"
+            placeholder="Title"
+            value={title().value}
+            onInput={(e) => {
+              title().onChange(e.currentTarget.value);
+            }}
+          />
+        )}
+      </Show>
       <Editor
         name="composer"
         commands={props.commands}
         label={props.label}
         value={props.value}
-        onChange={props.onChange}
+        onChange={(text) => {
+          props.onChange(text);
+        }}
         onView={(v) => {
-          view.current = v;
+          view = v;
         }}
         enter={props.enter}
         onSubmit={() => {
-          form.current?.requestSubmit();
+          form.requestSubmit();
         }}
         autofocus={props.autofocus === true}
         focusKey={props.focusKey ?? 0}
         tools={props.tools ?? props.enter === "newline"}
       />
       <footer class="composer-bar">
-        {left !== null && (
-          <output class="composer-count" data-state={left < 0 ? "over" : left < 20 ? "near" : undefined}>
-            {props.value.length > 0 ? left : ""}
+        <Show when={left() !== null}>
+          <output class="composer-count" data-state={(left() ?? 0) < 0 ? "over" : (left() ?? 0) < 20 ? "near" : undefined}>
+            {props.value.length > 0 ? left() : ""}
           </output>
-        )}
-        <button class="composer-submit" type="submit" disabled={blocked}>
+        </Show>
+        <button class="composer-submit" type="submit" disabled={blocked()}>
           {props.submit}
         </button>
       </footer>

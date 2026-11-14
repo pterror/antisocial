@@ -193,7 +193,10 @@ const r = (name: string, dir: Direction, children: Node[], extra: { size?: numbe
 
 /** The inside of a post on a microblog: avatar beside, byline over the text, actions under it. */
 const postItem = (actions: Node[]) =>
-  r("item", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote")]), r("foot", "row", actions)])]);
+  r("item", "column", [
+    r("context", "row", [m("included-by", { verb: "reposted" })]),
+    r("post", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote")]), r("foot", "row", actions)])]),
+  ]);
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
 const messageItem = r("item", "column", [
@@ -238,7 +241,7 @@ export const PRESETS = {
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [
         r("header", "column", [m("title", { text: "Home" })]),
-        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true })]),
+        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off" })]),
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
       ], { size: 600 }),
       r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("who-to-follow")], { size: 350 }),

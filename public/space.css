@@ -23,6 +23,19 @@
   --duration: calc(160ms * var(--motion) * var(--motion-allowed, 1));
   --tab-anim: var(--duration);
 }
+/*
+ * Each site's own look: its typefaces (src/fonts.ts), colours and corners, set as theme inputs on
+ * the host of every space it draws (`data-site`, from the frame). They are in a layer, so the
+ * viewer's theme and an owner's stylesheet, both unlayered, win over them. Each is original: only
+ * layout and behaviour are imitated from the platform a site stands for.
+ */
+@layer site {
+  :host([data-site="quipline"]) { --font: "Manrope", system-ui, sans-serif; --font-heading: var(--font); --base: oklch(0.62 0.035 60); --accent: #e4572e; --radius: 16px; color-scheme: light; }
+  :host([data-site="roomful"]) { --font: "Nunito", system-ui, sans-serif; --font-heading: var(--font); --base: oklch(0.58 0.05 175); --accent: #2bb673; --radius: 12px; color-scheme: dark; }
+  :host([data-site="threadhouse"]) { --font: "Inter", system-ui, sans-serif; --font-heading: "Fraunces", Georgia, serif; --base: oklch(0.64 0.045 80); --accent: #7b3fbf; --radius: 5px; color-scheme: light; }
+  :host([data-site="photoloop"]) { --font: "DM Sans", system-ui, sans-serif; --font-heading: var(--font); --base: oklch(0.6 0.012 250); --accent: #0f9d8f; --radius: 14px; color-scheme: light; }
+  :host([data-site="jotter"]) { --font: "Inter", system-ui, sans-serif; --font-heading: "Lora", Georgia, serif; --base: oklch(0.66 0.04 95); --accent: #2f4fbf; --radius: 4px; color-scheme: light; }
+}
 :host { display: block; color: var(--text); font: var(--font-size) / 1.45 var(--font); }
 * { box-sizing: border-box; }
 a { color: inherit; }
@@ -65,11 +78,11 @@ button:where(.byline-name, .byline-avatar, .avatar-open, .member, .reply-preview
 .items { display: flex; flex-direction: column; }
 .items-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; height: 70vh; }
 .items-scroll > .items { display: block; }
-.item { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "side head" "side body" "side foot"; column-gap: calc(10px * var(--density)); padding: var(--gap); background: var(--surface); border-block-end: 1px solid var(--line); }
+.item { gap: calc(10px * var(--density)); padding: var(--gap); background: var(--surface); border-block-end: 1px solid var(--line); }
 .item-content { flex: 1 1 auto; gap: 2px; }
 .item-head, .item-foot, .item-context { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.item-body { grid-area: body; display: flex; flex-direction: column; gap: calc(6px * var(--density)); min-inline-size: 0; }
-.item-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--density)) calc(18px * var(--density)); margin-block-start: calc(6px * var(--density)); color: var(--text-quiet); }
+.item-body { display: flex; flex-direction: column; gap: calc(6px * var(--density)); min-inline-size: 0; }
+.item-foot { display: flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--density)) calc(18px * var(--density)); margin-block-start: calc(6px * var(--density)); color: var(--text-quiet); }
 .message-tools { position: absolute; inset-block-start: -14px; inset-inline-end: 16px; display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / .12); opacity: 0; pointer-events: none; z-index: 2; }
 .item:hover .message-tools, .item:focus-within .message-tools, .message-tools[data-open] { opacity: 1; pointer-events: auto; }
 .item-tool { display: grid; place-items: center; inline-size: 32px; block-size: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text-quiet); }
@@ -120,8 +133,10 @@ h2.heading { font-size: 1.4em; }
 .embed-add input { padding: calc(4px * var(--density)) calc(8px * var(--density)); border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.6); background: var(--surface); }
 .quoted { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .quoted .item { border: 0; }
-.reposted-by { padding: 6px var(--gap) 0; font-size: .85em; color: var(--text-quiet); }
-.reposted-by::before { content: "⟲ "; }
+.included-by { display: flex; align-items: center; gap: 6px; margin: 0 0 2px calc(40px - 1.25em); color: var(--text-quiet); font-size: .85em; font-weight: 600; }
+.included-by-name { border: 0; padding: 0; background: none; font-weight: inherit; }
+.included-by-name:hover { text-decoration: underline; }
+.item[data-dir="column"] > .item-post { gap: calc(10px * var(--density)); }
 
 /* --- Reactions, threads, reposts ----------------------------------------------------------------- */
 .reactions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--density)); }

@@ -3,13 +3,12 @@
  * Top / Latest / People / Media on a timeline, Posts / Communities / Comments on a forum, accounts and
  * tags on photos, and the engine's own tabs. Each tab is options; the module draws whichever is chosen.
  */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
 import { Bad, get, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
-import { usePages } from "../pages.ts";
+import { createPages } from "../pages.ts";
 
 type SearchSort = "relevance" | "newest" | "oldest" | "top";
 
@@ -93,56 +92,87 @@ export function searchResults(o: SearchResultsOptions, n: SearchResultsNeeds) {
 
 function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }) {
   const { o, n } = props;
-  const asked = n.query();
-  const tab = o.tabs.find((t) => t.id === asked?.tab) ?? o.tabs[0];
-  const [sort, setSort] = useState<SearchSort | null>(null);
-  const scope = n.scope();
-  const q: SearchQuery | null =
-    asked === null || tab === undefined
-      ? null
-      : {
-          text: asked.text,
-          sort: sort ?? tab.sort,
-          n: o.n,
-          filters: { ...(tab.kinds === null ? {} : { kinds: tab.kinds }), ...(tab.has.length === 0 ? {} : { has: tab.has }), ...(tab.scoped && scope !== null ? { in: [scope] } : {}) },
-        };
-  const pages = usePages(n.search, q);
-  if (asked === null || tab === undefined) return null;
+  const [sort, setSort] = createSignal<SearchSort | null>(null);
+  const at = () => {
+    const asked = n.query();
+    const tab = o.tabs.find((t) => t.id === asked?.tab) ?? o.tabs[0];
+    return asked === null || tab === undefined ? null : { asked, tab };
+  };
+  const q = (): SearchQuery | null => {
+    const a = at();
+    if (a === null) return null;
+    const { asked, tab } = a;
+    const scope = n.scope();
+    return {
+      text: asked.text,
+      sort: sort() ?? tab.sort,
+      n: o.n,
+      filters: { ...(tab.kinds === null ? {} : { kinds: tab.kinds }), ...(tab.has.length === 0 ? {} : { has: tab.has }), ...(tab.scoped && scope !== null ? { in: [scope] } : {}) },
+    };
+  };
+  const pages = createPages(n.search, q);
+  const ready = () => {
+    const p = pages();
+    return p.state === "ready" ? p : null;
+  };
   return (
-    <section class="search-results" aria-label="Search results" data-show={tab.show}>
-      <nav class="search-tabs" aria-label="Kinds of result">
-        <ul role="tablist">
-          {o.tabs.map((t) => (
-            <li key={t.id} role="presentation">
-              <a role="tab" class="search-tab" href={n.linkTo(asked.text, t.id)} aria-selected={t.id === tab.id}>
-                {t.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-        {o.sorts.length > 0 && (
-          <label class="search-sort">
-            <span>Sort</span>
-            <select value={sort ?? tab.sort} onChange={(e) => { setSort(SORTS.find((s) => s === e.currentTarget.value) ?? null); }}>
-              {o.sorts.map((s) => (
-                <option key={s} value={s}>
-                  {SORT_NAMES[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </nav>
-      {pages.state === "loading" && <p class="loading" role="status">Searching…</p>}
-      {pages.state === "error" && <p class="problem" role="alert">Couldn't search: {pages.message}</p>}
-      {pages.state === "ready" && pages.hits.length === 0 && <p class="empty">{o.empty}</p>}
-      {pages.state === "ready" && pages.hits.length > 0 && <Hits show={tab.show} hits={pages.hits} n={n} />}
-      {pages.state === "ready" && pages.more !== null && (
-        <button type="button" class="search-more" disabled={pages.fetching} onClick={pages.more}>
-          {pages.fetching ? "Loading…" : "More results"}
-        </button>
+    <Show when={at()}>
+      {(a) => (
+        <section class="search-results" aria-label="Search results" data-show={a().tab.show}>
+          <nav class="search-tabs" aria-label="Kinds of result">
+            <ul role="tablist">
+              <For each={o.tabs}>
+                {(t) => (
+                  <li role="presentation">
+                    <a role="tab" class="search-tab" href={n.linkTo(a().asked.text, t.id)} aria-selected={t.id === a().tab.id}>
+                      {t.label}
+                    </a>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <Show when={o.sorts.length > 0}>
+              <label class="search-sort">
+                <span>Sort</span>
+                <select value={sort() ?? a().tab.sort} onChange={(e) => { setSort(SORTS.find((s) => s === e.currentTarget.value) ?? null); }}>
+                  <For each={o.sorts}>{(s) => <option value={s}>{SORT_NAMES[s]}</option>}</For>
+                </select>
+              </label>
+            </Show>
+          </nav>
+          <Switch>
+            <Match when={pages().state === "loading"}>
+              <p class="loading" role="status">
+                Searching…
+              </p>
+            </Match>
+            <Match when={(() => { const p = pages(); return p.state === "error" ? p : null; })()}>
+              {(failed) => (
+                <p class="problem" role="alert">
+                  Couldn't search: {failed().message}
+                </p>
+              )}
+            </Match>
+          </Switch>
+          <Show when={ready()}>
+            {(p) => (
+              <>
+                <Show when={p().hits.length > 0} fallback={<p class="empty">{o.empty}</p>}>
+                  <Hits show={a().tab.show} hits={p().hits} n={n} />
+                </Show>
+                <Show when={p().more}>
+                  {(more) => (
+                    <button type="button" class="search-more" disabled={p().fetching} onClick={() => { more()(); }}>
+                      {p().fetching ? "Loading…" : "More results"}
+                    </button>
+                  )}
+                </Show>
+              </>
+            )}
+          </Show>
+        </section>
       )}
-    </section>
+    </Show>
   );
 }
 
@@ -150,69 +180,67 @@ const SORT_NAMES: Record<SearchSort, string> = { relevance: "Relevance", newest:
 
 function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: SearchResultsNeeds }) {
   const { n } = props;
-  switch (props.show) {
-    case "items":
-      return (
+  return (
+    <Switch>
+      <Match when={props.show === "items"}>
         <ol class="search-items items" role="feed">
-          {props.hits.map((h) => (
-            <li key={h.id}>{n.drawItem(h.thing, 0)}</li>
-          ))}
+          <For each={props.hits}>{(h) => <li>{n.drawItem(h.thing, 0)}</li>}</For>
         </ol>
-      );
-    case "web":
-      return (
+      </Match>
+      <Match when={props.show === "web"}>
         <ol class="search-web">
-          {props.hits.map((h) => (
-            <WebHit key={h.id} h={h} n={n} />
-          ))}
+          <For each={props.hits}>{(h) => <WebHit h={h} n={n} />}</For>
         </ol>
-      );
-    case "people":
-      return (
+      </Match>
+      <Match when={props.show === "people"}>
         <ul class="search-people">
-          {props.hits.map((h) => {
-            const b = h.thing.typed?.kind === "being" ? h.thing.typed : null;
-            const url = n.hitUrl(h);
-            return (
-              <li key={h.id} class="search-person">
-                <a href={url ?? undefined}>
-                  <Avatar id={h.id} name={b?.name ?? h.thing.name ?? ""} size={44} />
-                  <span class="search-person-name">{b?.name ?? h.thing.name}</span>
-                  <span class="search-person-handle">{handle({ id: h.id, handle: b?.handle ?? null })}</span>
-                  {b !== null && b.bio !== "" && <span class="search-person-bio">{b.bio}</span>}
+          <For each={props.hits}>
+            {(h) => {
+              const b = h.thing.typed?.kind === "being" ? h.thing.typed : null;
+              return (
+                <li class="search-person">
+                  <a href={n.hitUrl(h) ?? undefined}>
+                    <Avatar id={h.id} name={b?.name ?? h.thing.name ?? ""} size={44} />
+                    <span class="search-person-name">{b?.name ?? h.thing.name}</span>
+                    <span class="search-person-handle">{handle({ id: h.id, handle: b?.handle ?? null })}</span>
+                    {b !== null && b.bio !== "" && <span class="search-person-bio">{b.bio}</span>}
+                  </a>
+                </li>
+              );
+            }}
+          </For>
+        </ul>
+      </Match>
+      <Match when={props.show === "places"}>
+        <ul class="search-places">
+          <For each={props.hits}>
+            {(h) => (
+              <li class="search-place" data-kind={h.kind}>
+                <a href={n.hitUrl(h) ?? undefined}>
+                  <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} />
+                  <span class="search-place-name">{nameIn(h.thing, n.me())}</span>
+                  {h.thing.typed?.kind === "place" && h.thing.typed.topic !== "" && <span class="search-place-topic">{h.thing.typed.topic}</span>}
                 </a>
               </li>
-            );
-          })}
+            )}
+          </For>
         </ul>
-      );
-    case "places":
-      return (
-        <ul class="search-places">
-          {props.hits.map((h) => (
-            <li key={h.id} class="search-place" data-kind={h.kind}>
-              <a href={n.hitUrl(h) ?? undefined}>
-                <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} />
-                <span class="search-place-name">{nameIn(h.thing, n.me())}</span>
-                {h.thing.typed?.kind === "place" && h.thing.typed.topic !== "" && <span class="search-place-topic">{h.thing.typed.topic}</span>}
-              </a>
-            </li>
-          ))}
-        </ul>
-      );
-    case "grid":
-      return (
+      </Match>
+      <Match when={props.show === "grid"}>
         <ul class="search-grid">
-          {props.hits.map((h) => (
-            <li key={h.id}>
-              <a href={n.hitUrl(h) ?? undefined} aria-label={h.snippet}>
-                {h.thing.typed?.kind === "message" && h.thing.typed.image !== null ? <img src={n.blob(h.id, "image")} alt={h.thing.typed.text} loading="lazy" /> : <span class="search-grid-text">{h.snippet}</span>}
-              </a>
-            </li>
-          ))}
+          <For each={props.hits}>
+            {(h) => (
+              <li>
+                <a href={n.hitUrl(h) ?? undefined} aria-label={h.snippet}>
+                  {h.thing.typed?.kind === "message" && h.thing.typed.image !== null ? <img src={n.blob(h.id, "image")} alt={h.thing.typed.text} loading="lazy" /> : <span class="search-grid-text">{h.snippet}</span>}
+                </a>
+              </li>
+            )}
+          </For>
         </ul>
-      );
-  }
+      </Match>
+    </Switch>
+  );
 }
 
 function WebHit(props: { h: SearchHit; n: SearchResultsNeeds }) {

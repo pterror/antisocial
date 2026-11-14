@@ -4,21 +4,22 @@
  * is pressed, there's a press outside it, or focus moves somewhere outside it. Moving the pointer
  * away never closes it.
  *
- * It is shown with interact's `popover`, in the top layer, so a space's frame doesn't clip it;
- * `dismiss` closes it on Escape and outside presses, and `focusWhen` moves focus into it as it opens.
- * The panel element must be drawn whether or not it's open, with `popover="manual"` so it is hidden
- * from its first render, before `popover` takes it over.
+ * It is shown with interact's `popover`, in the top layer, so a space's frame doesn't clip it, and
+ * kept inside the window by `inView`; `dismiss` closes it on Escape and outside presses, and
+ * `focusWhen` moves focus into it as it opens. The panel element must be drawn whether or not it's
+ * open, with `popover="manual"` so it is hidden from its first render, before `popover` takes it
+ * over.
  */
-import type { RefObject } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { cell, dismiss, focusWhen, popover } from "@pterror/interact-list";
+import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
+import { cell, dismiss, focusWhen, inView, popover } from "@pterror/interact-list";
 
 export interface Menu<B extends HTMLElement, P extends HTMLElement> {
-  open: boolean;
+  open: Accessor<boolean>;
   set: (open: boolean) => void;
   toggle: () => void;
-  button: RefObject<B>;
-  panel: RefObject<P>;
+  /** Refs for the button and the panel. */
+  button: (el: B) => void;
+  panel: (el: P) => void;
 }
 
 /** Closes when focus leaves for an element outside `elements`; a focus that goes nowhere (a press on nothing focusable) is left to `dismiss`. */
@@ -33,56 +34,26 @@ function focusAway(elements: readonly HTMLElement[], close: () => void): () => v
   };
 }
 
-export function useMenu<B extends HTMLElement = HTMLButtonElement, P extends HTMLElement = HTMLElement>(side: "below" | "right" | "center" = "below"): Menu<B, P> {
-  const open = useMemo(() => cell(false), []);
-  const [shown, setShown] = useState(false);
-  const button = useRef<B>(null);
-  const panel = useRef<P>(null);
-  const wired = useRef<{ element: P; anchor: B; stop: () => void } | null>(null);
-  // After every render, since the button and panel may be drawn later than the first one.
-  useEffect(() => {
-    const element = panel.current;
-    const anchor = button.current;
-    const w = wired.current;
-    if (w?.element === element && w.anchor === anchor) return;
-    w?.stop();
-    wired.current = null;
-    if (!element || !anchor) return;
+export function createMenu<B extends HTMLElement = HTMLButtonElement, P extends HTMLElement = HTMLElement>(side: "below" | "right" | "center" = "below"): Menu<B, P> {
+  const open = cell(false);
+  const [shown, setShown] = createSignal(false);
+  const [button, setButton] = createSignal<B | null>(null);
+  const [panel, setPanel] = createSignal<P | null>(null);
+  onCleanup(open.watch(() => { setShown(open.get()); }));
+  createEffect(() => {
+    const element = panel();
+    const anchor = button();
+    if (element === null || anchor === null) return;
     const stops = [
-      open.watch(() => { setShown(open.get()); }),
-      popover({ element, anchor: side === "below" ? onScreen(anchor, element) : anchor, open, side }),
+      popover({ element, anchor, open, side }),
+      inView({ element, open }),
       focusWhen({ element, when: open }),
       dismiss({ elements: [element, anchor], to: open.set }),
       focusAway([element, anchor], () => { open.set(false); }),
     ];
-    wired.current = {
-      element,
-      anchor,
-      stop: () => {
-        for (const stop of stops) stop();
-      },
-    };
+    onCleanup(() => {
+      for (const stop of stops) stop();
+    });
   });
-  useEffect(
-    () => () => {
-      wired.current?.stop();
-      wired.current = null;
-    },
-    [],
-  );
-  return { open: shown, set: open.set, toggle: () => { open.set(!open.get()); }, button, panel };
-}
-
-/** Below `button`, moved left or above as far as it takes to keep `panel` in the viewport. */
-function onScreen(button: HTMLElement, panel: HTMLElement) {
-  return {
-    getBoundingClientRect: () => {
-      const b = button.getBoundingClientRect();
-      const h = panel.offsetHeight || 320;
-      const w = panel.offsetWidth || 300;
-      const top = b.bottom + h + 8 <= innerHeight ? b.bottom + 4 : Math.max(8, b.top - h - 4);
-      const left = Math.max(8, Math.min(b.left, innerWidth - w - 8));
-      return { left, right: left, top, bottom: top };
-    },
-  };
+  return { open: shown, set: open.set, toggle: () => { open.set(!open.get()); }, button: setButton, panel: setPanel };
 }

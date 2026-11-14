@@ -10,8 +10,8 @@
  * editor finds them in the space's shadow root and draws its outlines over the page, outside the
  * space's frame, where no stylesheet of the space's can reach them.
  */
-import { createPortal } from "preact/compat";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { Json } from "../../src/actions.ts";
 import { isRegion, type Composition, type Direction, type Node } from "../../src/composition.ts";
 import type { IconFn } from "../icons/icons.tsx";
@@ -110,51 +110,65 @@ function dropAt(boxes: readonly Box[], x: number, y: number, dragged: Path, allo
   return { region: region.path, index, bar };
 }
 
+interface Dragging {
+  from: Path;
+  start: { x: number; y: number };
+  moved: boolean;
+  drop: Drop | null;
+}
+
 export function LayoutEditor(props: LayoutEditorProps) {
   const { catalog, icon } = props;
-  const [history, setHistory] = useState<{ past: Composition[]; now: Composition; future: Composition[] }>({ past: [], now: props.initial, future: [] });
-  const [selected, setSelected] = useState<Path | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
-  const [picking, setPicking] = useState<{ region: Path; index: number } | null>(null);
-  const [previewing, setPreviewing] = useState<Composition | null>(null);
-  const [boxes, setBoxes] = useState<Box[]>([]);
-  const [drag, setDrag] = useState<{ from: Path; start: { x: number; y: number }; moved: boolean; drop: Drop | null } | null>(null);
-  const [mode, setMode] = useState<Mode>(props.modes[0] ?? "mine");
-  const [status, setStatus] = useState("");
+  const [history, setHistory] = createSignal<{ past: Composition[]; now: Composition; future: Composition[] }>({ past: [], now: untrack(() => props.initial), future: [] });
+  const [selected, setSelected] = createSignal<Path | null>(null);
+  const [hover, setHover] = createSignal<string | null>(null);
+  const [picking, setPicking] = createSignal<{ region: Path; index: number } | null>(null);
+  const [previewing, setPreviewing] = createSignal<Composition | null>(null);
+  const [boxes, setBoxes] = createSignal<Box[]>([]);
+  let drag: Dragging | null = null;
+  const [dragShown, setDragShown] = createSignal<Dragging | null>(null);
+  const setDrag = (d: Dragging | null) => {
+    drag = d;
+    setDragShown(d);
+  };
+  const [mode, setMode] = createSignal<Mode>(untrack(() => props.modes[0]) ?? "mine");
+  const [status, setStatus] = createSignal("");
   const saving = useFailure();
-  const now = history.now;
-  const problems = useMemo(() => props.check(now), [now]);
-  const boxesRef = useRef(boxes);
-  boxesRef.current = boxes;
+  const now = () => history().now;
+  const problems = createMemo(() => props.check(now()));
 
   const change = (next: Composition) => {
-    if (next === now) return;
-    setHistory({ past: [...history.past, now], now: next, future: [] });
+    const h = history();
+    if (next === h.now) return;
+    setHistory({ past: [...h.past, h.now], now: next, future: [] });
     setStatus("");
     saving.clear();
   };
   const undo = () => {
-    const prev = history.past[history.past.length - 1];
+    const h = history();
+    const prev = h.past[h.past.length - 1];
     if (prev === undefined) return;
-    setHistory({ past: history.past.slice(0, -1), now: prev, future: [now, ...history.future] });
+    setHistory({ past: h.past.slice(0, -1), now: prev, future: [h.now, ...h.future] });
   };
   const redo = () => {
-    const [next, ...rest] = history.future;
+    const h = history();
+    const [next, ...rest] = h.future;
     if (next === undefined) return;
-    setHistory({ past: [...history.past, now], now: next, future: rest });
+    setHistory({ past: [...h.past, h.now], now: next, future: rest });
   };
 
-  useEffect(() => {
-    props.preview(previewing ?? now);
-  }, [previewing, now]);
-  useEffect(() => () => { props.preview(null); }, []);
+  createEffect(() => {
+    props.preview(previewing() ?? now());
+  });
+  onCleanup(() => { props.preview(null); });
 
   // The space's boxes move with scrolling, layout and every change; they're measured again each frame the editor is open.
-  useEffect(() => {
+  createEffect(() => {
+    const root = props.root;
     let frame = 0;
     let last = "";
     const tick = () => {
-      const next = measure(props.root);
+      const next = measure(root);
       const key = JSON.stringify(next);
       if (key !== last) {
         last = key;
@@ -163,20 +177,20 @@ export function LayoutEditor(props: LayoutEditorProps) {
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); };
-  }, [props.root]);
+    onCleanup(() => { cancelAnimationFrame(frame); });
+  });
 
   const allowedFor = (p: Path) => {
-    const n = nodeAt(now, p);
+    const n = nodeAt(now(), p);
     const d = n !== null && !isRegion(n) ? catalog[n.module] : undefined;
     return (tree: TreeName) => (n !== null && isRegion(n) ? tree === p.tree : placesIn(d, tree));
   };
 
   // Presses inside the space pick and drag; nothing reaches the space's own controls while the editor is open.
-  useEffect(() => {
+  createEffect(() => {
     const host = props.root.host;
     const inSpace = (e: Event) => e.composedPath().includes(host);
-    const hit = (x: number, y: number, kind?: Box["kind"]) => boxesRef.current.filter((b) => inside(b, x, y) && (kind === undefined || b.kind === kind)).sort((a, b) => area(a) - area(b))[0];
+    const hit = (x: number, y: number, kind?: Box["kind"]) => boxes().filter((b) => inside(b, x, y) && (kind === undefined || b.kind === kind)).sort((a, b) => area(a) - area(b))[0];
     const down = (e: PointerEvent) => {
       if (!inSpace(e) || e.button !== 0) return;
       e.preventDefault();
@@ -195,181 +209,204 @@ export function LayoutEditor(props: LayoutEditorProps) {
     window.addEventListener("click", block, true);
     window.addEventListener("dblclick", block, true);
     window.addEventListener("contextmenu", block, true);
-    return () => {
+    onCleanup(() => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("click", block, true);
       window.removeEventListener("dblclick", block, true);
       window.removeEventListener("contextmenu", block, true);
-    };
-  }, [props.root]);
+    });
+  });
 
-  useEffect(() => {
-    const moveFn = (e: PointerEvent) => {
-      const under = boxesRef.current.filter((b) => inside(b, e.clientX, e.clientY)).sort((a, b) => area(a) - area(b))[0];
-      setHover(under?.text ?? null);
-      if (drag === null) return;
-      const moved = drag.moved || Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) > 4;
-      setDrag({ ...drag, moved, drop: moved ? dropAt(boxesRef.current, e.clientX, e.clientY, drag.from, allowedFor(drag.from)) : null });
-    };
-    const up = () => {
-      if (drag === null) return;
-      const d = drag.drop;
-      setDrag(null);
-      if (!drag.moved || d === null) return;
-      const next = move(now, drag.from, d.region, d.index);
-      change(next);
+  const moveFn = (e: PointerEvent) => {
+    const under = boxes().filter((b) => inside(b, e.clientX, e.clientY)).sort((a, b) => area(a) - area(b))[0];
+    setHover(under?.text ?? null);
+    if (drag === null) return;
+    const moved = drag.moved || Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) > 4;
+    setDrag({ ...drag, moved, drop: moved ? dropAt(boxes(), e.clientX, e.clientY, drag.from, allowedFor(drag.from)) : null });
+  };
+  const up = () => {
+    const d = drag;
+    if (d === null) return;
+    setDrag(null);
+    if (!d.moved || d.drop === null) return;
+    change(move(now(), d.from, d.drop.region, d.drop.index));
+    setSelected(null);
+  };
+  const key = (e: KeyboardEvent) => {
+    const t = e.composedPath()[0];
+    if (t instanceof HTMLElement && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const sel = selected();
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    } else if (mod && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redo();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && sel !== null && sel.at.length > 0) {
+      e.preventDefault();
+      change(remove(now(), sel));
       setSelected(null);
-    };
-    window.addEventListener("pointermove", moveFn, true);
-    window.addEventListener("pointerup", up, true);
-    return () => {
-      window.removeEventListener("pointermove", moveFn, true);
-      window.removeEventListener("pointerup", up, true);
-    };
-  }, [drag, now]);
+    }
+  };
+  window.addEventListener("pointermove", moveFn, true);
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("keydown", key, true);
+  onCleanup(() => {
+    window.removeEventListener("pointermove", moveFn, true);
+    window.removeEventListener("pointerup", up, true);
+    window.removeEventListener("keydown", key, true);
+  });
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const t = e.composedPath()[0];
-      if (t instanceof HTMLElement && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      } else if (mod && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        redo();
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selected !== null && selected.at.length > 0) {
-        e.preventDefault();
-        change(remove(now, selected));
-        setSelected(null);
-      }
-    };
-    window.addEventListener("keydown", key, true);
-    return () => { window.removeEventListener("keydown", key, true); };
-  }, [history, selected]);
-
-  const problemFor = (n: Node) => problems.filter((p) => p.entry === n);
-  const problemPaths = new Set<string>();
-  for (const tree of ["layout", "item"] as const) for (const w of walk(now, tree)) if (!isRegion(w.node) && problemFor(w.node).length > 0) problemPaths.add(pathText(w.path));
-  const selectedText = selected === null ? null : pathText(selected);
-  const labelled = new Set<string>();
+  const problemFor = (n: Node) => problems().filter((p) => p.entry === n);
+  const problemPaths = createMemo(() => {
+    const out = new Set<string>();
+    for (const tree of ["layout", "item"] as const) for (const w of walk(now(), tree)) if (!isRegion(w.node) && problemFor(w.node).length > 0) out.add(pathText(w.path));
+    return out;
+  });
+  const selectedText = () => {
+    const s = selected();
+    return s === null ? null : pathText(s);
+  };
+  const dragging = (p: Path) => {
+    const d = dragShown();
+    return d !== null && d.moved && samePath(d.from, p);
+  };
   const nameOf = (b: Box) => (b.kind === "region" ? b.name : (catalog[b.name]?.label ?? b.name));
+  /** The boxes, each with whether it's the first of its path, which alone is labelled. */
+  const labelledBoxes = createMemo(() => {
+    const seen = new Set<string>();
+    return boxes().map((b) => {
+      const first = !seen.has(b.text);
+      seen.add(b.text);
+      return { b, first };
+    });
+  });
 
-  const overlay = (
-    <div class="layout-overlay" aria-hidden="true">
-      {boxes.map((b, i) => {
-        const first = !labelled.has(b.text);
-        labelled.add(b.text);
-        return (
-          <div
-            key={`${b.text}:${String(i)}`}
-            class="layout-box"
-            data-kind={b.kind}
-            data-path={b.text}
-            data-name={b.name}
-            data-state={b.text === selectedText ? "selected" : drag?.moved === true && samePath(drag.from, b.path) ? "dragging" : b.text === hover ? "hover" : undefined}
-            data-problem={problemPaths.has(b.text) ? "" : undefined}
-            style={{ left: `${String(b.x)}px`, top: `${String(b.y)}px`, width: `${String(b.w)}px`, height: `${String(b.h)}px` }}
-          >
-            {first && (b.kind === "entry" || b.text === selectedText || b.text === hover) && <span class="layout-box-label">{nameOf(b)}</span>}
-          </div>
-        );
-      })}
-      {drag?.drop != null && <div class="layout-drop" style={{ left: `${String(drag.drop.bar.x)}px`, top: `${String(drag.drop.bar.y)}px`, width: `${String(drag.drop.bar.w)}px`, height: `${String(drag.drop.bar.h)}px` }} />}
-    </div>
-  );
-
-  const selectedNode = selected === null ? null : nodeAt(now, selected);
+  const selectedNode = createMemo(() => {
+    const s = selected();
+    if (s === null) return null;
+    const node = nodeAt(now(), s);
+    return node === null ? null : { path: s, node };
+  });
   const save = async (m: Mode) => {
     setStatus("Saving…");
-    const out = await saving.attempt(props.save(m, now));
+    const out = await saving.attempt(props.save(m, now()));
     setStatus(out.ok ? (m === "everyone" ? "Published for everyone" : "Saved for you") : "Couldn't save");
   };
 
   return (
     <aside class="tool-panel layout-editor" aria-label="Layout">
-      {createPortal(overlay, document.body)}
+      <Portal mount={document.body}>
+        <div class="layout-overlay" aria-hidden="true">
+          <For each={labelledBoxes()}>
+            {({ b, first }) => (
+              <div
+                class="layout-box"
+                data-kind={b.kind}
+                data-path={b.text}
+                data-name={b.name}
+                data-state={b.text === selectedText() ? "selected" : dragging(b.path) ? "dragging" : b.text === hover() ? "hover" : undefined}
+                data-problem={problemPaths().has(b.text) ? "" : undefined}
+                style={{ left: `${String(b.x)}px`, top: `${String(b.y)}px`, width: `${String(b.w)}px`, height: `${String(b.h)}px` }}
+              >
+                <Show when={first && (b.kind === "entry" || b.text === selectedText() || b.text === hover())}>
+                  <span class="layout-box-label">{nameOf(b)}</span>
+                </Show>
+              </div>
+            )}
+          </For>
+          <Show when={dragShown()?.drop}>
+            {(d) => <div class="layout-drop" style={{ left: `${String(d().bar.x)}px`, top: `${String(d().bar.y)}px`, width: `${String(d().bar.w)}px`, height: `${String(d().bar.h)}px` }} />}
+          </Show>
+        </div>
+      </Portal>
       <header class="tool-panel-head">
         <h2>{props.title}</h2>
-        <button type="button" class="layout-undo" disabled={history.past.length === 0} onClick={undo} title="Undo (Ctrl+Z)">
+        <button type="button" class="layout-undo" disabled={history().past.length === 0} onClick={undo} title="Undo (Ctrl+Z)">
           {icon("undo", "Undo")}
         </button>
-        <button type="button" class="layout-redo" disabled={history.future.length === 0} onClick={redo} title="Redo (Ctrl+Shift+Z)">
+        <button type="button" class="layout-redo" disabled={history().future.length === 0} onClick={redo} title="Redo (Ctrl+Shift+Z)">
           {icon("redo", "Redo")}
         </button>
-        <button type="button" class="close" aria-label="Close layout" onClick={props.onClose}>
+        <button type="button" class="close" aria-label="Close layout" onClick={() => { props.onClose(); }}>
           {icon("close")}
         </button>
       </header>
-      {props.modes.length > 1 && (
+      <Show when={props.modes.length > 1}>
         <div class="layout-modes" role="radiogroup" aria-label="Whose layout">
-          {props.modes.map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} data-mode={m} onClick={() => { setMode(m); }}>
-              {m === "everyone" ? "For everyone" : "Just for you"}
-            </button>
-          ))}
+          <For each={props.modes}>
+            {(m) => (
+              <button type="button" role="radio" aria-checked={mode() === m} data-mode={m} onClick={() => { setMode(m); }}>
+                {m === "everyone" ? "For everyone" : "Just for you"}
+              </button>
+            )}
+          </For>
         </div>
-      )}
+      </Show>
       <p class="layout-hint">Press a part of the page to select it; drag a part to move it.</p>
-      {problems.some((p) => p.entry === null) && (
+      <Show when={problems().some((p) => p.entry === null)}>
         <ul class="layout-problems" role="alert">
-          {problems.filter((p) => p.entry === null).map((p) => <li key={p.message}>{p.message}</li>)}
+          <For each={problems().filter((p) => p.entry === null)}>{(p) => <li>{p.message}</li>}</For>
         </ul>
-      )}
-      {selected !== null && selectedNode !== null && (
-        <section class="layout-inspector" aria-label="Selected">
-          {isRegion(selectedNode) ? (
-            <RegionInspector
-              node={selectedNode}
-              isRoot={selected.at.length === 0}
-              onChange={(c) => { change(setRegion(now, selected, c)); }}
-              onAdd={() => { setPicking({ region: selected, index: selectedNode.children.length }); }}
-              onAddRegion={() => { change(insert(now, selected, selectedNode.children.length, newRegion("region", selectedNode.dir === "row" ? "column" : "row"))); }}
-              onRemove={() => { change(remove(now, selected)); setSelected(null); }}
-              icon={icon}
-            />
-          ) : (
-            <EntryInspector
-              module={selectedNode.module}
-              options={selectedNode.options}
-              described={catalog[selectedNode.module]}
-              problems={problemFor(selectedNode).map((p) => p.message)}
-              onChange={(o) => { change(setOptions(now, selected, o)); }}
-              onAddAfter={() => { setPicking({ region: { tree: selected.tree, at: selected.at.slice(0, -1) }, index: (selected.at[selected.at.length - 1] ?? 0) + 1 }); }}
-              onRemove={() => { change(remove(now, selected)); setSelected(null); }}
-              icon={icon}
-            />
-          )}
-        </section>
-      )}
-      {picking !== null && (
-        <Picker
-          catalog={catalog}
-          tree={picking.region.tree}
-          onPreview={(name) => { setPreviewing(name === null ? null : insert(now, picking.region, picking.index, newEntry(name))); }}
-          onPick={(name) => {
-            setPreviewing(null);
-            change(insert(now, picking.region, picking.index, newEntry(name)));
-            setSelected({ tree: picking.region.tree, at: [...picking.region.at, picking.index] });
-            setPicking(null);
-          }}
-          onCancel={() => { setPreviewing(null); setPicking(null); }}
-          icon={icon}
-        />
-      )}
-      <Outline c={now} catalog={catalog} selected={selected} problems={problemPaths} onSelect={setSelected} onMove={(from, to, index) => { change(move(now, from, to, index)); }} allowed={allowedFor} />
+      </Show>
+      <Show when={selectedNode()} keyed>
+        {({ path, node }) => (
+          <section class="layout-inspector" aria-label="Selected">
+            {isRegion(node) ? (
+              <RegionInspector
+                node={node}
+                isRoot={path.at.length === 0}
+                onChange={(c) => { change(setRegion(now(), path, c)); }}
+                onAdd={() => { setPicking({ region: path, index: node.children.length }); }}
+                onAddRegion={() => { change(insert(now(), path, node.children.length, newRegion("region", node.dir === "row" ? "column" : "row"))); }}
+                onRemove={() => { change(remove(now(), path)); setSelected(null); }}
+                icon={icon}
+              />
+            ) : (
+              <EntryInspector
+                module={node.module}
+                options={node.options}
+                described={catalog[node.module]}
+                problems={problemFor(node).map((p) => p.message)}
+                onChange={(o) => { change(setOptions(now(), path, o)); }}
+                onAddAfter={() => { setPicking({ region: { tree: path.tree, at: path.at.slice(0, -1) }, index: (path.at[path.at.length - 1] ?? 0) + 1 }); }}
+                onRemove={() => { change(remove(now(), path)); setSelected(null); }}
+                icon={icon}
+              />
+            )}
+          </section>
+        )}
+      </Show>
+      <Show when={picking()} keyed>
+        {(at) => (
+          <Picker
+            catalog={catalog}
+            tree={at.region.tree}
+            onPreview={(name) => { setPreviewing(name === null ? null : insert(now(), at.region, at.index, newEntry(name))); }}
+            onPick={(name) => {
+              setPreviewing(null);
+              change(insert(now(), at.region, at.index, newEntry(name)));
+              setSelected({ tree: at.region.tree, at: [...at.region.at, at.index] });
+              setPicking(null);
+            }}
+            onCancel={() => { setPreviewing(null); setPicking(null); }}
+            icon={icon}
+          />
+        )}
+      </Show>
+      <Outline c={now()} catalog={catalog} selected={selected()} problems={problemPaths()} onSelect={setSelected} onMove={(from, to, index) => { change(move(now(), from, to, index)); }} allowed={allowedFor} />
       <footer class="tool-panel-foot layout-save">
-        <span class="layout-status" role="status">{status}</span>
-        <Failed reason={saving.failed} />
-        {props.reset !== null && mode === "mine" && (
-          <button type="button" data-save="reset" onClick={() => { if (props.reset !== null) void saving.attempt(props.reset()).then((o) => { setStatus(o.ok ? "Back to the space's own" : "Couldn't reset"); }); }}>
+        <span class="layout-status" role="status">{status()}</span>
+        <Failed reason={saving.failed()} />
+        <Show when={props.reset !== null && mode() === "mine"}>
+          <button type="button" data-save="reset" onClick={() => { const reset = props.reset; if (reset !== null) void saving.attempt(reset()).then((o) => { setStatus(o.ok ? "Back to the space's own" : "Couldn't reset"); }); }}>
             Use the space's own
           </button>
-        )}
-        <button type="button" class="primary" data-save={mode} disabled={history.past.length === 0} onClick={() => void save(mode)}>
-          {mode === "everyone" ? "Publish" : "Save for me"}
+        </Show>
+        <button type="button" class="primary" data-save={mode()} disabled={history().past.length === 0} onClick={() => void save(mode())}>
+          {mode() === "everyone" ? "Publish" : "Save for me"}
         </button>
       </footer>
     </aside>
@@ -388,11 +425,13 @@ function RegionInspector(props: { node: import("../../src/composition.ts").Regio
       <fieldset class="layout-field">
         <legend>Arranged as</legend>
         <span class="layout-choices">
-          {(["row", "column", "stack"] as const).map((d) => (
-            <button key={d} type="button" aria-pressed={node.dir === d} data-dir-choice={d} onClick={() => { props.onChange({ dir: d }); }}>
-              {d === "row" ? "Row" : d === "column" ? "Column" : "Layers"}
-            </button>
-          ))}
+          <For each={["row", "column", "stack"] as const}>
+            {(d) => (
+              <button type="button" aria-pressed={node.dir === d} data-dir-choice={d} onClick={() => { props.onChange({ dir: d }); }}>
+                {d === "row" ? "Row" : d === "column" ? "Column" : "Layers"}
+              </button>
+            )}
+          </For>
         </span>
       </fieldset>
       <label class="layout-field">
@@ -404,17 +443,17 @@ function RegionInspector(props: { node: import("../../src/composition.ts").Regio
         <input data-field="toggle" value={node.toggle ?? ""} placeholder="none: always shown" onChange={(e) => { props.onChange({ toggle: e.currentTarget.value.trim() === "" ? null : e.currentTarget.value.trim() }); }} />
       </label>
       <div class="layout-actions">
-        <button type="button" data-action="add" onClick={props.onAdd}>
+        <button type="button" data-action="add" onClick={() => { props.onAdd(); }}>
           {props.icon("add")} Add a part
         </button>
-        <button type="button" data-action="add-region" onClick={props.onAddRegion}>
+        <button type="button" data-action="add-region" onClick={() => { props.onAddRegion(); }}>
           {props.icon("add")} Add a region
         </button>
-        {!props.isRoot && (
-          <button type="button" data-action="remove" onClick={props.onRemove}>
+        <Show when={!props.isRoot}>
+          <button type="button" data-action="remove" onClick={() => { props.onRemove(); }}>
             {props.icon("trash")} Remove
           </button>
-        )}
+        </Show>
       </div>
     </>
   );
@@ -426,29 +465,30 @@ function EntryInspector(props: { module: string; options: Record<string, Json>; 
     <>
       <h3 class="layout-inspector-title">{d?.label ?? props.module}</h3>
       <p class="layout-description">{d?.description ?? "This module isn't one the app has."}</p>
-      {props.problems.length > 0 && (
+      <Show when={props.problems.length > 0}>
         <ul class="layout-problems" role="alert">
-          {props.problems.map((p) => <li key={p}>{p}</li>)}
+          <For each={props.problems}>{(p) => <li>{p}</li>}</For>
         </ul>
-      )}
-      {Object.entries(d?.fields ?? {}).map(([k, f]) => (
-        <FieldControl
-          key={k}
-          name={k}
-          field={f}
-          value={props.options[k]}
-          icon={props.icon}
-          onChange={(v) => {
-            const rest = Object.fromEntries(Object.entries(props.options).filter(([key]) => key !== k));
-            props.onChange(v === undefined ? rest : { ...rest, [k]: v });
-          }}
-        />
-      ))}
+      </Show>
+      <For each={Object.entries(d?.fields ?? {})}>
+        {([k, f]) => (
+          <FieldControl
+            name={k}
+            field={f}
+            value={props.options[k]}
+            icon={props.icon}
+            onChange={(v) => {
+              const rest = Object.fromEntries(Object.entries(props.options).filter(([key]) => key !== k));
+              props.onChange(v === undefined ? rest : { ...rest, [k]: v });
+            }}
+          />
+        )}
+      </For>
       <div class="layout-actions">
-        <button type="button" data-action="add-after" onClick={props.onAddAfter}>
+        <button type="button" data-action="add-after" onClick={() => { props.onAddAfter(); }}>
           {props.icon("add")} Add a part after
         </button>
-        <button type="button" data-action="remove" onClick={props.onRemove}>
+        <button type="button" data-action="remove" onClick={() => { props.onRemove(); }}>
           {props.icon("trash")} Remove
         </button>
       </div>
@@ -464,113 +504,135 @@ const words = (k: string) => {
 
 /** The control an option's kind asks for. Setting an option back to its default takes it out of the stored options. */
 function FieldControl(props: { name: string; field: Field<unknown>; value: Json | undefined; onChange: (v: Json | undefined) => void; icon: IconFn }) {
-  const { field: f, value, name } = props;
+  const { field: f, name } = props;
   const label = words(name);
   const set = (v: Json | undefined) => { props.onChange(v === undefined || JSON.stringify(v) === JSON.stringify(f.fallback) ? undefined : v); };
-  switch (f.kind) {
-    case "bool":
-      return (
-        <label class="layout-field" data-option={name} data-kind="bool">
-          <span>
-            <input type="checkbox" checked={typeof value === "boolean" ? value : f.fallback} onChange={(e) => { set(e.currentTarget.checked); }} /> {label}
-          </span>
-        </label>
-      );
-    case "text":
-      return (
-        <label class="layout-field" data-option={name} data-kind="text">
-          <span>{label}</span>
-          <input value={typeof value === "string" ? value : (f.fallback ?? "")} placeholder={f.fallback === null ? "none" : undefined} onChange={(e) => { set(f.fallback === null && e.currentTarget.value === "" ? undefined : e.currentTarget.value); }} />
-        </label>
-      );
-    case "int":
-      return (
-        <label class="layout-field" data-option={name} data-kind="int">
-          <span>{label}</span>
-          <input type="number" min={0} step={1} value={typeof value === "number" ? value : (f.fallback ?? "")} placeholder={f.fallback === null ? "none" : undefined} onChange={(e) => { const v = e.currentTarget.value; set(v === "" ? undefined : Math.max(0, Math.round(Number(v)))); }} />
-        </label>
-      );
-    case "choice":
-      return (
-        <fieldset class="layout-field" data-option={name} data-kind="choice">
-          <legend>{label}</legend>
-          <span class="layout-choices">
-            {f.choices.map((c) => (
-              <button key={c} type="button" aria-pressed={(typeof value === "string" ? value : f.fallback) === c} data-choice={c} onClick={() => { set(c); }}>
-                {c}
-              </button>
-            ))}
-          </span>
-        </fieldset>
-      );
-    case "choices": {
-      const now = Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [...f.fallback];
-      return (
-        <fieldset class="layout-field" data-option={name} data-kind="choices">
-          <legend>{label}</legend>
-          {f.choices.map((c) => (
-            <label key={c} class="layout-check">
-              <input type="checkbox" checked={now.includes(c)} onChange={(e) => { set(e.currentTarget.checked ? f.choices.filter((x) => x === c || now.includes(x)) : now.filter((x) => x !== c)); }} /> {c}
-            </label>
-          ))}
-        </fieldset>
-      );
-    }
-    case "texts":
-    case "values": {
-      const list: (string | number)[] = Array.isArray(value) ? value.filter((x): x is string | number => typeof x === "string" || typeof x === "number") : [...f.fallback];
-      return <ListControl label={label} name={name} list={list} numbers={f.kind === "values"} onChange={set} icon={props.icon} />;
-    }
-    case "json":
-      return <JsonControl label={label} name={name} value={value ?? f.fallback} onChange={set} />;
-  }
+  const value = () => props.value;
+  return (
+    <Switch>
+      <Match when={f.kind === "bool" ? f : null}>
+        {(b) => (
+          <label class="layout-field" data-option={name} data-kind="bool">
+            <span>
+              <input type="checkbox" checked={((v) => (typeof v === "boolean" ? v : b().fallback))(value())} onChange={(e) => { set(e.currentTarget.checked); }} /> {label}
+            </span>
+          </label>
+        )}
+      </Match>
+      <Match when={f.kind === "text" ? f : null}>
+        {(t) => (
+          <label class="layout-field" data-option={name} data-kind="text">
+            <span>{label}</span>
+            <input value={((v) => (typeof v === "string" ? v : (t().fallback ?? "")))(value())} placeholder={t().fallback === null ? "none" : undefined} onChange={(e) => { set(t().fallback === null && e.currentTarget.value === "" ? undefined : e.currentTarget.value); }} />
+          </label>
+        )}
+      </Match>
+      <Match when={f.kind === "int" ? f : null}>
+        {(n) => (
+          <label class="layout-field" data-option={name} data-kind="int">
+            <span>{label}</span>
+            <input type="number" min={0} step={1} value={((v) => (typeof v === "number" ? v : (n().fallback ?? "")))(value())} placeholder={n().fallback === null ? "none" : undefined} onChange={(e) => { const v = e.currentTarget.value; set(v === "" ? undefined : Math.max(0, Math.round(Number(v)))); }} />
+          </label>
+        )}
+      </Match>
+      <Match when={f.kind === "choice" ? f : null}>
+        {(c) => (
+          <fieldset class="layout-field" data-option={name} data-kind="choice">
+            <legend>{label}</legend>
+            <span class="layout-choices">
+              <For each={c().choices}>
+                {(choice) => (
+                  <button type="button" aria-pressed={((v) => (typeof v === "string" ? v : c().fallback))(value()) === choice} data-choice={choice} onClick={() => { set(choice); }}>
+                    {choice}
+                  </button>
+                )}
+              </For>
+            </span>
+          </fieldset>
+        )}
+      </Match>
+      <Match when={f.kind === "choices" ? f : null}>
+        {(c) => {
+          const now = () => {
+            const v = value();
+            return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [...c().fallback];
+          };
+          return (
+            <fieldset class="layout-field" data-option={name} data-kind="choices">
+              <legend>{label}</legend>
+              <For each={c().choices}>
+                {(choice) => (
+                  <label class="layout-check">
+                    <input type="checkbox" checked={now().includes(choice)} onChange={(e) => { set(e.currentTarget.checked ? c().choices.filter((x) => x === choice || now().includes(x)) : now().filter((x) => x !== choice)); }} /> {choice}
+                  </label>
+                )}
+              </For>
+            </fieldset>
+          );
+        }}
+      </Match>
+      <Match when={f.kind === "texts" || f.kind === "values" ? f : null}>
+        {(l) => {
+          const list = (): (string | number)[] => {
+            const v = value();
+            const fallback = l().fallback;
+            return Array.isArray(v) ? v.filter((x): x is string | number => typeof x === "string" || typeof x === "number") : Array.isArray(fallback) ? [...(fallback as readonly (string | number)[])] : [];
+          };
+          return <ListControl label={label} name={name} list={list()} numbers={f.kind === "values"} onChange={set} icon={props.icon} />;
+        }}
+      </Match>
+      <Match when={f.kind === "json" ? f : null}>
+        {(j) => <JsonControl label={label} name={name} value={value() ?? j().fallback} onChange={set} />}
+      </Match>
+    </Switch>
+  );
 }
 
 function ListControl(props: { label: string; name: string; list: readonly (string | number)[]; numbers: boolean; onChange: (v: Json) => void; icon: IconFn }) {
-  const [adding, setAdding] = useState("");
+  const [adding, setAdding] = createSignal("");
   const parse = (t: string): string | number => (props.numbers && t.trim() !== "" && Number.isFinite(Number(t)) ? Number(t) : t);
   return (
     <fieldset class="layout-field" data-option={props.name} data-kind="list">
       <legend>{props.label}</legend>
       <ol class="layout-list">
-        {props.list.map((v, i) => (
-          <li key={`${String(i)}:${String(v)}`}>
-            <input value={String(v)} aria-label={`${props.label} ${String(i + 1)}`} onChange={(e) => { props.onChange(props.list.map((x, j) => (j === i ? parse(e.currentTarget.value) : x))); }} />
-            <button type="button" disabled={i === 0} onClick={() => { const l = [...props.list]; const [x] = l.splice(i, 1); if (x !== undefined) l.splice(i - 1, 0, x); props.onChange(l); }}>
-              {props.icon("chevron-up", "Move up")}
-            </button>
-            <button type="button" onClick={() => { props.onChange(props.list.filter((_, j) => j !== i)); }}>
-              {props.icon("close", `Remove ${String(v)}`)}
-            </button>
-          </li>
-        ))}
+        <For each={props.list}>
+          {(v, i) => (
+            <li>
+              <input value={String(v)} aria-label={`${props.label} ${String(i() + 1)}`} onChange={(e) => { props.onChange(props.list.map((x, j) => (j === i() ? parse(e.currentTarget.value) : x))); }} />
+              <button type="button" disabled={i() === 0} onClick={() => { const l = [...props.list]; const [x] = l.splice(i(), 1); if (x !== undefined) l.splice(i() - 1, 0, x); props.onChange(l); }}>
+                {props.icon("chevron-up", "Move up")}
+              </button>
+              <button type="button" onClick={() => { props.onChange(props.list.filter((_, j) => j !== i())); }}>
+                {props.icon("close", `Remove ${String(v)}`)}
+              </button>
+            </li>
+          )}
+        </For>
       </ol>
       <form
         class="layout-list-add"
         onSubmit={(e) => {
           e.preventDefault();
-          if (adding.trim() === "") return;
-          props.onChange([...props.list, parse(adding.trim())]);
+          if (adding().trim() === "") return;
+          props.onChange([...props.list, parse(adding().trim())]);
           setAdding("");
         }}
       >
-        <input value={adding} placeholder="Add…" aria-label={`Add to ${props.label}`} onInput={(e) => { setAdding(e.currentTarget.value); }} />
+        <input value={adding()} placeholder="Add…" aria-label={`Add to ${props.label}`} onInput={(e) => { setAdding(e.currentTarget.value); }} />
       </form>
     </fieldset>
   );
 }
 
 function JsonControl(props: { label: string; name: string; value: Json; onChange: (v: Json) => void }) {
-  const [text, setText] = useState(JSON.stringify(props.value, null, 1));
-  const [bad, setBad] = useState(false);
+  const [bad, setBad] = createSignal(false);
   return (
     <label class="layout-field" data-option={props.name} data-kind="json">
       <span>{props.label}</span>
       <textarea
         rows={3}
-        value={text}
-        aria-invalid={bad}
-        onInput={(e) => { setText(e.currentTarget.value); }}
+        value={JSON.stringify(untrack(() => props.value), null, 1)}
+        aria-invalid={bad()}
         onChange={(e) => {
           try {
             props.onChange(JSON.parse(e.currentTarget.value) as Json);
@@ -586,27 +648,35 @@ function JsonControl(props: { label: string; name: string; value: Json; onChange
 
 /** The modules that can go where a part is being added, found by name or what they do; pointing at one previews it in place. */
 function Picker(props: { catalog: Readonly<Record<string, Described>>; tree: TreeName; onPreview: (name: string | null) => void; onPick: (name: string) => void; onCancel: () => void; icon: IconFn }) {
-  const [q, setQ] = useState("");
-  const query = q.trim().toLowerCase();
-  const list = Object.entries(props.catalog).filter(([name, d]) => placesIn(d, props.tree) && (query === "" || `${name} ${d.label} ${d.description}`.toLowerCase().includes(query)));
+  const [q, setQ] = createSignal("");
+  const list = () => {
+    const query = q().trim().toLowerCase();
+    return Object.entries(props.catalog).filter(([name, d]) => placesIn(d, props.tree) && (query === "" || `${name} ${d.label} ${d.description}`.toLowerCase().includes(query)));
+  };
+  let search!: HTMLInputElement;
+  createEffect(() => { search.focus(); });
   return (
     <section class="layout-picker" aria-label="Add a part" onKeyDown={(e) => { if (e.key === "Escape") props.onCancel(); }}>
       <header>
-        <input class="layout-picker-search" type="search" placeholder={props.tree === "item" ? "Add a part to each item…" : "Add a part…"} aria-label="Find a part" value={q} autofocus onInput={(e) => { setQ(e.currentTarget.value); }} />
-        <button type="button" class="close" aria-label="Cancel" onClick={props.onCancel}>
+        <input ref={search} class="layout-picker-search" type="search" placeholder={props.tree === "item" ? "Add a part to each item…" : "Add a part…"} aria-label="Find a part" value={q()} onInput={(e) => { setQ(e.currentTarget.value); }} />
+        <button type="button" class="close" aria-label="Cancel" onClick={() => { props.onCancel(); }}>
           {props.icon("close")}
         </button>
       </header>
       <ul role="listbox" onMouseLeave={() => { props.onPreview(null); }}>
-        {list.map(([name, d]) => (
-          <li key={name}>
-            <button type="button" role="option" aria-selected={false} data-module={name} onMouseEnter={() => { props.onPreview(name); }} onFocus={() => { props.onPreview(name); }} onClick={() => { props.onPick(name); }}>
-              <b>{d.label}</b>
-              <span>{d.description}</span>
-            </button>
-          </li>
-        ))}
-        {list.length === 0 && <li class="layout-picker-none">No part matches.</li>}
+        <For each={list()}>
+          {([name, d]) => (
+            <li>
+              <button type="button" role="option" aria-selected={false} data-module={name} onMouseEnter={() => { props.onPreview(name); }} onFocus={() => { props.onPreview(name); }} onClick={() => { props.onPick(name); }}>
+                <b>{d.label}</b>
+                <span>{d.description}</span>
+              </button>
+            </li>
+          )}
+        </For>
+        <Show when={list().length === 0}>
+          <li class="layout-picker-none">No part matches.</li>
+        </Show>
       </ul>
     </section>
   );
@@ -614,46 +684,48 @@ function Picker(props: { catalog: Readonly<Record<string, Described>>; tree: Tre
 
 /** Both trees as nested rows, each selectable and draggable onto a region or before another part. */
 function Outline(props: { c: Composition; catalog: Readonly<Record<string, Described>>; selected: Path | null; problems: ReadonlySet<string>; onSelect: (p: Path) => void; onMove: (from: Path, to: Path, index: number) => void; allowed: (p: Path) => (tree: TreeName) => boolean }) {
-  const [dragging, setDragging] = useState<Path | null>(null);
+  let dragging: Path | null = null;
   const tree = (name: TreeName, title: string) => (
     <section class="layout-outline-tree">
       <h3>{title}</h3>
       <ul>
-        {walk(props.c, name).map(({ path, node, depth }) => {
-          const text = pathText(path);
-          const region = isRegion(node);
-          const dropTo = (): { to: Path; index: number } => (region ? { to: path, index: node.children.length } : { to: { tree: path.tree, at: path.at.slice(0, -1) }, index: path.at[path.at.length - 1] ?? 0 });
-          return (
-            <li key={text} style={{ "--depth": String(depth) }}>
-              <button
-                type="button"
-                class="layout-row"
-                data-path={text}
-                data-kind={region ? "region" : "entry"}
-                data-problem={props.problems.has(text) ? "" : undefined}
-                aria-current={props.selected !== null && samePath(props.selected, path) ? "true" : undefined}
-                draggable={path.at.length > 0}
-                onClick={() => { props.onSelect(path); }}
-                onDragStart={(e) => { setDragging(path); e.dataTransfer?.setData("text/plain", text); }}
-                onDragEnd={() => { setDragging(null); }}
-                onDragOver={(e) => {
-                  if (dragging === null) return;
-                  const { to } = dropTo();
-                  if (props.allowed(dragging)(to.tree)) e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (dragging === null) return;
-                  const { to, index } = dropTo();
-                  props.onMove(dragging, to, index);
-                  setDragging(null);
-                }}
-              >
-                {region ? <span class="layout-row-region">{node.region} <small>{node.dir}{node.size === null ? "" : ` · ${String(node.size)}px`}{node.toggle === null ? "" : " · toggled"}</small></span> : <span>{props.catalog[node.module]?.label ?? node.module}</span>}
-              </button>
-            </li>
-          );
-        })}
+        <For each={walk(props.c, name)}>
+          {({ path, node, depth }) => {
+            const text = pathText(path);
+            const region = isRegion(node);
+            const dropTo = (): { to: Path; index: number } => (isRegion(node) ? { to: path, index: node.children.length } : { to: { tree: path.tree, at: path.at.slice(0, -1) }, index: path.at[path.at.length - 1] ?? 0 });
+            return (
+              <li style={{ "--depth": String(depth) }}>
+                <button
+                  type="button"
+                  class="layout-row"
+                  data-path={text}
+                  data-kind={region ? "region" : "entry"}
+                  data-problem={props.problems.has(text) ? "" : undefined}
+                  aria-current={props.selected !== null && samePath(props.selected, path) ? "true" : undefined}
+                  draggable={path.at.length > 0}
+                  onClick={() => { props.onSelect(path); }}
+                  onDragStart={(e) => { dragging = path; e.dataTransfer?.setData("text/plain", text); }}
+                  onDragEnd={() => { dragging = null; }}
+                  onDragOver={(e) => {
+                    if (dragging === null) return;
+                    const { to } = dropTo();
+                    if (props.allowed(dragging)(to.tree)) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragging === null) return;
+                    const { to, index } = dropTo();
+                    props.onMove(dragging, to, index);
+                    dragging = null;
+                  }}
+                >
+                  {isRegion(node) ? <span class="layout-row-region">{node.region} <small>{node.dir}{node.size === null ? "" : ` · ${String(node.size)}px`}{node.toggle === null ? "" : " · toggled"}</small></span> : <span>{props.catalog[node.module]?.label ?? node.module}</span>}
+                </button>
+              </li>
+            );
+          }}
+        </For>
       </ul>
     </section>
   );

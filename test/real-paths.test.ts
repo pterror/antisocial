@@ -97,7 +97,7 @@ interface FetchEvent {
 }
 
 test("the service worker answers navigations to exactly the shell's real paths, the account pages with their headers", async () => {
-  const files = { appJs: "app", indexHtml: "<p>shell</p>", chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker: await bundleWorker(false) };
+  const files = { appJs: "app", indexHtml: "<p>shell</p>", chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker: await bundleWorker(false), fonts: {} };
   const sw = (await uiRoutes(files, "1.0.0").answer(new URL("http://x/sw.js"))?.text()) ?? "";
   const listeners = new Map<string, (e: FetchEvent) => void>();
   const page = new Response("<p>shell</p>", { headers: { "content-type": "text/html" } });

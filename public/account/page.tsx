@@ -8,8 +8,8 @@
  * fragment, which browsers don't send to servers. Once one is used, the tab's address is replaced
  * with the page's own, so the token leaves the history.
  */
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { createSignal, For, Match, onMount, Show, Switch, type Accessor, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useTitle } from "../title.ts";
 import { toUrl } from "../urls.ts";
 import { attempt, me as askMe, post, value, type Answer, type Me, type Problem, type Shown } from "./api.ts";
@@ -47,10 +47,12 @@ let carried: { text: string; bad: boolean } | null = null;
 
 type Outcome = { state: "busy" } | { state: "done"; text: string } | ({ state: "failed" } & Problem) | null;
 
+type Run = (run: () => Promise<Answer>, done: string | ((a: Answer & { ok: true }) => string), then?: (a: Answer & { ok: true }) => void | Promise<void>) => void;
+
 /** An action's outcome, shown where it was taken. */
-function useOutcome(): [Outcome, (run: () => Promise<Answer>, done: string | ((a: Answer & { ok: true }) => string), then?: (a: Answer & { ok: true }) => void | Promise<void>) => void] {
-  const [o, setO] = useState<Outcome>(null);
-  const run = (go: () => Promise<Answer>, done: string | ((a: Answer & { ok: true }) => string), then?: (a: Answer & { ok: true }) => void | Promise<void>) => {
+function useOutcome(): [Accessor<Outcome>, Run] {
+  const [o, setO] = createSignal<Outcome>(null);
+  const run: Run = (go, done, then) => {
     setO({ state: "busy" });
     void attempt(go).then(async (a) => {
       if (!a.ok) {
@@ -65,25 +67,31 @@ function useOutcome(): [Outcome, (run: () => Promise<Answer>, done: string | ((a
 }
 
 function Said(props: { o: Outcome; admin: boolean; go: Go }) {
-  const o = props.o;
-  if (o === null) return null;
-  if (o.state === "busy") return <p class="account-said" data-state="busy">Working…</p>;
-  if (o.state === "done") return <p class="account-said" role="status">{o.text}</p>;
   const email = toUrl({ app: "node", section: "email" });
   return (
-    <p class="account-said" role="alert" data-state="bad">
-      {o.reason}
-      {o.fix === "email" && (
-        <>
-          {" "}
-          {props.admin ? "You can set up email in " : "Whoever runs this node can set up email in "}
-          <a href={email} onClick={(e) => { e.preventDefault(); props.go(email); }}>
-            Node settings → Email
-          </a>
-          .
-        </>
-      )}
-    </p>
+    <Switch>
+      <Match when={props.o?.state === "busy"}>
+        <p class="account-said" data-state="busy">Working…</p>
+      </Match>
+      <Match when={props.o?.state === "done" ? props.o : null}>
+        {(o) => <p class="account-said" role="status">{o().text}</p>}
+      </Match>
+      <Match when={props.o?.state === "failed" ? props.o : null}>
+        {(o) => (
+          <p class="account-said" role="alert" data-state="bad">
+            {o().reason}
+            <Show when={o().fix === "email"}>
+              {" "}
+              {props.admin ? "You can set up email in " : "Whoever runs this node can set up email in "}
+              <a href={email} onClick={(e) => { e.preventDefault(); props.go(email); }}>
+                Node settings → Email
+              </a>
+              .
+            </Show>
+          </p>
+        )}
+      </Match>
+    </Switch>
   );
 }
 
@@ -104,11 +112,10 @@ function describe(m: Shown): string {
   }
 }
 
-function Card(props: { title: string; children: ComponentChildren; data?: string; level?: 1 | 2 }) {
-  const H = props.level === 2 ? "h2" : "h1";
+function Card(props: { title: string; children: JSX.Element; data?: string; level?: 1 | 2 }) {
   return (
     <section class="account-card" data-section={props.data}>
-      <H>{props.title}</H>
+      <Dynamic component={props.level === 2 ? "h2" : "h1"}>{props.title}</Dynamic>
       {props.children}
     </section>
   );
@@ -116,16 +123,14 @@ function Card(props: { title: string; children: ComponentChildren; data?: string
 
 export function AccountPage(props: { address: string; magic: boolean; go: Go }) {
   const { go } = props;
-  const [o] = useState(() => opened(props.address, props.magic));
-  const [me, setMe] = useState<Me | null>(null);
-  const [unreachable, setUnreachable] = useState<string | null>(null);
-  const [notice, setNotice] = useState(() => {
-    const c = carried;
-    carried = null;
-    return c ?? (o.error !== null ? { text: o.error, bad: true } : o.said !== null ? { text: o.said, bad: false } : null);
-  });
-  const signedIn = me?.signedIn === true;
-  useTitle(signedIn ? "Your account" : o.entry !== null ? "Join" : "Sign in");
+  const o = opened(props.address, props.magic);
+  const [me, setMe] = createSignal<Me | null>(null);
+  const [unreachable, setUnreachable] = createSignal<string | null>(null);
+  const c = carried;
+  carried = null;
+  const [notice, setNotice] = createSignal(c ?? (o.error !== null ? { text: o.error, bad: true } : o.said !== null ? { text: o.said, bad: false } : null));
+  const signedIn = () => me()?.signedIn === true;
+  useTitle(() => (signedIn() ? "Your account" : o.entry !== null ? "Join" : "Sign in"));
 
   const load = async () => {
     const r = await askMe();
@@ -134,11 +139,11 @@ export function AccountPage(props: { address: string; magic: boolean; go: Go }) 
       setUnreachable(null);
     } else setUnreachable(r.reason);
   };
-  useEffect(() => {
+  onMount(() => {
     void load();
     // A fragment that was only a message is taken out of the address at once.
     if (o.entry === null && o.magic === null && (o.said !== null || o.error !== null)) go(clean(props.address), { replace: true });
-  }, []);
+  });
 
   /** The page's own address, its token used: the notice is said again once the page is drawn afresh. */
   const finish = (text: string, bad = false) => {
@@ -155,32 +160,57 @@ export function AccountPage(props: { address: string; magic: boolean; go: Go }) 
     await load();
   };
 
-  if (unreachable !== null) {
-    return (
-      <main class="account">
-        <Card title="Your account">
-          <p class="account-said" role="alert" data-state="bad">{unreachable}</p>
-          <button type="button" onClick={() => void load()}>Try again</button>
-        </Card>
-      </main>
-    );
-  }
-  if (me === null) return <main class="account"><p class="loading">Loading…</p></main>;
-  const admin = me.signedIn && me.admin;
-  const state = o.magic !== null ? "link" : o.entry !== null && !me.signedIn ? "join" : o.entry !== null && "invite" in o.entry ? "accept" : me.signedIn ? "in" : "out";
+  const admin = () => {
+    const m = me();
+    return m !== null && m.signedIn && m.admin;
+  };
+  const state = () => {
+    const m = me();
+    if (m === null) return null;
+    return o.magic !== null ? "link" : o.entry !== null && !m.signedIn ? "join" : o.entry !== null && "invite" in o.entry ? "accept" : m.signedIn ? "in" : "out";
+  };
+  const signedOut = () => {
+    const m = me();
+    return m !== null && !m.signedIn ? m : null;
+  };
+  const signedInMe = () => {
+    const m = me();
+    return m?.signedIn === true ? m : null;
+  };
   return (
-    <main class="account" data-state={state}>
-      {notice !== null && (
-        <p class="account-notice" role={notice.bad ? "alert" : "status"} data-state={notice.bad ? "bad" : undefined}>
-          {notice.text}
-        </p>
-      )}
-      {state === "link" && o.magic !== null && <UseLink token={o.magic} admin={admin} go={go} done={finish} after={changed} />}
-      {state === "join" && o.entry !== null && <Join entry={o.entry} admin={admin} go={go} done={finish} />}
-      {state === "accept" && o.entry !== null && "invite" in o.entry && <Accept token={o.entry.invite} admin={admin} go={go} done={finish} />}
-      {state === "out" && !me.signedIn && <SignedOut me={me} go={go} after={changed} />}
-      {state === "in" && me.signedIn && <SignedIn me={me} go={go} reload={load} after={changed} />}
-    </main>
+    <Switch>
+      <Match when={unreachable()}>
+        {(reason) => (
+          <main class="account">
+            <Card title="Your account">
+              <p class="account-said" role="alert" data-state="bad">{reason()}</p>
+              <button type="button" onClick={() => void load()}>Try again</button>
+            </Card>
+          </main>
+        )}
+      </Match>
+      <Match when={me() === null}>
+        <main class="account"><p class="loading">Loading…</p></main>
+      </Match>
+      <Match when={true}>
+        <main class="account" data-state={state() ?? undefined}>
+          <Show when={notice()}>
+            {(n) => (
+              <p class="account-notice" role={n().bad ? "alert" : "status"} data-state={n().bad ? "bad" : undefined}>
+                {n().text}
+              </p>
+            )}
+          </Show>
+          <Switch>
+            <Match when={state() === "link" ? o.magic : null}>{(token) => <UseLink token={token()} admin={admin()} go={go} done={finish} after={changed} />}</Match>
+            <Match when={state() === "join" ? o.entry : null}>{(entry) => <Join entry={entry()} admin={admin()} go={go} done={finish} />}</Match>
+            <Match when={state() === "accept" && o.entry !== null && "invite" in o.entry ? o.entry.invite : null}>{(token) => <Accept token={token()} admin={admin()} go={go} done={finish} />}</Match>
+            <Match when={state() === "out" ? signedOut() : null}>{(m) => <SignedOut me={m()} go={go} after={changed} />}</Match>
+            <Match when={state() === "in" ? signedInMe() : null}>{(m) => <SignedIn me={m()} go={go} reload={load} after={changed} />}</Match>
+          </Switch>
+        </main>
+      </Match>
+    </Switch>
   );
 }
 
@@ -191,7 +221,7 @@ function clean(address: string): string {
 
 function UseLink(props: { token: string; admin: boolean; go: Go; done: (text: string, bad?: boolean) => void; after: (text: string) => Promise<void> }) {
   const [out, run] = useOutcome();
-  const [name, setName] = useState("");
+  const [name, setName] = createSignal("");
   return (
     <Card title="Continue?" data="magic">
       <p>This link signs you in once.</p>
@@ -199,8 +229,9 @@ function UseLink(props: { token: string; admin: boolean; go: Go; done: (text: st
         class="account-form"
         onSubmit={(e) => {
           e.preventDefault();
+          const n = name().trim();
           run(
-            () => post("magic/use", name.trim() === "" ? { token: props.token } : { token: props.token, signup: { name: name.trim(), invite: null } }),
+            () => post("magic/use", n === "" ? { token: props.token } : { token: props.token, signup: { name: n, invite: null } }),
             "Signed in.",
             async () => {
               props.done("Signed in.");
@@ -210,36 +241,47 @@ function UseLink(props: { token: string; admin: boolean; go: Go; done: (text: st
         }}
       >
         <label>
-          Your name, if you're new here <input name="name" maxLength={64} value={name} onInput={(e) => { setName(e.currentTarget.value); }} />
+          Your name, if you're new here <input name="name" maxLength={64} value={name()} onInput={(e) => { setName(e.currentTarget.value); }} />
         </label>
         <button class="primary">Continue</button>
-        <Said o={out} admin={props.admin} go={props.go} />
+        <Said o={out()} admin={props.admin} go={props.go} />
       </form>
     </Card>
   );
 }
 
 function Join(props: { entry: { invite: string } | { setup: string }; admin: boolean; go: Go; done: (text: string, bad?: boolean) => void }) {
-  const [about, setAbout] = useState<{ live: boolean; to: string | null } | { reason: string } | null>(null);
-  const [name, setName] = useState("");
+  const [about, setAbout] = createSignal<{ live: boolean; to: string | null } | { reason: string } | null>(null);
+  const [name, setName] = createSignal("");
   const [out, run] = useOutcome();
-  useEffect(() => {
-    if ("setup" in props.entry) return;
-    void value("invite/about", { token: props.entry.invite }).then((a) => {
+  onMount(() => {
+    const entry = props.entry;
+    if ("setup" in entry) return;
+    void value("invite/about", { token: entry.invite }).then((a) => {
       setAbout(a.ok ? { live: a.value.live === true, to: typeof a.value.to === "string" ? a.value.to : null } : { reason: a.reason });
     });
-  }, []);
-  const setup = "setup" in props.entry;
-  const live = setup || (about !== null && "live" in about && about.live);
-  const title = setup ? "Set up this node" : about === null ? "You've been invited" : "reason" in about ? "This invite couldn't be checked" : !about.live ? "This invite has expired or been used up" : about.to !== null ? `You've been invited to ${about.to}` : "You've been invited";
+  });
+  const setup = () => "setup" in props.entry;
+  const live = () => {
+    const a = about();
+    return setup() || (a !== null && "live" in a && a.live);
+  };
+  const title = () => {
+    const a = about();
+    return setup() ? "Set up this node" : a === null ? "You've been invited" : "reason" in a ? "This invite couldn't be checked" : !a.live ? "This invite has expired or been used up" : a.to !== null ? `You've been invited to ${a.to}` : "You've been invited";
+  };
+  const problem = () => {
+    const a = about();
+    return a !== null && "reason" in a ? a.reason : null;
+  };
   return (
-    <Card title={title} data="join">
-      {about !== null && "reason" in about && <p class="account-said" role="alert" data-state="bad">{about.reason}</p>}
+    <Card title={title()} data="join">
+      <Show when={problem()}>{(reason) => <p class="account-said" role="alert" data-state="bad">{reason()}</p>}</Show>
       <form
         class="account-form join-form"
         onSubmit={(e) => {
           e.preventDefault();
-          const n = name.trim();
+          const n = name().trim();
           if (n === "") return;
           const entry = props.entry;
           run(
@@ -257,12 +299,12 @@ function Join(props: { entry: { invite: string } | { setup: string }; admin: boo
         }}
       >
         <label>
-          What should people call you? <input name="name" maxLength={64} autocomplete="nickname" required value={name} onInput={(e) => { setName(e.currentTarget.value); }} />
+          What should people call you? <input name="name" maxLength={64} autocomplete="nickname" required value={name()} onInput={(e) => { setName(e.currentTarget.value); }} />
         </label>
-        <button class="primary" disabled={!live}>
-          {setup ? "Create your account" : "Join"}
+        <button class="primary" disabled={!live()}>
+          {setup() ? "Create your account" : "Join"}
         </button>
-        <Said o={out} admin={props.admin} go={props.go} />
+        <Said o={out()} admin={props.admin} go={props.go} />
       </form>
       <p class="hint">This node will hold your key for you, so whoever runs it can act as you and read what's sealed to you. You can add a passkey, an email or another sign-in afterwards.</p>
     </Card>
@@ -276,55 +318,59 @@ function Accept(props: { token: string; admin: boolean; go: Go; done: (text: str
       <button type="button" class="primary" onClick={() => { run(() => post("invite/accept", { token: props.token }), "You're in.", (a) => { props.done(withRefused("You're in.", a)); }); }}>
         Accept invite
       </button>
-      <Said o={out} admin={props.admin} go={props.go} />
+      <Said o={out()} admin={props.admin} go={props.go} />
     </Card>
   );
 }
 
-
 function SignedOut(props: { me: Me & { signedIn: false }; go: Go; after: (text: string) => Promise<void> }) {
-  const { me, go } = props;
+  const go = props.go;
   const [passkey, runPasskey] = useOutcome();
   const [email, runEmail] = useOutcome();
   const [other, runOther] = useOutcome();
   const [signup, runSignup] = useOutcome();
-  const [address, setAddress] = useState("");
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [invite, setInvite] = useState("");
-  const signupOf = () => (name.trim() === "" ? null : { name: name.trim(), invite: invite.trim() === "" ? null : invite.trim() });
-  const open = me.signups === "open";
+  const [address, setAddress] = createSignal("");
+  const [code, setCode] = createSignal("");
+  const [name, setName] = createSignal("");
+  const [invite, setInvite] = createSignal("");
+  const signupOf = () => (name().trim() === "" ? null : { name: name().trim(), invite: invite().trim() === "" ? null : invite().trim() });
+  const open = () => props.me.signups === "open";
+  const nameFirst = () => {
+    runSignup(() => Promise.resolve({ ok: false, reason: "Give a name first." }), "");
+  };
   return (
     <>
       <Card title="Sign in" data="sign-in">
         <button type="button" class="primary" data-do="passkey" onClick={() => { runPasskey(signInWithPasskey, "Signed in.", () => props.after("Signed in.")); }}>
           Sign in with a passkey
         </button>
-        <Said o={passkey} admin={false} go={go} />
-        {me.providers.length > 0 && (
+        <Said o={passkey()} admin={false} go={go} />
+        <Show when={props.me.providers.length > 0}>
           <ul class="account-providers">
-            {me.providers.map((p) => (
-              <li key={p.id}>
-                <a class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}`}>
-                  Sign in with {p.name}
-                </a>
-              </li>
-            ))}
+            <For each={props.me.providers}>
+              {(p) => (
+                <li>
+                  <a class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}`}>
+                    Sign in with {p.name}
+                  </a>
+                </li>
+              )}
+            </For>
           </ul>
-        )}
+        </Show>
         <form
           class="account-form"
           data-do="magic"
           onSubmit={(e) => {
             e.preventDefault();
-            runEmail(() => post("magic/request", { address }), (a) => String(a.said));
+            runEmail(() => post("magic/request", { address: address() }), (a) => String(a.said));
           }}
         >
           <label>
-            Email <input type="email" name="address" autocomplete="email" required value={address} onInput={(e) => { setAddress(e.currentTarget.value); }} />
+            Email <input type="email" name="address" autocomplete="email" required value={address()} onInput={(e) => { setAddress(e.currentTarget.value); }} />
           </label>
           <button>Email me a link</button>
-          <Said o={email} admin={false} go={go} />
+          <Said o={email()} admin={false} go={go} />
         </form>
         <details>
           <summary>Other ways</summary>
@@ -336,46 +382,52 @@ function SignedOut(props: { me: Me & { signedIn: false }; go: Go; after: (text: 
             data-do="recovery"
             onSubmit={(e) => {
               e.preventDefault();
-              runOther(() => post("recovery", { code }), "Signed in.", () => props.after("Signed in with a recovery code. Make new ones when you can."));
+              runOther(() => post("recovery", { code: code() }), "Signed in.", () => props.after("Signed in with a recovery code. Make new ones when you can."));
             }}
           >
             <label>
-              Recovery code <input name="code" autocomplete="one-time-code" required value={code} onInput={(e) => { setCode(e.currentTarget.value); }} />
+              Recovery code <input name="code" autocomplete="one-time-code" required value={code()} onInput={(e) => { setCode(e.currentTarget.value); }} />
             </label>
             <button>Use code</button>
           </form>
-          <Said o={other} admin={false} go={go} />
+          <Said o={other()} admin={false} go={go} />
         </details>
       </Card>
       <Card title="New here?" data="sign-up" level={2}>
-        {!open && <p class="hint invite-only">This node is invite-only. Ask someone on it for an invite link, or paste one below.</p>}
+        <Show when={!open()}>
+          <p class="hint invite-only">This node is invite-only. Ask someone on it for an invite link, or paste one below.</p>
+        </Show>
         <form class="account-form sign-up-form" onSubmit={(e) => { e.preventDefault(); }}>
           <label>
-            Your name <input name="name" maxLength={64} value={name} onInput={(e) => { setName(e.currentTarget.value); }} />
+            Your name <input name="name" maxLength={64} value={name()} onInput={(e) => { setName(e.currentTarget.value); }} />
           </label>
           <label>
-            Invite <input name="invite" placeholder={open ? "optional" : "the code after #invite= in your link"} value={invite} onInput={(e) => { setInvite(e.currentTarget.value); }} />
+            Invite <input name="invite" placeholder={open() ? "optional" : "the code after #invite= in your link"} value={invite()} onInput={(e) => { setInvite(e.currentTarget.value); }} />
           </label>
           <p class="hint">You don't need an email. With a passkey or this browser's key, the node never learns one; keep recovery codes, or you can't get back in if you lose the device.</p>
           <span class="account-row">
-            <button type="button" class="primary" data-signup="passkey" onClick={() => { const s = signupOf(); if (s === null) { runSignup(() => Promise.resolve({ ok: false, reason: "Give a name first." }), ""); return; } runSignup(() => makePasskey(s), "Account made.", () => props.after("Account made.")); }}>
+            <button type="button" class="primary" data-signup="passkey" onClick={() => { const s = signupOf(); if (s === null) { nameFirst(); return; } runSignup(() => makePasskey(s), "Account made.", () => props.after("Account made.")); }}>
               Create with a passkey
             </button>
-            <button type="button" data-signup="device-key" onClick={() => { const s = signupOf(); if (s === null) { runSignup(() => Promise.resolve({ ok: false, reason: "Give a name first." }), ""); return; } runSignup(() => withDeviceKey(true, { signup: s }), "Account made.", () => props.after("Account made.")); }}>
+            <button type="button" data-signup="device-key" onClick={() => { const s = signupOf(); if (s === null) { nameFirst(); return; } runSignup(() => withDeviceKey(true, { signup: s }), "Account made.", () => props.after("Account made.")); }}>
               Create with this browser's key
             </button>
-            {me.providers.map((p) => {
-              const s = signupOf();
-              const q = s === null ? "" : `?name=${encodeURIComponent(s.name)}${s.invite === null ? "" : `&invite=${encodeURIComponent(s.invite)}`}`;
-              return (
-                <a key={p.id} class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}${q}`} onClick={(e) => { if (s === null) { e.preventDefault(); runSignup(() => Promise.resolve({ ok: false, reason: "Give a name first." }), ""); } }}>
-                  Create with {p.name}
-                </a>
-              );
-            })}
+            <For each={props.me.providers}>
+              {(p) => {
+                const q = () => {
+                  const s = signupOf();
+                  return s === null ? "" : `?name=${encodeURIComponent(s.name)}${s.invite === null ? "" : `&invite=${encodeURIComponent(s.invite)}`}`;
+                };
+                return (
+                  <a class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}${q()}`} onClick={(e) => { if (signupOf() === null) { e.preventDefault(); nameFirst(); } }}>
+                    Create with {p.name}
+                  </a>
+                );
+              }}
+            </For>
           </span>
           <p class="hint">Or ask for a sign-in link by email above, and give your name when you open it.</p>
-          <Said o={signup} admin={false} go={go} />
+          <Said o={signup()} admin={false} go={go} />
         </form>
       </Card>
     </>
@@ -383,37 +435,39 @@ function SignedOut(props: { me: Me & { signedIn: false }; go: Go; after: (text: 
 }
 
 function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Promise<void>; after: (text: string) => Promise<void> }) {
-  const { me, go } = props;
+  const go = props.go;
   const [methods, runMethods] = useOutcome();
-  const [codes, setCodes] = useState<string[] | null>(null);
+  const [codes, setCodes] = createSignal<string[] | null>(null);
   const [email, runEmail] = useOutcome();
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = createSignal("");
   const [sessions, runSessions] = useOutcome();
   const settings = toUrl({ app: "node", section: "general" });
   return (
     <>
       <Card title="Your account" data="mine">
-        <p class="beings">Signed in as {me.names.join(", ") || "a being on this node"}.</p>
+        <p class="beings">Signed in as {props.me.names.join(", ") || "a being on this node"}.</p>
         <p class="custody hint">This node holds your key. Whoever runs it can act as you and read anything sealed to you.</p>
-        {me.admin && (
+        <Show when={props.me.admin}>
           <p>
             <a href={settings} data-link="node-settings" onClick={(e) => { e.preventDefault(); go(settings); }}>
               Node settings
             </a>{" "}
-            <span class="hint">{me.owner ? "You own this node." : "You're an admin of this node."}</span>
+            <span class="hint">{props.me.owner ? "You own this node." : "You're an admin of this node."}</span>
           </p>
-        )}
+        </Show>
       </Card>
       <Card title="Ways to sign in" data="methods" level={2}>
         <ul class="methods">
-          {me.methods.map((m) => (
-            <li key={m.id} data-kind={m.kind}>
-              {describe(m)}{" "}
-              <button type="button" disabled={me.methods.length === 1} title={me.methods.length === 1 ? "An account keeps at least one way to sign in" : undefined} onClick={() => { runMethods(() => post("unlink", { method: m.id }), "Removed.", props.reload); }}>
-                Remove
-              </button>
-            </li>
-          ))}
+          <For each={props.me.methods}>
+            {(m) => (
+              <li data-kind={m.kind}>
+                {describe(m)}{" "}
+                <button type="button" disabled={props.me.methods.length === 1} title={props.me.methods.length === 1 ? "An account keeps at least one way to sign in" : undefined} onClick={() => { runMethods(() => post("unlink", { method: m.id }), "Removed.", props.reload); }}>
+                  Remove
+                </button>
+              </li>
+            )}
+          </For>
         </ul>
         <span class="account-row">
           <button type="button" data-link="passkey" onClick={() => { runMethods(() => makePasskey(null), "Passkey added.", props.reload); }}>
@@ -425,30 +479,40 @@ function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Pr
           <button type="button" data-link="recovery" onClick={() => { runMethods(() => post("recovery/codes"), "Keep these somewhere safe. Each works once, and they're shown only now.", async (a) => { setCodes(Array.isArray(a.codes) ? (a.codes as string[]) : []); await props.reload(); }); }}>
             New recovery codes
           </button>
-          {me.providers.map((p) => (
-            <a key={p.id} class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}?link=1`}>
-              Add {p.name}
-            </a>
-          ))}
+          <For each={props.me.providers}>
+            {(p) => (
+              <a class="provider" href={`/account/oidc/start/${encodeURIComponent(p.id)}?link=1`}>
+                Add {p.name}
+              </a>
+            )}
+          </For>
         </span>
-        <Said o={methods} admin={me.admin} go={go} />
-        {codes !== null && <ol class="codes">{codes.map((c) => <li key={c}>{c}</li>)}</ol>}
+        <Said o={methods()} admin={props.me.admin} go={go} />
+        <Show when={codes()}>
+          {(list) => (
+            <ol class="codes">
+              <For each={list()}>{(c) => <li>{c}</li>}</For>
+            </ol>
+          )}
+        </Show>
         <form
           class="account-form"
           data-link="magic"
           onSubmit={(e) => {
             e.preventDefault();
-            runEmail(() => post("magic/request", { address, link: true }), (a) => String(a.said));
+            runEmail(() => post("magic/request", { address: address(), link: true }), (a) => String(a.said));
           }}
         >
           <label>
-            Add an email <input type="email" name="address" required value={address} onInput={(e) => { setAddress(e.currentTarget.value); }} />
+            Add an email <input type="email" name="address" required value={address()} onInput={(e) => { setAddress(e.currentTarget.value); }} />
           </label>
           <button>Add by link</button>
-          <Said o={email} admin={me.admin} go={go} />
+          <Said o={email()} admin={props.me.admin} go={go} />
         </form>
       </Card>
-      {me.mayInvite && <MakeInvite as={me.beings[0] ?? ""} admin={me.admin} go={go} />}
+      <Show when={props.me.mayInvite}>
+        <MakeInvite as={props.me.beings[0] ?? ""} admin={props.me.admin} go={go} />
+      </Show>
       <Card title="Sessions" data="sessions" level={2}>
         <span class="account-row">
           <button type="button" data-do="sign-out" onClick={() => { runSessions(() => post("sign-out"), "Signed out.", () => props.after("Signed out.")); }}>
@@ -458,7 +522,7 @@ function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Pr
             Sign out everywhere
           </button>
         </span>
-        <Said o={sessions} admin={me.admin} go={go} />
+        <Said o={sessions()} admin={props.me.admin} go={go} />
       </Card>
     </>
   );
@@ -466,9 +530,9 @@ function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Pr
 
 /** Making an invite to the node, as the account's first being; also in the node's settings. */
 export function MakeInvite(props: { as: string; admin: boolean; go: Go; made?: () => void }) {
-  const [uses, setUses] = useState("1");
-  const [days, setDays] = useState("7");
-  const [link, setLink] = useState<string | null>(null);
+  const [uses, setUses] = createSignal("1");
+  const [days, setDays] = createSignal("7");
+  const [link, setLink] = createSignal<string | null>(null);
   const [out, run] = useOutcome();
   return (
     <Card title="Invite someone" data="invite" level={2}>
@@ -476,8 +540,8 @@ export function MakeInvite(props: { as: string; admin: boolean; go: Go; made?: (
         class="account-form invite"
         onSubmit={(e) => {
           e.preventDefault();
-          const u = Number(uses);
-          const d = Number(days);
+          const u = Number(uses());
+          const d = Number(days());
           if (!Number.isInteger(u) || u < 1 || !(d > 0)) {
             run(() => Promise.resolve({ ok: false, reason: "Uses is a whole number from 1, and days more than 0." }), "");
             return;
@@ -490,15 +554,15 @@ export function MakeInvite(props: { as: string; admin: boolean; go: Go; made?: (
       >
         <span class="account-row">
           <label>
-            Uses <input name="uses" inputMode="numeric" value={uses} onInput={(e) => { setUses(e.currentTarget.value); }} />
+            Uses <input name="uses" inputMode="numeric" value={uses()} onInput={(e) => { setUses(e.currentTarget.value); }} />
           </label>
           <label>
-            Days <input name="days" inputMode="decimal" value={days} onInput={(e) => { setDays(e.currentTarget.value); }} />
+            Days <input name="days" inputMode="decimal" value={days()} onInput={(e) => { setDays(e.currentTarget.value); }} />
           </label>
         </span>
         <button>Make invite</button>
-        <Said o={out} admin={props.admin} go={props.go} />
-        {link !== null && <input class="invite-link" readOnly value={link} onFocus={(e) => { e.currentTarget.select(); }} />}
+        <Said o={out()} admin={props.admin} go={props.go} />
+        <Show when={link()}>{(l) => <input class="invite-link" readOnly value={l()} onFocus={(e) => { e.currentTarget.select(); }} />}</Show>
       </form>
     </Card>
   );

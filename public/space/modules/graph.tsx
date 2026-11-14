@@ -1,8 +1,9 @@
 /** The link graph of every page under the space, shown while no page is. */
+import { createMemo, For, Show } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
-import { Show } from "../../common.tsx";
+import { Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import { useRead } from "../read.ts";
+import { createRead } from "../read.ts";
 
 export interface GraphOptions {
   kind: string;
@@ -93,43 +94,60 @@ function layout(ids: string[], edges: { from: string; to: string }[]): Map<strin
   return pos;
 }
 
+type Drawn = Awaited<ReturnType<GraphNeeds["graph"]>>;
+
 function Graph(props: { o: GraphOptions; n: GraphNeeds }) {
   const { n, o } = props;
-  const g = useRead(n.changes, n.graph, n.shown() === null ? [n.space().id, o.kind, o.rel] : null);
-  if (n.shown() !== null) return null;
+  const g = createRead(n.changes, n.graph, () => (n.shown() === null ? [n.space().id, o.kind, o.rel] : null));
   return (
-    <Show load={g}>
-      {(v) => {
-        const edges = v.edges ?? [];
-        const pos = layout(v.ids, edges);
-        const degree = new Map<string, number>();
-        for (const e of edges) for (const id of [e.from, e.to]) degree.set(id, (degree.get(id) ?? 0) + 1);
-        return (
-          <figure class="graph">
-            <svg viewBox={`0 0 ${String(W)} ${String(HT)}`} data-nodes={v.ids.length} role="img" aria-label={`Link graph of ${String(v.ids.length)} pages`}>
-              {edges.map((e) => {
-                const a = pos.get(e.from);
-                const b = pos.get(e.to);
-                return a && b ? <line key={`${e.from}-${e.to}`} class="graph-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y} /> : null;
-              })}
-              {v.things.map((t) => {
-                const p = pos.get(t.id);
-                const out = v.outside?.[t.id] ?? 0;
-                return p ? (
-                  <a key={t.id} href={n.linkTo(t.id)} class="graph-node" data-state={(degree.get(t.id) ?? 0) === 0 ? "orphan" : undefined}>
-                    <circle cx={p.x} cy={p.y} r={5 + Math.min(6, degree.get(t.id) ?? 0)} />
-                    <text x={p.x + 12} y={p.y + 4}>
-                      {titleOf(t)}
-                      {out > 0 ? ` ↗${String(out)}` : ""}
-                    </text>
-                  </a>
-                ) : null;
-              })}
-            </svg>
-          </figure>
-        );
-      }}
+    <Show when={n.shown() === null}>
+      <Ready load={g()}>{(v) => <Figure n={n} v={v} />}</Ready>
     </Show>
   );
 }
 
+function Figure(props: { n: GraphNeeds; v: Drawn }) {
+  const edges = () => props.v.edges ?? [];
+  const pos = createMemo(() => layout(props.v.ids, edges()));
+  const degree = createMemo(() => {
+    const d = new Map<string, number>();
+    for (const e of edges()) for (const id of [e.from, e.to]) d.set(id, (d.get(id) ?? 0) + 1);
+    return d;
+  });
+  return (
+    <figure class="graph">
+      <svg viewBox={`0 0 ${String(W)} ${String(HT)}`} data-nodes={props.v.ids.length} role="img" aria-label={`Link graph of ${String(props.v.ids.length)} pages`}>
+        <For each={edges()}>
+          {(e) => {
+            const a = () => pos().get(e.from);
+            const b = () => pos().get(e.to);
+            return (
+              <Show when={a() !== undefined && b() !== undefined}>
+                <line class="graph-edge" x1={a()?.x} y1={a()?.y} x2={b()?.x} y2={b()?.y} />
+              </Show>
+            );
+          }}
+        </For>
+        <For each={props.v.things}>
+          {(t) => {
+            const p = () => pos().get(t.id);
+            const out = () => props.v.outside?.[t.id] ?? 0;
+            return (
+              <Show when={p()}>
+                {(p) => (
+                  <a href={props.n.linkTo(t.id)} class="graph-node" data-state={(degree().get(t.id) ?? 0) === 0 ? "orphan" : undefined}>
+                    <circle cx={p().x} cy={p().y} r={5 + Math.min(6, degree().get(t.id) ?? 0)} />
+                    <text x={p().x + 12} y={p().y + 4}>
+                      {titleOf(t)}
+                      {out() > 0 ? ` ↗${String(out())}` : ""}
+                    </text>
+                  </a>
+                )}
+              </Show>
+            );
+          }}
+        </For>
+      </svg>
+    </figure>
+  );
+}

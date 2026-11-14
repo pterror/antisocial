@@ -22,7 +22,7 @@ test("a UI whose API version the server doesn't speak is told to update; one wit
 
 test("the page and the service worker name the same content-addressed assets, and each is served", async () => {
   const serviceWorker = await bundleWorker(false);
-  const files = { appJs: "app", indexHtml: `<link href="/chrome.css"><link href="/space.css" data-space-css><script src="/app.js"></script>`, chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker };
+  const files = { appJs: "app", indexHtml: `<link href="/chrome.css"><link href="/space.css" data-space-css><script src="/app.js"></script>`, chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker, fonts: {} };
   const routes = uiRoutes(files, "1.0.0");
   const get = async (path: string) => routes.answer(new URL(`http://x${path}`))?.text() ?? null;
   const page = (await get("/")) ?? "";

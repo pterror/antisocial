@@ -3,7 +3,7 @@
  * `before:`, `after:`. Typing a filter's start offers the filters; a person filter takes a handle,
  * `in:` a channel's name. Submitting sets the query the results panel shows.
  */
-import { useRef, useState } from "preact/hooks";
+import { createSignal, For, Show } from "solid-js";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { get, type Obj } from "../options.ts";
 
@@ -115,18 +115,18 @@ export function messageSearch(o: MessageSearchOptions, n: MessageSearchNeeds) {
 
 function MessageSearch(props: { o: MessageSearchOptions; n: MessageSearchNeeds }) {
   const { o, n } = props;
-  const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = createSignal("");
+  const [focused, setFocused] = createSignal(false);
+  const [problem, setProblem] = createSignal<string | null>(null);
+  let input: HTMLInputElement | undefined;
   useCommand(n.provide, "chat.search", (e) => {
     e?.preventDefault();
-    input.current?.focus();
+    input?.focus();
   });
-  const last = text.split(/\s+/).pop() ?? "";
-  const offered = focused ? SUGGEST.filter((s) => (last === "" ? true : s.key.startsWith(last.toLowerCase()) && s.key !== last.toLowerCase())) : [];
+  const last = () => text().split(/\s+/).pop() ?? "";
+  const offered = () => (focused() ? SUGGEST.filter((s) => (last() === "" ? true : s.key.startsWith(last().toLowerCase()) && s.key !== last().toLowerCase())) : []);
   const submit = async () => {
-    const p = parseFilters(text);
+    const p = parseFilters(text());
     const resolve = async (handles: string[]) => {
       const ids = await Promise.all(handles.map((h) => n.person(h)));
       return ids.map((id, i) => ({ id, as: handles[i] ?? "" }));
@@ -158,7 +158,7 @@ function MessageSearch(props: { o: MessageSearchOptions; n: MessageSearchNeeds }
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim() !== "") void submit();
+          if (text().trim() !== "") void submit();
         }}
       >
         <input
@@ -167,9 +167,9 @@ function MessageSearch(props: { o: MessageSearchOptions; n: MessageSearchNeeds }
           class="message-search-input"
           aria-label={o.label}
           placeholder={o.label}
-          value={text}
+          value={text()}
           autocomplete="off"
-          aria-invalid={problem !== null}
+          aria-invalid={problem() !== null}
           onInput={(e) => { setText(e.currentTarget.value); }}
           onFocus={() => { setFocused(true); }}
           onBlur={() => { setTimeout(() => { setFocused(false); }, 150); }}
@@ -181,25 +181,33 @@ function MessageSearch(props: { o: MessageSearchOptions; n: MessageSearchNeeds }
           }}
         />
       </form>
-      {problem !== null && <p class="message-search-problem" role="alert">{problem}</p>}
-      {offered.length > 0 && (
+      <Show when={problem()}>
+        {(p) => (
+          <p class="message-search-problem" role="alert">
+            {p()}
+          </p>
+        )}
+      </Show>
+      <Show when={offered().length > 0}>
         <ul class="message-search-filters" role="listbox" aria-label="Search options">
-          {offered.map((s) => (
-            <li key={s.key} role="option" aria-selected={false}>
-              <button
-                type="button"
-                class="message-search-filter"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setText(`${text.slice(0, text.length - last.length)}${s.key}`);
-                }}
-              >
-                <span class="message-search-key">{s.key}</span> <span class="message-search-hint">{s.hint}</span>
-              </button>
-            </li>
-          ))}
+          <For each={offered()}>
+            {(s) => (
+              <li role="option" aria-selected={false}>
+                <button
+                  type="button"
+                  class="message-search-filter"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setText(`${text().slice(0, text().length - last().length)}${s.key}`);
+                  }}
+                >
+                  <span class="message-search-key">{s.key}</span> <span class="message-search-hint">{s.hint}</span>
+                </button>
+              </li>
+            )}
+          </For>
         </ul>
-      )}
+      </Show>
     </div>
   );
 }

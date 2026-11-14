@@ -2,14 +2,13 @@
  * A space's settings over everything, for whoever may change it: its name and description, who holds
  * its roles, and, opened beside the space, its look and what it's made of.
  */
-import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { beingsIn, titleOf, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
-import { Failed, useFailure } from "../../failure.tsx";
+import { Failed, saveField, useFailure } from "../../failure.tsx";
 
 export interface SpaceSettingsOptions {
   /** What the space is called on this site ("Server", "Community"). */
@@ -38,27 +37,35 @@ export interface SpaceSettingsNeeds {
   isOpen: () => boolean;
   close: () => void;
   /** Opens the space's look in the style editor beside it; null when the viewer can't. */
-  editLook: (() => void) | null;
+  editLook: () => (() => void) | null;
   /** Opens what the space is made of in the composition editor; null when the viewer can't. */
-  editLayout: (() => void) | null;
+  editLayout: () => (() => void) | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 export function spaceSettings(o: SpaceSettingsOptions, n: SpaceSettingsNeeds) {
-  return { draw: () => (n.isOpen() ? <Settings o={o} n={n} /> : null) };
+  return {
+    draw: () => (
+      <Show when={n.isOpen()}>
+        <Settings o={o} n={n} />
+      </Show>
+    ),
+  };
 }
 
 type Section = "overview" | "roles" | "look" | "developer";
 
 function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   const { o, n } = props;
-  const [section, setSection] = useState<Section>("overview");
-  const space = n.space();
-  const topic = space.typed?.kind === "place" ? space.typed.topic : "";
+  const [section, setSection] = createSignal<Section>("overview");
+  const topic = () => {
+    const t = n.space().typed;
+    return t?.kind === "place" ? t.topic : "";
+  };
   const naming = useFailure();
   const describing = useFailure();
   const granting = useFailure();
-  const holders = beingsIn(space).filter((h) => !h.name.includes("(not here)"));
+  const holders = () => beingsIn(n.space()).filter((h) => !h.name.includes("(not here)"));
   const sections: [Section, string][] = [["overview", "Overview"], ["roles", "Roles"], ["look", "Appearance"], ["developer", "Developer"]];
   const open = (fn: (() => void) | null) => {
     if (fn === null) return;
@@ -68,86 +75,90 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   return (
     <Modal label={`${o.noun} settings`} class="settings-layer" onClose={n.close}>
       <nav class="settings-nav" aria-label="Settings">
-        <h2 class="settings-group">{titleOf(space)}</h2>
-        {sections.map(([k, label]) => (
-          <button key={k} type="button" data-section={k} aria-current={section === k ? "page" : undefined} onClick={() => { setSection(k); }}>
-            {label}
-          </button>
-        ))}
+        <h2 class="settings-group">{titleOf(n.space())}</h2>
+        <For each={sections}>
+          {([k, label]) => (
+            <button type="button" data-section={k} aria-current={section() === k ? "page" : undefined} onClick={() => { setSection(k); }}>
+              {label}
+            </button>
+          )}
+        </For>
       </nav>
       <section class="settings-content">
-        <button type="button" class="close" aria-label="Close settings" onClick={n.close}>
+        <button type="button" class="close" aria-label="Close settings" onClick={() => { n.close(); }}>
           {n.icon("close")}
         </button>
-        {section === "overview" && (
-          <>
+        <Switch>
+          <Match when={section() === "overview"}>
             <h1>{o.noun} overview</h1>
             <label class="identity-field">
               <span class="identity-label">{o.noun} name</span>
-              <input value={titleOf(space)} onChange={(e) => void naming.attempt(n.act({ do: "set", scope: space.id, prop: "name", value: e.currentTarget.value }))} />
-              <Failed reason={naming.failed} />
+              <input value={titleOf(n.space())} onChange={(e) => { void saveField(naming.attempt, () => n.act({ do: "set", scope: n.space().id, prop: "name", value: e.currentTarget.value }), e.currentTarget, () => titleOf(n.space())); }} />
+              <Failed reason={naming.failed()} />
             </label>
             <label class="identity-field">
               <span class="identity-label">Description</span>
-              <textarea rows={3} value={topic} onChange={(e) => void describing.attempt(n.act({ do: "set", scope: space.id, prop: "topic", value: e.currentTarget.value }))} />
-              <Failed reason={describing.failed} />
+              <textarea rows={3} value={topic()} onChange={(e) => { void saveField(describing.attempt, () => n.act({ do: "set", scope: n.space().id, prop: "topic", value: e.currentTarget.value }), e.currentTarget, topic); }} />
+              <Failed reason={describing.failed()} />
             </label>
-          </>
-        )}
-        {section === "roles" && (
-          <>
+          </Match>
+          <Match when={section() === "roles"}>
             <h1>Roles</h1>
             <p class="settings-note">Roles here are the core's roles on this space. A role that limits what someone may change one setting at a time (a role for names, another for the look) needs rights per prop, which the core doesn't have yet: today anyone who can write the space can change all of it.</p>
             <table class="roles-table">
               <thead>
                 <tr>
                   <th scope="col">Member</th>
-                  {Object.values(o.roles).map((r) => (
-                    <th key={r} scope="col">{r}</th>
-                  ))}
+                  <For each={Object.values(o.roles)}>{(r) => <th scope="col">{r}</th>}</For>
                 </tr>
               </thead>
               <tbody>
-                {holders.map((h) => (
-                  <tr key={h.id}>
-                    <th scope="row">
-                      <Avatar id={h.id} name={h.name} size={24} /> {h.name}
-                    </th>
-                    {Object.keys(o.roles).map((role) => (
-                      <td key={role}>
-                        <input
-                          type="checkbox"
-                          aria-label={`${h.name}: ${o.roles[role] ?? role}`}
-                          checked={h.roles.includes(role)}
-                          onChange={(e) => void granting.attempt(n.act(e.currentTarget.checked ? { do: "grant", scope: space.id, principal: h.id, role, until: null } : { do: "revoke", scope: space.id, principal: h.id, role, deny: false }))}
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                <For each={holders()}>
+                  {(h) => (
+                    <tr>
+                      <th scope="row">
+                        <Avatar id={h.id} name={h.name} size={24} /> {h.name}
+                      </th>
+                      <For each={Object.keys(o.roles)}>
+                        {(role) => (
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`${h.name}: ${o.roles[role] ?? role}`}
+                              checked={h.roles.includes(role)}
+                              onChange={(e) => {
+                                const box = e.currentTarget;
+                                const scope = n.space().id;
+                                void granting.attempt(n.act(box.checked ? { do: "grant", scope, principal: h.id, role, until: null } : { do: "revoke", scope, principal: h.id, role, deny: false })).then((out) => {
+                                  if (!out.ok) box.checked = h.roles.includes(role);
+                                });
+                              }}
+                            />
+                          </td>
+                        )}
+                      </For>
+                    </tr>
+                  )}
+                </For>
               </tbody>
             </table>
-            <Failed reason={granting.failed} />
-          </>
-        )}
-        {section === "look" && (
-          <>
+            <Failed reason={granting.failed()} />
+          </Match>
+          <Match when={section() === "look"}>
             <h1>Appearance</h1>
             <p class="settings-note">How this {o.noun.toLowerCase()} looks to everyone: a stylesheet, edited on the live page.</p>
-            <button type="button" class="primary" data-open="look" disabled={n.editLook === null} onClick={() => { open(n.editLook); }}>
+            <button type="button" class="primary" data-open="look" disabled={n.editLook() === null} onClick={() => { open(n.editLook()); }}>
               Edit the look
             </button>
-          </>
-        )}
-        {section === "developer" && (
-          <>
+          </Match>
+          <Match when={section() === "developer"}>
             <h1>Developer</h1>
             <p class="settings-note">What this {o.noun.toLowerCase()} is made of: its parts and where each goes. Changing it changes the {o.noun.toLowerCase()} for everyone.</p>
-            <button type="button" class="primary" data-open="layout" disabled={n.editLayout === null} onClick={() => { open(n.editLayout); }}>
+            <button type="button" class="primary" data-open="layout" disabled={n.editLayout() === null} onClick={() => { open(n.editLayout()); }}>
               Edit the layout
             </button>
-          </>
-        )}
+          </Match>
+        </Switch>
       </section>
     </Modal>
   );

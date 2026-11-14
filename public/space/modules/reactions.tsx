@@ -1,7 +1,7 @@
 /** One prop marked by many people: likes, emoji reactions, votes. */
-import type { JSX } from "preact";
-import { useRef, useState } from "preact/hooks";
-import { useMenu } from "../../menu.ts";
+import { createMemo, createSignal, For, Show, untrack, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { createMenu } from "../../menu.ts";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
@@ -63,100 +63,129 @@ export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
 
 function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing }) {
   const { o, n, item } = props;
-  const picker = useMenu<HTMLButtonElement, HTMLDivElement>();
   const marking = useFailure(markedAt(item, o.prop));
-  const counts = marked(item, o.prop);
-  const my = mine(item, o.prop);
-  const [celebrating, setCelebrating] = useState<string | number | null>(null);
+  const counts = () => marked(item, o.prop);
+  const my = () => mine(item, o.prop);
+  const [celebrating, setCelebrating] = createSignal<string | number | null>(null);
   const reacted = reacting(o, n);
   const toggle = (it: Thing, v: string | number) => {
-    if (my !== v) setCelebrating(v);
+    if (my() !== v) setCelebrating(v);
     reacted.toggle(it, v);
   };
-  const celebrate = (v: string | number) => (celebrating === v ? { "data-celebrate": "", onAnimationEnd: (e: AnimationEvent) => { if (CELEBRATIONS.has(e.animationName)) setCelebrating(null); } } : {});
+  /** A press that celebrates is marked until its animation ends. */
+  const celebrated = (v: string | number) => (celebrating() === v ? "" : undefined);
+  const ended = (v: string | number) => (e: AnimationEvent) => {
+    if (celebrating() === v && CELEBRATIONS.has(e.animationName)) setCelebrating(null);
+  };
   if (o.show === "score") {
     return (
       <div class="reactions" data-show="score" role="group" aria-label="Votes">
-        {o.values.map((v) => (
-          <button key={v} type="button" class="reaction" data-value={v} aria-pressed={my === v} {...celebrate(v)} onClick={() => { toggle(item, v); }}>
-            {Number(v) > 0 ? n.icon("upvote", "Upvote") : n.icon("downvote", "Downvote")}
-          </button>
-        ))}
-        <Count class="reactions-score" as="output" value={counts.sum} />
-        <Failed reason={marking.failed} />
+        <For each={o.values}>
+          {(v) => (
+            <button type="button" class="reaction" data-value={v} aria-pressed={my() === v} data-celebrate={celebrated(v)} onAnimationEnd={ended(v)} onClick={() => { toggle(item, v); }}>
+              {Number(v) > 0 ? n.icon("upvote", "Upvote") : n.icon("downvote", "Downvote")}
+            </button>
+          )}
+        </For>
+        <Count class="reactions-score" as="output" value={counts().sum} />
+        <Failed reason={marking.failed()} />
       </div>
     );
   }
   const single = o.values.length === 1 ? o.values[0] : undefined;
   if (single !== undefined) {
-    const k = counts.byValue[String(single)] ?? 0;
-    const pressed = my === single;
+    const pressed = () => my() === single;
     return (
       <div class="reactions" data-show="count">
-        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed} aria-label={o.prop} {...celebrate(single)} onClick={() => { toggle(item, single); }}>
-          {pressed ? n.icon("liked") : n.icon("like")}
-          <Count class="reaction-count" value={k} hideZero />
+        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed()} aria-label={o.prop} data-celebrate={celebrated(single)} onAnimationEnd={ended(single)} onClick={() => { toggle(item, single); }}>
+          {pressed() ? n.icon("liked") : n.icon("like")}
+          <Count class="reaction-count" value={counts().byValue[String(single)] ?? 0} hideZero />
         </button>
-        <Failed reason={marking.failed} />
+        <Failed reason={marking.failed()} />
       </div>
     );
   }
+  const picker = createMenu<HTMLButtonElement, HTMLDivElement>();
   // With a fixed set offered as buttons, values nobody chose are shown only on the picker; with none chosen, nothing is drawn (reacting starts from the item's tools).
-  const chosen = Object.entries(counts.byValue).filter(([, k]) => k > 0);
-  if (chosen.length === 0) return marking.failed === null ? null : <div class="reactions" data-show="count"><Failed reason={marking.failed} /></div>;
+  const chosen = createMemo(
+    () => Object.entries(counts().byValue).filter(([, k]) => k > 0).map(([v]) => v),
+    [],
+    { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
+  );
   return (
-    <div class="reactions" data-show="count">
-      {chosen.map(([v, k]) => (
-        <button
-          key={v}
-          type="button"
-          class="reaction"
-          data-value={v}
-          aria-pressed={my === v}
-          {...celebrate(v)}
-          onClick={() => { toggle(item, o.values.find((x) => String(x) === v) ?? v); }}
-          onContextMenu={(e) => {
-            if (n.who === null) return;
-            e.preventDefault();
-            n.who(item, o.prop, fromEvent(e));
-          }}
-        >
-          <span class="reaction-value">{v}</span> <Count class="reaction-count" value={k} />
-        </button>
-      ))}
-      {o.open && (
-        <span class="reaction-add">
-          <button ref={picker.button} type="button" class="reaction-open" aria-haspopup="dialog" aria-expanded={picker.open} aria-label="Add reaction" onClick={picker.toggle}>
-            {n.icon("emoji")}
-          </button>
-          <ReactionPicker panel={picker.panel} open={picker.open} values={o.values} mine={my} onPick={(v) => { picker.set(false); toggle(item, v); }} />
-        </span>
-      )}
-      {chosen.length > 0 && n.who !== null && (
-        <button type="button" class="reaction-who" aria-label="See who reacted" onClick={(e) => { n.who?.(item, o.prop, fromEvent(e)); }}>
-          {n.icon("more")}
-        </button>
-      )}
-      <Failed reason={marking.failed} />
-    </div>
+    <Show
+      when={chosen().length > 0}
+      fallback={
+        <Show when={marking.failed() !== null}>
+          <div class="reactions" data-show="count">
+            <Failed reason={marking.failed()} />
+          </div>
+        </Show>
+      }
+    >
+      <div class="reactions" data-show="count">
+        <For each={chosen()}>
+          {(v) => (
+            <button
+              type="button"
+              class="reaction"
+              data-value={v}
+              aria-pressed={my() === v}
+              data-celebrate={celebrated(v)}
+              onAnimationEnd={ended(v)}
+              onClick={() => { toggle(item, o.values.find((x) => String(x) === v) ?? v); }}
+              onContextMenu={(e) => {
+                const who = n.who;
+                if (who === null) return;
+                e.preventDefault();
+                who(item, o.prop, fromEvent(e));
+              }}
+            >
+              <span class="reaction-value">{v}</span> <Count class="reaction-count" value={counts().byValue[v] ?? 0} />
+            </button>
+          )}
+        </For>
+        <Show when={o.open}>
+          <span class="reaction-add">
+            <button ref={picker.button} type="button" class="reaction-open" aria-haspopup="dialog" aria-expanded={picker.open()} aria-label="Add reaction" onClick={() => { picker.toggle(); }}>
+              {n.icon("emoji")}
+            </button>
+            <ReactionPicker panel={picker.panel} open={picker.open()} values={o.values} mine={my()} onPick={(v) => { picker.set(false); toggle(item, v); }} />
+          </span>
+        </Show>
+        <Show when={n.who}>
+          {(who) => (
+            <button type="button" class="reaction-who" aria-label="See who reacted" onClick={(e) => { who()(item, o.prop, fromEvent(e)); }}>
+              {n.icon("more")}
+            </button>
+          )}
+        </Show>
+        <Failed reason={marking.failed()} />
+      </div>
+    </Show>
   );
 }
 
 /** The animations a press celebrates with (space.css); when one ends, the celebration is over. */
 const CELEBRATIONS = new Set(["motion-like", "motion-vote", "motion-vote-down"]);
 
-/** A count that rolls up or down to a new value; the first value it's drawn with just shows. */
+/** A count that rolls up or down to a new value; the first value it's drawn with just shows. Each value is a new element, so its roll starts again. */
 function Count(props: { class: string; value: number; hideZero?: boolean; as?: "span" | "output" }) {
-  const last = useRef(props.value);
-  const dir = useRef<"up" | "down" | undefined>(undefined);
-  if (props.value !== last.current) {
-    dir.current = props.value > last.current ? "up" : "down";
-    last.current = props.value;
-  }
-  const Tag = props.as ?? "span";
+  let last = untrack(() => props.value);
+  const dir = createMemo<"up" | "down" | undefined>((was) => {
+    const v = props.value;
+    if (v === last) return was;
+    const next = v > last ? "up" : "down";
+    last = v;
+    return next;
+  }, undefined);
   return (
-    <Tag key={props.value} class={props.class} data-changed={dir.current} data-value={props.value}>
-      {props.hideZero === true && props.value === 0 ? "" : props.value}
-    </Tag>
+    <For each={[props.value]}>
+      {(v) => (
+        <Dynamic component={props.as ?? "span"} class={props.class} data-changed={dir()} data-value={v}>
+          {props.hideZero === true && v === 0 ? "" : v}
+        </Dynamic>
+      )}
+    </For>
   );
 }

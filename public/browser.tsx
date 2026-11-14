@@ -2,18 +2,17 @@
  * The browser on a device: its tabs, history and profiles are that device's. Each tab shows one
  * site, chosen by its URL; the sites are the apps, and none of them knows about tabs.
  */
-import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { FirstReadsContext, type Devices, type Session } from "./api.ts";
+import { batch, createComputed, createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, untrack, type JSX } from "solid-js";
+import { FirstReadsContext, type Devices, type FirstReads, type Session } from "./api.ts";
 import { navigation, type Navigation } from "./first-reads.ts";
-import { SitePage, setPref, usePrefs, type SitePageProps } from "./sites.tsx";
+import { createPrefs, SitePage, setPref, type SitePageProps } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { Logo } from "./logos.tsx";
 import { TitleContext } from "./title.ts";
 import { addressOf, KEYS_PAGE, NEW_TAB, nodeOrigin, nodeSite, parseUrl, realPath, redirected, resolveTyped, setNavigator, siteOf, SITES, type GoOptions, type Route } from "./urls.ts";
 import { realHistory, traverse } from "./real-history.ts";
-import { useMenu } from "./menu.ts";
+import { createMenu } from "./menu.ts";
 import { Failed, useFailure } from "./failure.tsx";
 import { AccountPage } from "./account/page.tsx";
 import { NodeSettingsPage } from "./account/node.tsx";
@@ -117,11 +116,13 @@ function putInActive(s: BrowserState, address: string): BrowserState {
 }
 
 const urlOf = (t: Tab): string => t.history[t.index] ?? NEW_TAB;
-
 function Favicon(props: { url: string; icon?: IconFn }) {
-  const site = siteOf(parseUrl(props.url));
-  if (!site) return <span class="favicon blank">{props.icon?.("globe")}</span>;
-  return <span class="favicon"><Logo mark={site.mark} size={16} /></span>;
+  const site = () => siteOf(parseUrl(props.url));
+  return (
+    <Show when={site()} fallback={<span class="favicon blank">{props.icon?.("globe")}</span>}>
+      {(s) => <span class="favicon"><Logo mark={s().mark} size={16} /></span>}
+    </Show>
+  );
 }
 
 function defaultTitle(url: string): string {
@@ -136,51 +137,74 @@ function defaultTitle(url: string): string {
 /** What a page gets from the browser around it, beyond its route. */
 type PageShell = Omit<SitePageProps, "s" | "commands" | "route">;
 
+type SiteRoute = SitePageProps["route"];
+const siteRoute = (r: Route): SiteRoute | null => (r.app === "home" || r.app === "post" || r.app === "profile" || r.app === "chat" || r.app === "forum" || r.app === "photos" || r.app === "notes" ? r : null);
+
 function Page(props: { s: Session; commands: Commands; route: Route; url: string; open: (url: string, opts?: GoOptions) => void; shell: PageShell }) {
-  const r = props.route;
-  switch (r.app) {
-    case "home":
-    case "post":
-    case "profile":
-    case "chat":
-    case "forum":
-    case "photos":
-    case "notes":
-      return <SitePage s={props.s} commands={props.commands} route={r} {...props.shell} />;
-    case "search":
-      return <Rummage s={props.s} q={r.q} tab={r.tab} />;
-    case "newtab":
-      return <NewTab open={props.open} />;
-    case "keys":
-      return <KeySettings commands={props.commands} />;
-    case "account":
-      // The node's own pages are keyed on the address: the account page reads its address once, when made, so a new address makes it anew. Sites keep their page across addresses.
-      return <AccountPage key={props.url} address={props.url} magic={r.page === "magic"} go={props.open} />;
-    case "node":
-      return <NodeSettingsPage key={props.url} section={r.section} go={props.open} />;
-    case "unknown":
-      return (
-        <div class="unreachable">
-          <div class="unreachable-icon">{props.shell.icon("cloud-off")}</div>
-          <h2>This site can't be reached</h2>
-          <p class="unreachable-detail">{r.url} doesn't exist in this world.</p>
-        </div>
-      );
-  }
+  return (
+    <Switch>
+      <Match when={siteRoute(props.route)}>
+        {(r) => (
+          <SitePage
+            s={props.s}
+            commands={props.commands}
+            route={r()}
+            here={props.shell.here}
+            icon={props.shell.icon}
+            iconElement={props.shell.iconElement}
+            editingTheme={props.shell.editingTheme}
+            onThemeClose={props.shell.onThemeClose}
+            editingLayout={props.shell.editingLayout}
+            onLayoutClose={props.shell.onLayoutClose}
+          />
+        )}
+      </Match>
+      <Match when={props.route.app === "search" ? props.route : null}>
+        {(r) => <Rummage s={props.s} q={r().q} tab={r().tab} />}
+      </Match>
+      <Match when={props.route.app === "newtab"}>
+        <NewTab open={props.open} />
+      </Match>
+      <Match when={props.route.app === "keys"}>
+        <KeySettings commands={props.commands} />
+      </Match>
+      {/* The node's own pages are made again for each address: the account page reads its address once, when made. Sites keep their page across addresses. */}
+      <Match when={props.route.app === "account" ? props.url : null} keyed>
+        {(url) => <AccountPage address={url} magic={props.route.app === "account" && props.route.page === "magic"} go={props.open} />}
+      </Match>
+      <Match when={props.route.app === "node" ? props.url : null} keyed>
+        {(url) => {
+          const r = parseUrl(url);
+          return <NodeSettingsPage section={r.app === "node" ? r.section : "general"} go={props.open} />;
+        }}
+      </Match>
+      <Match when={props.route.app === "unknown" ? props.route : null}>
+        {(r) => (
+          <div class="unreachable">
+            <div class="unreachable-icon">{props.shell.icon("cloud-off")}</div>
+            <h2>This site can't be reached</h2>
+            <p class="unreachable-detail">{r().url} doesn't exist in this world.</p>
+          </div>
+        )}
+      </Match>
+    </Switch>
+  );
 }
 
 function NewTab(props: { open: (url: string) => void }) {
   return (
     <div class="newtab">
       <div class="dial">
-        {SITES.map((s) => (
-          <a key={s.host} class="dial-item" href={s.home}>
-            <span class="dial-icon">
-              <Logo mark={s.mark} size={48} />
-            </span>
-            <span class="dial-name">{s.name}</span>
-          </a>
-        ))}
+        <For each={SITES}>
+          {(s) => (
+            <a class="dial-item" href={s.home}>
+              <span class="dial-icon">
+                <Logo mark={s.mark} size={48} />
+              </span>
+              <span class="dial-name">{s.name}</span>
+            </a>
+          )}
+        </For>
       </div>
       <button type="button" class="newtab-start" onClick={() => { props.open(SITES[0]?.home ?? NEW_TAB); }}>
         Start somewhere
@@ -214,38 +238,43 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; lock: ComponentChildren }) {
-  const shown = props.url === NEW_TAB ? "" : props.url;
-  const [text, setText] = useState(shown);
-  const [editing, setEditing] = useState(false);
-  const [sel, setSel] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (props.focusKey === 0) return;
-    input.current?.focus();
-    input.current?.select();
-    // Focusing an input that already has focus fires no focus event, so editing starts here too.
-    setEditing(true);
-    setSel(0);
-  }, [props.focusKey]);
-  const list = editing ? suggest(text, props.state) : [];
+function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; lock: JSX.Element }) {
+  const shown = () => (props.url === NEW_TAB ? "" : props.url);
+  const [text, setText] = createSignal(untrack(shown));
+  const [editing, setEditing] = createSignal(false);
+  const [sel, setSel] = createSignal(0);
+  let input!: HTMLInputElement;
+  createEffect(
+    on(
+      () => props.focusKey,
+      (key) => {
+        if (key === 0) return;
+        input.focus();
+        input.select();
+        // Focusing an input that already has focus fires no focus event, so editing starts here too.
+        setEditing(true);
+        setSel(0);
+      },
+    ),
+  );
+  const list = createMemo(() => (editing() ? suggest(text(), props.state) : []));
   const choose = (s: Suggestion | undefined) => {
     setEditing(false);
-    input.current?.blur();
+    input.blur();
     if (s?.kind === "tab" && s.tab !== undefined) props.switchTo(s.tab);
-    else props.go(s?.url ?? resolveTyped(text));
+    else props.go(s?.url ?? resolveTyped(text()));
   };
   return (
     <div class="omnibox">
-      {props.lock ?? <span class="omni-lock">{props.icon("search")}</span>}
+      {props.lock}
       <input
         ref={input}
         class="omni-input"
-        value={editing ? text : shown}
+        value={editing() ? text() : shown()}
         placeholder="Search or type a URL"
         spellcheck={false}
         onFocus={(e) => {
-          setText(shown);
+          setText(shown());
           setEditing(true);
           setSel(0);
           e.currentTarget.select();
@@ -253,7 +282,7 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
         onBlur={() => {
           // Later, so a press on a suggestion lands first; and only if focus didn't come straight back.
           setTimeout(() => {
-            if (document.activeElement !== input.current) setEditing(false);
+            if (document.activeElement !== input) setEditing(false);
           }, 150);
         }}
         onInput={(e) => {
@@ -263,91 +292,92 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setSel((i) => Math.min(list.length - 1, i + 1));
+            setSel((i) => Math.min(list().length - 1, i + 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             setSel((i) => Math.max(0, i - 1));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            choose(list[sel]);
+            choose(list()[sel()]);
           } else if (e.key === "Escape") {
-            setText(shown);
+            setText(shown());
             setEditing(false);
-            input.current?.blur();
+            input.blur();
           }
         }}
       />
-      {list.length > 0 && (
+      <Show when={list().length > 0}>
         <div class="omni-list" role="listbox">
-          {list.map((s, i) => (
-            <div
-              key={`${s.kind}:${s.url}`}
-              role="option"
-              aria-selected={i === sel}
-              class={i === sel ? "omni-item on" : "omni-item"}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(s);
-              }}
-            >
-              <Favicon url={s.url} icon={props.icon} />
-              <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
-              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "search" ? "Search with Rummage" : s.kind === "go" ? "" : s.url}</span>
-            </div>
-          ))}
+          <For each={list()}>
+            {(s, i) => (
+              <div
+                role="option"
+                aria-selected={i() === sel()}
+                class={i() === sel() ? "omni-item on" : "omni-item"}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(s);
+                }}
+              >
+                <Favicon url={s.url} icon={props.icon} />
+                <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
+                <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "search" ? "Search with Rummage" : s.kind === "go" ? "" : s.url}</span>
+              </div>
+            )}
+          </For>
         </div>
-      )}
+      </Show>
     </div>
   );
 }
 
 function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn; openKeys: () => void; openAccount: () => void; editTheme: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
-  const menu = useMenu<HTMLButtonElement, HTMLDivElement>();
-  const here = props.devices.devices.find((d) => d.device === props.session.device);
-  const me = here?.beings.find((b) => b.id === props.session.as);
+  const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
+  const here = () => props.devices.devices.find((d) => d.device === props.session.device);
+  const me = () => here()?.beings.find((b) => b.id === props.session.as);
   return (
     <div class="menu-anchor">
-      <button ref={menu.button} class="profile-btn" title={`${me?.name ?? ""} · profile`} data-profile-button aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
-        <Avatar id={props.session.as} name={me?.name ?? "?"} size={26} />
+      <button ref={menu.button} class="profile-btn" title={`${me()?.name ?? ""} · profile`} data-profile-button aria-haspopup="menu" aria-expanded={menu.open()} onClick={menu.toggle}>
+        <Avatar id={props.session.as} name={me()?.name ?? "?"} size={26} />
       </button>
       <div ref={menu.panel} class="browser-menu" popover="manual" role="menu" tabIndex={-1} data-menu-panel="profile">
-        {menu.open && (
-          <>
-            <div class="menu-label">Profiles on {props.session.device}</div>
-            {(here?.beings ?? []).map((b) => (
-              <button key={b.id} class="menu-row" role="menuitemradio" aria-checked={b.id === props.session.as} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
-                <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as && props.icon("check", "current")}
+        <Show when={menu.open()}>
+          <div class="menu-label">Profiles on {props.session.device}</div>
+          <For each={here()?.beings ?? []}>
+            {(b) => (
+              <button class="menu-row" role="menuitemradio" aria-checked={b.id === props.session.as} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
+                <Avatar id={b.id} name={b.name} size={22} /> {b.name} <Show when={b.id === props.session.as}>{props.icon("check", "current")}</Show>
               </button>
-            ))}
-            <div class="menu-label">Your other devices</div>
-            {props.devices.devices
-              .filter((d) => d.device !== props.session.device)
-              .map((d) => (
-                <button key={d.device} class="menu-row" role="menuitem" data-device={d.device} onClick={() => { props.onDevice(d.device); menu.set(false); }}>
-                  {props.icon("device")} {d.device}
-                </button>
-              ))}
-            <div class="menu-label">Settings</div>
-            <a class="menu-row" role="menuitem" href={nodeSite().home} data-menu="account" onClick={(e) => { e.preventDefault(); menu.set(false); props.openAccount(); }}>
-              Account and sign-in
-            </a>
-            <label class="menu-row">
-              <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); menu.set(false); }} /> Vertical tabs
-            </label>
-            <label class="menu-row">
-              <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); menu.set(false); }} /> Developer: inspect
-            </label>
-            <ThemeChoice s={props.session} chosen={() => { menu.set(false); }} />
-            <button class="menu-row" role="menuitem" data-menu="theme" onClick={() => { menu.set(false); props.editTheme(); }}>
-              Edit your theme on this page…
-            </button>
-            <IconChoice s={props.session} icon={props.icon} />
-            <MotionChoice s={props.session} />
-            <button class="menu-row" role="menuitem" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
-              {props.icon("keyboard")} Keyboard shortcuts
-            </button>
-          </>
-        )}
+            )}
+          </For>
+          <div class="menu-label">Your other devices</div>
+          <For each={props.devices.devices.filter((d) => d.device !== props.session.device)}>
+            {(d) => (
+              <button class="menu-row" role="menuitem" data-device={d.device} onClick={() => { props.onDevice(d.device); menu.set(false); }}>
+                {props.icon("device")} {d.device}
+              </button>
+            )}
+          </For>
+          <div class="menu-label">Settings</div>
+          <a class="menu-row" role="menuitem" href={nodeSite().home} data-menu="account" onClick={(e) => { e.preventDefault(); menu.set(false); props.openAccount(); }}>
+            Account and sign-in
+          </a>
+          <label class="menu-row">
+            <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); menu.set(false); }} /> Vertical tabs
+          </label>
+          <label class="menu-row">
+            <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); menu.set(false); }} /> Developer: inspect
+          </label>
+          <ThemeChoice s={props.session} chosen={() => { menu.set(false); }} />
+          <button class="menu-row" role="menuitem" data-menu="theme" onClick={() => { menu.set(false); props.editTheme(); }}>
+            Edit your theme on this page…
+          </button>
+          <IconChoice s={props.session} icon={props.icon} />
+          <MotionChoice s={props.session} />
+          <button class="menu-row" role="menuitem" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
+            {props.icon("keyboard")} Keyboard shortcuts
+          </button>
+        </Show>
       </div>
     </div>
   );
@@ -359,8 +389,8 @@ const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMe
 const TAB_ANIM_MS = 160;
 
 /**
- * A press on a tab, and the drag it becomes. Kept out of component state: the pointer moves the
- * dragged tab directly, and a render happens only when the drag starts and ends.
+ * A press on a tab, and the drag it becomes. Kept out of reactive state: the pointer moves the
+ * dragged tab directly, and the strip is drawn again only when the drag starts and ends.
  */
 interface Drag {
   id: number;
@@ -381,20 +411,22 @@ interface Drag {
 const DRAG_PX = 4;
 
 function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: number) => void; close: (id: number) => void; add: () => void; move: (from: number, to: number) => void }) {
-  const { vertical } = props;
-  const [dragging, setDragging] = useState<number | null>(null);
-  const [closing, setClosing] = useState<Set<number>>(new Set());
-  const strip = useRef<HTMLDivElement>(null);
-  const drag = useRef<Drag | null>(null);
-  /** Where each tab was laid out at the last commit, by id, in px from the strip's start. */
-  const laidOut = useRef(new Map<number, number>());
-  /** The tab just dropped, which settles into its slot at the next commit whether or not the layout changed. */
-  const dropped = useRef<number | null>(null);
-  const tabs = props.state.tabs;
-  const idsNow = tabs.map((t) => t.id).join(",");
+  const vertical = props.vertical;
+  const [dragging, setDragging] = createSignal<number | null>(null);
+  const [closing, setClosing] = createSignal<ReadonlySet<number>>(new Set());
+  let strip!: HTMLDivElement;
+  let drag: Drag | null = null;
+  /** Where each tab was laid out at the last change, by id, in px from the strip's start. */
+  let laidOut = new Map<number, number>();
+  /** The tab just dropped, which settles into its slot at the next change whether or not the layout changed. */
+  let dropped: number | null = null;
+  /** The tabs by id, in strip order: a tab's element stays the same while its tab changes. */
+  const ids = createMemo(() => props.state.tabs.map((t) => t.id), undefined, { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
+  const tabOf = (id: number): Tab | undefined => props.state.tabs.find((t) => t.id === id);
+  const idsNow = () => ids().join(",");
 
   const translate = (px: number): string => (px === 0 ? "" : vertical ? `translateY(${String(px)}px)` : `translateX(${String(px)}px)`);
-  const elements = (): HTMLElement[] => [...(strip.current?.querySelectorAll<HTMLElement>(":scope > [data-tab]") ?? [])];
+  const elements = (): HTMLElement[] => [...strip.querySelectorAll<HTMLElement>(":scope > [data-tab]")];
   const idOf = (el: HTMLElement): number => Number(el.dataset.tab);
   const along = (e: PointerEvent): number => (vertical ? e.clientY : e.clientX);
   /** How far `el` is drawn from where it is laid out: its transform now, part-way through any transition. */
@@ -404,34 +436,33 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   };
   /** Each tab's untransformed extent, in px from the strip's start. */
   const measure = (els: HTMLElement[]): Extent[] => {
-    const s = strip.current;
-    if (!s) return [];
-    const sr = s.getBoundingClientRect();
+    const sr = strip.getBoundingClientRect();
     return els.map((el) => {
       const r = el.getBoundingClientRect();
-      const start = vertical ? r.top - sr.top + s.scrollTop : r.left - sr.left + s.scrollLeft;
+      const start = vertical ? r.top - sr.top + strip.scrollTop : r.left - sr.left + strip.scrollLeft;
       return { start: start - shiftNow(el), size: vertical ? r.height : r.width };
     });
   };
 
   // Whenever tabs are laid out somewhere new, each is drawn where it was and slides to where it is now (FLIP).
-  useLayoutEffect(() => {
+  createEffect(
+    on([() => props.state.tabs, dragging, closing], () => {
     const els = elements();
     const extents = measure(els);
     const now = new Map(els.map((el, i) => [idOf(el), extents[i]?.start ?? 0]));
-    const before = laidOut.current;
-    laidOut.current = now;
-    const d = drag.current;
+    const before = laidOut;
+    laidOut = now;
+    const d = drag;
     if (d !== null) {
-      if (d.layout !== null && d.ids !== idsNow) {
-        drag.current = null;
+      if (d.layout !== null && d.ids !== untrack(idsNow)) {
+        drag = null;
         for (const el of els) el.style.transform = "";
         setDragging(null);
       }
       return;
     }
-    const settling = dropped.current;
-    dropped.current = null;
+    const settling = dropped;
+    dropped = null;
     const changed = els.some((el) => {
       const was = before.get(idOf(el));
       return was !== undefined && Math.abs(was - (now.get(idOf(el)) ?? was)) > 0.5;
@@ -463,7 +494,8 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
         el.addEventListener("transitioncancel", done, { once: true });
       }
     }
-  });
+    }),
+  );
 
   const close = (id: number) => {
     if (reducedMotion()) {
@@ -482,13 +514,13 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   };
 
   const follow = (e: PointerEvent, el: HTMLElement) => {
-    const d = drag.current;
+    const d = drag;
     if (d?.pointer !== e.pointerId || d.id !== idOf(el)) return;
     const moved = along(e) - d.press;
     const els = elements();
     if (d.layout === null) {
       if (Math.abs(moved) < DRAG_PX) return;
-      d.layout = { tabs: measure(els), from: els.indexOf(el), gap: parseFloat(getComputedStyle(strip.current ?? el)[vertical ? "rowGap" : "columnGap"]) || 0 };
+      d.layout = { tabs: measure(els), from: els.indexOf(el), gap: parseFloat(getComputedStyle(strip)[vertical ? "rowGap" : "columnGap"]) || 0 };
       d.slot = d.layout.from;
       setDragging(d.id);
     }
@@ -505,61 +537,76 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   };
 
   const finish = (e: PointerEvent, drop: boolean) => {
-    const d = drag.current;
+    const d = drag;
     if (d?.pointer !== e.pointerId) return;
-    drag.current = null;
+    drag = null;
     if (d.layout === null) return;
-    dropped.current = d.id;
-    setDragging(null);
+    dropped = d.id;
     const target = drop ? d.slot : d.layout.from;
-    const landed = tabs[target];
-    if (target !== d.layout.from && landed) props.move(d.id, landed.id);
+    const landed = props.state.tabs[target];
+    // One change, so the settle measures the drop where it was drawn against the order it lands in.
+    batch(() => {
+      setDragging(null);
+      if (target !== d.layout?.from && landed) props.move(d.id, landed.id);
+    });
   };
 
   return (
     <div ref={strip} class={vertical ? "tabs-v" : "tabs-h"} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
-      {tabs.map((t) => (
-        <div
-          key={t.id}
-          role="tab"
-          aria-selected={t.id === props.state.active}
-          tabIndex={t.id === props.state.active ? 0 : -1}
-          class={`btab${t.id === props.state.active ? " on" : ""}${dragging === t.id ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
-          data-tab={t.id}
-          title={t.title || defaultTitle(urlOf(t))}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || drag.current !== null) return;
-            props.select(t.id);
-            e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = { id: t.id, pointer: e.pointerId, press: along(e), base: shiftNow(e.currentTarget), ids: idsNow, layout: null, travel: STILL, slot: -1 };
-          }}
-          onPointerMove={(e) => { follow(e, e.currentTarget); }}
-          onPointerUp={(e) => { finish(e, true); }}
-          onPointerCancel={(e) => { finish(e, false); }}
-          onLostPointerCapture={(e) => { finish(e, false); }}
-          onAuxClick={(e) => {
-            if (e.button === 1) {
-              e.preventDefault();
-              close(t.id);
-            }
-          }}
-        >
-          <Favicon url={urlOf(t)} />
-          <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
-          <button
-            class="btab-close"
-            title="Close tab"
-            onPointerDown={(e) => { e.stopPropagation(); }}
-            onClick={(e) => {
-              e.stopPropagation();
-              close(t.id);
-            }}
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-      <button class="btab-new" title="New tab (Ctrl+T)" onClick={props.add}>
+      <For each={ids()}>
+        {(id) => {
+          const url = () => {
+            const t = tabOf(id);
+            return t === undefined ? NEW_TAB : urlOf(t);
+          };
+          const title = () => {
+            const t = tabOf(id)?.title ?? "";
+            return t === "" ? defaultTitle(url()) : t;
+          };
+          const on = () => id === props.state.active;
+          return (
+            <div
+              role="tab"
+              aria-selected={on()}
+              tabIndex={on() ? 0 : -1}
+              class={`btab${on() ? " on" : ""}${dragging() === id ? " dragging" : ""}${closing().has(id) ? " closing" : ""}`}
+              data-tab={id}
+              title={title()}
+              onPointerDown={(e) => {
+                if (e.button !== 0 || drag !== null) return;
+                props.select(id);
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag = { id, pointer: e.pointerId, press: along(e), base: shiftNow(e.currentTarget), ids: idsNow(), layout: null, travel: STILL, slot: -1 };
+              }}
+              onPointerMove={(e) => { follow(e, e.currentTarget); }}
+              onPointerUp={(e) => { finish(e, true); }}
+              onPointerCancel={(e) => { finish(e, false); }}
+              onLostPointerCapture={(e) => { finish(e, false); }}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  close(id);
+                }
+              }}
+            >
+              <Favicon url={url()} />
+              <span class="btab-title">{title()}</span>
+              <button
+                class="btab-close"
+                title="Close tab"
+                onPointerDown={(e) => { e.stopPropagation(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close(id);
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          );
+        }}
+      </For>
+      <button class="btab-new" title="New tab (Ctrl+T)" onClick={() => { props.add(); }}>
         +
       </button>
     </div>
@@ -584,160 +631,174 @@ function imagesIn(root: Element): string[] {
   return [...out];
 }
 
-export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
-  const { state, setState } = props;
-  const [vertical, setVertical] = useState(() => {
+export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => JSX.Element }) {
+  const [vertical, setVertical] = createSignal((() => {
     try {
       return localStorage.getItem("tabs") === "vertical";
     } catch {
       return false;
     }
-  });
-  const [inspect, setInspect] = useState(false);
-  const [editingTheme, setEditingTheme] = useState(false);
-  const [editingLayout, setEditingLayout] = useState(false);
-  const [focusKey, setFocusKey] = useState(0);
-  const prefs = usePrefs(props.session);
-  const order = (prefs.icons ?? []).join(" ");
-  const icon = useMemo(() => makeIcon(decodeOrder(order === "" ? null : order.split(" "))), [order]);
-  const iconElement = useMemo(() => makeIconElement(decodeOrder(order === "" ? null : order.split(" "))), [order]);
-  const viewport = useRef<HTMLDivElement>(null);
+  })());
+  const [inspect, setInspect] = createSignal(false);
+  const [editingTheme, setEditingTheme] = createSignal(false);
+  const [editingLayout, setEditingLayout] = createSignal(false);
+  const [focusKey, setFocusKey] = createSignal(0);
+  const prefs = createPrefs(() => props.session);
+  const order = createMemo(() => (prefs().icons ?? []).join(" "));
+  const icons = createMemo(() => makeIcon(decodeOrder(order() === "" ? null : order().split(" "))));
+  const icon: IconFn = (meaning, label) => icons()(meaning, label);
+  const iconElement = createMemo(() => makeIconElement(decodeOrder(order() === "" ? null : order().split(" "))));
+  let viewport: HTMLDivElement | undefined;
   /** How many times each tab has been reloaded, by id: part of its page's key, so a reload draws the page afresh. */
-  const [reloads, setReloads] = useState<Readonly<Record<number, number>>>({});
+  const [reloads, setReloads] = createSignal<Readonly<Record<number, number>>>({});
   /** Where a reloaded page was scrolled, put back as its content grows enough to allow it. */
-  const restore = useRef<{ top: number; left: number } | null>(null);
-  const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
-  const url = active ? urlOf(active) : NEW_TAB;
-  const route = useMemo(() => parseUrl(url), [url]);
-  const site = siteOf(route);
-  const reloaded = String(active ? (reloads[active.id] ?? 0) : 0);
+  let restore: { top: number; left: number } | null = null;
+  const active = () => props.state.tabs.find((t) => t.id === props.state.active) ?? props.state.tabs[0];
+  const url = createMemo(() => {
+    const a = active();
+    return a ? urlOf(a) : NEW_TAB;
+  });
+  const route = createMemo(() => parseUrl(url()));
+  const site = createMemo(() => siteOf(route()));
+  const reloaded = () => {
+    const a = active();
+    return String(a ? (reloads()[a.id] ?? 0) : 0);
+  };
   // The page is kept across navigation (its frame and held answers stay, so no frame shows neither page); a reload makes it anew.
-  const viewKey = `${props.session.device}:${props.session.as}:${reloaded}`;
-  const pageKey = `${viewKey}:${url}`;
-  useEffect(() => { setEditingLayout(false); }, [url]);
+  const viewKey = createMemo(() => `${props.session.device}:${props.session.as}:${reloaded()}`);
+  const pageKey = createMemo(() => `${viewKey()}:${url()}`);
+  createEffect(on(url, () => { setEditingLayout(false); }, { defer: true }));
   const shell: PageShell = {
-    here: { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona },
-    icon,
-    iconElement,
-    editingTheme,
+    get here() {
+      return { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona };
+    },
+    get icon() {
+      return icons();
+    },
+    get iconElement() {
+      return iconElement();
+    },
+    get editingTheme() {
+      return editingTheme();
+    },
     onThemeClose: () => { setEditingTheme(false); },
-    editingLayout,
+    get editingLayout() {
+      return editingLayout();
+    },
     onLayoutClose: () => { setEditingLayout(false); },
   };
   // A new address starts at the top, as a loaded page would.
-  useLayoutEffect(() => {
-    viewport.current?.scrollTo(0, 0);
-  }, [url]);
+  createComputed(on(url, () => { viewport?.scrollTo(0, 0); }));
 
-  useLayoutEffect(() => {
-    const to = restore.current;
-    restore.current = null;
-    const v = viewport.current;
-    if (!to || !v) return;
-    // The page's content arrives inside shadow roots, unseen by observers here, so its height is checked each frame.
-    const until = performance.now() + RESTORE_MS;
-    let frame = 0;
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      for (const t of BY_HAND) v.removeEventListener(t, stop);
-    };
-    const put = () => {
-      v.scrollTo(to.left, to.top);
-      if ((Math.abs(v.scrollTop - to.top) < 1 && Math.abs(v.scrollLeft - to.left) < 1) || performance.now() > until) stop();
-      else frame = requestAnimationFrame(put);
-    };
-    for (const t of BY_HAND) v.addEventListener(t, stop, { passive: true });
-    put();
-    return stop;
-  }, [pageKey]);
+  createEffect(
+    on(pageKey, () => {
+      const to = restore;
+      restore = null;
+      const v = viewport;
+      if (!to || !v) return;
+      // The page's content arrives inside shadow roots, unseen by observers here, so its height is checked each frame.
+      const until = performance.now() + RESTORE_MS;
+      let frame = 0;
+      const stop = () => {
+        cancelAnimationFrame(frame);
+        for (const t of BY_HAND) v.removeEventListener(t, stop);
+      };
+      const put = () => {
+        v.scrollTo(to.left, to.top);
+        if ((Math.abs(v.scrollTop - to.top) < 1 && Math.abs(v.scrollLeft - to.left) < 1) || performance.now() > until) stop();
+        else frame = requestAnimationFrame(put);
+      };
+      for (const t of BY_HAND) v.addEventListener(t, stop, { passive: true });
+      put();
+      onCleanup(stop);
+    }),
+  );
 
   /** The navigation whose first reads have all answered or been stopped; the page is loading until it is the current one. */
-  const [settled, setSettled] = useState<Navigation | null>(null);
-  const nav = useMemo(() => {
-    const n: Navigation = navigation(() => { setSettled(n); });
+  const [settled, setSettled] = createSignal<Navigation | null>(null);
+  const nav = createMemo(() => {
+    pageKey();
+    const n: Navigation = navigation(() => { setSettled(() => n); });
+    onCleanup(() => { n.stop(); });
     return n;
-  }, [pageKey]);
-  useEffect(() => () => { nav.stop(); }, [nav]);
-  const loading = settled !== nav;
+  });
+  const loading = () => settled() !== nav();
+  /** The current navigation's first reads, whichever navigation that is when a read starts. */
+  const reads: FirstReads = { read: (start) => untrack(nav).reads.read(start) };
 
-  // Each change applies to the state the last one made, not the one this render saw, so two in one tick (a step back, then a title from the page) don't undo each other.
-  const now = useRef(state);
-  now.current = state;
-  const update = useCallback(
-    (fn: (s: BrowserState) => BrowserState) => {
-      now.current = fn(now.current);
-      setState(now.current);
-    },
-    [setState],
-  );
+  // Each change applies to the state the last one made, not the one last drawn, so two in one tick (a step back, then a title from the page) don't undo each other.
+  let now = untrack(() => props.state);
+  createComputed(() => {
+    now = props.state;
+  });
+  const update = (fn: (s: BrowserState) => BrowserState) => {
+    now = fn(now);
+    props.setState(now);
+  };
   /** Moves the page to what `fn` makes of the browser, as a view transition: `fn` is applied to the state as it is when the transition runs. */
-  const moveTo = useCallback((fn: (s: BrowserState) => BrowserState, how: Move) => {
-    transition(() => { now.current = fn(now.current); setState(now.current); }, how, document.querySelector(".browser-page"), () => document.querySelector(".viewport"));
-  }, [setState]);
+  const moveTo = (fn: (s: BrowserState) => BrowserState, how: Move) => {
+    transition(() => { now = fn(now); props.setState(now); }, how, document.querySelector(".browser-page"), () => document.querySelector(".viewport"));
+  };
   /** How the next change of the active tab's position is written to the real history (real-history.ts has the rule). */
-  const intent = useRef<"push" | "replace">("replace");
-  const navigate = useCallback(
-    (raw: string, opts?: GoOptions) => {
-      const to = redirected(raw);
-      if (opts?.background !== true) intent.current = opts?.replace === true ? "replace" : "push";
-      const here = now.current.tabs.find((t) => t.id === now.current.active);
-      const how: Move = opts?.newTab === true || here === undefined || siteOf(parseUrl(to))?.host !== siteOf(parseUrl(urlOf(here)))?.host ? "site" : "forward";
-      const apply = (s: BrowserState): BrowserState => {
-        const visits = opts?.replace === true ? s.visits : [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
-        if (opts?.newTab === true) return { ...openTab(s, to, opts.background === true), visits };
-        if (opts?.replace === true) return putInActive(s, to);
-        return { ...s, visits, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: [...t.history.slice(0, t.index + 1), to], index: t.index + 1, title: "" } : t)) };
-      };
-      // Moving between the sites' pages is a transition; the node's own pages (account, settings) are forms, drawn at once.
-      const app = parseUrl(to).app;
-      if (opts?.background === true || app === "account" || app === "node") update(apply);
-      else moveTo(apply, how);
-    },
-    [update, moveTo],
-  );
-  useEffect(() => {
-    setNavigator(navigate);
-  }, [navigate]);
+  let intent: "push" | "replace" = "replace";
+  const navigate = (raw: string, opts?: GoOptions) => {
+    const to = redirected(raw);
+    if (opts?.background !== true) intent = opts?.replace === true ? "replace" : "push";
+    const here = now.tabs.find((t) => t.id === now.active);
+    const how: Move = opts?.newTab === true || here === undefined || siteOf(parseUrl(to))?.host !== siteOf(parseUrl(urlOf(here)))?.host ? "site" : "forward";
+    const apply = (s: BrowserState): BrowserState => {
+      const visits = opts?.replace === true ? s.visits : [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
+      if (opts?.newTab === true) return { ...openTab(s, to, opts.background === true), visits };
+      if (opts?.replace === true) return putInActive(s, to);
+      return { ...s, visits, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: [...t.history.slice(0, t.index + 1), to], index: t.index + 1, title: "" } : t)) };
+    };
+    // Moving between the sites' pages is a transition; the node's own pages (account, settings) are forms, drawn at once.
+    const app = parseUrl(to).app;
+    if (opts?.background === true || app === "account" || app === "node") update(apply);
+    else moveTo(apply, how);
+  };
+  setNavigator(navigate);
 
-  const real = useMemo(() => realHistory(window), []);
+  const real = realHistory(window);
   /** The tab, position and address last written to the real history, so a position is written once. */
-  const written = useRef("");
-  const latest = useRef({ state, setState });
-  latest.current = { state, setState };
-  useEffect(() => {
-    if (!active) return;
-    const key = `${String(active.id)}:${String(active.index)}:${url}`;
-    const how = intent.current;
-    intent.current = "replace";
-    if (written.current === key) return;
-    written.current = key;
-    real.write({ tab: active.id, index: active.index }, realPath(url), how);
-  }, [active?.id, active?.index, url]);
-  useEffect(
-    () =>
-      real.traversed((e) => {
-        const address = addressOf(new URL(location.href)) ?? NEW_TAB;
-        const { state: s, setState: set } = latest.current;
-        const r = traverse(s, e, address, (b, a) => openTab(b, a, false), putInActive);
-        const now = r.state.tabs.find((t) => t.id === r.state.active);
-        if (!r.rewrite && now) written.current = `${String(now.id)}:${String(now.index)}:${now.history[now.index] ?? NEW_TAB}`;
-        intent.current = "replace";
-        set(r.state);
-      }),
-    [real],
+  let written = "";
+  createEffect(() => {
+    const a = active();
+    if (!a) return;
+    const at = { tab: a.id, index: a.index };
+    const address = url();
+    const key = `${String(at.tab)}:${String(at.index)}:${address}`;
+    const how = intent;
+    intent = "replace";
+    if (written === key) return;
+    written = key;
+    real.write(at, realPath(address), how);
+  });
+  onCleanup(
+    real.traversed((e) => {
+      const address = addressOf(new URL(location.href)) ?? NEW_TAB;
+      const r = traverse(now, e, address, (b, a) => openTab(b, a, false), putInActive);
+      const at = r.state.tabs.find((t) => t.id === r.state.active);
+      if (!r.rewrite && at) written = `${String(at.id)}:${String(at.index)}:${at.history[at.index] ?? NEW_TAB}`;
+      intent = "replace";
+      now = r.state;
+      props.setState(r.state);
+    }),
   );
-  useEffect(() => {
-    document.title = active ? active.title || defaultTitle(url) : "antisocial";
-  }, [active?.title, url]);
+  createEffect(() => {
+    const a = active();
+    document.title = a ? a.title || defaultTitle(url()) : "antisocial";
+  });
 
   const select = (id: number) => { update((s) => ({ ...s, active: id })); };
   /** Draws the current tab's page afresh, its loads made again; `hard` fetches its images again past the HTTP cache first. */
   const reloadPage = async (hard: boolean) => {
-    if (!active) return;
-    const v = viewport.current;
-    restore.current = v ? { top: v.scrollTop, left: v.scrollLeft } : null;
+    const a = active();
+    if (!a) return;
+    const v = viewport;
+    restore = v ? { top: v.scrollTop, left: v.scrollLeft } : null;
     if (hard && v) await Promise.allSettled(imagesIn(v).map((src) => fetch(src, { cache: "reload" })));
-    setReloads((r) => ({ ...r, [active.id]: (r[active.id] ?? 0) + 1 }));
+    setReloads((r) => ({ ...r, [a.id]: (r[a.id] ?? 0) + 1 }));
   };
   const close = (id: number) => {
     update((s) => {
@@ -768,38 +829,39 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     });
   };
   const step = (by: number) => {
-    if (!active) return;
-    const to = active.index + by;
-    if (to < 0 || to >= active.history.length) return;
+    const a = active();
+    if (!a) return;
+    const to = a.index + by;
+    if (to < 0 || to >= a.history.length) return;
     const n = real.neighbour(by < 0 ? -1 : 1);
-    if (Math.abs(by) === 1 && n?.tab === active.id && n.index === to) {
+    if (Math.abs(by) === 1 && n?.tab === a.id && n.index === to) {
       real.go(by);
       return;
     }
     moveTo((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: to, title: "" } : t)) }), by < 0 ? "back" : "forward");
   };
-  const setTitle = useCallback(
-    (title: string) => {
-      if (!active || active.title === title) return;
-      update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === active.id ? { ...t, title } : t)) }));
-    },
-    [active, update],
-  );
+  const setTitle = (title: string) => {
+    const a = untrack(active);
+    if (!a || a.title === title) return;
+    update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, title } : t)) }));
+  };
 
   const cycle = (by: number) => {
-    const i = state.tabs.findIndex((t) => t.id === state.active);
-    const n = state.tabs.length;
-    const next = state.tabs[(i + by + n) % n];
+    const s = now;
+    const i = s.tabs.findIndex((t) => t.id === s.active);
+    const n = s.tabs.length;
+    const next = s.tabs[(i + by + n) % n];
     if (next) select(next.id);
   };
   const shiftTab = (by: number) => {
-    const i = state.tabs.findIndex((t) => t.id === state.active);
-    const neighbour = state.tabs[i + by];
-    if (neighbour) move(state.active, neighbour.id);
+    const s = now;
+    const i = s.tabs.findIndex((t) => t.id === s.active);
+    const neighbour = s.tabs[i + by];
+    if (neighbour) move(s.active, neighbour.id);
   };
   const { provide } = props.commands;
   useCommand(provide, "tab.new", add);
-  useCommand(provide, "tab.close", () => { close(state.active); });
+  useCommand(provide, "tab.close", () => { close(now.active); });
   useCommand(provide, "tab.next", () => { cycle(1); });
   useCommand(provide, "tab.previous", () => { cycle(-1); });
   useCommand(provide, "tab.moveLeft", () => { shiftTab(-1); });
@@ -810,7 +872,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   useCommand(provide, "page.reload", () => { void reloadPage(false); });
   useCommand(provide, "page.reloadHard", () => { void reloadPage(true); });
   useCommand(provide, "settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
-  useCommands(provide, APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
+  useCommands(provide, APP_SITES.map(([id, s]) => [id, () => { navigate(s, { newTab: true }); }]));
 
   /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
   const onPageClick = (e: MouseEvent) => {
@@ -824,39 +886,50 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     if (!inShell) return;
     e.preventDefault();
     const background = e.button === 1 || e.ctrlKey || e.metaKey;
-    const otherSite = siteOf(parseUrl(to))?.host !== siteOf(route)?.host;
+    const otherSite = siteOf(parseUrl(to))?.host !== site()?.host;
     navigate(to, background || otherSite ? { newTab: true, background } : undefined);
   };
 
-  const scope = route.app === "post" || route.app === "profile" ? route.id : route.app === "chat" ? (route.channel ?? route.server ?? props.session.as) : route.app === "forum" ? (route.post ?? route.forum ?? props.session.as) : route.app === "notes" && route.page !== null && route.page !== "graph" ? route.page : props.session.as;
+  const scope = () => {
+    const r = route();
+    const as = props.session.as;
+    return r.app === "post" || r.app === "profile" ? r.id : r.app === "chat" ? (r.channel ?? r.server ?? as) : r.app === "forum" ? (r.post ?? r.forum ?? as) : r.app === "notes" && r.page !== null && r.page !== "graph" ? r.page : as;
+  };
 
-  const toolbar = (
+  const toolbar = () => (
     <div class="toolbar">
-      <button class="nav-btn" title="Back (Alt+←)" disabled={!active || active.index === 0} onClick={() => { step(-1); }}>
+      <button class="nav-btn" title="Back (Alt+←)" disabled={(active()?.index ?? 0) === 0} onClick={() => { step(-1); }}>
         {icon("back")}
       </button>
-      <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
+      <button class="nav-btn" title="Forward (Alt+→)" disabled={(() => { const a = active(); return !a || a.index >= a.history.length - 1; })()} onClick={() => { step(1); }}>
         {icon("forward")}
       </button>
-      {loading ? (
-        <button class="nav-btn" title="Stop loading this page" data-nav="stop" onClick={() => { nav.stop(); }}>
+      <Show
+        when={loading()}
+        fallback={
+          <button class="nav-btn" title="Reload (F5)" data-nav="reload" onClick={(e) => { void reloadPage(e.shiftKey); }}>
+            {icon("reload", "Reload")}
+          </button>
+        }
+      >
+        <button class="nav-btn" title="Stop loading this page" data-nav="stop" onClick={() => { nav().stop(); }}>
           {icon("close", "Stop")}
         </button>
-      ) : (
-        <button class="nav-btn" title="Reload (F5)" data-nav="reload" onClick={(e) => { void reloadPage(e.shiftKey); }}>
-          {icon("reload", "Reload")}
-        </button>
-      )}
+      </Show>
       <AddressBar
-        url={url}
-        icon={icon}
-        state={state}
+        url={url()}
+        icon={icons()}
+        state={props.state}
         go={(to) => { navigate(to); }}
         switchTo={select}
-        focusKey={focusKey}
-        lock={site === null ? null : <SiteInfo key={site.host} site={site} s={props.session} devices={props.devices} commands={props.commands} open={(to) => { navigate(to); }} style={() => <button type="button" class="site-info-action" data-info="arrange" onClick={() => { setEditingLayout(true); }}>Arrange this page for yourself…</button>} />}
+        focusKey={focusKey()}
+        lock={
+          <Show when={site()} keyed fallback={<span class="omni-lock">{icon("search")}</span>}>
+            {(s) => <SiteInfo site={s} s={props.session} devices={props.devices} commands={props.commands} open={(to) => { navigate(to); }} style={() => <button type="button" class="site-info-action" data-info="arrange" onClick={() => { setEditingLayout(true); }}>Arrange this page for yourself…</button>} />}
+          </Show>
+        }
       />
-      <ProfileButton devices={props.devices} session={props.session} icon={icon} openKeys={() => { props.commands.run("settings.keys"); }} openAccount={() => { navigate(nodeSite().home, { newTab: true }); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+      <ProfileButton devices={props.devices} session={props.session} icon={icons()} openKeys={() => { props.commands.run("settings.keys"); }} openAccount={() => { navigate(nodeSite().home, { newTab: true }); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect()} onInspect={setInspect} vertical={vertical()} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");
@@ -866,24 +939,29 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       }} />
     </div>
   );
+  const tabs = () => <Tabs state={props.state} vertical={vertical()} select={select} close={close} add={add} move={move} />;
 
   return (
-    <div class={vertical ? "browser vertical" : "browser"}>
-      {!vertical && <Tabs state={state} vertical={false} select={select} close={close} add={add} move={move} />}
-      {!vertical && toolbar}
+    <div class={vertical() ? "browser vertical" : "browser"}>
+      <Show when={!vertical()}>
+        {tabs()}
+        {toolbar()}
+      </Show>
       <div class="browser-body">
-        {vertical && <Tabs state={state} vertical select={select} close={close} add={add} move={move} />}
+        <Show when={vertical()}>{tabs()}</Show>
         <div class="browser-main">
-          {vertical && toolbar}
+          <Show when={vertical()}>{toolbar()}</Show>
           <div class="browser-page">
-            <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={viewKey}>
-              <FirstReadsContext.Provider value={nav.reads}>
-                <TitleContext.Provider value={setTitle}>
-                  <Page s={props.session} commands={props.commands} route={route} url={url} open={navigate} shell={shell} />
-                </TitleContext.Provider>
-              </FirstReadsContext.Provider>
-            </div>
-            {inspect && props.inspector(scope)}
+            <Show when={viewKey()} keyed>
+              <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick}>
+                <FirstReadsContext.Provider value={reads}>
+                  <TitleContext.Provider value={setTitle}>
+                    <Page s={props.session} commands={props.commands} route={route()} url={url()} open={navigate} shell={shell} />
+                  </TitleContext.Provider>
+                </FirstReadsContext.Provider>
+              </div>
+            </Show>
+            <Show when={inspect()}>{props.inspector(scope())}</Show>
           </div>
         </div>
       </div>
@@ -891,75 +969,97 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   );
 }
 
+/** Puts a group of radios back to what's saved: a choice is shown chosen once it has been saved, as the node holds it. */
+function showSaved(radio: HTMLInputElement, saved: (r: HTMLInputElement) => boolean): void {
+  for (const r of radio.closest("fieldset")?.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${radio.name}"]`) ?? []) r.checked = saved(r);
+}
 
 /** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. `chosen` is told once a choice is saved. */
 function ThemeChoice(props: { s: Session; chosen: () => void }) {
-  const prefs = usePrefs(props.s);
+  const prefs = createPrefs(() => props.s);
   const saving = useFailure();
-  if (!prefs.ready) return null;
-  const current = THEMES.find((t) => t.css === prefs.theme);
+  const current = () => THEMES.find((t) => t.css === prefs().theme);
   return (
-    <fieldset class="menu-themes">
-      <legend class="menu-label">Theme</legend>
-      {THEMES.map((t) => (
-        <label key={t.name} class="menu-row">
-          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => void saving.attempt(setPref(props.s, prefs.id, "theme", t.css)).then((o) => { if (o.ok) props.chosen(); })} /> {t.name}
-        </label>
-      ))}
-      {current === undefined && (
-        <label class="menu-row">
-          <input type="radio" name="theme" checked disabled /> Your own
-        </label>
-      )}
-      <Failed reason={saving.failed} />
-    </fieldset>
+    <Show when={prefs().ready}>
+      <fieldset class="menu-themes">
+        <legend class="menu-label">Theme</legend>
+        <For each={THEMES}>
+          {(t) => (
+            <label class="menu-row">
+              <input
+                type="radio"
+                name="theme"
+                data-theme={t.name}
+                checked={current()?.name === t.name}
+                onChange={(e) => {
+                  showSaved(e.currentTarget, (r) => r.dataset.theme === current()?.name || (current() === undefined && r.dataset.theme === undefined));
+                  void saving.attempt(setPref(props.s, prefs().id, "theme", t.css)).then((o) => { if (o.ok) props.chosen(); });
+                }}
+              />{" "}
+              {t.name}
+            </label>
+          )}
+        </For>
+        <Show when={current() === undefined}>
+          <label class="menu-row">
+            <input type="radio" name="theme" checked disabled /> Your own
+          </label>
+        </Show>
+        <Failed reason={saving.failed()} />
+      </fieldset>
+    </Show>
   );
 }
 
 /** The viewer's icon sets in fallback order: an icon the first set lacks comes from the next one listed. */
 function IconChoice(props: { s: Session; icon: IconFn }) {
-  const prefs = usePrefs(props.s);
+  const prefs = createPrefs(() => props.s);
   const saving = useFailure();
-  if (!prefs.ready) return null;
-  const order = decodeOrder(prefs.icons);
-  const save = (next: readonly SetName[]) => void saving.attempt(setPref(props.s, prefs.id, "icons", [...next]));
+  const order = createMemo(() => decodeOrder(prefs().icons), undefined, { equals: (a, b) => a.join(" ") === b.join(" ") });
+  const save = (next: readonly SetName[]) => void saving.attempt(setPref(props.s, prefs().id, "icons", [...next]));
   const move = (i: number, by: number) => {
-    const next = [...order];
+    const next = [...order()];
     const [set] = next.splice(i, 1);
     if (set === undefined) return;
     next.splice(i + by, 0, set);
     save(next);
   };
-  const off = SETS.filter((s) => !order.includes(s.name));
+  const off = () => SETS.filter((s) => !order().includes(s.name));
   return (
-    <fieldset class="menu-icons">
-      <legend class="menu-label">Icons, in fallback order</legend>
-      <ol class="menu-icons-order">
-        {order.map((name, i) => {
-          const set = SETS.find((s) => s.name === name);
-          return (
-            <li key={name} class="menu-row" data-icon-set={name}>
-              <span class="menu-icons-name">{set?.label ?? name}</span>
-              <button type="button" class="menu-icons-move" disabled={i === 0} onClick={() => { move(i, -1); }}>
-                {props.icon("chevron-up", `Move ${set?.label ?? name} up`)}
-              </button>
-              <button type="button" class="menu-icons-move" disabled={i === order.length - 1} onClick={() => { move(i, 1); }}>
-                {props.icon("chevron-down", `Move ${set?.label ?? name} down`)}
-              </button>
-              <button type="button" class="menu-icons-drop" disabled={order.length === 1} onClick={() => { save(order.filter((n) => n !== name)); }}>
-                {props.icon("close", `Don't use ${set?.label ?? name}`)}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {off.map((s) => (
-        <button key={s.name} type="button" class="menu-row" data-icon-set-add={s.name} onClick={() => { save([...order, s.name]); }}>
-          {props.icon("add")} Use {s.label} last
-        </button>
-      ))}
-      <Failed reason={saving.failed} />
-    </fieldset>
+    <Show when={prefs().ready}>
+      <fieldset class="menu-icons">
+        <legend class="menu-label">Icons, in fallback order</legend>
+        <ol class="menu-icons-order">
+          <For each={order()}>
+            {(name, i) => {
+              const label = SETS.find((s) => s.name === name)?.label ?? name;
+              return (
+                <li class="menu-row" data-icon-set={name}>
+                  <span class="menu-icons-name">{label}</span>
+                  <button type="button" class="menu-icons-move" disabled={i() === 0} onClick={() => { move(i(), -1); }}>
+                    {props.icon("chevron-up", `Move ${label} up`)}
+                  </button>
+                  <button type="button" class="menu-icons-move" disabled={i() === order().length - 1} onClick={() => { move(i(), 1); }}>
+                    {props.icon("chevron-down", `Move ${label} down`)}
+                  </button>
+                  <button type="button" class="menu-icons-drop" disabled={order().length === 1} onClick={() => { save(order().filter((n) => n !== name)); }}>
+                    {props.icon("close", `Don't use ${label}`)}
+                  </button>
+                </li>
+              );
+            }}
+          </For>
+        </ol>
+        <For each={off()}>
+          {(s) => (
+            <button type="button" class="menu-row" data-icon-set-add={s.name} onClick={() => { save([...order(), s.name]); }}>
+              {props.icon("add")} Use {s.label} last
+            </button>
+          )}
+        </For>
+        <Failed reason={saving.failed()} />
+      </fieldset>
+    </Show>
   );
 }
 
@@ -967,18 +1067,31 @@ const MOTION_LABELS: Record<MotionSetting, string> = { system: "As the system sa
 
 /** How much the page moves for this viewer: as their system asks, reduced, or full. */
 function MotionChoice(props: { s: Session }) {
-  const prefs = usePrefs(props.s);
+  const prefs = createPrefs(() => props.s);
   const saving = useFailure();
-  if (!prefs.ready) return null;
   return (
-    <fieldset class="menu-themes">
-      <legend class="menu-label">Motion</legend>
-      {MOTION_SETTINGS.map((m) => (
-        <label key={m} class="menu-row">
-          <input type="radio" name="motion" data-motion-setting={m} checked={prefs.motion === m} onChange={() => void saving.attempt(setPref(props.s, prefs.id, "motion", m))} /> {MOTION_LABELS[m]}
-        </label>
-      ))}
-      <Failed reason={saving.failed} />
-    </fieldset>
+    <Show when={prefs().ready}>
+      <fieldset class="menu-themes">
+        <legend class="menu-label">Motion</legend>
+        <For each={MOTION_SETTINGS}>
+          {(m) => (
+            <label class="menu-row">
+              <input
+                type="radio"
+                name="motion"
+                data-motion-setting={m}
+                checked={prefs().motion === m}
+                onChange={(e) => {
+                  showSaved(e.currentTarget, (r) => r.dataset.motionSetting === prefs().motion);
+                  void saving.attempt(setPref(props.s, prefs().id, "motion", m));
+                }}
+              />{" "}
+              {MOTION_LABELS[m]}
+            </label>
+          )}
+        </For>
+        <Failed reason={saving.failed()} />
+      </fieldset>
+    </Show>
   );
 }

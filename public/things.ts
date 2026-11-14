@@ -42,7 +42,8 @@ export function timeAgo(at: number | undefined): string {
   if (s < 60) return `${String(s)}s`;
   if (s < 3600) return `${String(Math.floor(s / 60))}m`;
   if (s < 86400) return `${String(Math.floor(s / 3600))}h`;
-  return new Date(at).toLocaleDateString();
+  const d = new Date(at);
+  return d.toLocaleDateString([], d.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function clock(at: number | undefined): string {
@@ -67,4 +68,16 @@ export function splice(from: string, to: string): { index: number; deleteCount: 
 /** When a thing was written: the time its author claims, where it carries one, else when its op was made. */
 export function when(t: Thing): number {
   return (t.typed?.kind === "message" ? t.typed.published : null) ?? t.at ?? 0;
+}
+
+/**
+ * What an item includes in its place, when it is an inclusion: an item born in a container whose
+ * only content is a reference (`includes`) to another item, its author's or anyone else's. Whoever
+ * may read the container sees that something was included, by whom and when; whether they see the
+ * included item is decided by that item's own readers. Reposts, crossposts, shares, playlist and
+ * board entries are inclusions.
+ */
+export function inclusion(t: Thing): string | null {
+  if (textOf(t) !== "" || (t.typed?.kind === "message" && t.typed.image !== null)) return null;
+  return t.relations?.find((r) => r.rel === "includes")?.to.id ?? null;
 }

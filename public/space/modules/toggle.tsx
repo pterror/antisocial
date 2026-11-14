@@ -1,5 +1,5 @@
 /** A button that shows or hides a region, by a setting the viewer keeps (a member list, a side panel). */
-import type { JSX } from "preact";
+import type { JSX } from "solid-js";
 import type { Json } from "../../../src/actions.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
@@ -31,13 +31,13 @@ export function toggle(o: ToggleOptions, n: ToggleNeeds) {
 function Toggle(props: { o: ToggleOptions; n: ToggleNeeds }) {
   const { o, n } = props;
   const saving = useFailure();
-  const on = n.setting.get() !== false;
+  const on = () => n.setting.get() !== false;
   return (
     <>
-      <button type="button" class="toggle" data-setting={o.setting} aria-pressed={on} title={`${on ? "Hide" : "Show"} ${o.label}`} onClick={() => void saving.attempt(n.setting.set(!on))}>
-        {n.icon(o.icon, `${on ? "Hide" : "Show"} ${o.label}`)}
+      <button type="button" class="toggle" data-setting={o.setting} aria-pressed={on()} title={`${on() ? "Hide" : "Show"} ${o.label}`} onClick={() => void saving.attempt(n.setting.set(!on()))}>
+        {n.icon(o.icon, `${on() ? "Hide" : "Show"} ${o.label}`)}
       </button>
-      <Failed reason={saving.failed} />
+      <Failed reason={saving.failed()} />
     </>
   );
 }

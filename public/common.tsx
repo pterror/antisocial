@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { createMemo, Match, Show, Switch, type JSX } from "solid-js";
 import type { Loaded } from "./space/read.ts";
 import { timeAgo, type Thing } from "./things.ts";
 
@@ -18,10 +18,32 @@ export function Avatar(props: { id: string; name: string; size?: number }) {
   );
 }
 
-export function Show<T>(props: { load: Loaded<T>; children: (v: T) => ComponentChildren }) {
-  if (props.load.state === "loading") return <Skeleton />;
-  if (props.load.state === "error") return <p class="problem" role="alert">Couldn't load this: {props.load.message}</p>;
-  return <>{props.children(props.load.value)}</>;
+/**
+ * What a read gave: a skeleton while loading, the problem, or `children` made with the value. The
+ * children are made again only when the value is another thing (a store keeps a thing asked again
+ * the same object), so what they hold, such as a field being typed in, stays.
+ */
+export function Ready<T>(props: { load: Loaded<T>; children: (v: T) => JSX.Element }) {
+  const value = createMemo(() => (props.load.state === "ready" ? props.load.value : undefined));
+  const isReady = createMemo(() => props.load.state === "ready");
+  const ready = createMemo(() => (isReady() ? { v: value() as T } : null));
+  return (
+    <Switch>
+      <Match when={props.load.state === "loading"}>
+        <Skeleton />
+      </Match>
+      <Match when={props.load.state === "error" ? props.load : null}>
+        {(failed) => (
+          <p class="problem" role="alert">
+            Couldn't load this: {failed().message}
+          </p>
+        )}
+      </Match>
+      <Match when={ready()} keyed>
+        {(held) => props.children(held.v)}
+      </Match>
+    </Switch>
+  );
 }
 
 function dayOf(at: number): string {
@@ -32,19 +54,22 @@ function dayOf(at: number): string {
   return new Date(at).toLocaleDateString([], { year: "numeric", month: "numeric", day: "numeric" });
 }
 
-/** A moment, readable and machine-readable. */
-/** `ago`: "5m", "3h", a date; `clock`: the time of day; `day`: the time with its day ("Today at 9:14 AM", "Yesterday at …", or the date), as a chat shows a message's time. */
+/**
+ * A moment, readable and machine-readable. `ago`: "5m", "3h", then a short date ("Nov 13", with
+ * the year when it isn't this one); `clock`: the time of day; `day`: the time with its day ("Today
+ * at 9:14 AM", "Yesterday at …", or the date), as a chat shows a message's time.
+ */
 export function Time(props: { at: number; as: "ago" | "clock" | "day" }) {
-  if (props.at === 0) return null;
-  const clock = new Date(props.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const text = props.as === "ago" ? timeAgo(props.at) : props.as === "clock" ? clock : `${dayOf(props.at)} ${clock}`;
+  const clock = () => new Date(props.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const text = () => (props.as === "ago" ? timeAgo(props.at) : props.as === "clock" ? clock() : `${dayOf(props.at)} ${clock()}`);
   return (
-    <time datetime={new Date(props.at).toISOString()} title={new Date(props.at).toLocaleString()}>
-      {text}
-    </time>
+    <Show when={props.at !== 0}>
+      <time datetime={new Date(props.at).toISOString()} title={new Date(props.at).toLocaleString()}>
+        {text()}
+      </time>
+    </Show>
   );
 }
-
 
 /** The handle a being chose, or a short form of its id where it chose none. */
 export function handle(n: { id: string; handle?: string | null }): string {
@@ -57,7 +82,7 @@ export function Closed(props: { what: string }) {
   return <p class="closed">This {props.what} isn't shared with you.</p>;
 }
 
-export function Empty(props: { children: ComponentChildren }) {
+export function Empty(props: { children: JSX.Element }) {
   return <p class="empty">{props.children}</p>;
 }
 

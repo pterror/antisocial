@@ -2,17 +2,17 @@
  * What's on screen is one device's browser. Switching device switches to that device's browser,
  * with its own tabs and history; switching persona is the browser's profile switcher.
  */
-import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { announce, onNotice, onUpdateRequired, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
+import { batch, createEffect, createMemo, createSignal, Show } from "solid-js";
+import { render } from "solid-js/web";
+import { announce, createLoad, createThing, onNotice, onUpdateRequired, watch, type Devices, type Session } from "./api.ts";
 import { APP_COMMANDS } from "./app-commands.ts";
 import { commandSet } from "./commands.ts";
 import { Browser, browserAt, keptBrowser, newBrowser, type BrowserState } from "./browser.tsx";
 import { arrive, realHistory } from "./real-history.ts";
 import { addressOf } from "./urls.ts";
-import { Show, Skeleton } from "./common.tsx";
+import { Ready, Skeleton } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
-import { usePrefs } from "./sites.tsx";
+import { createPrefs } from "./sites.tsx";
 import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
 import { applyMotion } from "./motion/motion.ts";
 import { watchPresses } from "./motion/navigate.ts";
@@ -20,96 +20,111 @@ import { watchPresses } from "./motion/navigate.ts";
 const commands = commandSet(APP_COMMANDS);
 
 function Inspector(props: { s: Session; scope: string }) {
-  const t = useThing(props.s, props.scope, 2);
+  const t = createThing(() => props.s, () => props.scope, 2);
   return (
     <aside class="inspector">
-      <Show load={t}>{(v) => <pre>{JSON.stringify({ ...v, contains: (v.contains ?? []).map((c) => c.id) }, null, 1)}</pre>}</Show>
+      <Ready load={t()}>{(v) => <pre>{JSON.stringify({ ...v, contains: (v.contains ?? []).map((c) => c.id) }, null, 1)}</pre>}</Ready>
     </aside>
   );
 }
 
 function App() {
-  const devices = useLoad<Devices>("/api/devices");
-  const [device, setDevice] = useState("");
-  const [as, setAs] = useState("");
-  const [browsers, setBrowsers] = useState(new Map<string, BrowserState>());
-  const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => {
-    onNotice((m) => {
-      setNotice(m);
-      setTimeout(() => {
-        setNotice(null);
-      }, 4000);
-    });
-  }, []);
-  useEffect(() => {
-    if (devices.state !== "ready" || device !== "") return;
+  const devices = createLoad<Devices>(() => "/api/devices");
+  const [device, setDevice] = createSignal("");
+  const [as, setAs] = createSignal("");
+  const [browsers, setBrowsers] = createSignal(new Map<string, BrowserState>());
+  const [notice, setNotice] = createSignal<string | null>(null);
+  onNotice((m) => {
+    setNotice(m);
+    setTimeout(() => {
+      setNotice(null);
+    }, 4000);
+  });
+  createEffect(() => {
+    const d = devices();
+    if (d.state !== "ready" || device() !== "") return;
     const saved = kept();
-    const chosen = devices.value.devices.find((d) => d.device === saved?.device) ?? devices.value.devices[0];
+    const chosen = d.value.devices.find((x) => x.device === saved?.device) ?? d.value.devices[0];
     if (!chosen) return;
     const persona = chosen.beings.find((b) => b.id === saved?.as) ?? chosen.beings[0];
     const map = new Map<string, BrowserState>(Object.entries(saved?.browsers ?? {}).map(([k, v]) => [k, keptBrowser(v)]));
     const real = realHistory(window);
     map.set(chosen.device, arrive(map.get(chosen.device) ?? null, real.current(), addressOf(new URL(location.href)), browserAt, (b, a) => browserWith(b, a)));
-    setBrowsers(map);
-    setDevice(chosen.device);
-    setAs(persona?.id ?? "");
+    batch(() => {
+      setBrowsers(map);
+      setDevice(chosen.device);
+      setAs(persona?.id ?? "");
+    });
     watch(chosen.device);
-  }, [devices, device]);
-  useEffect(() => {
-    if (device === "") return;
-    keep({ device, as, browsers: Object.fromEntries(browsers) });
-  }, [device, as, browsers]);
-  if (devices.state !== "ready" || device === "" || as === "") return <Skeleton />;
-  const state = browsers.get(device) ?? emptyFor(device);
+  });
+  createEffect(() => {
+    if (device() === "") return;
+    keep({ device: device(), as: as(), browsers: Object.fromEntries(browsers()) });
+  });
+  const ready = () => {
+    const d = devices();
+    return d.state === "ready" && device() !== "" && as() !== "" ? d.value : null;
+  };
   const switchDevice = (name: string) => {
     // The persona changes with the device in one step: no request goes out as someone the new device holds no key for.
-    setAs(devices.value.devices.find((d) => d.device === name)?.beings[0]?.id ?? "");
-    setDevice(name);
+    const d = devices();
+    batch(() => {
+      setAs(d.state === "ready" ? (d.value.devices.find((x) => x.device === name)?.beings[0]?.id ?? "") : "");
+      setDevice(name);
+    });
     watch(name);
   };
-  const s: Session = { device, as };
+  const session = createMemo((): Session => ({ device: device(), as: as() }));
   return (
-    <>
-      <Browser
-        devices={devices.value}
-        session={s}
-        commands={commands}
-        state={state}
-        setState={(next) => {
-          setBrowsers((m) => new Map(m).set(device, next));
-        }}
-        onPersona={setAs}
-        onDevice={switchDevice}
-        inspector={(scope) => <Inspector s={s} scope={scope} />}
-      />
-      <ThemeOf s={s} />
-      <KeyOverlays commands={commands} />
-      {notice !== null && (
-        <div class="toast" role="status">
-          {notice}
-        </div>
+    <Show when={ready()} fallback={<Skeleton />}>
+      {(d) => (
+        <>
+          <Browser
+            devices={d()}
+            session={session()}
+            commands={commands}
+            state={browsers().get(device()) ?? emptyFor(device())}
+            setState={(next) => {
+              const at = device();
+              setBrowsers((m) => new Map(m).set(at, next));
+            }}
+            onPersona={setAs}
+            onDevice={switchDevice}
+            inspector={(scope) => <Inspector s={session()} scope={scope} />}
+          />
+          <ThemeOf s={session()} />
+          <KeyOverlays commands={commands} />
+          <Show when={notice()}>
+            {(n) => (
+              <div class="toast" role="status">
+                {n()}
+              </div>
+            )}
+          </Show>
+        </>
       )}
-    </>
+    </Show>
   );
 }
 
 /** Applies the viewer's client theme and motion setting, kept in their prefs, to the page and every space. */
 function ThemeOf(props: { s: Session }) {
-  const prefs = usePrefs(props.s);
-  useEffect(() => {
-    if (prefs.ready) setTheme(prefs.theme);
-  }, [prefs.ready, prefs.theme]);
-  useEffect(() => {
-    if (prefs.ready) applyMotion(prefs.motion);
-  }, [prefs.ready, prefs.motion]);
+  const prefs = createPrefs(() => props.s);
+  createEffect(() => {
+    const p = prefs();
+    if (p.ready) setTheme(p.theme);
+  });
+  createEffect(() => {
+    const p = prefs();
+    if (p.ready) applyMotion(p.motion);
+  });
   return null;
 }
 
 watchPresses();
 await loadSpaceSheet();
 const root = document.getElementById("app");
-if (root) render(<App />, root);
+if (root) render(() => <App />, root);
 
 /**
  * Installs the UI as an app and keeps it offline-capable. A new build is looked for when the app

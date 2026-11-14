@@ -5,8 +5,6 @@
  */
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { render } from "preact";
-import { act } from "preact/test-utils";
 
 const window = new Window({ url: "http://localhost/" });
 const scope = globalThis as unknown as Record<string, unknown>;
@@ -14,6 +12,8 @@ const from = window as unknown as Record<string, unknown>;
 for (const name of Object.getOwnPropertyNames(window)) if (!(name in scope)) scope[name] = from[name];
 scope.window = window;
 
+const { createSignal } = await import("solid-js");
+const { render } = await import("solid-js/web");
 const { searchResults, decodeSearchResults } = await import("../public/space/modules/search-results.tsx");
 const { parseFilters } = await import("../public/space/modules/message-search.tsx");
 type Thing = import("../public/things.ts").Thing;
@@ -23,13 +23,13 @@ const being = (id: string, name: string): Thing => ({ id, held: true, kind: "bei
 
 test("results apply only the answer to the latest question, whenever older ones arrive", async () => {
   const waiting: { q: Query; answer: (names: string[], next: string | null) => void }[] = [];
-  let query = "fro";
+  const [query, setQuery] = createSignal("fro");
   const n = {
     search: (q: Query) =>
       new Promise<{ hits: { id: string; kind: string; within: never[]; snippet: string; thing: Thing }[]; next: string | null }>((resolve) => {
         waiting.push({ q, answer: (names, next) => { resolve({ hits: names.map((x) => ({ id: x, kind: "being", within: [], snippet: "", thing: being(x, x) })), next }); } });
       }),
-    query: () => ({ text: query, tab: "people" }),
+    query: () => ({ text: query(), tab: "people" }),
     linkTo: () => "#",
     scope: () => null,
     hitUrl: () => null,
@@ -40,24 +40,28 @@ test("results apply only the answer to the latest question, whenever older ones 
   const made = searchResults(decodeSearchResults({ tabs: [{ id: "people", label: "People", kinds: ["being"], show: "people" }] }), n);
   const host = document.createElement("div");
   document.body.append(host);
-  const draw = () => made.draw();
-  const Host = () => draw();
-  await act(() => { render(<Host />, host); });
-  query = "frog";
-  await act(() => { render(<Host key="x" />, host); });
+  const dispose = render(() => made.draw(), host);
+  setQuery("frog");
   expect(waiting.map((w) => w.q.text)).toEqual(["fro", "frog"]);
-  await act(() => { waiting[1]?.answer(["new"], "c1"); });
-  await act(() => { waiting[0]?.answer(["old"], null); });
+  waiting[1]?.answer(["new"], "c1");
+  await Promise.resolve();
+  waiting[0]?.answer(["old"], null);
+  await Promise.resolve();
   const names = () => [...host.querySelectorAll(".search-person-name")].map((e) => e.textContent);
   expect(names()).toEqual(["new"]);
   expect(waiting[1]?.q.filters).toEqual({ kinds: ["being"] });
 
   const more = host.querySelector<HTMLButtonElement>(".search-more");
-  await act(() => { more?.click(); });
+  more?.click();
+  await Promise.resolve();
   expect(waiting[2]?.q.cursor).toBe("c1");
-  await act(async () => { waiting[2]?.answer(["next"], null); await Promise.resolve(); });
+  waiting[2]?.answer(["next"], null);
+  await Promise.resolve();
+  await Promise.resolve();
   expect(names()).toEqual(["new", "next"]);
   expect(host.querySelector(".search-more")).toBeNull();
+  dispose();
+  host.remove();
 });
 
 test("a chat's search reads filters out of what was typed", () => {

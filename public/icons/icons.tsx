@@ -4,7 +4,7 @@
  * is hidden from assistive technology; a labelled one is an image with that label. A meaning no set
  * in the order has is drawn as its label in visually hidden text, never as a stand-in glyph.
  */
-import { h, type JSX } from "preact";
+import type { JSX } from "solid-js";
 import type { Glyph, Glyphs } from "./glyph.ts";
 import { GLYPHS } from "./glyphs.gen.ts";
 
@@ -39,7 +39,7 @@ export function decodeOrder(v: readonly string[] | null): SetName[] {
 /** Draws an icon by meaning. With a label it stands alone and is announced; without, it's decoration beside words. */
 export type IconFn = (meaning: string, label?: string) => JSX.Element;
 
-/** The same, as a DOM element, for UI that isn't drawn by Preact (the editor's toolbar). */
+/** The same, as a DOM element, for UI that isn't drawn by Solid (the editor's toolbar). */
 export type IconElementFn = (meaning: string, label?: string) => Element;
 
 function find(glyphs: Glyphs, order: readonly SetName[], meaning: string): { set: SetName; glyph: Glyph } | null {
@@ -65,20 +65,6 @@ function svgAttrs(meaning: string, set: SetName, g: Glyph, label: string | undef
   };
 }
 
-export function makeIcon(order: readonly SetName[], glyphs: Glyphs = GLYPHS): IconFn {
-  return (meaning, label) => {
-    const found = find(glyphs, order, meaning);
-    if (found === null) {
-      return (
-        <span class="icon icon-missing visually-hidden" data-icon={meaning} aria-hidden={label === undefined ? "true" : undefined}>
-          {label ?? meaning}
-        </span>
-      );
-    }
-    return h("svg", svgAttrs(meaning, found.set, found.glyph, label), ...found.glyph.parts.map(([tag, a], i) => h(tag, { key: i, ...a })));
-  };
-}
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function makeIconElement(order: readonly SetName[], glyphs: Glyphs = GLYPHS): IconElementFn {
@@ -101,4 +87,9 @@ export function makeIconElement(order: readonly SetName[], glyphs: Glyphs = GLYP
     }
     return svg;
   };
+}
+
+/** Each icon is an element made where it's drawn, so Solid places it as it is. */
+export function makeIcon(order: readonly SetName[], glyphs: Glyphs = GLYPHS): IconFn {
+  return makeIconElement(order, glyphs);
 }
