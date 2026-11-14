@@ -1,0 +1,130 @@
+# Inventory: the real platforms, what the prototype has, what's missing
+
+Written before Round 13's building, from memory of the real products as of 2025-2026; nothing was looked up this round. Lines marked **(unsure)** are details I'm not confident of. No real brand, logo, name or artwork is used in the prototype; only layout and UX are imitated.
+
+The mapping, confirmed in the code (`public/urls.ts` `siteOf`, `public/sites.tsx` `plan`, `src/composition.ts` `PRESETS`):
+
+| Site (before Round 13) | Stands for | Preset(s) | Routes |
+| --- | --- | --- | --- |
+| murmur.social | Twitter/X | `timeline`, `profile` | `/`, `/post/:id`, `/@:id` |
+| porch.chat | Discord | `server`, `dms` | `/`, `/dm/:chat`, `/:server/:channel` |
+| thicket.forum | Reddit | `forum` | `/`, `/c/:community/:post` |
+| glimpse.photos | Instagram | `photos` | `/` |
+| loam.notes | Obsidian / Notion | `notes` | `/`, `/:page`, `/graph` |
+
+Every site also had, until Round 13, the same developer bar over the page (preset name, **Parts**, **My theme**, **Customise look**), which no real platform has.
+
+## Lost since Round 6 (regressions)
+
+Round 6 (`2c0016e`) replaced the five hand-written apps (`public/apps/*.tsx` at `e0c09ab`) with preset compositions. These were in the apps and aren't in the presets or modules. Each is a regression, fixed first.
+
+| Site | Lost | Where it went |
+| --- | --- | --- |
+| porch | **Member list in DMs and group DMs.** The old `Members` took the server or, in a DM, the conversation itself. | The `dms` preset was written without `members` (and the module only reads the space, which for DMs is the viewer, not the conversation). No reason is recorded in Round 6's decisions; it reads as an omission. |
+| porch | **Threads in DMs** (the old message list offered "reply in thread" in DMs too) | `dms` preset has no `thread` |
+| porch | Server name heading over the channel list | `channels` shows only its label |
+| porch | Per-conversation composer placeholder ("Message #general", "Message tomek") | `composer` has one fixed label |
+| porch | Hover toolbar on a message (react, reply in thread), time shown on hover beside grouped messages | the reaction "+" is in the foot, hidden until hover; no hover time |
+| porch | Member names led to the person (then to a murmur profile, which was itself wrong for Discord) | the link remains, still wrong for Discord |
+| murmur | "Home" header over the timeline; "← Post" header on a post page | none |
+| murmur | Right column (a shortcuts card) | no right column |
+| murmur | Reply box under an opened post ("Post your reply") | `thread(count)` links only; replying is through the focused view's own reply box **(check: kept)** |
+| murmur | Profile tabs row (only "Posts", but there) | none |
+| thicket | Community banner with its icon | `title` only |
+| thicket | "Create post" button opening the post form (the form is now always open above the feed) | `composer` always drawn |
+| thicket | "N comments" on each post in the list | `thread(count)` shows a count glyph |
+| thicket | "← back to posts" on a post page | `up` link kept **(check)** |
+| thicket | Comment collapse and per-comment reply | kept in `thread` (`replies-toggle`, `reply-open`) |
+| glimpse | Like and comment actions under each photo; comment field | kept |
+| loam | "Search pages" filter, "+ Sub-page", "Duplicate as new page", add block, daily-note label | kept in `tree` and `blocks` |
+
+## murmur (Twitter/X)
+
+**The real platform.**
+- Layout: three columns. Left: a nav sidebar (logo, Home, Explore, Notifications, Messages, Grok **(unsure of current list)**, Bookmarks, Communities, Premium, Profile, More), a large Post button, and at the bottom the account switcher (avatar, name, handle, "…" menu with "Add an existing account" and "Log out @handle"). Centre: the timeline column (about 600px) with a sticky header ("For you" / "Following" tabs), the inline composer, then posts. Right: a search box at the top, a "Subscribe to Premium" card, "What's happening" (trends), "Who to follow", and a footer of links.
+- Navigation: the left nav; a post opens its own page with "← Post"; profile at `/handle`.
+- Profile page: header bar with name and post count, banner image, large avatar overlapping it, "Edit profile" (own) or Follow / Following and a "…" menu (others), display name, handle, bio, location, website, "Joined <month year>", Following / Followers counts, "Followed by …" (mutuals), tabs Posts, Replies, Highlights **(unsure)**, Articles **(unsure)**, Media, Likes (own only now).
+- Edit profile: a modal with banner and avatar pickers, Name, Bio, Location, Website, Birth date. The handle is changed elsewhere (Settings > Your account > Account information > Username).
+- Composer: avatar, "What's happening?", a reply-audience control ("Everyone can reply"), media, GIF, poll, emoji, schedule, location; a circular character counter (280 for non-paid accounts); Post button.
+- Item actions: reply (count), repost menu (Repost, Quote), like (count), views (count), bookmark, share; a "…" menu (follow/unfollow, mute, block, report, embed). Clicking the post opens its page.
+- Search: the box in the right column; results at Explore with tabs Top, Latest, People, Media, Lists; advanced search with `from:`, `to:`, `since:`, `min_faves:` and the like.
+- Settings and appearance: Settings and privacy (from "More") > Accessibility, display, and languages > Display: font size, colour (accent), background (Default, Dim, Lights out). No custom CSS.
+- Customization: per person, only Display. Profile look: banner and avatar only.
+
+**Ours (before Round 13).** Centre column only: composer, followed feed, byline with handle and time, repost with quote, reply count, like. Profile: a gradient banner, initial avatar, name, handle, bio, linked-persona note, Follow. A focused post with its reply box.
+
+**Missing.** Left nav and account switcher; right column (search, trends, who to follow); timeline header and tabs; profile header bar, real banner and avatar images, counts, join date, tabs, Edit profile; display settings in the site; search; bookmarks, notifications, messages; view counts; "…" menu.
+
+## porch (Discord)
+
+**The real platform.**
+- Layout: server rail (far left: Direct Messages button with the app's mark, a separator, server icons as rounded squares that become squircles when hovered or selected, a pill on the left edge for selected/unread, "Add a Server" (+), "Discover"); channel column (server name header with a dropdown: Server Settings, Invite People, Create Channel, Create Category, Notification Settings, Leave Server; then categories with channels); and at the bottom of the channel column the **user panel** (avatar with status dot, display name, username/status, mute mic, deafen, User Settings gear). Main: channel header (`#` name, topic, then icon buttons: Threads, Notification settings, Pinned messages, **Show Member List** toggle, a search box, Inbox, Help); messages grouped by author with day dividers; composer at the bottom ("Message #general") with + (upload), gift, GIF, stickers, emoji. Right: member list grouped by role (hoisted roles, then "Online — N", "Offline — N"), toggled by the header button and remembered.
+- DMs: the rail's top button. Channel column becomes "Find or start a conversation", Friends, Nitro, Shop **(unsure of current order)**, then "Direct Messages +" listing DMs and group DMs. A group DM's header shows its icon and name (click to rename), and buttons for call, video call, pinned, **Add Friends to DM**, **Show Member List** (the member list toggle exists in group DMs), search. A one-to-one DM's right side shows the other person's profile panel (toggle "Show User Profile").
+- Profiles: clicking a name or avatar opens the **profile popout** beside it: banner (colour or image), avatar with status, display name, username, pronouns, badges, "About Me", "Member Since" (Discord and this server), roles (in a server), a "Message @user" field, and a "View Full Profile" button. The **full profile modal** has banner, avatar, names, "Add Friend"/"Message", and tabs: About Me, **Mutual Servers**, **Mutual Friends**. Right-click on a member: Profile, Mention, Message, Call, Add Note, Add Friend, Roles (for admins), Kick, Ban **(unsure of the order)**.
+- Identity: username (unique, lowercase), display name (global), per-server nickname, avatar, banner, about me, pronouns; per-server profile with Nitro **(unsure)**.
+- Item actions: hover toolbar (Add Reaction, quick reactions, Reply, Create Thread, More); reaction chips under a message (click to add your own; hover shows who reacted; right-click "View Reactions" opens a who-reacted list by emoji); the reaction picker is a searchable emoji grid with categories and frequently used.
+- Creating: "Add a Server" > Create My Own > for me and my friends / a club or community > name and icon. Group DMs: the "+" by Direct Messages, pick friends; renaming a group DM by clicking its name in the header.
+- Settings and appearance: User Settings (gear) is a full-screen layer with a sidebar: My Account, Profiles, Privacy & Safety, … App Settings > **Appearance** (theme light/dark/sync, colour themes with Nitro, message display compact/cozy, chat font scaling, zoom). No custom CSS in the official client.
+- Server Settings (owners and roles with Manage Server): Overview (name, icon, banner), Roles (create, order, colour, display separately, permissions per role, members), Emoji, Stickers, Moderation, Audit Log, Bans, Community, Integrations **(unsure of the exact list)**. Per-channel permission overwrites in Edit Channel > Permissions.
+- Search: the header search box with filters `from:`, `mentions:`, `has:` (link, embed, file, image, video, sound, sticker), `before:`, `during:`, `after:`, `in:`, `pinned:`; results in a right panel, sortable newest, oldest, most relevant.
+
+**Ours.** Rail (home and servers, initial avatars), channel list (servers: contained channels; DMs: held chats), channel title and topic, grouped messages with clock times, pins mark, game and list embeds, reactions with a five-emoji picker, thread panel, composer, member list grouped by `mod` (servers only).
+
+**Missing.** Member list in DMs (regression) and its header toggle; user panel; server-name header with its menu; profile popout and full profile modal with mutual servers; right-click member menu; who-reacted view; a real emoji picker; create server, create group DM, rename group DM; header icons (pins, threads, search); message search with filters; User Settings > Appearance; Server Settings (overview, roles); categories; day dividers; hover toolbar; status dots.
+
+## thicket (Reddit)
+
+**The real platform** (the current "new new" Reddit, 2024-2026):
+- Layout: top bar (logo, search with "in r/community" scoping, Create (+), inbox, avatar menu); left sidebar (Home, Popular, Explore **(unsure)**, All; Recent; Communities with "Create a community"; Resources); main column; right column on community pages.
+- Community page: banner image, community icon overlapping it, `r/name` title, Create Post, Join/Joined, notification bell, "…"; sort bar (Best, Hot, New, Top with a time range, Rising) and view (card/compact); posts as cards: votes (up, score, down) on the left on old layouts, a row under the post on new (up, score, down, comments count, award, share); right side cards: About (description, created date, members, online, ranked by size **(unsure)**), community bookmarks, rules, moderators ("Message the mods", list).
+- Post page: post with votes, flair, body; "Add a comment" editor; sort comments (Best, Top, New, Controversial, Old, Q&A); nested comments with collapse lines, reply, share, "…".
+- User pages (`u/name`): banner, avatar, display name, `u/name`, Follow, Chat; tabs Overview, Posts, Comments, Saved/Hidden/Upvoted/Downvoted (own), History **(unsure)**; right card with post karma, comment karma, cake day, trophies, moderator-of list.
+- Composer: Create post page with tabs Text, Images & Video, Link, Poll; title required (300 chars), body with a rich editor or markdown mode, flair, NSFW/spoiler tags.
+- Search: results with tabs Posts, Communities, Comments, Media, People; filters sort (Relevance, Hot, Top, New, Comment count) and time; scoped to a community from inside it.
+- Appearance: per person, Settings > Preferences > display (dark mode is in the avatar menu). Community styling lives in **Mod Tools > Look and Feel / Community Appearance**: banner, icon, colours (base, highlight), post flair, user flair. Old Reddit allowed CSS for a community ("custom stylesheet" in subreddit settings).
+
+**Ours.** Community switcher as a row, title and topic, sort (hot, newest, top), always-open composer with title, cards with side votes, byline, heading, nested comments to depth 6, about card.
+
+**Missing.** Community banner and icon, Join, Create Post button (regression), user pages with karma and tabs, left sidebar, search with filters, comment sort, comment count text (regression), mod tools (community look, rules, moderators), create community, post flair.
+
+## glimpse (Instagram)
+
+**The real platform.**
+- Layout (web): a left nav rail (logo, Home, Search, Explore, Reels, Messages, Notifications, Create, Profile, More); feed centre column (about 470px) with stories tray at the top; right column with the account switcher and "Suggested for you".
+- Feed post: header (avatar, username, time, "…"), image or carousel, action row (like, comment, share, save on the right), likes count ("Liked by x and others"), caption, "View all N comments", "Add a comment…".
+- Post modal: clicking a grid tile or "View all comments" opens a modal: image on the left, header, comments, actions and comment field on the right; arrows to the previous and next post.
+- Stories: tray of rings, a full-screen viewer with progress bars, tap or arrows to step, pause on hold, reply field **(unsure on web)**.
+- Profile: header with avatar (ring when there's a story), username, Follow/Following/Message (others) or Edit profile/View archive (own), counts posts / followers / following, display name, bio, link; **highlights** (circles under the header); tabs Posts (a 3-column grid of square tiles with like and comment counts on hover), Reels, Saved (own), Tagged.
+- Edit profile: photo, website, bio, gender, show account suggestions.
+- Search: a sliding panel with a field and recent searches; results are accounts, hashtags and places.
+- Appearance: Settings > "Switch appearance" (light, dark) in the More menu. No styling of profiles.
+
+**Ours.** Stories tray and viewer, the feed of followed galleries, byline, image, double-click like, likes count, nested comments, comment field.
+
+**Missing.** Left nav rail, right column, profile page (header with counts, highlights, grid), post modal, search, edit profile, save, share.
+
+## loam (Obsidian / Notion)
+
+**The real platform** (Obsidian, with Notion where it differs):
+- Layout: ribbon (narrow icon strip: open graph, command palette, daily note, templates); left sidebar with tabs (Files, Search, Bookmarks) and the file tree (folders, notes, drag to move, new note and new folder buttons); centre: tabs of open notes, each with a title, the editor (live preview of markdown) and a view mode toggle; right sidebar: Backlinks (linked and unlinked mentions), Outgoing links, Tags, Outline, local graph. Status bar: backlinks count, word and character count.
+- Graph view: a force-directed graph with search, filters (tags, attachments, orphans), groups by colour, forces sliders; local graph per note.
+- Notion: sidebar with workspace switcher, Search, Home, Inbox, page tree with nested pages; page with cover image, icon, title, block editor with "/" commands, drag handles per block; databases as table/board/calendar/gallery views.
+- Search: full-text across the vault with operators (`path:`, `file:`, `tag:`, `line:`), results grouped by file with matched lines.
+- Settings and appearance: Settings > Appearance (base colour scheme, accent, fonts, themes from the community, **CSS snippets** in the vault's `.obsidian/snippets`).
+
+**Ours.** File tree with a filter and a new-page button, page title and ordered blocks, sub-page and duplicate, database as a table, wiki links, tags, backlinks, a vault graph.
+
+**Missing.** Right sidebar (backlinks, outgoing, tags, outline, local graph) as a region of its own; search with operators; tabs of open notes; ribbon; status bar counts; a single-document editor (blocks are one editor each); slash commands; cover and icon.
+
+## Homepages (no single counterpart)
+
+Wren's "lighthouse" page is a public page; it imitates a personal homepage (Neocities, Carrd, the MySpace profile page). **(unsure)** which site the user means it to live on; nothing shows pages outside loam today.
+
+## Where customization lives on each platform (the target for Round 13)
+
+| Customization | Real platform's place | Ours, after Round 13 |
+| --- | --- | --- |
+| Viewer's look of the site | X: Settings > Display; Discord: User Settings > Appearance; Reddit: avatar menu > dark mode; Instagram: More > Switch appearance; Obsidian: Settings > Appearance | the browser shell (the viewer's client theme and its CSS editor work across every site, like a browser's extension or site settings) |
+| A space's look for everyone | Discord: Server Settings (Overview: icon, banner); Reddit: Mod Tools > Community appearance (old Reddit: CSS); X: profile banner and avatar | the space's own settings, for its owner |
+| What a space is made of (modules) | no real counterpart; a developer tool | the space's settings, for its owner, under a developer section |
+| Whether someone else's style is drawn | none | the browser's site information popup (the lock) |
