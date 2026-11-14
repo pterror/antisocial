@@ -1,0 +1,237 @@
+/**
+ * Search results for the query the route carries, under tabs that each ask a different question:
+ * Top / Latest / People / Media on a timeline, Posts / Communities / Comments on a forum, accounts and
+ * tags on photos, and the engine's own tabs. Each tab is options; the module draws whichever is chosen.
+ */
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import type { Thing } from "../../things.ts";
+import { Avatar, handle } from "../../common.tsx";
+import { Bad, get, type Obj } from "../options.ts";
+import { nameIn } from "../people.ts";
+import { usePages } from "../pages.ts";
+
+type SearchSort = "relevance" | "newest" | "oldest" | "top";
+
+export interface SearchQuery {
+  text: string;
+  filters: { from?: string[]; in?: string[]; has?: ("link" | "image" | "embed")[]; mentions?: string[]; kinds?: string[]; before?: number; after?: number };
+  sort: SearchSort;
+  n: number;
+  cursor?: string;
+}
+
+export interface SearchHit {
+  id: string;
+  kind: string;
+  within: readonly { id: string; kind: string }[];
+  snippet: string;
+  thing: Thing;
+}
+
+/** Hits for a query, a page at a time; the answer may come late. */
+export type Search = (q: SearchQuery) => Promise<{ hits: readonly SearchHit[]; next: string | null }>;
+
+const SORTS = ["relevance", "newest", "oldest", "top"] as const;
+const SHOWS = ["items", "web", "people", "places", "grid"] as const;
+const HAS = ["link", "image", "embed"] as const;
+
+export interface SearchTab {
+  id: string;
+  label: string;
+  kinds: string[] | null;
+  has: (typeof HAS)[number][];
+  sort: SearchSort;
+  /** How hits are drawn: as the platform draws its items, as web results, as people, as places, or as a grid of images. */
+  show: (typeof SHOWS)[number];
+  /** Only inside the space shown (this community, this vault). */
+  scoped: boolean;
+}
+
+export interface SearchResultsOptions {
+  tabs: SearchTab[];
+  /** Sorts offered beside the tabs, besides the tab's own; none offers no choice. */
+  sorts: SearchSort[];
+  n: number;
+  empty: string;
+}
+
+function decodeTab(v: unknown, i: number): SearchTab {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Bad(`tab ${String(i)} must be an object`);
+  const o = v as Obj;
+  const id = get.str(o, "id", "");
+  if (id === "") throw new Bad(`tab ${String(i)} needs an id`);
+  const kinds = o.kinds === undefined ? null : get.strs(o, "kinds", []);
+  return { id, label: get.str(o, "label", id), kinds, has: get.someOf(o, "has", HAS, []), sort: get.oneOf(o, "sort", SORTS, "relevance"), show: get.oneOf(o, "show", SHOWS, "items"), scoped: get.bool(o, "scoped", false) };
+}
+
+export const decodeSearchResults = (o: Obj): SearchResultsOptions => {
+  const raw = o.tabs ?? [{ id: "top", label: "Top" }];
+  if (!Array.isArray(raw) || raw.length === 0) throw new Bad("tabs must be a non-empty list");
+  return { tabs: raw.map(decodeTab), sorts: get.someOf(o, "sorts", SORTS, []), n: get.int(o, "n", 20), empty: get.str(o, "empty", "No results.") };
+};
+
+export interface SearchResultsNeeds {
+  search: Search;
+  /** What the route asks: the words and the tab, or null when nothing was searched. */
+  query: () => { text: string; tab: string | null } | null;
+  /** The URL of these results for other words or another tab. */
+  linkTo: (text: string, tab: string) => string;
+  /** The space a scoped tab searches in. */
+  scope: () => string | null;
+  /** Where a hit lives, as a URL, if anywhere this viewer can go. */
+  hitUrl: (hit: SearchHit) => string | null;
+  /** An item as the platform draws it. */
+  drawItem: (item: Thing, depth: number) => JSX.Element;
+  blob: (item: string, prop: string) => string;
+  me: () => string;
+}
+
+export function searchResults(o: SearchResultsOptions, n: SearchResultsNeeds) {
+  return { draw: () => <SearchResults o={o} n={n} /> };
+}
+
+function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }) {
+  const { o, n } = props;
+  const asked = n.query();
+  const tab = o.tabs.find((t) => t.id === asked?.tab) ?? o.tabs[0];
+  const [sort, setSort] = useState<SearchSort | null>(null);
+  const scope = n.scope();
+  const q: SearchQuery | null =
+    asked === null || tab === undefined
+      ? null
+      : {
+          text: asked.text,
+          sort: sort ?? tab.sort,
+          n: o.n,
+          filters: { ...(tab.kinds === null ? {} : { kinds: tab.kinds }), ...(tab.has.length === 0 ? {} : { has: tab.has }), ...(tab.scoped && scope !== null ? { in: [scope] } : {}) },
+        };
+  const pages = usePages(n.search, q);
+  if (asked === null || tab === undefined) return null;
+  return (
+    <section class="search-results" aria-label="Search results" data-show={tab.show}>
+      <nav class="search-tabs" aria-label="Kinds of result">
+        <ul role="tablist">
+          {o.tabs.map((t) => (
+            <li key={t.id} role="presentation">
+              <a role="tab" class="search-tab" href={n.linkTo(asked.text, t.id)} aria-selected={t.id === tab.id}>
+                {t.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        {o.sorts.length > 0 && (
+          <label class="search-sort">
+            <span>Sort</span>
+            <select value={sort ?? tab.sort} onChange={(e) => { setSort(SORTS.find((s) => s === e.currentTarget.value) ?? null); }}>
+              {o.sorts.map((s) => (
+                <option key={s} value={s}>
+                  {SORT_NAMES[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </nav>
+      {pages.state === "loading" && <p class="loading" role="status">Searching…</p>}
+      {pages.state === "error" && <p class="problem" role="alert">Couldn't search: {pages.message}</p>}
+      {pages.state === "ready" && pages.hits.length === 0 && <p class="empty">{o.empty}</p>}
+      {pages.state === "ready" && pages.hits.length > 0 && <Hits show={tab.show} hits={pages.hits} n={n} />}
+      {pages.state === "ready" && pages.more !== null && (
+        <button type="button" class="search-more" disabled={pages.fetching} onClick={pages.more}>
+          {pages.fetching ? "Loading…" : "More results"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+const SORT_NAMES: Record<SearchSort, string> = { relevance: "Relevance", newest: "New", oldest: "Old", top: "Top" };
+
+function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: SearchResultsNeeds }) {
+  const { n } = props;
+  switch (props.show) {
+    case "items":
+      return (
+        <ol class="search-items items" role="feed">
+          {props.hits.map((h) => (
+            <li key={h.id}>{n.drawItem(h.thing, 0)}</li>
+          ))}
+        </ol>
+      );
+    case "web":
+      return (
+        <ol class="search-web">
+          {props.hits.map((h) => (
+            <WebHit key={h.id} h={h} n={n} />
+          ))}
+        </ol>
+      );
+    case "people":
+      return (
+        <ul class="search-people">
+          {props.hits.map((h) => {
+            const b = h.thing.typed?.kind === "being" ? h.thing.typed : null;
+            const url = n.hitUrl(h);
+            return (
+              <li key={h.id} class="search-person">
+                <a href={url ?? undefined}>
+                  <Avatar id={h.id} name={b?.name ?? h.thing.name ?? ""} size={44} />
+                  <span class="search-person-name">{b?.name ?? h.thing.name}</span>
+                  <span class="search-person-handle">{handle({ id: h.id, handle: b?.handle ?? null })}</span>
+                  {b !== null && b.bio !== "" && <span class="search-person-bio">{b.bio}</span>}
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      );
+    case "places":
+      return (
+        <ul class="search-places">
+          {props.hits.map((h) => (
+            <li key={h.id} class="search-place" data-kind={h.kind}>
+              <a href={n.hitUrl(h) ?? undefined}>
+                <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} />
+                <span class="search-place-name">{nameIn(h.thing, n.me())}</span>
+                {h.thing.typed?.kind === "place" && h.thing.typed.topic !== "" && <span class="search-place-topic">{h.thing.typed.topic}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      );
+    case "grid":
+      return (
+        <ul class="search-grid">
+          {props.hits.map((h) => (
+            <li key={h.id}>
+              <a href={n.hitUrl(h) ?? undefined} aria-label={h.snippet}>
+                {h.thing.typed?.kind === "message" && h.thing.typed.image !== null ? <img src={n.blob(h.id, "image")} alt={h.thing.typed.text} loading="lazy" /> : <span class="search-grid-text">{h.snippet}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      );
+  }
+}
+
+function WebHit(props: { h: SearchHit; n: SearchResultsNeeds }) {
+  const { h, n } = props;
+  const url = n.hitUrl(h);
+  const title = h.thing.typed?.kind === "message" ? (h.thing.typed.title ?? (h.thing.owner?.name === undefined ? "A post" : `${h.thing.owner.name}: ${firstLine(h.thing.typed.text)}`)) : nameIn(h.thing, n.me());
+  const host = url === null ? "" : new URL(url).host;
+  return (
+    <li class="search-hit" data-kind={h.kind}>
+      <span class="search-hit-site">{host}</span>
+      <a class="search-hit-title" href={url ?? undefined}>
+        {title}
+      </a>
+      {h.snippet !== "" && h.snippet !== title && <p class="search-hit-snippet">{h.snippet}</p>}
+    </li>
+  );
+}
+
+const firstLine = (t: string) => {
+  const line = t.split("\n")[0] ?? "";
+  return line.length > 70 ? `${line.slice(0, 70)}…` : line;
+};

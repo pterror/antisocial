@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { Action, Outcome } from "../src/actions.ts";
 import type { Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing } from "../src/views.ts";
+import type { SearchQuery } from "../src/search.ts";
 import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
 
 export type { Thing, Typed };
@@ -223,6 +224,17 @@ function makeWorld(s: Session) {
     markers: async (scope: string, prop: string) => {
       const p = await project("markers", { scope, prop }, 0);
       return p.things.map((t) => ({ id: t.id, name: t.typed?.kind === "being" ? t.typed.name : (t.name ?? ""), value: p.values?.[t.id] ?? "" }));
+    },
+    /** Full-text search as this session reads; the server's index is a stand-in until the core has one (src/search.ts). */
+    search: async (q: SearchQuery) => {
+      const args: Record<string, string | number> = { q: q.text, sort: q.sort, n: q.n, filters: JSON.stringify(q.filters) };
+      if (q.cursor !== undefined) args.cursor = q.cursor;
+      const p = await project("search", args, 1);
+      const hits = (p.hits ?? []).flatMap((h, i) => {
+        const thing = p.things[i];
+        return thing === undefined ? [] : [{ ...h, thing }];
+      });
+      return { hits, next: p.next ?? null };
     },
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     act: (action: Action) => act(s, action),

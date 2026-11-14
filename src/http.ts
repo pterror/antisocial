@@ -8,7 +8,8 @@ import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
-import { backlinks, chain, feed, graph, here, items, markers, mutual, page, view, type Projection } from "./views.ts";
+import { backlinks, chain, feed, graph, here, items, markers, mutual, page, score, tally, view, type Projection } from "./views.ts";
+import { search, type SearchFilters, type SearchSort } from "./search.ts";
 import type { Directory } from "./world.ts";
 
 export interface Served {
@@ -37,6 +38,47 @@ function whole(url: URL, k: string, fallback: number, max: number): number {
 
 /** Most items one page, feed or batch of things answers. */
 const MAX_PAGE = 200;
+
+const SORTS: readonly SearchSort[] = ["relevance", "newest", "oldest", "top"];
+const HAS = ["link", "image", "embed"] as const;
+
+/** Search filters from `filters`, a JSON object of the `SearchFilters` shape. */
+function filtersFrom(url: URL): SearchFilters {
+  const raw = url.searchParams.get("filters");
+  if (raw === null || raw === "") return {};
+  const v: unknown = JSON.parse(raw);
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new BadRequest("filters must be an object");
+  const o = v as Record<string, unknown>;
+  const strs = (k: string): string[] | undefined => {
+    const x = o[k];
+    if (x === undefined) return undefined;
+    if (!Array.isArray(x) || !x.every((s): s is string => typeof s === "string")) throw new BadRequest(`filters.${k} must be a list of strings`);
+    return x;
+  };
+  const time = (k: string): number | undefined => {
+    const x = o[k];
+    if (x === undefined) return undefined;
+    if (typeof x !== "number") throw new BadRequest(`filters.${k} must be a time in ms`);
+    return x;
+  };
+  const has = strs("has");
+  if (has?.some((h) => !(HAS as readonly string[]).includes(h)) === true) throw new BadRequest(`filters.has must be some of ${HAS.join(", ")}`);
+  const out: SearchFilters = {};
+  const from = strs("from");
+  const inside = strs("in");
+  const mentions = strs("mentions");
+  const kinds = strs("kinds");
+  const before = time("before");
+  const after = time("after");
+  if (from) out.from = from;
+  if (inside) out.in = inside;
+  if (has) out.has = has.filter((h): h is (typeof HAS)[number] => (HAS as readonly string[]).includes(h));
+  if (mentions) out.mentions = mentions;
+  if (kinds) out.kinds = kinds;
+  if (before !== undefined) out.before = before;
+  if (after !== undefined) out.after = after;
+  return out;
+}
 
 function depthFrom(url: URL): number {
   return whole(url, "depth", 1, 6);
@@ -87,6 +129,13 @@ export function api(served: Served): (req: Request) => Promise<Response> {
       case "graph": {
         const g = graph(device, reader, param(url, "scope"), param(url, "kind"), param(url, "rel"));
         return { ...things(g.nodes), edges: g.edges, outside: g.outside };
+      }
+      case "search": {
+        const sort = url.searchParams.get("sort") ?? "relevance";
+        if (!SORTS.includes(sort as SearchSort)) throw new BadRequest(`sort must be one of ${SORTS.join(", ")}`);
+        const cursor = url.searchParams.get("cursor");
+        const answer = search(device, reader, { text: url.searchParams.get("q") ?? "", filters: filtersFrom(url), sort: sort as SearchSort, n, ...(cursor === null ? {} : { cursor }) }, (id) => score(device, reader, id, "vote") + (tally(device, reader, id, "like")["1"] ?? 0));
+        return { ...things(answer.hits.map((h) => h.id)), hits: answer.hits, next: answer.next };
       }
       default:
         throw new BadRequest(`no projection ${fn}`);

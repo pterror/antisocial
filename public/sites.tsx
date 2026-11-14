@@ -24,7 +24,7 @@ import { useTitle } from "./title.ts";
 import { useSettled } from "./space/read.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 
-type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
+type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" }>;
 
 /** Which space a route shows, before anything is loaded: an id, or one of the viewer's own places. */
 type Where = { id: string | null } | { mine: "follows" | "notes" | "self" } | { first: string };

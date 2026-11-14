@@ -12,6 +12,7 @@ export type Route =
   | { app: "forum"; forum: string | null; post: string | null }
   | { app: "photos" }
   | { app: "notes"; page: string | null }
+  | { app: "search"; q: string | null; tab: string | null }
   | { app: "newtab" }
   | { app: "keys" }
   | { app: "unknown"; url: string };
@@ -30,6 +31,7 @@ export const SITES: Site[] = [
   { host: "threadhouse.forum", name: "Threadhouse", mark: "threadhouse", home: "https://threadhouse.forum/" },
   { host: "photoloop.pics", name: "Photoloop", mark: "photoloop", home: "https://photoloop.pics/" },
   { host: "jotter.notes", name: "Jotter", mark: "jotter", home: "https://jotter.notes/" },
+  { host: "rummage.search", name: "Rummage", mark: "rummage", home: "https://rummage.search/" },
 ];
 
 /** The sites' domains before Round 13, each to the domain that replaced it. */
@@ -61,7 +63,7 @@ export const KEYS_PAGE = "about:keys";
 const seg = (s: string) => encodeURIComponent(s);
 
 export function siteOf(route: Route): Site | null {
-  const host = { home: "quipline.social", post: "quipline.social", profile: "quipline.social", chat: "roomful.chat", forum: "threadhouse.forum", photos: "photoloop.pics", notes: "jotter.notes", newtab: null, keys: null, unknown: null }[route.app];
+  const host = { home: "quipline.social", post: "quipline.social", profile: "quipline.social", chat: "roomful.chat", forum: "threadhouse.forum", photos: "photoloop.pics", notes: "jotter.notes", search: "rummage.search", newtab: null, keys: null, unknown: null }[route.app];
   return SITES.find((s) => s.host === host) ?? null;
 }
 
@@ -82,6 +84,8 @@ export function toUrl(r: Route): string {
       return "https://photoloop.pics/";
     case "notes":
       return r.page === null ? "https://jotter.notes/" : `https://jotter.notes/${seg(r.page)}`;
+    case "search":
+      return r.q === null ? "https://rummage.search/" : `https://rummage.search/search?${new URLSearchParams(r.tab === null ? { q: r.q } : { q: r.q, tab: r.tab }).toString()}`;
     case "newtab":
       return NEW_TAB;
     case "keys":
@@ -91,7 +95,7 @@ export function toUrl(r: Route): string {
   }
 }
 
-/** What the address bar would load for what was typed: a URL, a bare host, or a site's name. */
+/** What the address bar would load for what was typed: a URL, a bare host, a site's name, or else a search on Rummage. */
 export function resolveTyped(typed: string): string {
   const t = typed.trim();
   if (t === "" || t === NEW_TAB) return NEW_TAB;
@@ -101,7 +105,12 @@ export function resolveTyped(typed: string): string {
   if (bySite) return bySite.home;
   const moved = Object.keys(MOVED).find((h) => h === t.toLowerCase() || h.split(".")[0] === t.toLowerCase());
   if (moved !== undefined) return redirected(`https://${moved}/`);
-  return `https://${t}`;
+  return looksLikeAddress(t) ? `https://${t}` : toUrl({ app: "search", q: t, tab: null });
+}
+
+/** A host, with or without a path: no spaces, and a dot or a port. Anything else typed is a search. */
+function looksLikeAddress(t: string): boolean {
+  return !/\s/.test(t) && (/^[^/]+\.[a-z0-9-]{2,}(\/|:|$)/i.test(t) || /^localhost(:\d+)?(\/|$)/.test(t));
 }
 
 export function parseUrl(url: string): Route {
@@ -133,6 +142,10 @@ export function parseUrl(url: string): Route {
       return { app: "photos" };
     case "jotter.notes":
       return { app: "notes", page: a ?? null };
+    case "rummage.search":
+      if (a === "search") return { app: "search", q: u.searchParams.get("q") ?? "", tab: u.searchParams.get("tab") };
+      if (a === undefined) return { app: "search", q: null, tab: null };
+      break;
     default:
       break;
   }

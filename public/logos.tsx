@@ -15,7 +15,7 @@ export const MARK_COLOURS: Readonly<Record<SiteMark, { ground: string; figure: s
   threadhouse: { ground: "#e4572e", figure: "#ffffff" },
   photoloop: { ground: "#c2185b", figure: "#ffffff" },
   jotter: { ground: "#2e7d4f", figure: "#ffffff" },
-  rummage: { ground: "#f2b134", figure: "#3b2a07" },
+  rummage: { ground: "transparent", figure: "#2c2340" },
 };
 
 /** The figure of each mark, in figure colour on the ground. */
@@ -69,12 +69,15 @@ function figure(mark: SiteMark, ink: string, ground: string): JSX.Element {
         </g>
       );
     case "rummage":
-      // A lens over a heap: looking through everything.
+      // A lens over three stacked, offset cards, the way one turns things over looking.
       return (
-        <g fill="none" stroke={ink} stroke-width="2" stroke-linecap="round">
-          <circle cx="10.5" cy="10.5" r="5" />
-          <path d="m14.2 14.2 4.8 4.8" />
-          <path d="M8 11.5l1.6-2 1.4 1.4 1.6-2" stroke-width="1.6" stroke-linejoin="round" />
+        <g transform="scale(.5)">
+          <rect x="6" y="9" width="22" height="16" rx="3" transform="rotate(-12 17 17)" fill="#f2b33d" />
+          <rect x="9" y="12" width="22" height="16" rx="3" transform="rotate(-4 20 20)" fill="#e2763a" />
+          <rect x="12" y="15" width="22" height="16" rx="3" transform="rotate(6 23 23)" fill="#c2455a" />
+          <circle cx="27" cy="25" r="10" fill="rgb(255 255 255 / .55)" stroke={ink} stroke-width="3.5" />
+          <path d="M34.5 32.5 L42 40" stroke={ink} stroke-width="5" stroke-linecap="round" />
+          <path d="M22 21.5a6 6 0 0 1 6-2.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" />
         </g>
       );
   }

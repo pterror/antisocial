@@ -329,4 +329,6 @@ export interface Projection {
   values?: Record<string, string>;
   /** For a page: the cursor of the page after it, null at the oldest. */
   next?: string | null;
+  /** For a search: each hit, in the order of `ids`. */
+  hits?: import("./search.ts").SearchHit[];
 }

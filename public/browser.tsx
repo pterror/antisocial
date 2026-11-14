@@ -15,6 +15,7 @@ import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
 import { decodeOrder, makeIcon, makeIconElement, SETS, type IconFn, type SetName } from "./icons/icons.tsx";
+import { Rummage } from "./rummage.tsx";
 
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
@@ -101,6 +102,8 @@ function Page(props: { s: Session; commands: Commands; route: Route; open: (url:
     case "photos":
     case "notes":
       return <SitePage s={props.s} commands={props.commands} route={r} {...props.shell} />;
+    case "search":
+      return <Rummage s={props.s} q={r.q} tab={r.tab} />;
     case "newtab":
       return <NewTab open={props.open} />;
     case "keys":
@@ -139,7 +142,7 @@ function NewTab(props: { open: (url: string) => void }) {
 interface Suggestion {
   url: string;
   title: string;
-  kind: "tab" | "history" | "site" | "go";
+  kind: "tab" | "history" | "site" | "go" | "search";
   tab?: number;
 }
 
@@ -147,7 +150,8 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   const q = typed.trim().toLowerCase();
   if (q === "") return [];
   const match = (url: string, title: string) => url.toLowerCase().includes(q) || title.toLowerCase().includes(q);
-  const out: Suggestion[] = [{ url: resolveTyped(typed), title: typed.trim(), kind: "go" }];
+  const to = resolveTyped(typed);
+  const out: Suggestion[] = [{ url: to, title: typed.trim(), kind: parseUrl(to).app === "search" ? "search" : "go" }];
   const seen = new Set<string>([out[0]?.url ?? ""]);
   const add = (s: Suggestion) => {
     if (seen.has(s.url) && s.kind !== "tab") return;
@@ -254,7 +258,7 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
             >
               <Favicon url={s.url} icon={props.icon} />
               <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
-              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
+              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "search" ? "Search with Rummage" : s.kind === "go" ? "" : s.url}</span>
             </div>
           ))}
         </div>
