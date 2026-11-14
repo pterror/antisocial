@@ -16,7 +16,7 @@
 import type { Identity, State } from "./core.ts";
 import { beingOf, type Device } from "./device.ts";
 import { indexed } from "./search.ts";
-import { profileOf } from "./views.ts";
+import { profileOf, quieted } from "./views.ts";
 
 type Json = State["props"][string];
 
@@ -126,8 +126,9 @@ export function notices(device: Device, reader: Identity, o: { n: number; settin
     for (const at of [n.about, n.item, ...index.chain(n.item)]) if (at !== null && o.settings[at] !== undefined) return o.settings[at];
     return o.defaults;
   };
+  const { quiet } = quieted(device, me);
   return [...found.values()]
-    .filter((n) => heard(n.causes, allowedFor(n)))
+    .filter((n) => !quiet.has(n.by) && heard(n.causes, allowedFor(n)))
     .sort((a, b) => b.at - a.at || (a.item < b.item ? -1 : 1))
     .slice(0, o.n);
 }

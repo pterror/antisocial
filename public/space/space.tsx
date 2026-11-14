@@ -119,7 +119,7 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
     </For>
   );
   return (
-    <article class="item" data-kind={props.item.kind} data-id={props.item.id} data-morph={`item:${props.item.id}`} data-depth={props.depth} data-via={props.via?.id} data-state={props.focused ? "focused" : undefined} data-region={props.tree.root.region} data-dir={props.tree.root.dir} data-path={marks() ? "item" : undefined}>
+    <article class="item" data-kind={props.item.kind} data-id={props.item.id} data-muted={props.item.muted === true ? "" : undefined} data-morph={`item:${props.item.id}`} data-depth={props.depth} data-via={props.via?.id} data-state={props.focused ? "focused" : undefined} data-region={props.tree.root.region} data-dir={props.tree.root.dir} data-path={marks() ? "item" : undefined}>
       {inside(props.tree.root, "item")}
     </article>
   );

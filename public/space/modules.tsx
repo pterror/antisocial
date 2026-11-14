@@ -71,6 +71,9 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodeSaved, saved } from "./modules/saved.tsx";
+import { decodePersonActions, personActions } from "./modules/person-actions.tsx";
+import { decodeMuted, muted } from "./modules/muted.tsx";
 import { decodeNotifications, notifications, unseen } from "./modules/notifications.tsx";
 import { decodeNotifySettings, notifySettings } from "./modules/notify-settings.tsx";
 import { decodeMentions, mentions, mentionSuggest } from "./modules/mentions.tsx";
@@ -114,19 +117,28 @@ const customOf = (app: App, of: Of): (() => readonly CustomEmoji[]) => {
   return read;
 };
 
-/** The viewer's own handle, as their profile gives it, read once per space drawn. */
-const handleReads = new WeakMap<App, () => string | null>();
-const myHandle = (app: App): (() => string | null) => {
-  let read = handleReads.get(app);
+/** The viewer's own being with its relations, read once per space drawn and shared by what reads it. */
+const meReads = new WeakMap<App, () => Thing | null>();
+const myBeing = (app: App): (() => Thing | null) => {
+  let read = meReads.get(app);
   if (read === undefined) {
-    const loaded = createRead(app.world.changes, app.world.thing, () => [app.me.id, 0]);
-    read = () => {
-      const h = readyValue(loaded())?.profile?.handle ?? "";
-      return h === "" ? null : h;
-    };
-    handleReads.set(app, read);
+    const loaded = createRead(app.world.changes, app.world.thing, () => [app.me.id, 2]);
+    read = () => readyValue(loaded());
+    meReads.set(app, read);
   }
   return read;
+};
+
+/** The viewer's own handle, as their profile gives it. */
+const myHandle = (app: App) => (): string | null => {
+  const h = myBeing(app)()?.profile?.handle ?? "";
+  return h === "" ? null : h;
+};
+
+/** The viewer's own places a person can be kept out of. */
+const myPlaces = (app: App) => (): string[] => {
+  const b = myBeing(app)()?.typed;
+  return b?.kind === "being" ? [b.posts, b.follows, b.stories, b.gallery].filter((x): x is string => x !== null) : [];
 };
 
 /** The roles the viewer holds in the space drawn and in what it shows. */
@@ -353,7 +365,33 @@ const badgeOf = (app: App, wanted: boolean): ((name: string) => number) => {
   return (name) => (name === "notifications" ? unseen(readyValue(loaded())?.notices ?? [], app.setting(SEEN).get()) : 0);
 };
 
+/** The viewer's saved container, read once per space drawn and shared by every button and list. */
+const savedReads = new WeakMap<App, () => Thing | null>();
+const savedOf = (app: App): (() => Thing | null) => {
+  let read = savedReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.changes, app.world.thing, () => {
+      const id = app.setting("saved").get();
+      return typeof id === "string" ? [id, 2] : null;
+    });
+    read = () => readyValue(loaded());
+    savedReads.set(app, read);
+  }
+  return read;
+};
+
 export const MODULES: Table = {
+  saved: module({ decode: decodeSaved, make: (o, app) => saved(o, { changes: app.world.changes, thing: app.world.thing, things: app.world.things, act: app.world.act, setting: app.setting("saved"), container: savedOf(app), drawItem: app.drawItem, icon: iconOf(app) }) }),
+  "person-actions": module({ decode: decodePersonActions, make: (o, app) => personActions(o, {
+    me: app.world.me,
+    shownPerson: () => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: app.space.name ?? "" } : null),
+    setting: app.setting,
+    restricted: () => (myBeing(app)()?.relations ?? []).filter((r) => r.rel === "restricts").map((r) => r.to.id),
+    places: myPlaces(app),
+    act: app.world.act,
+    icon: iconOf(app),
+  }) }),
+  muted: module({ decode: decodeMuted, make: (o) => muted(o) }),
   notifications: module({ decode: decodeNotifications, make: (o, app) => notifications(o, { changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app) }) }),
   "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,

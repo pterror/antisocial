@@ -902,3 +902,101 @@ button.edited:hover { text-decoration: underline; }
 .link-preview[data-layout="card"] { border-inline-start: 4px solid var(--accent); border-radius: 4px; background: var(--surface-2); max-inline-size: 432px; }
 .link-preview[data-layout="compact"] { grid-template-columns: 1fr; }
 .link-preview[data-layout="compact"] .link-preview-title { font-size: .95em; }
+
+/* Round 19 floor modules. */
+
+/* An item by someone muted is left out where nothing folds it, and folded where `muted` does. */
+.item[data-muted]:not(:has(.muted)) { display: none; }
+.item[data-muted]:has(.muted:not([data-shown])) > [data-region]:not(:has(.muted)) { display: none; }
+.item[data-muted]:has(.muted:not([data-shown])) [data-region]:has(> .muted) > :not(.muted) { display: none; }
+.muted { display: flex; align-items: center; gap: calc(8px * var(--density)); margin: 0; padding: calc(4px * var(--density)) 0; color: var(--text-quiet); font-size: .9em; }
+.muted-show { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.muted-show:hover { text-decoration: underline; }
+
+/* Mentions in words, and an item that mentions the viewer. */
+.mention { padding: 0 2px; border-radius: calc(var(--radius) * .5); color: var(--accent); font-weight: 600; }
+:where(.space[data-composition="server"], .space[data-composition="dms"]) .mention { background: color-mix(in oklch, var(--accent) 22%, transparent); }
+.item:has(.mentioned[data-mentioned="you"], .mentioned[data-mentioned="role"], .mentioned[data-mentioned="everyone"]) { background: color-mix(in oklch, var(--accent) 9%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.custom-emoji { display: inline-block; inline-size: 1.375em; block-size: 1.375em; vertical-align: -.3em; overflow: hidden; color: transparent; background: var(--emoji-src) center / contain no-repeat; }
+.custom-emoji-image { inline-size: 1.25em; block-size: 1.25em; object-fit: contain; vertical-align: -.25em; }
+
+/* The emoji picker: sections by group, scrolled. */
+.reaction-picker { inline-size: 352px; }
+.reaction-picker-sections { display: grid; gap: 8px; max-block-size: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.reaction-picker-group { position: sticky; inset-block-start: 0; margin: 0; padding: 4px 2px; background: var(--surface); color: var(--text-quiet); font-size: .72em; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.reaction-picker-grid { grid-template-columns: repeat(8, 1fr); margin: 0; padding: 0; list-style: none; }
+
+/* Emoji settings. */
+.emoji-settings-body { display: grid; gap: 14px; padding: 24px; inline-size: min(520px, 92vw); }
+.emoji-add { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 10px; }
+.emoji-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.emoji-row { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius); }
+.emoji-row:hover { background: var(--surface-2); }
+.emoji-image { inline-size: 32px; block-size: 32px; object-fit: contain; }
+
+/* Notifications. */
+.notifications { display: grid; align-content: start; }
+.notifications-head { position: sticky; inset-block-start: 0; z-index: 1; display: grid; background: color-mix(in oklch, var(--bg) 85%, transparent); backdrop-filter: blur(12px); border-block-end: 1px solid var(--line); }
+.notifications-title { margin: 0; padding: 12px 16px; font-size: 1.25em; }
+.notifications-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.notifications-tab { position: relative; padding: 14px 0; border: 0; background: transparent; color: var(--text-quiet); font: inherit; font-weight: 600; cursor: pointer; }
+.notifications-tab:hover { background: var(--surface-2); }
+.notifications-tab[aria-selected="true"] { color: var(--text); }
+.notifications-tab[aria-selected="true"]::after { content: ""; position: absolute; inset-inline: calc(50% - 28px); inset-block-end: 0; block-size: 4px; border-radius: 99px; background: var(--accent); }
+.notifications-list { margin: 0; padding: 0; list-style: none; }
+.notification { border-block-end: 1px solid var(--line); }
+.notification[data-unseen] { background: color-mix(in oklch, var(--accent) 6%, transparent); }
+.notification-line { display: grid; grid-template-columns: 40px 1fr; gap: 4px 12px; padding: 12px 16px; color: inherit; text-decoration: none; }
+.notification-line:hover { background: var(--surface-2); }
+.notification-icon { grid-row: span 3; justify-self: end; color: var(--accent); font-size: 1.6em; }
+[data-cause^="born/message/mark/like"] .notification-icon { color: #e0245e; }
+.notification-avatars { display: flex; gap: 6px; }
+.notification-time { margin-inline-start: 6px; color: var(--text-quiet); }
+.notification-time::before { content: "· "; }
+.notification-about { color: var(--text-quiet); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.notification-context { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px 0 32px; color: var(--text-quiet); font-size: .9em; }
+.notifications-empty { padding: 32px 16px; }
+.space-inbox { position: absolute; inset-block-start: 52px; inset-inline-end: 16px; z-index: 5; inline-size: 480px; max-block-size: 70vh; overflow-y: auto; border-radius: 8px; background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / .32); }
+.space-inbox[data-shown="false"] { display: none; }
+
+/* Notification settings and person actions: small menus. */
+.notify-settings, .person-actions { position: relative; display: inline-flex; }
+.notify-settings-open, .person-actions-open { display: inline-grid; place-items: center; padding: 6px; border: 0; border-radius: 50%; background: transparent; color: var(--text-quiet); cursor: pointer; }
+.notify-settings-open:hover, .person-actions-open:hover { background: var(--surface-2); color: var(--text); }
+.notify-settings-open[data-muted] { color: var(--bad); }
+.notify-settings-panel, .person-actions-menu { margin: 0; border: 0; padding: 6px; border-radius: 10px; color: var(--text); background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
+.notify-settings-panel:popover-open { display: grid; gap: 10px; inline-size: 260px; }
+.person-actions-menu:popover-open { display: grid; min-inline-size: 200px; }
+.notify-settings-target { display: grid; gap: 2px; margin: 0; padding: 4px; border: 0; }
+.notify-settings-target legend { padding: 4px; color: var(--text-quiet); font-size: .8em; font-weight: 700; }
+.notify-level { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.notify-level:hover { background: var(--surface-2); }
+.person-action { padding: 10px 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.person-action:hover { background: var(--surface-2); }
+.person-actions-said { position: absolute; inset-block-start: 100%; inset-inline-end: 0; white-space: nowrap; color: var(--text-quiet); font-size: .8em; }
+
+/* Sharing into another place, and where a copy came from. */
+.share-to { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 4px 8px; border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .9em; cursor: pointer; }
+.share-to:hover { background: var(--surface-2); color: var(--text); }
+.space-tools .share-to-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.share-to-body { display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); }
+.share-to-places { display: grid; gap: 2px; max-block-size: 50vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.share-to-place { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; }
+.share-to-place:hover { background: var(--surface-2); }
+.share-to-title { display: grid; gap: 4px; }
+.provenance { display: grid; gap: 2px; margin-block-end: 4px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line); color: var(--text-quiet); font-size: .85em; }
+.provenance-verb { display: inline-flex; align-items: center; gap: 4px; font-style: italic; }
+.provenance-from { display: flex; flex-wrap: wrap; gap: 6px; }
+.provenance-open { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+
+/* A count of new things on a nav entry. */
+.site-nav-item { position: relative; }
+.site-nav-badge { position: absolute; inset-block-start: 4px; inset-inline-start: 26px; min-inline-size: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: var(--accent-text); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+
+/* Who presents a profile. */
+.presenters { display: grid; gap: 8px; padding: 12px 16px; }
+.presenters h3 { margin: 8px 0 0; font-size: 1em; }
+.presenters-list, .presenters-shared { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.presenter { display: flex; align-items: center; gap: 8px; }
+.presenter-by { color: var(--text-quiet); font-size: .85em; }
+.presenters-add { display: flex; gap: 8px; }

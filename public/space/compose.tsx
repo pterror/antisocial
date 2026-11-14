@@ -201,14 +201,21 @@ export interface Resolved {
 
 const problemsOf = (d: Decoded<Composition>): Problem[] => d.problems.map((message) => ({ entry: null, message }));
 
-/** The composition a viewer sees for a space: the viewer's own, else the space's, else its site's preset. Flat stored ones are placed by `place`. */
+/**
+ * The composition a viewer sees for a space on a page drawn from `preset`: the viewer's own, else the
+ * space's, else the preset. A stored composition is the space's for pages of the preset it was made
+ * from, so a person's profile layout doesn't become the layout of their notifications or messages,
+ * which are pages over the same being. Flat stored ones are placed by `place`.
+ */
 export function compositionOf(space: Thing, preset: PresetName, own: Json | undefined, place: Place): Resolved {
   const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
-  const stored = decodeComposition(look?.composition ?? undefined, place);
+  const decoded = decodeComposition(look?.composition ?? undefined, place);
+  const stored = decoded !== null && (decoded.value.preset === preset || decoded.value.preset === "") ? decoded : null;
   const base = stored?.value ?? PRESETS[preset];
   const problems = stored === null ? [] : problemsOf(stored);
   if (own === undefined || own === null) return { composition: base, base, problems };
-  const mine = typeof own === "object" && !Array.isArray(own) && "layout" in own ? decodeComposition(own, place) : withFlatPatch(base, own, place);
+  const tree = typeof own === "object" && !Array.isArray(own) && "layout" in own ? decodeComposition(own, place) : null;
+  const mine = tree === null ? withFlatPatch(base, own, place) : tree.value.preset === base.preset || tree.value.preset === "" ? tree : null;
   return { composition: mine?.value ?? base, base, problems: [...problems, ...(mine === null ? [] : problemsOf(mine))] };
 }
 

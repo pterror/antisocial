@@ -194,6 +194,12 @@ export function mapEntries(c: Composition, fn: (e: Entry) => Entry): Composition
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
 const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), children });
 
+/** X's Mute and Block over the primitives: a block is a mute, no notices, and a deny on one's own places. */
+const QUIPLINE_PERSON = [
+  { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] },
+  { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] },
+];
+
 /** The inside of a post on a microblog: avatar beside, byline over the text, actions under it. */
 const postItem = (actions: Node[]) =>
   r("item", "column", [
@@ -201,7 +207,7 @@ const postItem = (actions: Node[]) =>
     r("post", "row", [
       r("side", "column", [m("avatar")], { size: 40 }),
       r("content", "column", [
-        r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 })]),
+        r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 }), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]),
         r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
         r("foot", "row", actions),
       ]),
@@ -214,14 +220,14 @@ const messageItem = r("item", "column", [
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
-      r("context", "row", [m("reply-preview"), m("provenance")]),
+      r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
       r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("attachments"), m("link-preview", { max: 5 }), m("embeds")]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
     ]),
   ]),
-  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" })], { size: 0 }),
+  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" }), m("person-actions", { label: "More", actions: [{ label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet"] }] })], { size: 0 }),
 ]);
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
@@ -237,7 +243,11 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
     ]),
   ]);
 
-const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"),
+/** Discord's Inbox: what concerns the viewer, in a layer under the header's button, hidden until opened. */
+const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
+const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
+
+const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"),
   m("moderation", {
     actions: [
       { label: "Kick", does: ["revoke-membership"], ask: "{name} loses access to this server, and can come back with a new invite.", done: "Kicked {name}. A new invite lets them back." },
@@ -250,6 +260,19 @@ const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), 
   m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
 ]);
 
+/** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */
+const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")];
+const POST_COMPOSER = { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", attach: "media", attachMax: 4, alt: true };
+const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")]): Region =>
+  r("space", "row", [
+    r("nav", "column", QUIPLINE_NAV, { size: 260 }),
+    main,
+    r("aside", "column", aside, { size: 350 }),
+    r("overlay", "stack", [m("profile-editor"), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 })]),
+  ]);
+/** A post on Quipline: reply, repost or quote, like, bookmark. */
+const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
+
 /**
  * The platforms. Each is a composition and nothing else; the sites at the made-up domains host
  * these over spaces of the matching kinds. Options left out take the module's own defaults.
@@ -258,28 +281,60 @@ export const PRESETS = {
   /** A microblog timeline (quipline.social). */
   timeline: {
     preset: "timeline",
-    layout: r("space", "row", [
-      r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
+    layout: quipline(
       r("main", "column", [
         r("header", "column", [m("title", { text: "Home" })]),
-        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", into: "own", attach: "media", attachMax: 4, alt: true })]),
+        r("lead", "column", [m("composer", { ...POST_COMPOSER, into: "own" })]),
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
       ], { size: 600 }),
-      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog", attach: "media", attachMax: 4, alt: true }), m("emoji", { most: 0 })]),
-    ]),
-    item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
+    ),
+    item: QUIP,
   },
   /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
+    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 })),
+    item: QUIP,
+  },
+  /** What concerns the viewer (quipline.social/notifications). */
+  notifications: {
+    preset: "notifications",
+    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["*"] })])], { size: 600 })),
+    item: QUIP,
+  },
+  /** Search and what's being written about (quipline.social/explore). */
+  explore: {
+    preset: "explore",
+    layout: quipline(
+      r("main", "column", [r("header", "column", [m("search-box", { label: "Search", suggest: true })]), r("items", "column", [m("trends", { title: "Trending", n: 20, days: 30 })])], { size: 600 }),
+      [m("who-to-follow")],
+    ),
+    item: QUIP,
+  },
+  /** The viewer's saved posts (quipline.social/i/bookmarks). */
+  bookmarks: {
+    preset: "bookmarks",
+    layout: quipline(r("main", "column", [r("items", "column", [m("saved", { title: "Bookmarks" })])], { size: 600 })),
+    item: QUIP,
+  },
+  /** Direct messages, the conversations beside the one open (quipline.social/messages). */
+  messages: {
+    preset: "messages",
     layout: r("space", "row", [
-      r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
-      r("main", "column", [r("header", "column", [m("profile")]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 }),
-      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog", attach: "media", attachMax: 4, alt: true }), m("emoji", { most: 0 })]),
+      r("nav", "column", QUIPLINE_NAV, { size: 260 }),
+      r("conversations", "column", [m("title", { text: "Messages" }), m("channels", { kind: "place.chat", label: "Conversations", from: "held", create: true })], { size: 390 }),
+      r("main", "column", [
+        r("header", "row", [m("title", { rename: true })]),
+        r("items", "column", [m("feed", { source: "items", order: "oldest", empty: "Choose a conversation, or start a new one." })]),
+        r("trail", "column", [m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4 })]),
+      ]),
+      r("overlay", "stack", [m("emoji", { most: 0 }), m("confirm")]),
     ]),
-    item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
+    item: r("item", "column", [
+      r("head", "row", [m("byline", { time: "ago", avatar: true })]),
+      r("body", "column", [m("attachments", { layout: "grid" }), m("link-preview", { max: 1 }), m("mentions", { roles: false, broadcast: [] })]),
+      r("foot", "row", [m("reactions", { prop: "react", values: ["😂", "😲", "😢", "🔥", "👍", "👎"], show: "count", open: true, any: true })]),
+    ]),
   },
   /** A channel server and its channels (roomful.chat). */
   server: {
@@ -287,7 +342,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels" })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" })], "space"),
+      chatMain([m("title"), m("notify-settings", { space: "{name}", shown: "{name}" }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space"),
       chatOverlay,
     ]),
     item: messageItem,
@@ -298,7 +353,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title", { rename: true }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" })], "shown"),
+      chatMain([m("title", { rename: true }), m("notify-settings", { space: "All direct messages", shown: "{name}" }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown"),
       chatOverlay,
     ]),
     item: messageItem,
@@ -307,7 +362,7 @@ export const PRESETS = {
   forum: {
     preset: "forum",
     layout: r("space", "column", [
-      r("banner", "column", [m("community-header")]),
+      r("banner", "column", [m("community-header"), m("notify-settings", { label: "Community notifications", space: "{name}", levels: [{ label: "Frequent", causes: ["in", "mention", "born", "rel"] }, { label: "Low", causes: ["mention", "born/message/message"] }, { label: "Off", causes: [] }] })]),
       r("body", "row", [
         r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
         r("main", "column", [
@@ -318,7 +373,7 @@ export const PRESETS = {
       ]),
       r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" })]), r("title", "column", [m("heading")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "column", [m("heading")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -329,7 +384,7 @@ export const PRESETS = {
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
     ]),
     item: r("item", "column", [
-      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" })]),
+      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }] })]),
       r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
       r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "none" })]),

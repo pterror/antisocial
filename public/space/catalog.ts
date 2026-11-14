@@ -42,6 +42,9 @@ import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
 import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
+import { savedOptions } from "./modules/saved.tsx";
+import { personActionsOptions } from "./modules/person-actions.tsx";
+import { mutedOptions } from "./modules/muted.tsx";
 import { notificationsOptions } from "./modules/notifications.tsx";
 import { notifySettingsOptions } from "./modules/notify-settings.tsx";
 import { emojiOptions } from "./modules/emoji.tsx";
@@ -69,6 +72,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "profile-editor": d("Profile editor", "Editing one's own profile, over the page.", "layout"),
   notifications: d("Notifications", "What concerns the viewer: replies, reactions, follows, reposts and mentions, under tabs, grouped and worded as the options say.", "layout", notificationsOptions.fields),
   "notify-settings": d("Notification settings", "What the viewer hears about here: a level for the space and what it shows, or, inside items, for each item.", "either", notifySettingsOptions.fields),
+  "person-actions": d("Person actions", "Mute, block, restrict and the like as bundles of primitives (mute, quiet, restrict, deny), each with its undo: on the person shown, or inside items on each author.", "either", personActionsOptions.fields),
+  muted: d("Muted fold", "Folds an item by someone the viewer muted to one line they can open; without it such items aren't drawn.", "item", mutedOptions.fields),
+  saved: d("Bookmarks", "Saving items for later in a place of the viewer's own no one else reads: inside items the button, in the layout the list.", "either", savedOptions.fields),
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),

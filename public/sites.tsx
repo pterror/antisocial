@@ -5,7 +5,7 @@
  * look and layout open beside it, from the space's own settings; the viewer's theme opens from the
  * browser.
  */
-import { createMemo, createSignal, Match, Show, Switch, type Accessor, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, Show, Switch, type Accessor, type JSX } from "solid-js";
 import type { Json, Outcome } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
 import { act, createProjection, createThing, type Session } from "./api.ts";
@@ -50,7 +50,7 @@ function plan(r: SiteRoute): Plan {
     focus: (id) => href("post", id),
     up: () => href("home"),
     person: (id) => href("profile", id),
-    named: (name) => (name === "home" ? href("home") : name === "profile" ? href("profile", me) : null),
+    named: (name) => (name === "home" ? href("home") : name === "profile" ? href("profile", me) : name === "explore" || name === "notifications" || name === "messages" || name === "bookmarks" ? toUrl({ app: "quipline", page: name, sub: null }) : null),
   });
   switch (r.app) {
     case "home":
@@ -59,6 +59,13 @@ function plan(r: SiteRoute): Plan {
       return { preset: "timeline", mark: "quipline", where: { mine: "follows" }, sub: null, focus: r.id, page: null, links: quipline, title: () => "Post / Quipline" };
     case "profile":
       return { preset: "profile", mark: "quipline", where: { id: r.id }, sub: null, focus: null, page: "profile-of", links: quipline, title: (t) => `${titleOf(t)} / Quipline` };
+    case "quipline": {
+      const titles = { explore: "Explore", notifications: "Notifications", messages: "Messages", bookmarks: "Bookmarks" } as const;
+      const page = r.page;
+      // Messages lead to a conversation within the page; every other link leads where it does on Quipline.
+      const links: Plan["links"] = (space, me) => ({ ...quipline(space, me), sub: (id) => (page === "messages" ? toUrl({ app: "quipline", page, sub: id }) : href("profile", id)) });
+      return { preset: page, mark: "quipline", where: { mine: "self" }, sub: r.sub, focus: null, page, links, title: () => `${titles[page]} / Quipline` };
+    }
     case "chat": {
       const roomful: Plan["links"] = (space) => ({
         space: (id) => toUrl(id === "dm" ? { app: "chat", server: null, channel: null } : { app: "chat", server: id, channel: null }),
@@ -128,7 +135,7 @@ export interface Prefs {
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<Outcome> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<Outcome & { prefs?: string }> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -138,7 +145,8 @@ export async function setPref(s: Session, prefs: string | null, prop: "theme" | 
     const linked = await act(s, { do: "set", scope: s.as, prop: "prefs", value: id });
     if (!linked.ok) return linked;
   }
-  return act(s, { do: "set", scope: id, prop, value });
+  const out = await act(s, { do: "set", scope: id, prop, value });
+  return out.ok ? { ...out, prefs: id } : out;
 }
 
 /** Turns the owners' styles on every space of the site at `host` on or off for the viewer. */
@@ -180,6 +188,12 @@ export function createPrefs(s: Accessor<Session>): Accessor<Prefs> {
   };
 }
 
+/** Where a person's own composition of a space is kept, for pages of one preset: a profile and the notifications page over the same being are arranged apart. */
+const patchKey = (space: string, preset: string) => `${space}#${preset}`;
+
+/** A person's own composition of a space for pages of `preset`; one kept by the space alone is from before pages were told apart. */
+const ownOf = (patches: Readonly<Record<string, Json>>, space: string, preset: string): Json | undefined => patches[patchKey(space, preset)] ?? patches[space];
+
 /** Two values that are the same JSON: a composition decoded again from the same stored text is the same composition. */
 const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -219,7 +233,7 @@ export function SitePage(props: SitePageProps) {
     () => {
       const sv = spaceValue();
       const pr = prefs();
-      return sv === null || !pr.ready ? null : compositionOf(sv, p().preset, pr.patches[sv.id], FLAT_PLACES).composition;
+      return sv === null || !pr.ready ? null : compositionOf(sv, p().preset, ownOf(pr.patches, sv.id, p().preset), FLAT_PLACES).composition;
     },
     null,
     { equals: sameJson },
@@ -275,7 +289,8 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const [preview, setPreview] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<Composition | null>(null);
   const look = () => (props.space.typed?.kind === "place" || props.space.typed?.kind === "being" ? props.space.typed.look : null);
-  const resolved = createMemo(() => compositionOf(props.space, props.plan.preset, props.prefs.patches[props.space.id], FLAT_PLACES));
+  const resolved = createMemo(() => compositionOf(props.space, props.plan.preset, ownOf(props.prefs.patches, props.space.id, props.plan.preset), FLAT_PLACES));
+  const ownKey = () => patchKey(props.space.id, props.plan.preset);
   const composition = () => draft() ?? props.composition;
   const style = () => look()?.style ?? "";
   const mine = () => props.space.owner?.id === props.s.as || props.space.id === props.s.as || beingsIn(props.space).some((b) => b.id === props.s.as && b.roles.includes("admin"));
@@ -288,6 +303,25 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const plain = () => props.prefs.plain.includes(siteOf(props.route)?.host ?? "");
   const logo = (): JSX.Element => <Logo mark={props.plan.mark} size={30} mono />;
   const links = createMemo(() => props.plan.links(props.space.id, props.s.as));
+  // Settings are one prop of the prefs thing, so writes made before the last one's answer is read back are made one after another, each over the ones before it.
+  let pending: Record<string, Json> = {};
+  let queue: Promise<unknown> = Promise.resolve();
+  let madePrefs: string | null = null;
+  createEffect(() => {
+    const now = props.prefs.settings;
+    pending = Object.fromEntries(Object.entries(pending).filter(([k, v]) => !sameJson(now[k], v)));
+  });
+  const setSetting = (key: string, value: Json): Promise<Outcome> => {
+    pending = { ...pending, [key]: value };
+    const next = queue.then(async () => {
+      const id = props.prefs.id ?? madePrefs;
+      const out = await setPref(s(), id, "settings", { ...props.prefs.settings, ...pending });
+      if (out.ok && id === null) madePrefs = out.prefs ?? null;
+      return out;
+    });
+    queue = next;
+    return next;
+  };
   return (
     <div class="hosted" data-editing={editing() ?? (props.editingTheme ? "theme" : undefined)}>
       <div class="hosted-body">
@@ -305,7 +339,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
             page={props.plan.page === "profile-of" ? (props.space.id === props.s.as ? "profile" : null) : props.plan.page}
             links={links()}
             settings={props.prefs.settings}
-            setSetting={(key, value) => setPref(s(), props.prefs.id, "settings", { ...props.prefs.settings, [key]: value })}
+            setSetting={setSetting}
             here={props.here}
             tools={{ editLook: mine() ? () => { setEditing("look"); } : null, editLayout: mine() ? () => { setEditing("layout"); } : null }}
             icon={props.icon}
@@ -359,9 +393,9 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
                   save={(m, c) =>
                     m === "everyone"
                       ? act(s(), { do: "set", scope: props.space.id, prop: "composition", value: encodeComposition(c) })
-                      : setPref(s(), props.prefs.id, "patches", { ...props.prefs.patches, [props.space.id]: encodeComposition(c) })
+                      : setPref(s(), props.prefs.id, "patches", { ...props.prefs.patches, [ownKey()]: encodeComposition(c) })
                   }
-                  reset={props.prefs.patches[props.space.id] === undefined ? null : () => setPref(s(), props.prefs.id, "patches", Object.fromEntries(Object.entries(props.prefs.patches).filter(([k]) => k !== props.space.id)))}
+                  reset={ownOf(props.prefs.patches, props.space.id, props.plan.preset) === undefined ? null : () => setPref(s(), props.prefs.id, "patches", Object.fromEntries(Object.entries(props.prefs.patches).filter(([k]) => k !== props.space.id && k !== ownKey())))}
                   icon={props.icon}
                   onClose={closeLayout}
                 />

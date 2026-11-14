@@ -15,6 +15,7 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   notifications: { lucide: "bell", tabler: "outline/bell", phosphor: "regular/bell", material: "notifications", remix: "notification-3-line" },
   messages: { lucide: "mail", tabler: "outline/mail", phosphor: "regular/envelope-simple", material: "mail", remix: "mail-line" },
   bookmark: { lucide: "bookmark", tabler: "outline/bookmark", phosphor: "regular/bookmark-simple", material: "bookmark", remix: "bookmark-line" },
+  bookmarked: { lucide: { fill: "bookmark" }, tabler: "filled/bookmark", phosphor: "fill/bookmark-simple-fill", material: "bookmark-fill", remix: "bookmark-fill" },
   profile: { lucide: "user", tabler: "outline/user", phosphor: "regular/user", material: "person", remix: "user-line" },
   more: { lucide: "ellipsis", tabler: "outline/dots", phosphor: "regular/dots-three", material: "more_horiz", remix: "more-line" },
   post: { lucide: "feather", tabler: "outline/feather", phosphor: "regular/feather", material: "edit_square", remix: "quill-pen-line" },

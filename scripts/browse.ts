@@ -665,7 +665,8 @@ async function main(): Promise<void> {
   await clickDeep(page, ".reaction-picker-search");
   await page.keyboard.type("fire");
   await Bun.sleep(200);
-  await check("the picker finds a reaction by name", (await deepCount(page, ".reaction-picker-grid button")) === 1);
+  await check("the picker finds the space's reaction by name", (await deepCount(page, '.reaction-picker-section[data-group="offered"] button')) === 1);
+  await check("and every emoji of that name besides", (await deepCount(page, '.reaction-picker-section[data-group="travel-places"] button')) > 0);
   await shot(page, "05-roomful-reaction-picker");
   await clickDeep(page, ".reaction-picker-grid button");
   await waitDeep(page, '.reaction[data-value="🔥"]');

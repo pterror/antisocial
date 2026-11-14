@@ -12,6 +12,8 @@ export type Route =
   | { app: "home" }
   | { app: "post"; id: string }
   | { app: "profile"; id: string }
+  /** One of Quipline's own pages: Explore, Notifications, Messages (with a conversation), Bookmarks. */
+  | { app: "quipline"; page: "explore" | "notifications" | "messages" | "bookmarks"; sub: string | null }
   | { app: "chat"; server: string | null; channel: string | null }
   | { app: "forum"; forum: string | null; post: string | null }
   | { app: "photos" }
@@ -73,7 +75,7 @@ const seg = (s: string) => encodeURIComponent(s);
 
 export function siteOf(route: Route): Site | null {
   if (route.app === "account" || route.app === "node") return nodeSite();
-  const host = { home: "quipline.social", post: "quipline.social", profile: "quipline.social", chat: "roomful.chat", forum: "threadhouse.forum", photos: "photoloop.pics", notes: "jotter.notes", search: "rummage.search", newtab: null, keys: null, unknown: null }[route.app];
+  const host = { home: "quipline.social", post: "quipline.social", profile: "quipline.social", quipline: "quipline.social", chat: "roomful.chat", forum: "threadhouse.forum", photos: "photoloop.pics", notes: "jotter.notes", search: "rummage.search", newtab: null, keys: null, unknown: null }[route.app];
   return SITES.find((s) => s.host === host) ?? null;
 }
 
@@ -85,6 +87,8 @@ export function toUrl(r: Route): string {
       return `https://quipline.social/post/${seg(r.id)}`;
     case "profile":
       return `https://quipline.social/@${seg(r.id)}`;
+    case "quipline":
+      return r.page === "bookmarks" ? "https://quipline.social/i/bookmarks" : `https://quipline.social/${r.page}${r.sub === null ? "" : `/${seg(r.sub)}`}`;
     case "chat":
       if (r.server === null) return r.channel === null ? "https://roomful.chat/channels/@me" : `https://roomful.chat/channels/@me/${seg(r.channel)}`;
       return r.channel === null ? `https://roomful.chat/channels/${seg(r.server)}` : `https://roomful.chat/channels/${seg(r.server)}/${seg(r.channel)}`;
@@ -154,6 +158,9 @@ export function parseUrl(url: string): Route {
       if (a === undefined) return { app: "home" };
       if (a === "post" && b !== undefined) return { app: "post", id: b };
       if (a.startsWith("@")) return { app: "profile", id: a.slice(1) };
+      if (a === "explore" || a === "notifications") return { app: "quipline", page: a, sub: null };
+      if (a === "messages") return { app: "quipline", page: "messages", sub: b ?? null };
+      if (a === "i" && b === "bookmarks") return { app: "quipline", page: "bookmarks", sub: null };
       break;
     case "roomful.chat":
       if (a === undefined) return { app: "chat", server: null, channel: null };

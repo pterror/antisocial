@@ -41,6 +41,8 @@ export interface Thing {
   refs?: Record<string, number>;
   /** For a being: how it is shown wherever no space shows it otherwise. */
   profile?: Profile;
+  /** Whether its author is one the reader muted; it is still listed, for each site to hide or fold as it does. */
+  muted?: boolean;
   /** For each prop set again after the thing was made: when it last was (ms since the epoch), and how many times. */
   edited?: Record<string, { at: number; times: number }>;
 }
@@ -157,16 +159,46 @@ export function targets(device: Device, id: string, rel: string): string[] {
  * things placed in it (`contains`), less what the container `hides` and what the reader can't read
  * now. A container's `order` prop (a list of ids) puts those it names first, in its order.
  */
+/**
+ * Whether `reader` is shown an item in `container`, as far as the container's own lists say: not
+ * when the container `hides` it, nor when its author is one the container's owner `restricts`
+ * (shown then only to the author and the owner, as Instagram's Restrict does). Views honour both;
+ * the core doesn't (they hide, not unshare).
+ */
+function shownIn(device: Device, reader: Identity, container: string): (item: string) => boolean {
+  const hidden = new Set(targets(device, container, "hides"));
+  const owner = device.world.state(container)?.owner;
+  const restricted = new Set(owner === undefined ? [] : targets(device, owner, "restricts"));
+  const me = reader.as;
+  return (item) => {
+    if (hidden.has(item)) return false;
+    if (restricted.size === 0 || me === owner) return true;
+    const by = device.world.state(item)?.owner;
+    return by === undefined || by === me || !restricted.has(by);
+  };
+}
+
+/** The beings `reader` muted (their items are marked for them) and quieted (no notices from them), from their own prefs. */
+export function quieted(device: Device, being: string): { muted: ReadonlySet<string>; quiet: ReadonlySet<string> } {
+  const prefs = device.world.state(being)?.props.prefs;
+  const settings = typeof prefs === "string" ? device.world.state(prefs)?.props.settings : undefined;
+  const list = (k: string) => {
+    const v = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings[k] : undefined;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  };
+  return { muted: list("mute"), quiet: list("quiet") };
+}
+
 export function items(device: Device, reader: Identity, container: string): string[] {
   const s = device.world.state(container);
   if (!s) return [];
-  const hidden = new Set(targets(device, container, "hides"));
+  const shown = shownIn(device, reader, container);
   const born = device.world
     .newestIn(container, 1000)
     .reverse()
     .filter((i) => !device.refusedHere.has(i) && device.world.belongsIn(i) === true);
   const placed = targets(device, container, "contains");
-  const all = [...new Set([...born, ...placed])].filter((i) => !hidden.has(i) && (!device.world.holds(i) || readable(device, reader, i)));
+  const all = [...new Set([...born, ...placed])].filter((i) => shown(i) && (!device.world.holds(i) || readable(device, reader, i)));
   const raw = s.props.order;
   // Set as a plain list, or kept as a Loro movable list `ids` so concurrent reorders merge.
   const order = Array.isArray(raw) ? raw : typeof raw === "object" && raw !== null && Array.isArray(raw.ids) ? raw.ids : null;
@@ -243,8 +275,8 @@ export function backlinks(device: Device, id: string, rel?: string): string[] {
  */
 export async function page(device: Device, reader: Identity, container: string, after: string | undefined, n: number): Promise<Page> {
   const got = await device.page(container, reader, after, n);
-  const hidden = new Set(targets(device, container, "hides"));
-  return { ...got, ids: got.ids.filter((i) => !hidden.has(i) && readable(device, reader, i)) };
+  const shown = shownIn(device, reader, container);
+  return { ...got, ids: got.ids.filter((i) => shown(i) && readable(device, reader, i)) };
 }
 
 /** Most things a view lists in `contains`. */
@@ -329,6 +361,7 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   Object.assign(thing, marksOf(device, reader, id));
   thing.refs = refsTo(device, id);
   if (s.kind === "being") thing.profile = profileOf(device, reader, id, null);
+  if (typeof reader.as === "string" && quieted(device, reader.as).muted.has(s.owner)) thing.muted = true;
   const edited = editedProps(device, id);
   if (edited !== null) thing.edited = edited;
   if (depth < 2) return thing;
