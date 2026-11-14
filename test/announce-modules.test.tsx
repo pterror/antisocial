@@ -2,7 +2,8 @@
  * Publish and Follow drawn against fakes of the shapes they declare: Publish only in a place that
  * names its followers, for the item's author, asking first; Follow offering the channels the viewer
  * manages, granting whoever the place grants `broadcast` before recording the follow, and undoing
- * both on Unfollow; the count for those who manage the place.
+ * both on Unfollow; the count for those who manage the place. And the export panel, gathering through
+ * the API it's handed and offering the zip.
  */
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
@@ -18,6 +19,8 @@ const { render } = await import("solid-js/web");
 const { createSignal } = await import("solid-js");
 const { publish, decodePublish } = await import("../public/space/modules/publish.tsx");
 const { follow, decodeFollow, manages, holdersOf } = await import("../public/space/modules/follow.tsx");
+const { ExportPanel, decodeExportData } = await import("../public/space/modules/export-data.tsx");
+const { unzip } = await import("../src/export.ts");
 type Thing = import("../src/views.ts").Thing;
 type Action = import("../src/actions.ts").Action;
 
@@ -125,4 +128,27 @@ test("Follow grants the place's broadcaster on the chosen channel before recordi
     { do: "revoke", scope: "pn", principal: "bot", role: "read", deny: false },
     { do: "revoke", scope: "pn", principal: "bot", role: "write", deny: false },
   ]);
+});
+
+test("the export panel gathers what the viewer made through the API it's handed and offers a zip to save", async () => {
+  const mine = { ...message("m1", "dae"), props: { text: "hi" }, at: 5 };
+  const theirs = { ...message("m2", "tomek"), props: { text: "not dae's" } };
+  const posts: Thing = { id: "posts", held: true, kind: "posts", owner: { id: "dae", name: "dae" }, contains: [mine, theirs] };
+  const all: Record<string, Thing> = { dae: { id: "dae", held: true, kind: "being", name: "dae", owner: { id: "dae", name: "dae" } }, posts, m1: mine, m2: theirs };
+  let made: Uint8Array | null = null;
+  const created = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (b: Blob) => { void b.arrayBuffer().then((x) => { made = new Uint8Array(x); }); return created(b); };
+  const host = draw(() => (
+    <ExportPanel
+      o={decodeExportData({})}
+      n={{ api: { things: (ids) => Promise.resolve(ids.map((i) => all[i] ?? { id: i, held: false })), items: () => Promise.resolve([]), held: (kind) => Promise.resolve(kind === "posts" ? [posts] : []), blob: () => Promise.resolve(null) }, me: () => ({ id: "dae", name: "dae ✏️" }), icon }}
+    />
+  ));
+  host.querySelector<HTMLButtonElement>(".export-data-request")?.click();
+  for (let i = 0; i < 5; i++) await settled();
+  expect(host.querySelector<HTMLAnchorElement>(".export-data-download")?.download).toMatch(/^dae-\d{4}-\d{2}-\d{2}\.zip$/);
+  if (made === null) throw new Error("no archive made");
+  const files = unzip(made);
+  const things = JSON.parse(new TextDecoder().decode(files.find((f) => f.path === "data/things.json")?.bytes)) as { id: string }[];
+  expect(things.map((t) => t.id).sort()).toEqual(["dae", "m1", "posts"]);
 });

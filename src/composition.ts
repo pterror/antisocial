@@ -258,6 +258,7 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
   m("emoji"),
   m("space-profile", { title: "Server profile", fields: ["name"] }),
   m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
+  m("export-data", { label: "Data & Privacy", title: "Request all of my data", button: "Request data", note: "Get a copy of what you've made here: your profiles, messages, reactions, follows and settings, with the files you attached. It comes as a zip of JSON and the files themselves, with a readme of what's where." }),
 ]);
 
 /** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */

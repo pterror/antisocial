@@ -1521,6 +1521,22 @@ async function main(): Promise<void> {
   await check("the copy is named for its source", await page.evaluate(() => deepAll(".byline-name").some((e) => e.textContent.includes("#announcements"))));
   await settledMotion(page);
   await shot(page, "85b-roomful-followed-copy");
+  // Roomful: Download your data, from the viewer's own settings, as a zip made through the same API a program reads.
+  await clickDeep(page, '.user-panel [data-tool="settings"]');
+  await waitDeep(page, ".settings-layer .identity-form");
+  await page.evaluate(() => { deepAll(".settings-nav button").find((b) => b.textContent.includes("Data & Privacy"))?.click(); });
+  await waitDeep(page, ".export-data-request");
+  await clickDeep(page, ".export-data-request");
+  await page.waitForFunction(() => deepAll(".export-data-download").length > 0, { timeout: 20000 }).then(() => check("Request data makes an archive to download", true), () => check("Request data makes an archive to download", false));
+  await check("the archive is a zip of the viewer's things", await page.evaluate(async () => {
+    const a = deepAll(".export-data-download")[0] as HTMLAnchorElement | undefined;
+    if (a?.download.endsWith(".zip") !== true) return false;
+    const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
+    return bytes[0] === 0x50 && bytes[1] === 0x4b && new TextDecoder().decode(bytes).includes("data/things.json");
+  }));
+  await shot(page, "86-roomful-download-your-data");
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
   await asDevice(page, "priya's phone");
 
   // Photoloop: a person's profile as a picture grid, a post opened over it.

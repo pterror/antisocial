@@ -1134,3 +1134,11 @@ button.edited:hover { text-decoration: underline; }
 .follow-body footer .primary { background: var(--accent); color: var(--accent-text); }
 .follow-body footer .secondary { color: var(--text); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header .title-name { flex: none; white-space: nowrap; }
+.export-data { display: grid; gap: 12px; max-inline-size: 640px; }
+.export-data-title { margin: 0; font-size: 1em; }
+.export-data-note, .export-data-progress { margin: 0; color: var(--text-quiet); }
+.export-data-request { justify-self: start; padding: 9px 18px; border: 0; border-radius: calc(var(--radius) * .4); font-weight: 600; }
+.export-data-ready { display: grid; gap: 8px; padding: 12px 14px; border-radius: calc(var(--radius) * .5); background: var(--surface-2); }
+.export-data-ready p { margin: 0; }
+.export-data-download { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; }
+.export-data-size { color: var(--text-quiet); font-weight: 400; }
