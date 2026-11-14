@@ -18,12 +18,13 @@
  */
 import { LIFETIME } from "./lifetimes.ts";
 import { digest, secret } from "./tokens.ts";
-import type { AccountStore, Claim, Invite, Method, Session } from "./store.ts";
+import type { AccountStore, Claim, Invite, Method, Received, Removal, Session } from "./store.ts";
 import type { Signups, WhoInvites } from "./settings.ts";
 
 export { DAY, LIFETIME } from "./lifetimes.ts";
 
 export type Grant = (as: string, scope: string, principal: string, role: string, until: number | null) => Promise<{ ok: true } | { ok: false; reason: string }>;
+export type Revoke = (as: string, scope: string, principal: string, role: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
 export interface AccountsNeeds {
   store: AccountStore;
@@ -32,6 +33,8 @@ export interface AccountsNeeds {
   makeBeing: (name: string) => Promise<string>;
   /** Grants a role as a being, through whichever device on the node holds its key. */
   grant: Grant;
+  /** Revokes a role as a being, through whichever device on the node holds its key; never a ban. */
+  revoke: Revoke;
   /** Whether anyone may sign up or only with an invite (or the setup link), and who may make invites to the node; read at each use. */
   policy: () => Promise<{ signups: Signups; invites: WhoInvites }>;
 }
@@ -56,6 +59,12 @@ export interface InviteOptions {
 }
 
 export class AccountError extends Error {}
+
+const REMOVAL_REFUSED: Record<Extract<Removal, { removed: false }>["reason"], string> = {
+  unknown: "There's no such member.",
+  owner: "Nobody can remove the node's owner.",
+  admin: "Only the node's owner can remove an admin.",
+};
 
 const setupKey = (token: string) => `setup:${digest(token)}`;
 const inviteKey = (token: string) => `invite:${digest(token)}`;
@@ -99,7 +108,7 @@ export class Accounts {
     }
     const being = await this.n.makeBeing(name);
     await this.n.store.addBeing(id, being);
-    const { granted, refused } = used ? await this.grants(used, being) : { granted: [], refused: [] };
+    const { granted, refused } = used ? await this.grants(used, id, being) : { granted: [], refused: [] };
     return { ok: true, account: id, token: await this.startSession(id, first.id, now), being, owner: setup !== null, granted, refused };
   }
 
@@ -110,17 +119,47 @@ export class Accounts {
     if (being === undefined) return { ok: false, reason: "this account has no being to join as" };
     const u = await this.n.store.useInvite(inviteKey(token), this.n.now());
     if (!u.ok) return { ok: false, reason: `invite ${u.reason}` };
-    return { ok: true, ...(await this.grants(u.invite, being)) };
+    return { ok: true, ...(await this.grants(u.invite, live.session.account, being)) };
   }
 
-  private async grants(i: Invite, being: string): Promise<{ granted: string[]; refused: string[] }> {
+  private async grants(i: Invite, account: string, being: string): Promise<{ granted: string[]; refused: string[] }> {
     const granted: string[] = [];
     const refused: string[] = [];
     for (const g of i.grants) {
-      const r = i.by === null ? ({ ok: false, reason: "the operator holds no role to grant" } as const) : await this.n.grant(i.by, g.scope, being, g.role, g.until);
+      const by = i.by;
+      const r = by === null ? ({ ok: false, reason: "the operator holds no role to grant" } as const) : await this.n.grant(by, g.scope, being, g.role, g.until);
+      if (r.ok && by !== null && !(await this.n.store.addReceived(account, { being, by, scope: g.scope, role: g.role }))) {
+        // Removed while this was being granted: the removal never saw it, so it's taken back here.
+        await this.n.revoke(by, g.scope, being, g.role);
+        refused.push(`${g.role}@${g.scope}`);
+        continue;
+      }
       (r.ok ? granted : refused).push(`${g.role}@${g.scope}`);
     }
     return { granted, refused };
+  }
+
+  /**
+   * Removes a member's account from the node: who may is the node's owner and admins; nobody removes
+   * the owner or themselves, and only the owner removes an admin. Every session and provider token
+   * of the account ends with it, and its methods' claims are freed, so none of them signs in to it
+   * again. Then each role its beings received through invites is revoked as the being that granted
+   * it, judged by the core; a revoke it refuses is answered with why.
+   */
+  async remove(live: Live, account: string): Promise<{ ok: true; revoked: Received[]; refused: (Received & { reason: string })[] } | { ok: false; reason: string }> {
+    if (!(await this.isAdmin(live))) throw new AccountError("only the node's owner and admins remove members");
+    if (account === live.session.account) return { ok: false, reason: "You can't remove your own account here." };
+    const r = await this.n.store.removeAccount(account, await this.isOwner(live));
+    if (!r.removed) return { ok: false, reason: REMOVAL_REFUSED[r.reason] };
+    for (const k of await this.n.store.sessionsOf(account)) await this.n.store.dropSession(k);
+    const revoked: Received[] = [];
+    const refused: (Received & { reason: string })[] = [];
+    for (const g of r.received) {
+      const done = await this.n.revoke(g.by, g.scope, g.being, g.role);
+      if (done.ok) revoked.push(g);
+      else refused.push({ ...g, reason: done.reason });
+    }
+    return { ok: true, revoked, refused };
   }
 
   /** What an invite is to, for the page that opens it, without using it. */

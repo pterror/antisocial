@@ -13,6 +13,7 @@ import { search, type SearchFilters, type SearchSort } from "./search.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
 import { LIFETIME } from "./accounts/lifetimes.ts";
+import { MEMBERSHIP } from "./membership.ts";
 
 export interface Served {
   devices: Map<string, Device>;
@@ -21,11 +22,7 @@ export interface Served {
   hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean>; inviteLink: Hosted["inviteLink"] };
 }
 
-/**
- * The roles an invite to a space grants: what its members hold. *Provisional* (Round 12): read and
- * write, as the demo's servers, chats, forums and vaults give their members.
- */
-export const MEMBERSHIP = ["read", "write"] as const;
+export { MEMBERSHIP };
 
 /**
  * Whether `being` holds `admin` on `scope`, the role the core requires to grant (so to invite).
@@ -222,6 +219,22 @@ export function api(served: Served): (req: Request) => Promise<Response> {
           to: typeof name === "string" ? name : null,
         });
         return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
+      }
+      case "/api/remove-member": {
+        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        const device = deviceFrom(url);
+        const as = param(url, "as");
+        if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+        const b = (await req.json()) as Record<string, unknown>;
+        if (typeof b.scope !== "string" || typeof b.member !== "string") throw new BadRequest("missing scope or member");
+        const { scope, member } = b;
+        // Write goes first, so a refusal partway leaves them able to read at most.
+        for (const role of [...MEMBERSHIP].reverse()) {
+          const r = await perform(device, as, { do: "revoke", scope, principal: member, role, deny: false });
+          if (!r.ok) return json({ ok: false, reason: r.reason }, 403);
+        }
+        await device.settle();
+        return json({ ok: true, kept: device.world.state(scope)?.roles[member] ?? [] });
       }
       case "/api/meet": {
         if (req.method !== "POST") return json({ error: "POST only" }, 405);

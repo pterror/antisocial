@@ -56,6 +56,16 @@ export interface Invite {
 
 export type InviteUse = { ok: true; invite: Invite } | { ok: false; reason: "unknown" | "expired" | "used up" | "revoked" };
 
+/** A role an account's being was granted through an invite, as the being that granted it. */
+export interface Received {
+  being: string;
+  by: string;
+  scope: string;
+  role: string;
+}
+
+export type Removal = { removed: true; received: Received[] } | { removed: false; reason: "unknown" | "owner" | "admin" };
+
 /** Where a method is found from what a person presents (a credential id, an issuer and subject). A method claims its keys or is refused. */
 export type Claim = string;
 
@@ -73,6 +83,14 @@ export interface AccountStore {
   takeClaim: (claim: Claim) => Promise<{ account: string; method: string } | null>;
   addBeing: (account: string, being: string) => Promise<void>;
   bumpEpoch: (account: string) => Promise<void>;
+  /** Records a grant made through an invite to one of the account's beings; false if there's no such account (it was removed meanwhile). */
+  addReceived: (account: string, grant: Received) => Promise<boolean>;
+  /**
+   * In one step: deletes the account, its methods and every claim pointing at them, its admin mark
+   * and its received grants, which it answers. Refuses the owner, and an admin unless `admins`.
+   * Its sessions' records stay until dropped; they're dead once their account is gone.
+   */
+  removeAccount: (account: string, admins: boolean) => Promise<Removal>;
 
   putSession: (key: string, session: Session) => Promise<void>;
   session: (key: string) => Promise<Session | null>;
@@ -172,6 +190,7 @@ function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; 
   let owner: string | null = null;
   let setup: string | null = null;
   const admins = new Set<string>();
+  const received = new Map<string, Received[]>();
   let settings: unknown = null;
   let signingKeys: SigningKey[] = [];
 
@@ -236,6 +255,26 @@ function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; 
       const a = accounts.get(account);
       if (a) a.epoch += 1;
       return Promise.resolve();
+    },
+    addReceived(account, grant) {
+      if (!accounts.has(account)) return Promise.resolve(false);
+      received.set(account, [...(received.get(account) ?? []), { ...grant }]);
+      return Promise.resolve(true);
+    },
+    removeAccount(account, mayAdmins) {
+      if (!accounts.has(account)) return Promise.resolve({ removed: false, reason: "unknown" });
+      if (owner === account) return Promise.resolve({ removed: false, reason: "owner" });
+      if (!mayAdmins && admins.has(account)) return Promise.resolve({ removed: false, reason: "admin" });
+      for (const m of methods.get(account)?.keys() ?? []) {
+        for (const k of claimsOf.get(m) ?? []) claims.delete(k);
+        claimsOf.delete(m);
+      }
+      methods.delete(account);
+      accounts.delete(account);
+      admins.delete(account);
+      const got = received.get(account) ?? [];
+      received.delete(account);
+      return Promise.resolve({ removed: true, received: got });
     },
 
     putSession(key, session) {

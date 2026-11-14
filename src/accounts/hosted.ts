@@ -19,7 +19,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { perform } from "../actions.ts";
+import { perform, type Action } from "../actions.ts";
 import { writeAtomic } from "../durable.ts";
 import { beingOf, Device } from "../device.ts";
 import type { InviteOptions } from "./accounts.ts";
@@ -81,6 +81,16 @@ export async function hosted(o: { relay: string; /** Where accounts are kept; in
   const store: AccountStore = kept ?? memoryStore();
   const pepper = env.ACCOUNTS_PEPPER ?? (o.data === undefined ? secret() : keptSecret(join(o.data, "pepper")));
   const settings = new NodeSettings({ load: store.settings, save: store.putSettings, operator: operatorSettings(env, { provider, client }), defaultFrom: `accounts@${new URL(o.origin).hostname}` });
+  /** Acts as `as` on a scope through whichever of the node's devices holds its key, after fetching the scope there. */
+  const asHolder = async (as: string, unheld: string, action: Extract<Action, { scope: string }>): Promise<{ ok: true } | { ok: false; reason: string }> => {
+    const holder = [device, ...(o.others ?? [])].find((d) => d.beings.has(as));
+    if (holder === undefined) return { ok: false, reason: unheld };
+    const fetched = await perform(holder, as, { do: "fetch", scope: action.scope });
+    if (!fetched.ok) return fetched;
+    const r = await perform(holder, as, action);
+    await holder.settle();
+    return r.ok ? { ok: true } : r;
+  };
   const routes = accountRoutes({
     origin: o.origin,
     name: "antisocial",
@@ -93,19 +103,15 @@ export async function hosted(o: { relay: string; /** Where accounts are kept; in
       await device.settle();
       return being;
     },
-    grant: async (as, scope, principal, role, until) => {
-      const holder = [device, ...(o.others ?? [])].find((d) => d.beings.has(as));
-      if (holder === undefined) return { ok: false, reason: "the node doesn't hold the inviter's key" };
-      const fetched = await perform(holder, as, { do: "fetch", scope });
-      if (!fetched.ok) return fetched;
-      const r = await perform(holder, as, { do: "grant", scope, principal, role, until });
-      await holder.settle();
-      return r.ok ? { ok: true } : r;
-    },
+    grant: (as, scope, principal, role, until) => asHolder(as, "the node doesn't hold the inviter's key", { do: "grant", scope, principal, role, until }),
+    revoke: (as, scope, principal, role) => asHolder(as, "the node doesn't hold the key of whoever granted it", { do: "revoke", scope, principal, role, deny: false }),
     send: sendSmtp,
-    nameOf: (being) => {
-      const name = device.world.state(being)?.props.name;
-      return typeof name === "string" ? name : null;
+    nameOf: (scope) => {
+      for (const d of [device, ...(o.others ?? [])]) {
+        const name = d.world.state(scope)?.props.name;
+        if (typeof name === "string") return name;
+      }
+      return null;
     },
     version: o.version,
     clientOf: (req, peer) => {

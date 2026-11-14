@@ -161,6 +161,21 @@ interface Member {
   joined: number;
   names: string[];
   role: "owner" | "admin" | "member";
+  you: boolean;
+}
+
+interface Revoked {
+  role: string;
+  scope: string;
+  name: string | null;
+}
+
+/** What a removal says: done, and each role it couldn't take back with the core's reason. */
+function removed(a: Record<string, unknown>): string {
+  const refused = Array.isArray(a.refused) ? (a.refused as (Revoked & { reason: string })[]) : [];
+  const done = "Removed. They're signed out everywhere and can't sign in to that account again.";
+  if (refused.length === 0) return done;
+  return `${done} These roles they were invited to couldn't be taken back: ${refused.map((g) => `${g.role} on ${g.name ?? g.scope} (${g.reason})`).join("; ")}.`;
 }
 
 function Members(props: { owner: boolean }) {
@@ -185,6 +200,7 @@ function Members(props: { owner: boolean }) {
               <th scope="col">Joined</th>
               <th scope="col">Role</th>
               {props.owner && <th scope="col"><span class="hint">Admin</span></th>}
+              <th scope="col"><span class="hint">Remove</span></th>
             </tr>
           </thead>
           <tbody>
@@ -202,12 +218,19 @@ function Members(props: { owner: boolean }) {
                     )}
                   </td>
                 )}
+                <td>
+                  {m.role !== "owner" && !m.you && (props.owner || m.role === "member") && (
+                    <button type="button" data-remove-member onClick={() => { run(() => post("node/remove", { account: m.id }), removed, load); }}>
+                      Remove
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {!props.owner && <p class="hint">Only the owner makes or removes admins.</p>}
+      {!props.owner && <p class="hint">Only the owner makes or removes admins, and removes an admin from the node.</p>}
       <Said o={out} admin go={() => undefined} />
     </Card>
   );

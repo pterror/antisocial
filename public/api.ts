@@ -267,6 +267,14 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
 
 export type World = ReturnType<typeof world>;
 
+/** Takes a member's membership of a space away (a kick), as the session's being; the core decides whether it may. */
+export async function removeFrom(s: Session, scope: string, member: string): Promise<{ ok: true; kept: string[] } | { ok: false; reason: string }> {
+  const res = await fetch(`/api/remove-member?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, member }) }).then(answer);
+  const body = (await res.json()) as { ok?: boolean; kept?: string[]; reason?: string; error?: string };
+  if (body.ok === true) return { ok: true, kept: body.kept ?? [] };
+  return { ok: false, reason: body.reason ?? body.error ?? "couldn't remove them" };
+}
+
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
 export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | { ok: false; reason: string }> {
   const res = await fetch(`/api/invite?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope }) }).then(answer);

@@ -37,6 +37,7 @@ export interface AccountsConfig {
   now: () => number;
   makeBeing: AccountsNeeds["makeBeing"];
   grant: AccountsNeeds["grant"];
+  revoke: AccountsNeeds["revoke"];
   /** Signups, invites, mail, providers and apps, read at each use. */
   settings: NodeSettings;
   /** Sends over the mail server the settings name; rejects with an `SmtpError` in plain words. */
@@ -45,8 +46,8 @@ export interface AccountsConfig {
   clientOf: (req: Request, peer: string) => string;
   /** The shell, answered for the account pages' own addresses, which open in it as a tab. */
   shell: () => Response;
-  /** A being's name as the node's device holds it, for the members list. */
-  nameOf: (being: string) => string | null;
+  /** A being's or a space's name as a device on the node holds it, for the members list and what a removal revoked. */
+  nameOf: (scope: string) => string | null;
   version: string;
   limits?: { perClient?: Limiter; recovery?: Limiter; perAddress?: Limiter };
 }
@@ -115,7 +116,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
     const e = await c.settings.effective();
     return { signups: e.signups, invites: e.invites };
   };
-  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, policy });
+  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, revoke: c.revoke, policy });
   const mail = async (m: Omit<Mail, "from">): Promise<void> => {
     const smtp = (await c.settings.effective()).smtp;
     if (smtp === null) throw new SmtpError(NO_MAIL);
@@ -303,7 +304,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         await accounts.revokeById(await needLive(req), str(b, "id"));
         return json({ ok: true });
       case "node/members": {
-        await needAdmin(req);
+        const l = await needAdmin(req);
         const owner = await store.owner();
         const admins = new Set(await store.admins());
         const all = await store.accounts();
@@ -311,8 +312,14 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
           ok: true,
           members: all
             .sort((x, y) => x.created - y.created)
-            .map((a) => ({ id: a.id, joined: a.created, names: a.beings.map((being) => c.nameOf(being) ?? being), role: a.id === owner ? "owner" : admins.has(a.id) ? "admin" : "member" })),
+            .map((a) => ({ id: a.id, joined: a.created, names: a.beings.map((being) => c.nameOf(being) ?? being), role: a.id === owner ? "owner" : admins.has(a.id) ? "admin" : "member", you: a.id === l.session.account })),
         });
+      }
+      case "node/remove": {
+        const r = await accounts.remove(await needLive(req), str(b, "account"));
+        if (!r.ok) return json(r, 403);
+        const shownGrant = (g: { scope: string; role: string }) => ({ role: g.role, scope: g.scope, name: c.nameOf(g.scope) });
+        return json({ ok: true, revoked: r.revoked.map(shownGrant), refused: r.refused.map((g) => ({ ...shownGrant(g), reason: g.reason })) });
       }
       case "node/admin": {
         const l = await needLive(req);
