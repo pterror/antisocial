@@ -302,6 +302,9 @@ export function Composed(props: ComposedProps) {
       const tree: ItemTree = {
         root: composition.item,
         made: byEntry,
+        get me() {
+          return props.me.id;
+        },
         get overlays() {
           return [...byEntry.values()].flatMap((m) => (m.text === undefined ? [] : [m.text]));
         },

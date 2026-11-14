@@ -369,6 +369,7 @@ const STOPWORDS = new Set(
     "a an the and but if or because as until while of at by for with about against between into through during before after above below to from up down in out on off over under",
     "again further then once here there when where why how all any both each few more most other some such no nor not only own same so than too very",
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty hundred thousand million first second third",
+    "can could will shall may might must ask asks asked asking put puts move moves moved call calls called stay stays stayed bring brings brought",
     "get got gets getting go goes going went gone make makes made making know knows knew think thinks thought see sees saw seen say says said want wants wanted come came take took give gave look looks tell told feel felt let use used try tried need needs keep kept",
     "just also really actually basically literally genuinely honestly seriously totally definitely probably maybe perhaps quite pretty rather still even ever never always already almost enough much many lot lots",
     "thing things stuff something anything nothing everything someone anyone everyone way ways bit kind sort",

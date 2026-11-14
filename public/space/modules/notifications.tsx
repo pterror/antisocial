@@ -49,13 +49,15 @@ export const notificationsOptions = options({
   tabs: opt.json(TABS, tabsOf),
   /** What is heard where the viewer set nothing, as causes (src/notifications.ts). */
   defaults: opt.texts(["*"]),
+  /** Kinds of place whose notices this shows (a site's own); none for every place. */
+  within: opt.texts([]),
   /** What each cause is called, by the cause or a path above it; the longest that matches says it. */
   words: opt.json(WORDS, wordsOf),
   /** Causes whose notices about the same thing are drawn as one row. */
   grouped: opt.texts(["born/message/mark", "rel/follows", "rel/includes"]),
   /** Causes drawn with the item that caused them in full (a reply, a mention), not as a line. */
   shown: opt.texts(["born/message/message", "mention", "in"]),
-  /** The icon of each cause, by the cause or a path above it. */
+  /** The icon of each cause, by the cause or a path above it: one of `liked`, `comment`, `profile`, `repost`, `quote`, `notifications`, `upvote`. */
   icons: opt.json({ "born/message/mark/like": "liked", "born/message/message": "comment", "rel/follows": "profile", "rel/includes": "repost", "rel/reposts": "quote", mention: "notifications", born: "comment", in: "comment" }, wordsOf),
   empty: opt.text("Nothing yet. When someone replies, mentions or follows you, it shows here."),
 });
@@ -66,7 +68,7 @@ export const decodeNotifications = (o: Obj): NotificationsOptions => notificatio
 export interface NotificationsNeeds {
   changes: (listener: () => void) => () => void;
   /** Notices for the viewer, newest first, with the things that caused them. */
-  notices: (defaults: string, n: number) => Promise<{ notices: Notice[]; things: Thing[] }>;
+  notices: (defaults: string, within: string, n: number) => Promise<{ notices: Notice[]; things: Thing[] }>;
   thing: (id: string, depth: number) => Promise<Thing>;
   /** When the viewer last looked (ms), as their setting. */
   seen: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
@@ -113,7 +115,7 @@ export function notifications(o: NotificationsOptions, n: NotificationsNeeds) {
 function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }) {
   const { o, n } = props;
   const [tab, setTab] = createSignal(0);
-  const read = createRead(n.changes, n.notices, () => [JSON.stringify(o.defaults), 60]);
+  const read = createRead(n.changes, n.notices, () => [JSON.stringify(o.defaults), JSON.stringify(o.within), 60]);
   const marking = useFailure();
   const lastSeen = (): number => {
     const s = n.seen.get();
@@ -163,7 +165,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
                     <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} />}>
                       {(item) => (
                         <>
-                          <p class="notification-context">{n.icon(iconFor(o, first))} <span>{t?.owner?.name} {phrase(o, first)}</span></p>
+                          <p class="notification-context"><CauseIcon n={n} meaning={iconFor(o, first)} /> <span>{t?.owner?.name} {phrase(o, first)}</span></p>
                           {n.drawItem(item(), 0)}
                         </>
                       )}
@@ -200,7 +202,7 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
   const name = (id: string | undefined) => <strong class="notification-who">{id === undefined ? "Someone" : props.nameOf(id)}</strong>;
   return (
     <a class="notification-line" href={first()?.about === null || first()?.about === undefined ? undefined : props.n.linkTo(first()?.about ?? "")}>
-      <span class="notification-icon">{props.n.icon(iconFor(props.o, first()))}</span>
+      <span class="notification-icon"><CauseIcon n={props.n} meaning={iconFor(props.o, first())} /></span>
       <span class="notification-avatars">
         <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} />}</For>
       </span>
@@ -217,3 +219,24 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
   );
 }
 
+
+/** A cause's icon by meaning; each meaning is named here as written, so the icon build ships it. */
+function CauseIcon(props: { n: NotificationsNeeds; meaning: string }) {
+  const { icon } = props.n;
+  switch (props.meaning) {
+    case "liked":
+      return icon("liked");
+    case "comment":
+      return icon("comment");
+    case "profile":
+      return icon("profile");
+    case "repost":
+      return icon("repost");
+    case "quote":
+      return icon("quote");
+    case "upvote":
+      return icon("upvote");
+    default:
+      return icon("notifications");
+  }
+}

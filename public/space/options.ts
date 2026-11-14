@@ -95,7 +95,8 @@ export const opt = {
   texts: (fallback: string[]): Field<string[]> => ({ kind: "texts", fallback, read: (o, k) => get.strs(o, k, fallback) }),
   values: (fallback: (string | number)[]): Field<(string | number)[]> => ({ kind: "values", fallback, read: (o, k) => get.values(o, k, fallback) }),
   /** Anything else, edited as JSON text, read by `read`. */
-  json: <T,>(fallback: Json, read: (v: Json | undefined) => T): Field<T> => ({ kind: "json", fallback, read: (o, k) => read(o[k]) }),
+  /** Absent, the fallback is read, as every other field's is. */
+  json: <T,>(fallback: Json, read: (v: Json | undefined) => T): Field<T> => ({ kind: "json", fallback, read: (o, k) => read(o[k] ?? fallback) }),
 };
 
 export interface Options<F extends Fields> {

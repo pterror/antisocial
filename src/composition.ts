@@ -245,7 +245,7 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
 
 /** Discord's Inbox: what concerns the viewer, in a layer under the header's button, hidden until opened. */
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
-const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
+const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], within: ["place.server", "place.channel", "place.chat"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
 
 const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"),
   m("moderation", {
@@ -261,7 +261,8 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
 ]);
 
 /** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */
-const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")];
+const QUIPLINE_PLACES = ["posts", "follows"];
+const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES }), m("account")];
 const POST_COMPOSER = { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", attach: "media", attachMax: 4, alt: true };
 const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")]): Region =>
   r("space", "row", [
@@ -299,7 +300,7 @@ export const PRESETS = {
   /** What concerns the viewer (quipline.social/notifications). */
   notifications: {
     preset: "notifications",
-    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["*"] })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["*"], within: QUIPLINE_PLACES })])], { size: 600 })),
     item: QUIP,
   },
   /** Search and what's being written about (quipline.social/explore). */

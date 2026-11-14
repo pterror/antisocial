@@ -7,11 +7,14 @@ export interface SiteNavOptions {
   items: string[];
   /** The label of the main action (a big button under the pages), if any. */
   action: string | null;
+  notices: string[];
 }
 
 export const siteNavOptions = options({
   items: opt.texts([]),
   action: opt.textOrNone(),
+  /** Kinds of place whose notices the Notifications entry counts (the site's own); none for every place. */
+  notices: opt.texts([]),
 });
 
 export const decodeSiteNav = (o: Obj): SiteNavOptions => siteNavOptions.decode(o);

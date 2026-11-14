@@ -138,7 +138,7 @@ function defaultTitle(url: string): string {
 type PageShell = Omit<SitePageProps, "s" | "commands" | "route">;
 
 type SiteRoute = SitePageProps["route"];
-const siteRoute = (r: Route): SiteRoute | null => (r.app === "home" || r.app === "post" || r.app === "profile" || r.app === "chat" || r.app === "forum" || r.app === "photos" || r.app === "notes" ? r : null);
+const siteRoute = (r: Route): SiteRoute | null => (r.app === "home" || r.app === "post" || r.app === "profile" || r.app === "quipline" || r.app === "chat" || r.app === "forum" || r.app === "photos" || r.app === "notes" ? r : null);
 
 function Page(props: { s: Session; commands: Commands; route: Route; url: string; open: (url: string, opts?: GoOptions) => void; shell: PageShell }) {
   return (

@@ -75,7 +75,7 @@ function Button(props: { o: SavedOptions; n: SavedNeeds; item: Thing }) {
 
 function List(props: { o: SavedOptions; n: SavedNeeds }) {
   const ids = createMemo(() => savedIn(props.n.container()), [], { equals: (a, b) => a.join() === b.join() });
-  const items = createRead(props.n.changes, (joined: string, depth: number) => props.n.things(joined.split(" "), depth), () => (ids().length === 0 ? null : ([ids().join(" "), 1] as const)));
+  const items = createRead(props.n.changes, (joined: string, depth: number) => props.n.things(joined.split(" "), depth), () => (ids().length === 0 ? null : ([ids().join(" "), 2] as const)));
   return (
     <section class="saved-list" aria-label={props.o.title}>
       <header class="saved-head">

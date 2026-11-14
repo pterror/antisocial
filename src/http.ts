@@ -179,7 +179,10 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const raw = url.searchParams.get("defaults");
         const defaults: unknown = raw === null ? ["*"] : JSON.parse(raw);
         if (!Array.isArray(defaults) || !defaults.every((d): d is string => typeof d === "string")) throw new BadRequest("defaults must be a list of causes");
-        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader)), defaults });
+        const within = url.searchParams.get("in");
+        const kinds: unknown = within === null ? [] : JSON.parse(within);
+        if (!Array.isArray(kinds) || !kinds.every((d): d is string => typeof d === "string")) throw new BadRequest("in must be a list of kinds");
+        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader)), defaults, within: kinds });
         return { ...things(list.map((x) => x.item)), notices: list };
       }
       case "profiles":

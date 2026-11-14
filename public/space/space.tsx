@@ -97,6 +97,8 @@ export interface ItemTree {
   marks?: boolean;
   /** What modules draw over items' words. */
   overlays: readonly Overlay[];
+  /** The viewer, so an item they wrote is marked theirs (`data-mine`: a chat's own bubbles). */
+  me: string;
 }
 
 /** One item, drawn from the inside tree with what each module placed there made. */
@@ -119,7 +121,7 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
     </For>
   );
   return (
-    <article class="item" data-kind={props.item.kind} data-id={props.item.id} data-muted={props.item.muted === true ? "" : undefined} data-morph={`item:${props.item.id}`} data-depth={props.depth} data-via={props.via?.id} data-state={props.focused ? "focused" : undefined} data-region={props.tree.root.region} data-dir={props.tree.root.dir} data-path={marks() ? "item" : undefined}>
+    <article class="item" data-kind={props.item.kind} data-id={props.item.id} data-muted={props.item.muted === true ? "" : undefined} data-mine={props.item.owner?.id === props.tree.me ? "" : undefined} data-morph={`item:${props.item.id}`} data-depth={props.depth} data-via={props.via?.id} data-state={props.focused ? "focused" : undefined} data-region={props.tree.root.region} data-dir={props.tree.root.dir} data-path={marks() ? "item" : undefined}>
       {inside(props.tree.root, "item")}
     </article>
   );
