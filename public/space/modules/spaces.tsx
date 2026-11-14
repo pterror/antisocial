@@ -2,7 +2,7 @@
 import type { JSX } from "preact";
 import { titleOf, type Thing } from "../../things.ts";
 import { Avatar, Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 
 export interface SpacesOptions {
@@ -12,7 +12,13 @@ export interface SpacesOptions {
   home: string | null;
 }
 
-export const decodeSpaces = (o: Obj): SpacesOptions => ({ kinds: get.strs(o, "kinds", []), label: get.str(o, "label", ""), home: get.strOrNull(o, "home") });
+export const spacesOptions = options({
+  kinds: opt.texts([]),
+  label: opt.text(""),
+  home: opt.textOrNone(),
+});
+
+export const decodeSpaces = (o: Obj): SpacesOptions => spacesOptions.decode(o);
 
 export interface SpacesNeeds {
   /** Tells when answers already given may be out of date. */

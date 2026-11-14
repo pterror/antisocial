@@ -3,7 +3,7 @@
  * with what each placed module made; and each item with the inside tree. Which modules there are and
  * what they draw is the app's; nothing here knows any module.
  */
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { isRegion, type Entry, type Region } from "../../src/composition.ts";
 import { textOf, type Thing } from "../things.ts";
 import { Markdown } from "../text/reader.tsx";
@@ -26,6 +26,8 @@ export interface RegionsProps {
   preset: string;
   names: readonly string[];
   kind: string | undefined;
+  /** Marks every region and placed entry with its path (`data-path`, `data-entry`), and draws entries that didn't load, for the layout editor. */
+  marks?: boolean;
 }
 
 const sizeOf = (r: Region) => (r.size === null ? undefined : { "--region-size": `${String(r.size)}px` });
@@ -34,30 +36,39 @@ export function Regions(props: RegionsProps) {
   const { layout } = props;
   const flags = Object.fromEntries(Object.entries(props.flags).map(([k, v]) => [`data-set-${k.replace(/[^a-z0-9]+/gi, "-")}`, v]));
   return (
-    <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={layout.region} data-dir={layout.dir} {...flags}>
-      <Children r={layout} p={props} />
+    <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={layout.region} data-dir={layout.dir} data-path={props.marks === true ? "layout" : undefined} data-marks={props.marks === true ? "" : undefined} {...flags}>
+      <Children r={layout} p={props} at="layout" />
     </div>
   );
 }
 
-function Children(props: { r: Region; p: RegionsProps }) {
+function Children(props: { r: Region; p: RegionsProps; at: string }) {
+  const marks = props.p.marks === true;
   return (
     <>
       {props.r.children.map((n, i) => {
-        if (isRegion(n)) return <RegionView key={`r:${n.region}:${String(i)}`} r={n} p={props.p} />;
+        const at = `${props.at}/${String(i)}`;
+        if (isRegion(n)) return <RegionView key={`r:${n.region}:${String(i)}`} r={n} p={props.p} at={at} />;
         const draw = props.p.made.get(n)?.draw;
-        return draw === undefined ? null : <Slot key={`m:${n.module}:${String(i)}`} draw={draw} />;
+        if (!marks) return draw === undefined ? null : <Slot key={`m:${n.module}:${String(i)}`} draw={draw} />;
+        return <Marked key={`m:${n.module}:${String(i)}`} at={at} name={n.module} loaded={props.p.made.has(n)}>{draw === undefined ? null : <Slot draw={draw} />}</Marked>;
       })}
     </>
   );
 }
 
-function RegionView(props: { r: Region; p: RegionsProps }) {
+/** A placed entry, marked for the layout editor; one that didn't load is drawn as its name, so it can be found and fixed. */
+function Marked(props: { at: string; name: string; loaded: boolean; children: ComponentChildren }) {
+  if (!props.loaded) return <span class="layout-missing" data-entry={props.at} data-module={props.name}>{props.name}</span>;
+  return <div class="layout-entry" data-entry={props.at} data-module={props.name}>{props.children}</div>;
+}
+
+function RegionView(props: { r: Region; p: RegionsProps; at: string }) {
   const { r } = props;
   const hidden = r.toggle !== null && !props.p.shown(r.toggle);
   return (
-    <div class={`space-${r.region}`} data-region={r.region} data-dir={r.dir} data-sized={r.size === null ? undefined : ""} data-shown={r.toggle === null ? undefined : String(!hidden)} style={sizeOf(r)} inert={hidden}>
-      <Children r={r} p={props.p} />
+    <div class={`space-${r.region}`} data-region={r.region} data-dir={r.dir} data-sized={r.size === null ? undefined : ""} data-shown={r.toggle === null ? undefined : String(!hidden)} style={sizeOf(r)} inert={hidden} data-path={props.p.marks === true ? props.at : undefined}>
+      <Children r={r} p={props.p} at={props.at} />
     </div>
   );
 }
@@ -69,27 +80,32 @@ function Slot(props: { draw: () => JSX.Element | null }) {
 export interface ItemTree {
   root: Region;
   made: ReadonlyMap<Entry, Made>;
+  /** As `RegionsProps.marks`, for the inside of items. */
+  marks?: boolean;
 }
 
 /** One item, drawn from the inside tree with what each module placed there made. */
 export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; focused: boolean }) {
   const { item, depth, tree } = props;
-  const inside = (r: Region): (JSX.Element | null)[] =>
+  const marks = tree.marks === true;
+  const inside = (r: Region, path: string): (JSX.Element | null)[] =>
     r.children.map((n, i) => {
+      const at = `${path}/${String(i)}`;
       if (isRegion(n)) {
         return (
-          <div key={`r:${n.region}:${String(i)}`} class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)}>
+          <div key={`r:${n.region}:${String(i)}`} class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)} data-path={marks ? at : undefined}>
             {n.region === "body" && <Body item={item} />}
-            {inside(n)}
+            {inside(n, at)}
           </div>
         );
       }
       const draw = tree.made.get(n)?.item;
-      return draw === undefined ? null : <ItemSlot key={`m:${n.module}:${String(i)}`} draw={draw} item={item} depth={depth} />;
+      const slot = draw === undefined ? null : <ItemSlot key={`m:${n.module}:${String(i)}`} draw={draw} item={item} depth={depth} />;
+      return marks ? <Marked key={`m:${n.module}:${String(i)}`} at={at} name={n.module} loaded={tree.made.has(n)}>{slot}</Marked> : slot;
     });
   return (
-    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined} data-region={tree.root.region} data-dir={tree.root.dir}>
-      {inside(tree.root)}
+    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined} data-region={tree.root.region} data-dir={tree.root.dir} data-path={marks ? "item" : undefined}>
+      {inside(tree.root, "item")}
     </article>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 import { sendDraft } from "../draft.ts";
@@ -14,7 +14,11 @@ export interface RepostOptions {
   quote: boolean;
 }
 
-export const decodeRepost = (o: Obj): RepostOptions => ({ quote: get.bool(o, "quote", true) });
+export const repostOptions = options({
+  quote: opt.bool(true),
+});
+
+export const decodeRepost = (o: Obj): RepostOptions => repostOptions.decode(o);
 
 export interface RepostNeeds {
   act: (action: Action) => Promise<Outcome>;

@@ -4,14 +4,18 @@ import { useState } from "preact/hooks";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { titleOf, type Thing } from "../../things.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 
 export interface SpaceMenuOptions {
   /** The kind of space "Create channel" makes inside this one. */
   child: string;
 }
 
-export const decodeSpaceMenu = (o: Obj): SpaceMenuOptions => ({ child: get.str(o, "child", "place.channel") });
+export const spaceMenuOptions = options({
+  child: opt.text("place.channel"),
+});
+
+export const decodeSpaceMenu = (o: Obj): SpaceMenuOptions => spaceMenuOptions.decode(o);
 
 export interface SpaceMenuNeeds {
   space: () => Thing;

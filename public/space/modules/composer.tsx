@@ -9,7 +9,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import { textOf, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 import { useRead } from "../read.ts";
@@ -30,15 +30,17 @@ export interface ComposerOptions {
   collapsed: string | null;
 }
 
-export const decodeComposer = (o: Obj): ComposerOptions => ({
-  enter: get.oneOf(o, "enter", ["submit", "newline"] as const, "newline"),
-  title: get.bool(o, "title", false),
-  limit: get.intOrNull(o, "limit"),
-  label: get.str(o, "label", "Write something"),
-  replies: get.bool(o, "replies", false),
-  avatar: get.bool(o, "avatar", false),
-  collapsed: get.strOrNull(o, "collapsed"),
+export const composerOptions = options({
+  enter: opt.choice(["submit", "newline"] as const, "newline"),
+  title: opt.bool(false),
+  limit: opt.intOrNone(),
+  label: opt.text("Write something"),
+  replies: opt.bool(false),
+  avatar: opt.bool(false),
+  collapsed: opt.textOrNone(),
 });
+
+export const decodeComposer = (o: Obj): ComposerOptions => composerOptions.decode(o);
 
 export const composerCommands = [{ id: "feed.compose", label: "New post", category: "Timeline", keys: ["n"] }] as const;
 

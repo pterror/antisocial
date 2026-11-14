@@ -1,7 +1,7 @@
 /** The link graph of every page under the space, shown while no page is. */
 import { titleOf, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 
 export interface GraphOptions {
@@ -9,7 +9,12 @@ export interface GraphOptions {
   rel: string;
 }
 
-export const decodeGraph = (o: Obj): GraphOptions => ({ kind: get.str(o, "kind", "page"), rel: get.str(o, "rel", "links") });
+export const graphOptions = options({
+  kind: opt.text("page"),
+  rel: opt.text("links"),
+});
+
+export const decodeGraph = (o: Obj): GraphOptions => graphOptions.decode(o);
 
 export interface GraphNeeds {
   /** Tells when answers already given may be out of date. */

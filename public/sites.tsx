@@ -8,18 +8,20 @@
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Json } from "../src/actions.ts";
-import type { PresetName } from "../src/composition.ts";
+import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
 import { act, useProjection, useThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
 import { Logo, type SiteMark } from "./logos.tsx";
-import { titleOf, type Thing } from "./things.ts";
+import { beingsIn, titleOf, type Thing } from "./things.ts";
 import { Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
-import { compositionOf, Composed, type Here, type Links, type Me } from "./space/compose.tsx";
+import { compositionOf, Composed, load, type Here, type Links, type Me } from "./space/compose.tsx";
 import type { IconElementFn, IconFn } from "./icons/icons.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { FLAT_PLACES, MODULES } from "./space/modules.tsx";
+import { CATALOG } from "./space/catalog.ts";
+import { LayoutEditor } from "./layout/editor.tsx";
 import { useTitle } from "./title.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 
@@ -159,6 +161,9 @@ export interface SitePageProps {
   onStyledBy: (name: string | null) => void;
   /** Draw the space without its owner's style, as the viewer chose in the site information. */
   plain: boolean;
+  /** The viewer is arranging the page for themselves, opened from the browser's site information. */
+  editingLayout: boolean;
+  onLayoutClose: () => void;
 }
 
 export function SitePage(props: SitePageProps) {
@@ -181,11 +186,17 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs
   const [editing, setEditing] = useState<"look" | "layout" | null>(null);
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Composition | null>(null);
   const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
   const resolved = compositionOf(space, p.preset, prefs.patches[space.id], FLAT_PLACES);
-  const composition = resolved.composition;
+  const composition = draft ?? resolved.composition;
   const style = look?.style ?? "";
-  const mine = space.owner?.id === s.as || space.id === s.as;
+  const mine = space.owner?.id === s.as || space.id === s.as || beingsIn(space).some((b) => b.id === s.as && b.roles.includes("admin"));
+  const arranging = editing === "layout" || props.editingLayout;
+  const closeLayout = () => {
+    setEditing(null);
+    props.onLayoutClose();
+  };
   const styledBy = style.trim() === "" ? null : space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
   useEffect(() => {
     props.onStyledBy(styledBy);
@@ -214,6 +225,7 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs
             icon={props.icon}
             logo={logo}
             iconElement={props.iconElement}
+            marks={arranging}
           />
         </Frame>
         {editing === "look" && root !== null && (
@@ -242,13 +254,25 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs
             onClose={props.onThemeClose}
           />
         )}
-        {editing === "layout" && (
-          <p class="tool-panel" role="status">
-            The layout editor is being built.
-            <button type="button" onClick={() => { setEditing(null); }}>
-              Close
-            </button>
-          </p>
+        {arranging && root !== null && (
+          <LayoutEditor
+            key={editing === "layout" ? "everyone" : "mine"}
+            root={root}
+            initial={editing === "layout" ? resolved.base : resolved.composition}
+            check={(c) => [...resolved.problems, ...load(MODULES, c).problems]}
+            catalog={CATALOG}
+            modes={editing === "layout" ? ["everyone", "mine"] : mine ? ["mine", "everyone"] : ["mine"]}
+            title={`Layout of ${titleOf(space) || "this page"}`}
+            preview={setDraft}
+            save={(mode, c) =>
+              mode === "everyone"
+                ? act(s, { do: "set", scope: space.id, prop: "composition", value: encodeComposition(c) }).then((o) => o.ok)
+                : setPref(s, prefs.id, "patches", { ...prefs.patches, [space.id]: encodeComposition(c) })
+            }
+            reset={prefs.patches[space.id] === undefined ? null : () => setPref(s, prefs.id, "patches", Object.fromEntries(Object.entries(prefs.patches).filter(([k]) => k !== space.id)))}
+            icon={props.icon}
+            onClose={closeLayout}
+          />
         )}
       </div>
     </div>

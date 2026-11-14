@@ -4,10 +4,10 @@
  */
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import type { Action, Outcome } from "../../../src/actions.ts";
+import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { beingsIn, titleOf, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
 
 export interface SpaceSettingsOptions {
@@ -17,12 +17,19 @@ export interface SpaceSettingsOptions {
   roles: Record<string, string>;
 }
 
-export const decodeSpaceSettings = (o: Obj): SpaceSettingsOptions => {
-  const raw = o.roles;
+/** Role names to what each is called; none given, the moderator role. */
+function roleNames(raw: Json | undefined): Record<string, string> {
   const roles: Record<string, string> = {};
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === "string") roles[k] = v;
-  return { noun: get.str(o, "noun", "Server"), roles: Object.keys(roles).length === 0 ? { mod: "Moderator" } : roles };
-};
+  return Object.keys(roles).length === 0 ? { mod: "Moderator" } : roles;
+}
+
+export const spaceSettingsOptions = options({
+  noun: opt.text("Server"),
+  roles: opt.json({ mod: "Moderator" }, roleNames),
+});
+
+export const decodeSpaceSettings = (o: Obj): SpaceSettingsOptions => spaceSettingsOptions.decode(o);
 
 export interface SpaceSettingsNeeds {
   space: () => Thing;

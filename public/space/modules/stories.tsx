@@ -3,14 +3,18 @@ import { useEffect, useState } from "preact/hooks";
 import { messages, textOf, when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner, Show, Time } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 
 export interface StoriesOptions {
   kind: string;
 }
 
-export const decodeStories = (o: Obj): StoriesOptions => ({ kind: get.str(o, "kind", "stories") });
+export const storiesOptions = options({
+  kind: opt.text("stories"),
+});
+
+export const decodeStories = (o: Obj): StoriesOptions => storiesOptions.decode(o);
 
 export const storiesCommands = [
   { id: "panel.close", label: "Close panel", category: "General", keys: ["Escape"], typing: true, paletteHidden: true },

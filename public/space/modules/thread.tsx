@@ -5,7 +5,7 @@ import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { sorted } from "../order.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { useRead } from "../read.ts";
@@ -21,7 +21,13 @@ export interface ThreadOptions {
   words: boolean;
 }
 
-export const decodeThread = (o: Obj): ThreadOptions => ({ show: get.oneOf(o, "show", ["count", "nested", "panel"] as const, "count"), depth: get.int(o, "depth", 1), words: get.bool(o, "words", false) });
+export const threadOptions = options({
+  show: opt.choice(["count", "nested", "panel"] as const, "count"),
+  depth: opt.int(1),
+  words: opt.bool(false),
+});
+
+export const decodeThread = (o: Obj): ThreadOptions => threadOptions.decode(o);
 
 
 export interface ThreadNeeds {

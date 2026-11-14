@@ -1,7 +1,7 @@
 /** Who wrote an item and when. Opening the name shows the person. */
 import { when, type Thing } from "../../things.ts";
 import { Avatar, handle, owner, Time } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { fromEvent, type From } from "../surface.tsx";
 
 export interface BylineOptions {
@@ -13,12 +13,14 @@ export interface BylineOptions {
   prefix: string;
 }
 
-export const decodeByline = (o: Obj): BylineOptions => ({
-  handle: get.bool(o, "handle", false),
-  time: get.oneOf(o, "time", ["ago", "clock"] as const, "ago"),
-  avatar: get.bool(o, "avatar", true),
-  prefix: get.str(o, "prefix", ""),
+export const bylineOptions = options({
+  handle: opt.bool(false),
+  time: opt.choice(["ago", "clock"] as const, "ago"),
+  avatar: opt.bool(true),
+  prefix: opt.text(""),
 });
+
+export const decodeByline = (o: Obj): BylineOptions => bylineOptions.decode(o);
 
 export interface BylineNeeds {
   linkTo: (item: string) => string;

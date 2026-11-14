@@ -1,0 +1,90 @@
+/**
+ * What the app's modules are, for people choosing and arranging them: each module's name as a person
+ * reads it, what it does, where it can go (in the layout, inside each item, or either), and its
+ * options as described by the module itself. Kept beside the table in `modules.tsx`, by the same
+ * names; a test holds the two to the same set.
+ */
+import type { Fields } from "./options.ts";
+import { accountOptions } from "./modules/account.tsx";
+import { avatarOptions } from "./modules/avatar.tsx";
+import { bylineOptions } from "./modules/byline.tsx";
+import { channelsOptions } from "./modules/channels.tsx";
+import { composerOptions } from "./modules/composer.tsx";
+import { createSpaceOptions } from "./modules/create-space.tsx";
+import { feedOptions } from "./modules/feed.tsx";
+import { graphOptions } from "./modules/graph.tsx";
+import { itemToolsOptions } from "./modules/item-tools.tsx";
+import { linksOptions } from "./modules/links.tsx";
+import { membersOptions } from "./modules/members.tsx";
+import { moderatorsOptions } from "./modules/moderators.tsx";
+import { reactionsOptions } from "./modules/reactions.tsx";
+import { repostOptions } from "./modules/repost.tsx";
+import { siteNavOptions } from "./modules/site-nav.tsx";
+import { sortOptions } from "./modules/sort.tsx";
+import { spaceMenuOptions } from "./modules/space-menu.tsx";
+import { spaceSettingsOptions } from "./modules/space-settings.tsx";
+import { spacesOptions } from "./modules/spaces.tsx";
+import { storiesOptions } from "./modules/stories.tsx";
+import { threadOptions } from "./modules/thread.tsx";
+import { titleOptions } from "./modules/title.tsx";
+import { toggleOptions } from "./modules/toggle.tsx";
+import { treeOptions } from "./modules/tree.tsx";
+import { userSettingsOptions } from "./modules/user-settings.tsx";
+import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
+
+export interface Described {
+  label: string;
+  description: string;
+  /** Where its part goes: the space's layout, the inside of each item, or either. */
+  places: "layout" | "item" | "either";
+  fields: Fields;
+}
+
+const none: Fields = {};
+const d = (label: string, description: string, places: Described["places"], fields: Fields = none): Described => ({ label, description, places, fields });
+
+export const CATALOG: Readonly<Record<string, Described>> = {
+  spaces: d("Space list", "The other spaces of a kind the viewer is in, to move between: a server rail, a community list.", "layout", spacesOptions.fields),
+  "create-space": d("New space button", "Makes a new space of a kind, owned by the viewer, with a first one inside it.", "layout", createSpaceOptions.fields),
+  "space-menu": d("Space menu", "The space's name, opening what can be done to it: settings, a new channel.", "layout", spaceMenuOptions.fields),
+  channels: d("Channel list", "The spaces inside this one, or every conversation the viewer has; choosing one shows it.", "layout", channelsOptions.fields),
+  "user-panel": d("User panel", "The viewer at the foot of a column: picture, names, and their settings.", "layout"),
+  title: d("Title", "The shown space's name and topic, or a fixed heading.", "layout", titleOptions.fields),
+  toggle: d("Show/hide button", "A button that shows or hides a region with the same toggle, remembered per person.", "layout", toggleOptions.fields),
+  profile: d("Profile header", "A person's banner, picture, names, bio, counts and tabs.", "layout"),
+  "profile-editor": d("Profile editor", "Editing one's own profile, over the page.", "layout"),
+  feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),
+  sort: d("Sort", "Choosing the order the feed is shown in.", "layout", sortOptions.fields),
+  composer: d("Composer", "Writing something new into the space, or a comment into each item.", "either", composerOptions.fields),
+  avatar: d("Author picture", "The picture of who wrote an item, opening them.", "item", avatarOptions.fields),
+  byline: d("Byline", "Who wrote an item and when.", "item", bylineOptions.fields),
+  heading: d("Post title", "An item's title, linking to it.", "item"),
+  reactions: d("Reactions", "People mark an item: likes, emoji, votes.", "item", reactionsOptions.fields),
+  "who-reacted": d("Who reacted", "The people behind each reaction, over the page.", "layout"),
+  "reply-preview": d("Reply preview", "The message an item answers, as one line above it.", "item"),
+  "item-tools": d("Message tools", "React, reply and start a thread from an item under the pointer.", "item", itemToolsOptions.fields),
+  thread: d("Replies", "An item's replies: counted, nested in place, or opened beside the list.", "item", threadOptions.fields),
+  "thread-panel": d("Thread panel", "An item's replies beside the list.", "layout"),
+  repost: d("Repost", "Reposting and quoting an item.", "item", repostOptions.fields),
+  quote: d("Quoted post", "What an item reposts, drawn inside it.", "item"),
+  media: d("Image", "An item's picture.", "item"),
+  embeds: d("Embeds", "Games and lists posted into an item.", "item"),
+  pins: d("Pinned mark", "Marks the items the space pins.", "item"),
+  members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
+  "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
+  "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),
+  "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
+  "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
+  "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),
+  moderators: d("Moderators card", "A side card naming who moderates the space.", "layout", moderatorsOptions.fields),
+  about: d("About card", "A side card about the space.", "layout"),
+  stories: d("Stories", "Ephemeral posts from people the viewer follows, one at a time.", "layout", storiesOptions.fields),
+  "site-nav": d("Site navigation", "The site's own pages, with icons, and its main action.", "layout", siteNavOptions.fields),
+  account: d("Account switcher", "The viewer, switching to another account on this device.", "layout", accountOptions.fields),
+  "who-to-follow": d("Who to follow", "People the viewer doesn't follow yet.", "layout", whoToFollowOptions.fields),
+  tree: d("Page tree", "A notes vault's pages, nested.", "layout", treeOptions.fields),
+  blocks: d("Page", "A page's title and blocks, edited in place.", "layout"),
+  table: d("Table", "A database page as a table.", "layout"),
+  links: d("Links", "A page's links, tags and backlinks.", "layout", linksOptions.fields),
+  graph: d("Graph", "The vault's pages and their links, drawn.", "layout", graphOptions.fields),
+};

@@ -2,7 +2,7 @@
 import { useState } from "preact/hooks";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
 
 export interface TitleOptions {
@@ -12,7 +12,12 @@ export interface TitleOptions {
   rename: boolean;
 }
 
-export const decodeTitle = (o: Obj): TitleOptions => ({ text: get.strOrNull(o, "text"), rename: get.bool(o, "rename", false) });
+export const titleOptions = options({
+  text: opt.textOrNone(),
+  rename: opt.bool(false),
+});
+
+export const decodeTitle = (o: Obj): TitleOptions => titleOptions.decode(o);
 
 export interface TitleNeeds {
   shown: () => Thing | null;

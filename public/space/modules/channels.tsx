@@ -6,7 +6,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
 import { useRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
@@ -20,12 +20,14 @@ export interface ChannelsOptions {
   create: boolean;
 }
 
-export const decodeChannels = (o: Obj): ChannelsOptions => ({
-  kind: get.str(o, "kind", "place.channel"),
-  label: get.str(o, "label", "Channels"),
-  from: get.oneOf(o, "from", ["contained", "held"] as const, "contained"),
-  create: get.bool(o, "create", false),
+export const channelsOptions = options({
+  kind: opt.text("place.channel"),
+  label: opt.text("Channels"),
+  from: opt.choice(["contained", "held"] as const, "contained"),
+  create: opt.bool(false),
 });
+
+export const decodeChannels = (o: Obj): ChannelsOptions => channelsOptions.decode(o);
 
 /** The channel shown: the one the route chose, else the first contained one. */
 export function channelTarget(o: ChannelsOptions, at: { space: Thing; sub: string | null }): string | null {

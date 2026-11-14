@@ -221,6 +221,8 @@ export interface ComposedProps {
   iconElement: IconElementFn;
   logo: () => JSX.Element | null;
   page: string | null;
+  /** Mark regions and entries for the layout editor. */
+  marks?: boolean;
 }
 
 /** A space drawn from its composition, with every module made from what the app hands it. */
@@ -243,7 +245,7 @@ export function Composed(props: ComposedProps) {
   if (shown !== null && !shown.held) return <Closed what="space" />;
 
   const made = new Map<Entry, Made>();
-  const tree: ItemTree = { root: composition.item, made };
+  const tree: ItemTree = { root: composition.item, made, marks: props.marks === true };
   const app: App = {
     world: data,
     provide: props.commands.provide,
@@ -270,7 +272,7 @@ export function Composed(props: ComposedProps) {
     drawItem: (item, depth) => <ItemView tree={tree} item={item} depth={depth} focused={props.focus === item.id} />,
   };
   for (const l of loaded) made.set(l.entry, l.make(app, of));
-  return <Regions layout={composition.layout} made={made} shown={(key) => props.settings[key] !== false} flags={Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"))} preset={composition.preset} names={loaded.map((l) => l.name)} kind={space.kind} />;
+  return <Regions layout={composition.layout} made={made} shown={(key) => props.settings[key] !== false} flags={Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"))} preset={composition.preset} names={loaded.map((l) => l.name)} kind={space.kind} marks={props.marks === true} />;
 }
 
 /** Finds an item drawn in any space on the page, scrolls it into view and marks it for a moment. */

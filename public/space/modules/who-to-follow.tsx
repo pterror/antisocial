@@ -3,7 +3,7 @@ import type { JSX } from "preact";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
 
@@ -13,7 +13,12 @@ export interface WhoToFollowOptions {
   count: number;
 }
 
-export const decodeWhoToFollow = (o: Obj): WhoToFollowOptions => ({ label: get.str(o, "label", "Who to follow"), count: get.int(o, "count", 3) });
+export const whoToFollowOptions = options({
+  label: opt.text("Who to follow"),
+  count: opt.int(3),
+});
+
+export const decodeWhoToFollow = (o: Obj): WhoToFollowOptions => whoToFollowOptions.decode(o);
 
 export interface WhoToFollowNeeds {
   /** Tells when answers already given may be out of date. */

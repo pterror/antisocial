@@ -1,6 +1,6 @@
 /** A site's own navigation: its pages, by name, each with its icon, and the site's main action. */
 import type { JSX } from "preact";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 
 export interface SiteNavOptions {
   /** The site's pages, by name; one the site has no page for is left out. */
@@ -9,7 +9,12 @@ export interface SiteNavOptions {
   action: string | null;
 }
 
-export const decodeSiteNav = (o: Obj): SiteNavOptions => ({ items: get.strs(o, "items", []), action: get.strOrNull(o, "action") });
+export const siteNavOptions = options({
+  items: opt.texts([]),
+  action: opt.textOrNone(),
+});
+
+export const decodeSiteNav = (o: Obj): SiteNavOptions => siteNavOptions.decode(o);
 
 const PAGES: Readonly<Record<string, { label: string; icon: string }>> = {
   home: { label: "Home", icon: "home" },

@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { messages, when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Closed, Empty, owner, Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 import { sorted } from "../order.ts";
 import { Windowed } from "../windowed.tsx";
@@ -23,14 +23,16 @@ export interface FeedOptions {
   empty: string;
 }
 
-export const decodeFeed = (o: Obj): FeedOptions => ({
-  source: get.oneOf(o, "source", ["items", "followed", "held"] as const, "items"),
-  kinds: get.strs(o, "kinds", ["message"]),
-  order: get.oneOf(o, "order", ["newest", "oldest", "hot", "top"] as const, "newest"),
-  group: get.bool(o, "group", false),
-  keys: get.bool(o, "keys", false),
-  empty: get.str(o, "empty", "Nothing here yet."),
+export const feedOptions = options({
+  source: opt.choice(["items", "followed", "held"] as const, "items"),
+  kinds: opt.texts(["message"]),
+  order: opt.choice(["newest", "oldest", "hot", "top"] as const, "newest"),
+  group: opt.bool(false),
+  keys: opt.bool(false),
+  empty: opt.text("Nothing here yet."),
 });
+
+export const decodeFeed = (o: Obj): FeedOptions => feedOptions.decode(o);
 
 export const feedCommands = [
   { id: "feed.next", label: "Next post", category: "Timeline", keys: ["j"] },

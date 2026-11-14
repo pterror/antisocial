@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker } from "../picker.tsx";
 import { fromEvent, type From } from "../surface.tsx";
 
@@ -18,13 +18,15 @@ export interface ReactionsOptions {
   quick: number;
 }
 
-export const decodeReactions = (o: Obj): ReactionsOptions => ({
-  prop: get.str(o, "prop", "react"),
-  values: get.values(o, "values", []),
-  show: get.oneOf(o, "show", ["count", "score"] as const, "count"),
-  open: get.bool(o, "open", false),
-  quick: get.int(o, "quick", 0),
+export const reactionsOptions = options({
+  prop: opt.text("react"),
+  values: opt.values([]),
+  show: opt.choice(["count", "score"] as const, "count"),
+  open: opt.bool(false),
+  quick: opt.int(0),
 });
+
+export const decodeReactions = (o: Obj): ReactionsOptions => reactionsOptions.decode(o);
 
 export interface ReactionsNeeds {
   act: (action: Action) => Promise<Outcome>;

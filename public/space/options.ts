@@ -64,3 +64,52 @@ export const get = {
     return list.filter((c): c is T => (choices as readonly string[]).includes(c));
   },
 };
+
+/**
+ * One option described: what kind of value it takes, for an editor to offer the right control, and
+ * how it's read, with the same rules as `get`. A module's options are a record of these; `options`
+ * makes both its decoder and its description from that one record, so they can't disagree.
+ */
+export type Field<T> =
+  | { kind: "text"; fallback: string | null; read: (o: Obj, k: string) => T }
+  | { kind: "bool"; fallback: boolean; read: (o: Obj, k: string) => T }
+  | { kind: "int"; fallback: number | null; read: (o: Obj, k: string) => T }
+  | { kind: "choice"; choices: readonly string[]; fallback: string; read: (o: Obj, k: string) => T }
+  | { kind: "choices"; choices: readonly string[]; fallback: readonly string[]; read: (o: Obj, k: string) => T }
+  | { kind: "texts"; fallback: readonly string[]; read: (o: Obj, k: string) => T }
+  | { kind: "values"; fallback: readonly (string | number)[]; read: (o: Obj, k: string) => T }
+  | { kind: "json"; fallback: Json; read: (o: Obj, k: string) => T };
+
+export type Fields = Readonly<Record<string, Field<unknown>>>;
+
+type Out<F extends Fields> = { [K in keyof F]: F[K] extends Field<infer T> ? T : never };
+
+export const opt = {
+  text: (fallback: string): Field<string> => ({ kind: "text", fallback, read: (o, k) => get.str(o, k, fallback) }),
+  textOrNone: (): Field<string | null> => ({ kind: "text", fallback: null, read: (o, k) => get.strOrNull(o, k) }),
+  bool: (fallback: boolean): Field<boolean> => ({ kind: "bool", fallback, read: (o, k) => get.bool(o, k, fallback) }),
+  int: (fallback: number): Field<number> => ({ kind: "int", fallback, read: (o, k) => get.int(o, k, fallback) }),
+  intOrNone: (): Field<number | null> => ({ kind: "int", fallback: null, read: (o, k) => get.intOrNull(o, k) }),
+  choice: <T extends string>(choices: readonly T[], fallback: T): Field<T> => ({ kind: "choice", choices, fallback, read: (o, k) => get.oneOf(o, k, choices, fallback) }),
+  choices: <T extends string>(choices: readonly T[], fallback: T[]): Field<T[]> => ({ kind: "choices", choices, fallback, read: (o, k) => get.someOf(o, k, choices, fallback) }),
+  texts: (fallback: string[]): Field<string[]> => ({ kind: "texts", fallback, read: (o, k) => get.strs(o, k, fallback) }),
+  values: (fallback: (string | number)[]): Field<(string | number)[]> => ({ kind: "values", fallback, read: (o, k) => get.values(o, k, fallback) }),
+  /** Anything else, edited as JSON text, read by `read`. */
+  json: <T,>(fallback: Json, read: (v: Json | undefined) => T): Field<T> => ({ kind: "json", fallback, read: (o, k) => read(o[k]) }),
+};
+
+export interface Options<F extends Fields> {
+  fields: F;
+  decode: (o: Obj) => Out<F>;
+}
+
+export function options<F extends Fields>(fields: F): Options<F> {
+  return {
+    fields,
+    decode: (o) => {
+      const out: Record<string, unknown> = {};
+      for (const [k, f] of Object.entries(fields)) out[k] = f.read(o, k);
+      return out as Out<F>;
+    },
+  };
+}

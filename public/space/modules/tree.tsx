@@ -4,14 +4,18 @@ import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { titleOf, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 
 export interface TreeOptions {
   kinds: string[];
 }
 
-export const decodeTree = (o: Obj): TreeOptions => ({ kinds: get.strs(o, "kinds", ["page"]) });
+export const treeOptions = options({
+  kinds: opt.texts(["page"]),
+});
+
+export const decodeTree = (o: Obj): TreeOptions => treeOptions.decode(o);
 
 /** The page shown is the one the route chose; none shows the vault itself. */
 export const treeTarget = (_o: TreeOptions, at: { sub: string | null }): string | null => at.sub;

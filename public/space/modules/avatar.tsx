@@ -1,7 +1,7 @@
 /** An item's author's picture beside it; opening it shows the person. Beside a grouped item, its time instead. */
 import { when, type Thing } from "../../things.ts";
 import { Avatar, owner, Time } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { fromEvent, type From } from "../surface.tsx";
 
 export interface AvatarOptions {
@@ -9,7 +9,11 @@ export interface AvatarOptions {
   grouped: "time" | "avatar";
 }
 
-export const decodeAvatar = (o: Obj): AvatarOptions => ({ grouped: get.oneOf(o, "grouped", ["time", "avatar"] as const, "avatar") });
+export const avatarOptions = options({
+  grouped: opt.choice(["time", "avatar"] as const, "avatar"),
+});
+
+export const decodeAvatar = (o: Obj): AvatarOptions => avatarOptions.decode(o);
 
 export interface AvatarNeeds {
   /** Shows a person: their card, or their page. */

@@ -533,3 +533,8 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 .profile-editor-look button { justify-self: start; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-weight: 700; }
 .item-side { align-items: center; }
 .item[data-depth]:not([data-depth="0"]) > .item-side { inline-size: 26px; }
+
+/* --- Marked for the layout editor ---------------------------------------------------------------- */
+.layout-entry { display: contents; }
+.layout-missing { display: inline-block; padding: 2px 8px; border: 1px dashed var(--bad); border-radius: 4px; color: var(--bad); font: 12px ui-monospace, monospace; }
+.space[data-marks] [data-path]:empty { min-inline-size: 40px; min-block-size: 32px; }
