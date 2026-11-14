@@ -1,15 +1,16 @@
 /**
- * Labels a place offers what's in it, carried by its items: Reddit's post flair (one per post), a
- * Discord forum's tags (up to five per post, each with an emoji). Placed inside items it is the
- * pills (and, for the item's author, the choice); placed in the layout, the place's list to edit, for
- * whoever may set the place's props. Which prop holds the place's list and which holds an item's
- * labels, how many an item carries, and whether the list is the space's or what's shown are options.
- * Who may edit the list is the core's call: anyone who may write the place, until rights per prop
- * (FEATURES AG-2) let a moderator alone.
+ * Labels a place offers what's in it, carried by its items: Reddit's post flair (one per post, each
+ * in the colours its moderators gave it), a Discord forum's tags (up to five per post, each with an
+ * emoji). Placed inside items it is the pills (and, for the item's author, the choice); placed in the
+ * layout, the place's list to edit, with each label's colours where the options offer some. Which
+ * prop holds the place's list and which holds an item's labels, how many an item carries, and whether
+ * the list is the space's or what's shown are options. An item keeps a label as it was when chosen
+ * (its colours with it); it's matched to the place's by text. Who may edit the list is the core's
+ * call: anyone who may write the place, until rights per prop (FEATURES AG-2) let a moderator alone.
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import type { Label } from "../../../src/kinds.ts";
+import { labelsJson, type FlairColours, type Label } from "../../../src/kinds.ts";
 import type { Thing } from "../../things.ts";
 import { createMenu } from "../../menu.ts";
 import { Failed, useFailure } from "../../failure.tsx";
@@ -29,6 +30,11 @@ export const labelsOptions = options({
   choose: opt.bool(true),
   label: opt.text("Flair"),
   title: opt.text("Post flair"),
+  /** The backgrounds offered for a label in the list's editor, as `#rrggbb`; none: labels have no colours here. */
+  colours: opt.texts([]),
+  /** The text colours offered on a background: light, then dark. */
+  light: opt.text("#ffffff"),
+  dark: opt.text("#1a1a1a"),
 });
 
 export type LabelsOptions = ReturnType<typeof labelsOptions.decode>;
@@ -47,8 +53,11 @@ export interface LabelsNeeds {
 /** The labels a place offers under `prop`. */
 export const offered = (t: Thing | null, prop: string): readonly Label[] => (t?.typed?.kind === "place" ? (t.typed.labelSets?.[prop] ?? []) : []);
 
-/** The labels an item carries under `prop`. */
-export const carried = (t: Thing, prop: string): readonly string[] => (t.typed?.kind === "message" || t.typed?.kind === "place" ? (t.typed.labels?.[prop] ?? []) : []);
+/** The labels an item carries under `prop`, as they were when chosen. */
+export const carriedLabels = (t: Thing, prop: string): readonly Label[] => (t.typed?.kind === "message" || t.typed?.kind === "place" ? (t.typed.labels?.[prop] ?? []) : []);
+
+/** The texts of the labels an item carries under `prop`. */
+export const carried = (t: Thing, prop: string): readonly string[] => carriedLabels(t, prop).map((l) => l.text);
 
 export function labels(o: LabelsOptions, n: LabelsNeeds) {
   return {
@@ -61,32 +70,34 @@ export function labels(o: LabelsOptions, n: LabelsNeeds) {
   };
 }
 
-/** A label as a pill: its emoji, then its name. */
+const colourStyle = (c: FlairColours | null): JSX.CSSProperties | undefined => (c === null ? undefined : { "--flair-bg": c.background, "--flair-ink": c.color });
+
+/** A label as a pill: its emoji, then its text, in its colours where it has any. */
 export function Pill(props: { label: Label }) {
   return (
-    <span class="label-pill" data-label={props.label.name}>
+    <span class="label-pill" data-label={props.label.text} data-coloured={props.label.colours === null ? undefined : ""} style={colourStyle(props.label.colours)}>
       <Show when={props.label.emoji !== ""}>
         <span class="label-emoji" aria-hidden="true">{props.label.emoji}</span>
       </Show>
-      {props.label.name}
+      {props.label.text}
     </span>
   );
 }
 
-/** Choosing up to `max` of the labels offered; at most one is a radio choice, more are toggles. */
+/** Choosing up to `max` of the labels offered (by text); at most one is a radio choice (choosing it again chooses it again), more are toggles. */
 export function Chooser(props: { offered: readonly Label[]; value: readonly string[]; max: number; label: string; onChange: (v: string[]) => void }) {
   const one = () => props.max <= 1;
-  const toggle = (name: string) => {
-    const on = props.value.includes(name);
-    if (one()) props.onChange(on ? [] : [name]);
-    else if (on) props.onChange(props.value.filter((v) => v !== name));
-    else if (props.value.length < props.max) props.onChange([...props.value, name]);
+  const toggle = (text: string) => {
+    const on = props.value.includes(text);
+    if (one()) props.onChange([text]);
+    else if (on) props.onChange(props.value.filter((v) => v !== text));
+    else if (props.value.length < props.max) props.onChange([...props.value, text]);
   };
   return (
     <div class="label-chooser" role="group" aria-label={props.label}>
       <For each={props.offered}>
         {(l) => (
-          <button type="button" class="label-choice" role={one() ? "menuitemradio" : "menuitemcheckbox"} aria-checked={props.value.includes(l.name)} disabled={!one() && !props.value.includes(l.name) && props.value.length >= props.max} onClick={() => { toggle(l.name); }}>
+          <button type="button" class="label-choice" role={one() ? "menuitemradio" : "menuitemcheckbox"} aria-checked={props.value.includes(l.text)} disabled={!one() && !props.value.includes(l.text) && props.value.length >= props.max} onClick={() => { toggle(l.text); }}>
             <Pill label={l} />
           </button>
         )}
@@ -95,16 +106,19 @@ export function Chooser(props: { offered: readonly Label[]; value: readonly stri
   );
 }
 
+/** The labels chosen by text, as the place offers them now, for an item to keep. */
+export const chosenLabels = (offeredNow: readonly Label[], texts: readonly string[]): Label[] => texts.flatMap((t) => offeredNow.find((l) => l.text === t) ?? []);
+
 function Pills(props: { o: LabelsOptions; n: LabelsNeeds; item: Thing }) {
   const { o, n } = props;
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
   const choosing = useFailure(`labels:${o.on}:${props.item.id}`);
   const list = () => offered(n.place(), o.set);
-  const shown = () => carried(props.item, o.on).map((name) => list().find((l) => l.name === name) ?? { name, emoji: "" });
+  const shown = () => carriedLabels(props.item, o.on);
   const mine = () => o.choose && props.item.owner?.id === n.me() && list().length > 0;
   const choose = (v: string[]) => {
     if (o.max <= 1) menu.set(false);
-    void choosing.attempt(n.act({ do: "set", scope: props.item.id, prop: o.on, value: v }));
+    void choosing.attempt(n.act({ do: "set", scope: props.item.id, prop: o.on, value: v.length === 0 ? "" : labelsJson(chosenLabels(list(), v)) }));
   };
   return (
     <Show when={shown().length > 0 || mine()}>
@@ -117,6 +131,11 @@ function Pills(props: { o: LabelsOptions; n: LabelsNeeds; item: Thing }) {
           <div ref={menu.panel} class="labels-menu" popover="manual" role="menu" aria-label={o.title}>
             <Show when={menu.open()}>
               <Chooser offered={list()} value={carried(props.item, o.on)} max={o.max} label={o.title} onChange={choose} />
+              <Show when={o.max <= 1}>
+                <button type="button" class="label-choice" role="menuitemradio" aria-checked={shown().length === 0} onClick={() => { choose([]); }}>
+                  None
+                </button>
+              </Show>
             </Show>
           </div>
         </Show>
@@ -134,19 +153,40 @@ function Settings(props: { o: LabelsOptions; n: LabelsNeeds }) {
   const list = () => offered(n.place(), o.set);
   const save = (next: readonly Label[]) => {
     const place = n.place();
-    return place === null ? Promise.resolve({ ok: false as const, reason: "There's no place to label here." }) : saving.attempt(n.act({ do: "set", scope: place.id, prop: o.set, value: next.map((l) => (l.emoji === "" ? l.name : { name: l.name, emoji: l.emoji })) }));
+    return place === null ? Promise.resolve({ ok: false as const, reason: "There's no place to label here." }) : saving.attempt(n.act({ do: "set", scope: place.id, prop: o.set, value: next.map((l) => labelsJson([l])) }));
   };
+  const recolour = (text: string, colours: FlairColours | null) => void save(list().map((l) => (l.text === text ? { ...l, colours } : l)));
   return (
     <Modal label={o.title} class="labels-settings" onClose={n.close}>
       <div class="labels-body">
         <h2>{o.title}</h2>
-        <p class="settings-note">Labels people can put on their posts here.</p>
+        <p class="settings-note">{o.colours.length > 0 ? "Labels people can put on their posts here, each in its own colours." : "Labels people can put on their posts here."}</p>
         <ul class="labels-list">
           <For each={list()}>
             {(l) => (
-              <li class="labels-row">
+              <li class="labels-row" data-label={l.text}>
                 <Pill label={l} />
-                <button type="button" onClick={() => { void save(list().filter((x) => x.name !== l.name)); }}>
+                <Show when={o.colours.length > 0}>
+                  <span class="label-colours" role="radiogroup" aria-label={`Background of ${l.text}`}>
+                    <button type="button" role="radio" class="label-swatch" data-none="" aria-checked={l.colours === null} aria-label="No colour" onClick={() => { recolour(l.text, null); }} />
+                    <For each={o.colours}>
+                      {(c) => <button type="button" role="radio" class="label-swatch" style={{ "--swatch": c }} aria-checked={l.colours?.background === c} aria-label={c} onClick={() => { recolour(l.text, { background: c, color: l.colours?.color ?? o.light }); }} />}
+                    </For>
+                  </span>
+                  <Show when={l.colours}>
+                    {(c) => (
+                      <span class="label-ink" role="radiogroup" aria-label={`Text of ${l.text}`}>
+                        <button type="button" role="radio" aria-checked={c().color === o.light} onClick={() => { recolour(l.text, { background: c().background, color: o.light }); }}>
+                          Light text
+                        </button>
+                        <button type="button" role="radio" aria-checked={c().color === o.dark} onClick={() => { recolour(l.text, { background: c().background, color: o.dark }); }}>
+                          Dark text
+                        </button>
+                      </span>
+                    )}
+                  </Show>
+                </Show>
+                <button type="button" class="labels-remove" onClick={() => { void save(list().filter((x) => x.text !== l.text)); }}>
                   Remove
                 </button>
               </li>
@@ -158,8 +198,8 @@ function Settings(props: { o: LabelsOptions; n: LabelsNeeds }) {
           onSubmit={(e) => {
             e.preventDefault();
             const v = adding().trim();
-            if (v === "" || list().some((l) => l.name === v)) return;
-            void save([...list(), { name: v, emoji: emoji().trim() }]).then((r) => {
+            if (v === "" || list().some((l) => l.text === v)) return;
+            void save([...list(), { text: v, emoji: emoji().trim(), colours: null }]).then((r) => {
               if (!r.ok) return;
               setAdding("");
               setEmoji("");

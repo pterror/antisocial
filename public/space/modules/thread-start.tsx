@@ -114,7 +114,7 @@ function Form(props: { o: ThreadStartOptions; n: ThreadStartNeeds; starter: stri
     const channel = n.channel();
     if (channel === null || name().trim() === "" || missing()) return false;
     const l = o.labels;
-    const { thread, first } = startActions({ channel: channel.id, starter: props.starter, name: name().trim(), message, archiveAfter: o.archiveAfter, labels: l === null ? {} : { [l.on]: chosen() }, openTo: n.openTo() });
+    const { thread, first } = startActions({ channel: channel.id, starter: props.starter, name: name().trim(), message, archiveAfter: o.archiveAfter, labels: l === null ? {} : { [l.on]: chosen().flatMap((t) => offered().find((x) => x.text === t) ?? []) }, openTo: n.openTo() });
     const made = await starting.attempt(n.act(thread));
     if (!made.ok || made.made === undefined) return false;
     const opening = first(made.made);

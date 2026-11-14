@@ -114,7 +114,8 @@ export interface App {
   tab: Cell<string | null>;
   /** Brings an item drawn in the space into view and marks it; false when it isn't drawn. */
   reveal: (item: string) => boolean;
-  drawItem: (item: Thing, depth: number) => JSX.Element;
+  /** An item as the space draws it; `opened`: it is the one item opened on its own (over the page), as the route's focus is. */
+  drawItem: (item: Thing, depth: number, opened?: boolean) => JSX.Element;
   motion: AppMotion;
 }
 
@@ -354,7 +355,7 @@ export function Composed(props: ComposedProps) {
         }
         return t;
       };
-      const drawWith = (root: Region) => (item: Thing, depth: number) => <Drawn tree={tree(root)} item={item} depth={depth} focus={() => props.focus} read={(id) => data().thing(id, 2)} changes={(l) => data().changes(l)} />;
+      const drawWith = (root: Region) => (item: Thing, depth: number, opened = false) => <Drawn tree={tree(root)} item={item} depth={depth} opened={opened} focus={() => props.focus} read={(id) => data().thing(id, 2)} changes={(l) => data().changes(l)} />;
       const app: App = {
         get world() {
           return data();
@@ -448,18 +449,18 @@ function reveal(item: string): boolean {
 }
 
 /** An item as the space draws it: an inclusion is drawn as what it includes, with the including item handed to the parts as `via`. */
-function Drawn(props: { tree: ItemTree; item: Thing; depth: number; focus: () => string | null; read: (id: string) => Promise<Thing>; changes: (listener: () => void) => () => void }) {
+function Drawn(props: { tree: ItemTree; item: Thing; depth: number; opened: boolean; focus: () => string | null; read: (id: string) => Promise<Thing>; changes: (listener: () => void) => () => void }) {
   const included = () => inclusion(props.item);
   const target = createRead(props.changes, props.read, () => {
     const id = included();
     return id === null ? null : [id];
   });
   return (
-    <Show when={included() !== null} fallback={<ItemView tree={props.tree} item={props.item} depth={props.depth} focused={props.focus() === props.item.id} via={null} />}>
+    <Show when={included() !== null} fallback={<ItemView tree={props.tree} item={props.item} depth={props.depth} focused={props.opened || props.focus() === props.item.id} via={null} />}>
       <Ready load={target()}>
         {(t) => (
           <Show when={t.held} fallback={<Closed what="post" />}>
-            <ItemView tree={props.tree} item={t} depth={props.depth} focused={props.focus() === t.id} via={props.item} />
+            <ItemView tree={props.tree} item={t} depth={props.depth} focused={props.opened || props.focus() === t.id} via={props.item} />
           </Show>
         )}
       </Ready>

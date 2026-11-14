@@ -84,6 +84,7 @@ export async function buildWorld(port = 0, relayOptions: Omit<RelayOptions, "por
   for (const invited of laptop.world.invitations(tomek)) await must(laptop, tomek, { do: "fetch", scope: invited });
 
   const everyday = await furnish({ phone, laptop, tablet, desktop }, { priya, wren, tomek, dae, gloria }, game, playlist);
+  const announcing = await announcements({ phone, laptop, tablet }, { priya, tomek, dae }, everyday.find((e) => e.key === "server")?.id ?? "");
   await must(desktop, gloria, { do: "fetch", scope: page });
   for (const [d, me] of [[phone, priya], [laptop, tomek], [tablet, dae]] as const) await d.refresh(d.identity(me));
 
@@ -104,7 +105,64 @@ export async function buildWorld(port = 0, relayOptions: Omit<RelayOptions, "por
         known("playlist", playlist, "roadtrip 2026 🚗", tablet),
         known("links", links, "priya = wren", phone, laptop),
         ...everyday.map((e) => known(e.key, e.id, e.name, ...e.knownTo)),
+        ...announcing.map((e) => known(e.key, e.id, e.name, ...e.knownTo)),
       ],
     },
   };
+}
+
+/**
+ * Priya's announcement channel in pond people, and Dae's own server with a channel to follow it into.
+ * A channel is an announcement channel by naming a container of follow records (`followers`), not an
+ * item of the channel, that anyone may add to; a program holding a being the channel grants `broadcast` posts its copies.
+ */
+async function announcements(d: { phone: Device; laptop: Device; tablet: Device }, b: { priya: string; tomek: string; dae: string }, server: string): Promise<{ key: string; id: string; name: string; knownTo: Device[] }[]> {
+  const news = await made(d.phone, b.priya, make("place.channel", { in: server, name: "announcements", props: { topic: "news from the pond. only priya posts here" }, readers: [`read@${server}`], writers: [b.priya], admins: [`mod@${server}`] }));
+  const followers = await made(d.phone, b.priya, make("followers", { name: "pond people 🐸 #announcements", readers: [`read@${news}`], writers: ["*"] }));
+  await must(d.phone, b.priya, { do: "set", scope: news, prop: "followers", value: followers });
+  const opened = await made(d.phone, b.priya, say(news, "the pond is officially open for the season 🐸 be kind to the frogs", { openTo: server, props: { published: ago(60 * 30) } }));
+  await must(d.phone, b.priya, { do: "relate", scope: news, rel: "publishes", to: opened });
+  const club = await made(d.tablet, b.dae, make("place.server", { name: "dae's drawing club ✏️", readers: [b.tomek], writers: [b.dae, b.tomek] }));
+  const channel = (name: string, topic: string) => made(d.tablet, b.dae, make("place.channel", { in: club, name, props: { topic }, readers: [`read@${club}`], writers: [`write@${club}`] }));
+  const general = await channel("general", "show your work");
+  const pondNews = await channel("pond-news", "what the pond people are up to");
+  await must(d.tablet, b.dae, say(general, "drawing club is open. herons welcome, leaves also welcome", { openTo: club, props: { published: ago(60 * 20) } }));
+  for (const [dev, me] of [[d.tablet, b.dae], [d.laptop, b.tomek]] as const) {
+    await must(dev, me, { do: "fetch", scope: news });
+    await must(dev, me, { do: "fetch", scope: followers });
+  }
+  await must(d.laptop, b.tomek, { do: "fetch", scope: club });
+  return [
+    { key: "announcements", id: news, name: "#announcements", knownTo: [d.phone, d.laptop, d.tablet] },
+    { key: "club", id: club, name: "dae's drawing club ✏️", knownTo: [d.laptop, d.tablet] },
+    { key: "pond-news", id: pondNews, name: "#pond-news", knownTo: [d.laptop, d.tablet] },
+  ];
+}
+
+/**
+ * Dae follows the announcement channel into her club's #pond-news, as the follow dialog does, and Priya
+ * then publishes a message, which the program holding `broadcaster` copies there. Made once that
+ * program has joined, since the follow grants its being.
+ */
+export async function followAnnouncements(s: Scenario, broadcaster: string): Promise<void> {
+  const id = (key: string) => s.directory.entries.find((e) => e.key === key)?.id ?? "";
+  const device = (name: string) => {
+    const found = s.devices.get(name);
+    if (found === undefined) throw new DeviceError(`no device ${name}`);
+    return found;
+  };
+  const tablet = device("dae's tablet");
+  const phone = device("priya's phone");
+  const dae = id("dae");
+  const priya = id("priya");
+  const news = id("announcements");
+  const pondNews = id("pond-news");
+  const followers = phone.world.state(news)?.props.followers;
+  if (typeof followers !== "string") throw new DeviceError("the announcement channel names no followers");
+  for (const role of ["read", "write"]) await must(tablet, dae, { do: "grant", scope: pondNews, principal: broadcaster, role, until: null });
+  await must(tablet, dae, make("follow", { in: followers, readers: [`read@${news}`], relations: [{ rel: "into", to: pondNews }] }));
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  const walk = await made(phone, priya, say(news, "saturday: reservoir walk, 10am from the car park. bring a thermos ☕", { openTo: id("server") }));
+  await must(phone, priya, { do: "relate", scope: news, rel: "publishes", to: walk });
+  await must(phone, priya, say(news, "(drafting next week's notes here, not published yet)", { openTo: id("server") }));
 }

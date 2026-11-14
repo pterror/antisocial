@@ -73,7 +73,7 @@ const thread = (id: string, name: string, said: Thing[], extra: Partial<Thing> &
     owner: { id: "tomek", name: "tomek" },
     at: Date.now() - 5 * H,
     contains: said,
-    typed: { kind: "place", place: "place.thread", name, topic: "", columns: [], look: { composition: null, style: "" }, ...(archiveAfter === undefined ? {} : { archiveAfter }), ...(archived === undefined ? {} : { archived }), ...(tags === undefined ? {} : { labels: { tags } }) },
+    typed: { kind: "place", place: "place.thread", name, topic: "", columns: [], look: { composition: null, style: "" }, ...(archiveAfter === undefined ? {} : { archiveAfter }), ...(archived === undefined ? {} : { archived }), ...(tags === undefined ? {} : { labels: { tags: tags.map((text) => ({ text, emoji: "", colours: null })) } }) },
     ...rest,
   };
 };
@@ -161,7 +161,7 @@ test("starting a thread from a message: its make, then its first message, then i
 
 test("a forum's New Post: a button until pressed, tags from the channel's list, and none sent until a required tag is chosen", async () => {
   const acts: Action[] = [];
-  const tags: Label[] = [{ name: "sighting", emoji: "🐸" }, { name: "question", emoji: "❓" }];
+  const tags: Label[] = [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }];
   const host = draw(() => threadStart(decodeThreadStart({ collapsed: "New Post", labels: { set: "tagsOffered", on: "tags", max: 5 }, require: true }), {
     changes: none,
     thing: () => Promise.reject(new Error("no starter")),
@@ -190,7 +190,7 @@ test("a forum's New Post: a button until pressed, tags from the channel's list, 
   await settled();
   await submit(host);
   const made = acts[0];
-  expect(made?.do === "make" ? { in: made.in, props: made.props } : null).toEqual({ in: "general", props: { name: "eleven frogs", archiveAfter: 4320, tags: ["sighting"] } });
+  expect(made?.do === "make" ? { in: made.in, props: made.props } : null).toEqual({ in: "general", props: { name: "eleven frogs", archiveAfter: 4320, tags: { text: "sighting", emoji: "🐸" } } });
   expect(acts[1]?.do === "make" ? acts[1].in : null).toBe("p1");
 });
 
@@ -254,7 +254,7 @@ test("the channel list's threads: active ones the viewer joined and the one show
 
 test("the label filter narrows to chosen labels and clears; a choice keeps the viewer's setting", async () => {
   const [filter, setFilter] = createSignal<{ prop: string; values: readonly string[] } | null>(null);
-  const host = draw(() => labelFilter(decodeLabelFilter({}), { place: () => channel({ tagsOffered: [{ name: "sighting", emoji: "🐸" }, { name: "art", emoji: "" }] }), filter: { get: filter, set: setFilter } }).draw());
+  const host = draw(() => labelFilter(decodeLabelFilter({}), { place: () => channel({ tagsOffered: [{ text: "sighting", emoji: "🐸", colours: null }, { text: "art", emoji: "", colours: null }] }), filter: { get: filter, set: setFilter } }).draw());
   const pills = [...host.querySelectorAll<HTMLButtonElement>(".label-filter-choice")];
   pills[0]?.click();
   pills[1]?.click();
@@ -271,14 +271,14 @@ test("the label filter narrows to chosen labels and clears; a choice keeps the v
   expect(c.querySelector('[aria-checked="true"]')?.getAttribute("data-value")).toBe("gallery");
 });
 
-test("labels as a forum's tags: several per item up to the most, with the emoji the place's list gives them", () => {
+test("labels as a forum's tags: several per item up to the most, each with the emoji it was chosen with", () => {
   const acts: Action[] = [];
-  const place = channel({ tagsOffered: [{ name: "sighting", emoji: "🐸" }, { name: "question", emoji: "❓" }, { name: "art", emoji: "🎨" }] });
-  const post = thread("p", "eleven frogs", [], { tags: ["sighting"], owner: { id: "dae", name: "dae" } });
+  const place = channel({ tagsOffered: [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }, { text: "art", emoji: "🎨", colours: null }] });
+  const post = { ...thread("p", "eleven frogs", [], { owner: { id: "dae", name: "dae" } }), typed: { kind: "place" as const, place: "place.thread", name: "eleven frogs", topic: "", columns: [], look: { composition: null, style: "" }, labels: { tags: [{ text: "sighting", emoji: "🐸", colours: null }] } } };
   const host = draw(() => labels(decodeLabels({ set: "tagsOffered", on: "tags", max: 2, in: "shown" }), { me: () => "dae", place: () => place, act: (a) => { acts.push(a); return Promise.resolve({ ok: true as const }); }, isOpen: () => false, close: () => undefined, icon }).item(post, 0));
   expect([...host.querySelectorAll(".labels > .label-pill")].map((p) => p.textContent)).toEqual(["🐸sighting"]);
   const chosen: string[][] = [];
-  const pick = draw(() => <Chooser offered={[{ name: "a", emoji: "" }, { name: "b", emoji: "" }, { name: "c", emoji: "" }]} value={["a", "b"]} max={2} label="Tags" onChange={(v) => chosen.push(v)} />);
+  const pick = draw(() => <Chooser offered={[{ text: "a", emoji: "", colours: null }, { text: "b", emoji: "", colours: null }, { text: "c", emoji: "", colours: null }]} value={["a", "b"]} max={2} label="Tags" onChange={(v) => chosen.push(v)} />);
   const buttons = [...pick.querySelectorAll<HTMLButtonElement>(".label-choice")];
   expect(buttons.map((b) => b.disabled)).toEqual([false, false, true]);
   buttons[0]?.click();

@@ -7,6 +7,7 @@
  * mark in it, else from whether they started it or wrote in it.
  */
 import type { Action } from "../../src/actions.ts";
+import { labelsJson, type Label } from "../../src/kinds.ts";
 import { mark, say, thread } from "../../src/inputs.ts";
 import { messages, when, type Thing } from "../things.ts";
 import { activity } from "./order.ts";
@@ -77,15 +78,15 @@ export interface Start {
   message: string;
   /** Minutes without a new message after which it reads as archived. */
   archiveAfter: number;
-  /** Labels it carries, by prop (a forum post's tags). */
-  labels: Readonly<Record<string, readonly string[]>>;
+  /** Labels it carries, by prop (a forum post's tags), as the place offers them. */
+  labels: Readonly<Record<string, readonly Label[]>>;
   /** The place whose writers may write in it. */
   openTo: string;
 }
 
 /** The thread's own make (`thread` in src/inputs.ts), and the first message's make once the thread's id is known. */
 export function startActions(s: Start): { thread: Action; first: (thread: string) => Action | null } {
-  const labels = Object.fromEntries(Object.entries(s.labels).filter(([, v]) => v.length > 0).map(([k, v]) => [k, [...v]]));
+  const labels = Object.fromEntries(Object.entries(s.labels).filter(([, v]) => v.length > 0).map(([k, v]) => [k, labelsJson(v)]));
   return {
     thread: thread(s.channel, s.starter, s.name, s.openTo, { archiveAfter: s.archiveAfter, ...labels }),
     first: (made) => (s.message.trim() === "" ? null : say(made, s.message.trim(), { openTo: s.openTo })),

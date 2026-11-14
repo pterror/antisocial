@@ -2,6 +2,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
@@ -23,8 +24,10 @@ export interface AccountNeeds {
   thing: (id: string, depth: number) => Promise<Thing>;
   me: () => string;
   /** The accounts on this device, and switching to one. */
-  accounts: () => readonly { id: string; name: string }[];
+  accounts: () => readonly { id: string; name: string; avatar?: Picture }[];
   switchTo: (id: string) => void;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -44,7 +47,7 @@ function Account(props: { o: AccountOptions; n: AccountNeeds }) {
   return (
     <section class="account" data-compact={o.compact ? "" : undefined}>
       <button type="button" class="account-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
-        <Avatar id={n.me()} name={p()?.name ?? ""} size={o.compact ? 44 : 40} />
+        <Avatar id={n.me()} name={p()?.name ?? ""} size={o.compact ? 44 : 40} src={n.avatarOf(p() ?? { id: n.me() })} />
         <span class="account-names">
           <span class="account-name">{p()?.name ?? ""}</span>
           <span class="account-handle">{(() => {
@@ -60,7 +63,7 @@ function Account(props: { o: AccountOptions; n: AccountNeeds }) {
             {(a) => (
               <li>
                 <button type="button" role="menuitem" onClick={() => { setOpen(false); n.switchTo(a.id); }}>
-                  <Avatar id={a.id} name={a.name} size={32} /> Switch to {a.name}
+                  <Avatar id={a.id} name={a.name} size={32} src={n.avatarOf(a)} /> Switch to {a.name}
                 </button>
               </li>
             )}

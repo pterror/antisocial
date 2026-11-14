@@ -1,6 +1,10 @@
-import { createMemo, Match, Show, Switch, type JSX } from "solid-js";
+import { createMemo, createSignal, Match, Show, Switch, type JSX } from "solid-js";
 import type { Loaded } from "./space/read.ts";
 import { timeAgo, type Thing } from "./things.ts";
+import type { Picture } from "../src/kinds.ts";
+
+/** Where a picture is served, or null where there's none. */
+export const pictureUrl = (serve: (p: Picture) => string, p: Picture | undefined): string | null => (p === undefined ? null : serve(p));
 
 /** A hue picked from an id, so a being or a space keeps its colour everywhere it's drawn. */
 export function hueOf(id: string): number {
@@ -9,12 +13,59 @@ export function hueOf(id: string): number {
   return [12, 38, 160, 200, 260, 300, 340][h % 7] ?? 200;
 }
 
-/** A being's initial on its colour. Size and colour reach the stylesheet as `--avatar-size` and `--avatar-hue`. */
-export function Avatar(props: { id: string; name: string; size?: number }) {
+/**
+ * A being's or a space's picture (`src`, where it's served), over its initial on its colour. The
+ * initial shows while the picture loads or if it fails; with no picture at all, the site's default
+ * (`data-picture="none"`, drawn by the stylesheet). The box is its size from the start, so nothing
+ * moves when the picture arrives. Size and colour reach the stylesheet as `--avatar-size` and
+ * `--avatar-hue`; `data-picture` is `none`, `loading` or `shown`.
+ */
+export function Avatar(props: { id: string; name: string; size?: number; src?: string | null }) {
+  const [loaded, setLoaded] = createSignal<string | null>(null);
+  const [failed, setFailed] = createSignal<string | null>(null);
+  const src = () => props.src ?? null;
+  const state = () => {
+    const s = src();
+    return s === null || failed() === s ? "none" : loaded() === s ? "shown" : "loading";
+  };
   return (
-    <span class="avatar" data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
+    <span class="avatar" data-picture={state()} data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
       {(props.name.trim()[0] ?? "?").toUpperCase()}
+      <Show when={src()} keyed>
+        {(s) => (
+          <img
+            class="avatar-picture"
+            src={s}
+            alt=""
+            decoding="async"
+            draggable={false}
+            ref={(el) => {
+              // A picture already in the cache may have loaded before its load event is listened for.
+              queueMicrotask(() => { if (el.complete && el.naturalWidth > 0) setLoaded(s); });
+            }}
+            onLoad={() => setLoaded(s)}
+            onError={() => setFailed(s)}
+          />
+        )}
+      </Show>
     </span>
+  );
+}
+
+/**
+ * A wide picture (a profile's or a community's banner) over its colour, the box its size from the
+ * start. `data-picture` is `none`, `loading` or `shown`, as `Avatar`'s.
+ */
+export function Banner(props: { class: string; colour: string; src?: string | null; children?: JSX.Element }) {
+  const [loaded, setLoaded] = createSignal<string | null>(null);
+  const src = () => props.src ?? null;
+  return (
+    <div class={props.class} data-picture={src() === null ? "none" : loaded() === src() ? "shown" : "loading"} style={{ "--banner": props.colour }}>
+      <Show when={src()} keyed>
+        {(s) => <img class="banner-picture" src={s} alt="" decoding="async" draggable={false} ref={(el) => { queueMicrotask(() => { if (el.complete && el.naturalWidth > 0) setLoaded(s); }); }} onLoad={() => setLoaded(s)} />}
+      </Show>
+      {props.children}
+    </div>
   );
 }
 
@@ -86,7 +137,13 @@ export function Empty(props: { children: JSX.Element }) {
   return <p class="empty">{props.children}</p>;
 }
 
-export function owner(t: Thing): { id: string; name: string; handle?: string } {
+/** A being's view as a person whose picture can be drawn: its id and its profile's avatar. */
+export function asPerson(t: Thing): { id: string; avatar?: Picture } {
+  const avatar = t.profile?.avatar;
+  return avatar === undefined ? { id: t.id } : { id: t.id, avatar };
+}
+
+export function owner(t: Thing): NonNullable<Thing["owner"]> {
   return t.owner ?? { id: "", name: "someone" };
 }
 

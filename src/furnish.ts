@@ -11,6 +11,8 @@ import { perform, type Action, type Json, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { encodeComposition, INNER, mapEntries, PRESETS } from "./composition.ts";
 import { make, mark, presentProfile, profile, say, thread as startThread } from "./inputs.ts";
+import { ART, base64Of } from "./artwork.ts";
+import { labelsJson, stylePropOf, type Label } from "./kinds.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
   const out = await perform(device, as, action);
@@ -124,12 +126,18 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
   const names = new Map([[b.priya, "priya ✿"], [b.wren, "wren 🕯️"], [b.tomek, "tomek"], [b.dae, "dae ✏️"], [b.gloria, "Gloria Mendes"]]);
+  // Each one's avatar, and a banner for all but Gloria, who hasn't found where that goes yet.
+  const pictures = new Map<string, [string, string | null]>([[b.priya, [ART.priyaAvatar, ART.priyaBanner]], [b.wren, [ART.wrenAvatar, ART.wrenBanner]], [b.tomek, [ART.tomekAvatar, ART.tomekBanner]], [b.dae, [ART.daeAvatar, ART.daeBanner]], [b.gloria, [ART.gloriaAvatar, null]]]);
+  const attachArt = (being: string, scope: string, prop: string, art: string) => run(being, { do: "attach", scope, prop, base64: base64Of(art), type: "image/svg+xml" });
   for (const [being, p] of profiles) {
     const shown = await by(being, profile(being, being, { name: names.get(being) ?? "", handle: p.handle, bio: p.bio }));
     await run(being, presentProfile(being, shown));
+    const [avatar, banner] = pictures.get(being) ?? [null, null];
+    if (avatar !== null) await attachArt(being, shown, "avatar", avatar);
+    if (banner !== null) await attachArt(being, shown, "bannerImage", banner);
   }
-  // Wren styles her own profile, as a page of her own; everyone who visits sees it that way.
-  await run(b.wren, { do: "set", scope: b.wren, prop: "style", value: WREN_STYLE });
+  // Wren styles her own profile on the microblog, as a page of her own; everyone who visits it sees it that way.
+  await run(b.wren, { do: "set", scope: b.wren, prop: stylePropOf("profile"), value: WREN_STYLE });
   const followGraph: [string, string[]][] = [
     [b.priya, [b.tomek, b.dae]],
     [b.tomek, [b.priya, b.dae, b.wren]],
@@ -175,6 +183,11 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const music = await channel("🎶-music", "what's on");
   await channel("pets", "only pictures of pets. tomek this includes frogs");
   for (const being of [b.tomek, b.dae]) await fetch(being, server);
+  await attachArt(b.priya, server, "icon", ART.pondServerIcon);
+  // Tomek's profile for this server: his avatar here is the frog in a hard hat.
+  const tomekHere = await by(b.tomek, profile(b.tomek, server, {}, server));
+  await run(b.tomek, presentProfile(b.tomek, tomekHere));
+  await attachArt(b.tomek, tomekHere, "avatar", ART.tomekServerAvatar);
   const chat = (being: string, ch: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
     by(being, say(ch, text, { openTo: server, relations, props: at(minutesAgo) }));
   const cleanupDay = await chat(b.priya, general, 5 * D, "pond cleanup day this weekend. who's coming");
@@ -193,6 +206,10 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await run(b.priya, { do: "attach", scope: frogwave, prop: "image", base64: picture(120, "circle"), type: "image/svg+xml" });
   await chat(b.dae, general, 3 * H, "@pri.ya bring the good thermos :frogwave:");
   await chat(b.tomek, games, 2 * H, "@everyone rematch tonight? loser draws a heron");
+  // A picture sent with a message, declared and then attached, as the composer sends files.
+  const drawing = picture(30, "drop");
+  const heron = await by(b.dae, say(general, "drew a heron. be nice", { openTo: server, props: { ...at(2 * H), attachments: [{ prop: "file:0", name: "heron.svg", type: "image/svg+xml", size: Math.floor((drawing.length * 3) / 4), alt: "a heron, drawn badly" }] } }));
+  await run(b.dae, { do: "attach", scope: heron, prop: "file:0", base64: drawing, type: "image/svg+xml" });
 
   // --- Threads and a forum channel in the server (Round 20) ---
   // Discord's threads: one started from a message, one from nothing, and one quiet past the inactivity it was made with, which its readers see as archived.
@@ -219,7 +236,7 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     props: {
       topic: "one post per pond visit. tag what you saw. photos welcome",
       composition: encodeComposition(INNER["forum-channel"]),
-      tagsOffered: [{ name: "sighting", emoji: "🐸" }, { name: "question", emoji: "❓" }, { name: "art", emoji: "🎨" }, { name: "gear", emoji: "🎒" }],
+      tagsOffered: labelsJson(POND_TAGS),
     },
     readers: [`read@${server}`],
     writers: [`write@${server}`],
@@ -227,7 +244,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   }));
   for (const being of [b.tomek, b.dae]) await fetch(being, pondLog);
   const forumPost = async (being: string, minutesAgo: number, title: string, text: string, tags: string[], pic: [number, "circle" | "drop" | "leaf"] | null) => {
-    const p = await threadIn(being, pondLog, null, title, 3 * D, { tags });
+    // A post keeps its tags as the channel offered them when it was made.
+    const p = await threadIn(being, pondLog, null, title, 3 * D, { tags: labelsJson(POND_TAGS.filter((t) => tags.includes(t.text))) });
     const first = await inThread(being, p, minutesAgo, text);
     if (pic !== null) await run(being, { do: "attach", scope: first, prop: "image", base64: picture(pic[0], pic[1]), type: "image/svg+xml" });
     for (const other of friends) if (other !== being) await fetch(other, p);
@@ -254,15 +272,19 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const upOnly = mapEntries(PRESETS.forum, (m) => (m.module === "reactions" ? { ...m, options: { ...m.options, values: [1] } } : m));
   await run(b.priya, { do: "set", scope: forum, prop: "composition", value: encodeComposition(upOnly) });
   for (const being of [b.tomek, b.dae]) await fetch(being, forum);
+  await attachArt(b.priya, forum, "icon", ART.frogpostingIcon);
+  await attachArt(b.priya, forum, "bannerImage", ART.frogpostingBanner);
   const thread = (being: string, minutesAgo: number, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title, ...at(minutesAgo) } }));
   const comment = (being: string, on: string, minutesAgo: number, text: string) => by(being, say(on, text, { openTo: forum, props: at(minutesAgo) }));
   const f1 = await thread(b.tomek, 2 * D, "best frog. go.", "genuinely asking. i have opinions but i want yours first");
   const f2 = await thread(b.dae, 9 * H, "frog drawing thread 🖍️", "post your frog drawings. any skill level. mine are bad");
   const f3 = await thread(b.priya, 3 * D, "PSA: pond etiquette", "don't move the frogs. they live there. thank you");
   for (const being of [b.priya, b.dae]) await fetch(being, forum);
-  // Post flair the community offers, chosen by each post's author, and a member's own flair there.
-  await run(b.priya, { do: "set", scope: forum, prop: "flairs", value: ["discussion", "art", "PSA"] });
-  for (const [being, p, flair] of [[b.tomek, f1, "discussion"], [b.dae, f2, "art"], [b.priya, f3, "PSA"]] as const) await run(being, { do: "set", scope: p, prop: "flair", value: flair });
+  // Post flair the community offers, some in colours, chosen by each post's author (who keeps the colours it had), and a member's own flair there.
+  const discussion = { text: "discussion", background: "#1971c2", color: "#ffffff" };
+  const art = { text: "art", background: "#ffe066", color: "#1a1a1a" };
+  await run(b.priya, { do: "set", scope: forum, prop: "flairs", value: [discussion, art, "PSA"] });
+  for (const [being, p, flair] of [[b.tomek, f1, discussion], [b.dae, f2, art], [b.priya, f3, "PSA"]] as const) await run(being, { do: "set", scope: p, prop: "flair", value: flair });
   const flaired = await by(b.priya, profile(b.priya, forum, { flair: "tree frog enthusiast" }, forum));
   await run(b.priya, presentProfile(b.priya, flaired));
   const c11 = await comment(b.priya, f1, 2 * D - 40, "tree frogs. it isn't close");
@@ -336,6 +358,9 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     { key: "vault", id: vault, name: "priya's notes", knownTo: [d.phone] },
   ];
 }
+
+/** The tags the seed's forum channel offers. */
+const POND_TAGS: Label[] = [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }, { text: "art", emoji: "🎨", colours: null }, { text: "gear", emoji: "🎒", colours: null }];
 
 /** Wren's profile stylesheet: a lighthouse at night. Tokens first, then a few hooks. */
 const WREN_STYLE = `:host {

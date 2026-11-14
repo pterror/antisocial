@@ -51,7 +51,7 @@ export function clock(at: number | undefined): string {
 }
 
 /** Beings holding a role in a thing: principals that aren't `*`, keys or `role@scope`, with at least one role left (a revoke leaves an empty entry). */
-export function beingsIn(t: Thing): { id: string; name: string; roles: string[] }[] {
+export function beingsIn(t: Thing): (NonNullable<Thing["owner"]> & { roles: string[] })[] {
   return (t.roles ?? []).filter((r) => r.roles.length > 0 && r.principal.id !== "*" && !r.principal.id.includes("@") && !r.principal.id.startsWith("key:")).map((r) => ({ ...r.principal, roles: r.roles }));
 }
 

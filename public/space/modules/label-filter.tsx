@@ -46,11 +46,11 @@ function Filter(props: { o: LabelFilterOptions; n: LabelFilterNeeds }) {
         <span class="label-filter-label">{o.label}</span>
         <For each={offered(n.place(), o.set)}>
           {(l) => (
-            <button type="button" class="label-filter-choice" aria-pressed={chosen().includes(l.name)} onClick={() => { toggle(l.name); }}>
+            <button type="button" class="label-filter-choice" aria-pressed={chosen().includes(l.text)} onClick={() => { toggle(l.text); }}>
               <Show when={l.emoji !== ""}>
                 <span class="label-emoji" aria-hidden="true">{l.emoji}</span>
               </Show>
-              {l.name}
+              {l.text}
             </button>
           )}
         </For>

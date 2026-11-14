@@ -7,7 +7,7 @@ import { beingOf, DeviceError, type Device } from "./device.ts";
 import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
-import { backlinks, chain, edits, feed, graph, here, items, markers, mutual, page, profilesIn, score, tally, view, type Projection } from "./views.ts";
+import { audit, backlinks, chain, edits, feed, graph, here, items, markers, mutual, nameOf, page, profilesIn, score, tally, view, type Projection } from "./views.ts";
 import type { Previews } from "./preview.ts";
 import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
 import { notices } from "./notifications.ts";
@@ -20,7 +20,7 @@ export interface Served {
   devices: Map<string, Device>;
   directory: Directory;
   /** The node's own device, holding accounts' beings: used only by a request whose session may act as the being it names. */
-  hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean>; inviteLink: Hosted["inviteLink"] };
+  hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean>; inviteLink: Hosted["inviteLink"]; invitesTo: Hosted["invitesTo"]; revokeInviteTo: Hosted["revokeInviteTo"]; paused: Hosted["paused"] };
   /** Link previews made at the node's edge; none where the node doesn't make them. */
   previews?: Previews;
 }
@@ -48,7 +48,7 @@ class BadRequest extends Error {}
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
 /** The endpoints a person acts through. Every failure they answer is `{ ok: false, reason }`, as a refusal is; the read endpoints answer `{ error }`. */
-const ACTIONS = new Set(["/api/act", "/api/attach", "/api/invite", "/api/meet"]);
+const ACTIONS = new Set(["/api/act", "/api/attach", "/api/invite", "/api/invites/revoke", "/api/meet"]);
 
 const failure = (url: URL, message: string, status: number): Response => json(ACTIONS.has(url.pathname) ? { ok: false, reason: message } : { error: message }, status);
 
@@ -97,6 +97,7 @@ function filtersFrom(url: URL): SearchFilters {
   const inside = strs("in");
   const mentions = strs("mentions");
   const kinds = strs("kinds");
+  const places = strs("places");
   const before = time("before");
   const after = time("after");
   if (from) out.from = from;
@@ -104,18 +105,26 @@ function filtersFrom(url: URL): SearchFilters {
   if (has) out.has = has.filter((h): h is (typeof HAS)[number] => (HAS as readonly string[]).includes(h));
   if (mentions) out.mentions = mentions;
   if (kinds) out.kinds = kinds;
+  if (places) out.places = places;
   if (before !== undefined) out.before = before;
   if (after !== undefined) out.after = after;
   return out;
 }
 
-/** The being's own `notify` setting, from its prefs: what it hears about, by scope. */
-function notifySettings(device: Device, being: string): Record<string, string[]> {
+/**
+ * What the being hears about, by scope, from its prefs: its `notify` setting, with every scope its
+ * `notify.mute` setting mutes at `now` hearing nothing (a mute ends at its time, or null for never).
+ */
+function notifySettings(device: Device, being: string, now: number): Record<string, string[]> {
   const prefs = device.world.state(being)?.props.prefs;
   const settings = typeof prefs === "string" ? device.world.state(prefs)?.props.settings : undefined;
-  const notify = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings.notify : undefined;
-  if (typeof notify !== "object" || notify === null || Array.isArray(notify)) return {};
-  return Object.fromEntries(Object.entries(notify).flatMap(([k, v]) => (Array.isArray(v) ? [[k, v.filter((x): x is string => typeof x === "string")]] : [])));
+  const of = (k: string) => {
+    const v = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings[k] : undefined;
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? v : {};
+  };
+  const heard = Object.fromEntries(Object.entries(of("notify")).flatMap(([k, v]) => (Array.isArray(v) ? [[k, v.filter((x): x is string => typeof x === "string")]] : [])));
+  for (const [scope, until] of Object.entries(of("notify.mute"))) if (until === null || (typeof until === "number" && until > now)) heard[scope] = [];
+  return heard;
 }
 
 function depthFrom(url: URL): number {
@@ -183,13 +192,15 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const within = url.searchParams.get("in");
         const kinds: unknown = within === null ? [] : JSON.parse(within);
         if (!Array.isArray(kinds) || !kinds.every((d): d is string => typeof d === "string")) throw new BadRequest("in must be a list of kinds");
-        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader)), defaults, within: kinds });
+        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader), Date.now()), defaults, within: kinds });
         return { ...things(list.map((x) => x.item)), notices: list };
       }
       case "profiles":
         return { ids: [], things: [], profiles: profilesIn(device, reader, param(url, "scope")) };
       case "edits":
         return { ids: [], things: [], versions: edits(device, reader, param(url, "scope"), param(url, "prop")) };
+      case "audit":
+        return { ids: [], things: [], audit: audit(device, reader, param(url, "scope"), n) };
       case "trends":
         return { ids: [], things: [], trends: trends(device, reader, Date.now() - whole(url, "days", 7, 365) * 86_400_000, n) };
       default:
@@ -226,15 +237,21 @@ export function api(served: Served): (req: Request) => Promise<Response> {
       case "/api/blob": {
         const { device, reader } = readerFrom(url);
         const scope = param(url, "scope");
+        // A device holds scopes for each of its beings; the bytes go only to a reader of the scope they're attached to.
+        if (!device.world.canRead(scope, device.world.proveSession(reader.key))) return json({ error: "no such blob here" }, 404);
         await device.fetchBlobs(scope, reader);
         const typed = device.world.state(scope);
         const ref = typed?.props[param(url, "prop")];
+        // `blob` names the bytes asked for; once the prop holds others, these aren't served from it, so an answer for one hash is always the same bytes.
+        const hash = url.searchParams.get("blob");
+        const held = typeof ref === "object" && ref !== null && !Array.isArray(ref) ? ref.blob : undefined;
+        if (hash !== null && hash !== held) return json({ error: "that picture was replaced" }, 404);
         const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
         // Each blob is served as the type it was attached with, sandboxed; markup and script types as plain text, so no upload runs as a page of this node.
         const named = typeof ref === "object" && ref !== null && !Array.isArray(ref) && typeof ref.type === "string" && MEDIA_TYPE.test(ref.type) ? ref.type : "application/octet-stream";
         const type = /^(text\/(html|xml|javascript)|application\/(xhtml\+xml|xml|javascript|ecmascript))$/i.test(named) ? "text/plain; charset=utf-8" : named;
         const name = url.searchParams.get("name");
-        const headers: Record<string, string> = { "content-type": type, "cache-control": "max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
+        const headers: Record<string, string> = { "content-type": type, "cache-control": hash === null ? "max-age=3600" : "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
         if (name !== null) headers["content-disposition"] = `${url.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
         return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers });
       }
@@ -278,14 +295,35 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         if (typeof b.scope !== "string") throw new BadRequest("missing scope");
         const scope = b.scope;
         if (!holdsAdmin(device, as, scope)) return json({ ok: false, reason: "only an admin of this space can invite to it" }, 403);
+        if (served.hosted.paused(scope)) return json({ ok: false, reason: "invites to this space are paused" }, 403);
+        const roles = b.roles === undefined ? MEMBERSHIP : Array.isArray(b.roles) && b.roles.length > 0 && b.roles.every((r): r is string => typeof r === "string" && r !== "") ? b.roles : null;
+        if (roles === null) throw new BadRequest("roles must be a list of role names");
         const name = device.world.state(scope)?.props.name;
         const link = await served.hosted.inviteLink(as, {
           lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite,
           maxUses: typeof b.maxUses === "number" ? b.maxUses : 1,
-          grants: MEMBERSHIP.map((role) => ({ scope, role, until: null })),
+          grants: roles.map((role) => ({ scope, role, until: null })),
           to: typeof name === "string" ? name : null,
         });
         return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
+      }
+      case "/api/invites": {
+        if (served.hosted === undefined) return json({ error: "this node makes no invites" }, 404);
+        const { device, reader } = readerFrom(url);
+        const scope = param(url, "scope");
+        if (!holdsAdmin(device, beingOf(reader), scope)) return json({ error: "only an admin of this space can see its invites" }, 403);
+        const until = device.world.state(scope)?.props.invitesPaused;
+        const invites = (await served.hosted.invitesTo(scope)).map((i) => ({ ...i, by: i.by === null ? null : { id: i.by, name: nameOf(device, i.by, reader) } }));
+        return json({ ok: true, invites, paused: typeof until === "number" && served.hosted.paused(scope) ? until : null });
+      }
+      case "/api/invites/revoke": {
+        if (req.method !== "POST") return failure(url, "POST only", 405);
+        if (served.hosted === undefined) return failure(url, "this node makes no invites", 404);
+        const { device, reader } = readerFrom(url);
+        const b = (await req.json()) as Record<string, unknown>;
+        if (typeof b.scope !== "string" || typeof b.id !== "string") throw new BadRequest("missing scope or id");
+        if (!holdsAdmin(device, beingOf(reader), b.scope)) return json({ ok: false, reason: "only an admin of this space can revoke its invites" }, 403);
+        return (await served.hosted.revokeInviteTo(b.scope, b.id)) ? json({ ok: true }) : json({ ok: false, reason: "there's no such invite to this space" }, 404);
       }
       case "/api/meet": {
         if (req.method !== "POST") return failure(url, "POST only", 405);

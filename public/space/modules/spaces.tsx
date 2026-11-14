@@ -1,7 +1,8 @@
 /** Other spaces this person holds, of the given kinds, to move between. */
 import { For, Show, type JSX } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
-import { Avatar, Ready } from "../../common.tsx";
+import { Avatar, pictureUrl, Ready } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead } from "../read.ts";
 
@@ -30,6 +31,8 @@ export interface SpacesNeeds {
   linkTo: (space: string) => string;
   /** The site's mark, on the home entry. */
   logo: () => JSX.Element | null;
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
 }
 
 export function spaces(o: SpacesOptions, n: SpacesNeeds) {
@@ -61,7 +64,7 @@ function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
               {(t) => (
                 <li>
                   <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here() ? "page" : undefined} title={titleOf(t)}>
-                    <Avatar id={t.id} name={titleOf(t)} size={44} />
+                    <Avatar id={t.id} name={titleOf(t)} size={44} src={t.typed?.kind === "place" ? pictureUrl(n.picture, t.typed.icon) : null} />
                     <span class="spaces-name">{titleOf(t)}</span>
                   </a>
                 </li>

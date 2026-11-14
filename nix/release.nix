@@ -15,10 +15,14 @@ let
     chmod -R u+w deps/interact
   '';
 
+  # A fixed output's store path depends only on its name and outputHash, so a name without the
+  # lockfile's hash would let a changed bun.lock reuse the old node_modules unbuilt and unchecked.
+  lockHash = builtins.substring 0 16 (builtins.hashString "sha256" (builtins.readFile (self + "/bun.lock") + builtins.readFile (self + "/package.json")));
+
   # Fixed-output, so it may reach the registry. The links to interact are left out (they would
   # point into the store, which a fixed output may not) and made again where it's used.
   nodeModules = pkgs.stdenvNoCC.mkDerivation {
-    pname = "antisocial-network-node-modules";
+    pname = "antisocial-network-node-modules-${lockHash}";
     inherit version src;
     nativeBuildInputs = [ pkgs.bun ];
     dontConfigure = true;

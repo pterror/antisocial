@@ -93,10 +93,10 @@ test("members join and leave by marks; starting or writing in a thread makes one
 });
 
 test("a forum channel's posts are threads with tags from its list, which a filter narrows by, and the channel draws itself inside its server", async () => {
-  const forum = await ok(alice, make("place.channel", { in: server, name: "pond-log", props: { composition: encodeComposition(INNER["forum-channel"]), tagsOffered: [{ name: "sighting", emoji: "🐸" }, { name: "question", emoji: "❓" }] }, readers: [`read@${server}`], writers: [`write@${server}`] }));
+  const forum = await ok(alice, make("place.channel", { in: server, name: "pond-log", props: { composition: encodeComposition(INNER["forum-channel"]), tagsOffered: [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }] }, readers: [`read@${server}`], writers: [`write@${server}`] }));
   for (const p of [bob, carol]) await fetch(p, forum);
   const post = async (p: Person, name: string, tags: string[]) => {
-    const { thread, first } = startActions({ channel: forum, starter: null, name, message: `${name}!`, archiveAfter: 60, labels: { tags }, openTo: server });
+    const { thread, first } = startActions({ channel: forum, starter: null, name, message: `${name}!`, archiveAfter: 60, labels: { tags: tags.map((text) => ({ text, emoji: "", colours: null })) }, openTo: server });
     const made = await ok(p, thread);
     const opening = first(made);
     if (opening !== null) await ok(p, opening);
@@ -106,7 +106,7 @@ test("a forum channel's posts are threads with tags from its list, which a filte
   const notebook = await post(carol, "best notebook?", ["question"]);
   await n.settle();
   const f = seen(bob, forum);
-  expect(f.typed?.kind === "place" ? f.typed.labelSets?.tagsOffered : null).toEqual([{ name: "sighting", emoji: "🐸" }, { name: "question", emoji: "❓" }]);
+  expect(f.typed?.kind === "place" ? f.typed.labelSets?.tagsOffered : null).toEqual([{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }]);
   const posts = (f.contains ?? []).filter((c) => c.kind === "place.thread");
   expect(posts.map((p) => p.id).sort()).toEqual([frogs, notebook].sort());
   expect(posts.filter((p) => carried(p, "tags").includes("sighting")).map((p) => p.id)).toEqual([frogs]);

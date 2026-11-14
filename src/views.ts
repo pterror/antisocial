@@ -7,7 +7,7 @@
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
 import type { Page } from "./paging.ts";
-import { decode, PROFILE_FIELDS, profileFields, type ProfileFields, type Typed } from "./kinds.ts";
+import { decode, PROFILE_FIELDS, PROFILE_PICTURES, profileFields, picturesOf, type Picture, type ProfileFields, type ProfilePicture, type Typed } from "./kinds.ts";
 
 type Json = State["props"][string];
 
@@ -24,7 +24,8 @@ export interface Thing {
   contains?: Thing[];
   /** Whether it holds more than `contains` shows; `page` reads the rest. */
   more?: boolean;
-  relations?: { rel: string; to: Named; pinned: boolean }[];
+  /** `at`: when the op that made the relation claims it was made (ms since the epoch). */
+  relations?: { rel: string; to: Named; pinned: boolean; at?: number }[];
   roles?: { principal: Named; roles: string[] }[];
   history?: { verb: string; by: string; at: number }[];
   rejected?: { op: string; reason: string }[];
@@ -53,6 +54,9 @@ export interface Profile extends ProfileFields {
   id: string | null;
   /** Whether the being is shown here by a profile of this space's. */
   here: boolean;
+  /** Each picture the profiles give, resolved as the fields are: the space's own, else everywhere's. */
+  avatar?: Picture;
+  bannerImage?: Picture;
 }
 
 export interface Named {
@@ -60,6 +64,10 @@ export interface Named {
   name: string;
   /** The handle a being chose for itself, where it chose one. */
   handle?: string;
+  /** A being's avatar, as its profile for everywhere gives it. */
+  avatar?: Picture;
+  /** The label a being shows by its name (its profile's `tag`), where it shows one. */
+  tag?: string;
 }
 
 /** What a principal string means, in words, as far as this replica can tell. */
@@ -97,7 +105,7 @@ export function nameOf(device: Device, id: string, reader?: Identity): string {
 function named(device: Device, reader: Identity, id: string): Named {
   if (device.world.state(id)?.kind !== "being") return { id, name: nameOf(device, id) };
   const p = profileOf(device, reader, id, null);
-  return p.handle === "" ? { id, name: nameOf(device, id, reader) } : { id, name: nameOf(device, id, reader), handle: p.handle };
+  return { id, name: nameOf(device, id, reader), ...(p.handle === "" ? {} : { handle: p.handle }), ...(p.avatar === undefined ? {} : { avatar: p.avatar }), ...(p.tag === "" ? {} : { tag: p.tag }) };
 }
 
 /**
@@ -111,12 +119,12 @@ export function presents(device: Device, being: string, profile: string): boolea
 }
 
 /** The profiles `being` presents that `reader` may read, in the order the being relates to them. */
-export function profilesOf(device: Device, reader: Identity, being: string): { id: string; for: string | null; fields: ProfileFields }[] {
+export function profilesOf(device: Device, reader: Identity, being: string): { id: string; for: string | null; fields: ProfileFields; pictures: Partial<Record<ProfilePicture, Picture>> }[] {
   return targets(device, being, "presents").flatMap((id) => {
     const s = device.world.state(id);
     if (s?.kind !== "profile" || !s.ready || !presents(device, being, id) || !readable(device, reader, id)) return [];
     const forSpace = s.props.for;
-    return [{ id, for: typeof forSpace === "string" ? forSpace : null, fields: profileFields(s.props) }];
+    return [{ id, for: typeof forSpace === "string" ? forSpace : null, fields: profileFields(s.props), pictures: picturesOf(id, s.props, PROFILE_PICTURES) }];
   });
 }
 
@@ -131,7 +139,13 @@ export function profileOf(device: Device, reader: Identity, being: string, space
   const fields = profileFields({});
   const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
   for (const f of PROFILE_FIELDS) fields[f] = said(own?.fields[f]) ?? said(general?.fields[f]) ?? "";
-  return { ...fields, id: own?.id ?? general?.id ?? null, here: own !== undefined };
+  const flairColours = (said(own?.fields.flair) === null ? general : own)?.fields.flairColours;
+  const out: Profile = { ...fields, ...(flairColours === undefined ? {} : { flairColours }), id: own?.id ?? general?.id ?? null, here: own !== undefined };
+  for (const p of PROFILE_PICTURES) {
+    const picture = own?.pictures[p] ?? general?.pictures[p];
+    if (picture !== undefined) out[p] = picture;
+  }
+  return out;
 }
 
 /** How each being that presents a profile of `space` is shown there, by being: a server's nicknames, a community's flair. */
@@ -359,7 +373,7 @@ export function view(device: Device, reader: Identity, id: string, depth: number
     if (inside.length > CONTAINS) thing.more = true;
   }
   thing.at = s.history[0]?.at ?? 0;
-  thing.typed = decode(s.kind, s.props);
+  thing.typed = decode(s.kind, s.props, id);
   Object.assign(thing, marksOf(device, reader, id));
   thing.refs = refsTo(device, id);
   if (s.kind === "being") thing.profile = profileOf(device, reader, id, null);
@@ -367,8 +381,12 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   const edited = editedProps(device, id);
   if (edited !== null) thing.edited = edited;
   if (depth < 2) return thing;
-  thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null }));
-  thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p, reader) }, roles }));
+  const related = relatedAt(device, id);
+  thing.relations = s.relations.map((r) => {
+    const at = related.get(`${r.rel} ${r.to}`);
+    return { rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null, ...(at === undefined ? {} : { at }) };
+  });
+  thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: device.world.state(p)?.kind === "being" ? named(device, reader, p) : { id: p, name: principalName(device, p, reader) }, roles }));
   thing.history = s.history.slice(-30).map((h) => ({ verb: h.verb, by: h.via ? `${principalName(device, h.by, reader)} (via ${principalName(device, h.via, reader)})` : principalName(device, h.by, reader), at: h.at }));
   thing.rejected = Object.entries(s.rejected).map(([op, reason]) => ({ op, reason }));
   thing.waiting = s.waiting.length;
@@ -418,6 +436,18 @@ function marksOf(device: Device, reader: Identity, target: string): { marks: Rec
   return { marks: Object.fromEntries([...props].map((p) => [p, tally(device, reader, target, p)])), mine };
 }
 
+/** When each relation a thing holds was last made, by `rel to`; the ops are read only when the history has a `relate`. */
+function relatedAt(device: Device, id: string): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!(device.world.state(id)?.history ?? []).some((h) => h.verb === "relate")) return out;
+  for (const op of device.world.opsOf(id)) {
+    if (op.verb !== "relate" || typeof op.args.rel !== "string" || typeof op.args.to !== "string") continue;
+    const k = `${op.args.rel} ${op.args.to}`;
+    if (op.at >= (out.get(k) ?? -1)) out.set(k, op.at);
+  }
+  return out;
+}
+
 /** What a named projection answers: ids in order, those things viewed, and edges for a graph. */
 export interface Projection {
   ids: string[];
@@ -438,6 +468,8 @@ export interface Projection {
   trends?: import("./search.ts").Trend[];
   /** For edits: each version of the prop, oldest first. */
   versions?: Version[];
+  /** For audit: a space's history, newest first. */
+  audit?: AuditEntry[];
 }
 
 /** A prop's value as one op left it. */
@@ -500,4 +532,83 @@ function heldByKind(device: Device): { kind: string; count: number }[] {
     if (kind !== undefined) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([kind, count]) => ({ kind, count }));
+}
+
+/** One op in a space's history, as an audit log reads it: what it was on, who did it and when, and what it names. */
+export interface AuditEntry {
+  /** The thing the op was on: the space, or a thing in it (a channel, an emoji). */
+  scope: Named & { kind: string; space: boolean };
+  verb: string;
+  by: Named;
+  /** The being that acted for `by`, where one did. */
+  via: Named | null;
+  at: number;
+  /** For `set`: the prop, its new value and the value before it as this replica holds the ops before (each left out when it's longer than `SMALL` characters as JSON). */
+  prop?: string;
+  value?: Json;
+  from?: Json;
+  /** For `grant` and `revoke`: the role, whom, and whether the revoke was a ban. */
+  role?: string;
+  principal?: Named;
+  deny?: boolean;
+  /** For `relate` and `unrelate`: the relation and what it's to. */
+  rel?: string;
+  to?: Named;
+  /** For `genesis`: the name the thing was made with, if any. */
+  name?: string;
+}
+
+/** The longest value, as JSON, an audit entry carries. */
+const SMALL = 200;
+
+const small = (v: Json | undefined): v is Json => v !== undefined && JSON.stringify(v).length <= SMALL;
+
+/**
+ * A space's history, newest first, at most `n`, as `reader` may read it: every op on the space and on
+ * each thing born or placed in it (hidden or not) the reader may read, from the core's own history (verb, by, via, at) with each
+ * op's arguments. Nothing else is kept: this is the history read another way. What the history can't
+ * say isn't here: why (ops carry no reason), anything done outside the core (the node's invites,
+ * sign-ins), and what an op changed from when this replica doesn't hold the ops before it.
+ */
+export function audit(device: Device, reader: Identity, space: string, n: number): AuditEntry[] {
+  if (!readable(device, reader, space)) return [];
+  // What the space hides is still in its history: hiding is itself an op on the space.
+  const inside = [...new Set([...device.world.newestIn(space, 1000).filter((i) => device.world.belongsIn(i) === true), ...targets(device, space, "contains")])];
+  const scopes = [space, ...inside.filter((id) => device.world.state(id)?.ready === true && readable(device, reader, id))];
+  const out: AuditEntry[] = [];
+  for (const id of scopes) {
+    const s = device.world.state(id);
+    if (!s) continue;
+    const ops = device.world.opsOf(id).sort((a, b) => a.at - b.at);
+    const scope = { id, name: nameOf(device, id, reader), kind: s.kind, space: id === space };
+    const held = new Map<string, Json>();
+    const genesis = ops.find((op) => op.verb === "genesis")?.args.props;
+    if (typeof genesis === "object" && genesis !== null && !Array.isArray(genesis)) for (const [k, v] of Object.entries(genesis)) held.set(k, v);
+    const accepted = new Set(s.history.map((h) => `${h.verb} ${String(h.at)} ${h.by}`));
+    for (const op of ops) {
+      const by = op.as ?? op.author;
+      if (!accepted.has(`${op.verb} ${String(op.at)} ${by}`)) continue;
+      const a = op.args;
+      const e: AuditEntry = { scope, verb: op.verb, by: named(device, reader, by), via: op.via ? named(device, reader, op.via) : null, at: op.at };
+      if (op.verb === "set" && typeof a.prop === "string") {
+        e.prop = a.prop;
+        const before = held.get(a.prop);
+        if (small(a.value)) e.value = a.value;
+        if (small(before)) e.from = before;
+        if (a.value !== undefined) held.set(a.prop, a.value);
+      } else if ((op.verb === "grant" || op.verb === "revoke") && typeof a.principal === "string" && typeof a.role === "string") {
+        e.role = a.role;
+        e.principal = { id: a.principal, name: principalName(device, a.principal, reader) };
+        if (a.deny === true) e.deny = true;
+      } else if ((op.verb === "relate" || op.verb === "unrelate") && typeof a.rel === "string" && typeof a.to === "string") {
+        e.rel = a.rel;
+        e.to = named(device, reader, a.to);
+      } else if (op.verb === "genesis") {
+        const name = held.get("name");
+        if (typeof name === "string" && name !== "") e.name = name;
+      }
+      out.push(e);
+    }
+  }
+  return out.sort((x, y) => y.at - x.at).slice(0, n);
 }

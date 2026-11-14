@@ -9,7 +9,7 @@ import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
 
 export const provenanceOptions = options({
-  /** What the copy is called above its words ("Forwarded"); empty for none. */
+  /** What the copy is called above its words ("Forwarded"), where its record doesn't say; empty for none. */
   verb: opt.text("Forwarded"),
 });
 
@@ -48,10 +48,12 @@ function Provenance(props: { o: ProvenanceOptions; n: ProvenanceNeeds; item: Thi
     <Show when={shown()}>
       {(p) => (
         <div class="provenance" data-readable={readyValue(source())?.held === true ? "" : undefined}>
-          <Show when={o.verb !== ""}>
-            <span class="provenance-verb">
-              {n.icon("forward")} {o.verb}
-            </span>
+          <Show when={p().verb ?? o.verb}>
+            {(verb) => (
+              <span class="provenance-verb">
+                {n.icon("forward")} {verb()}
+              </span>
+            )}
           </Show>
           <span class="provenance-from">
             <Show when={p().label !== ""}>
