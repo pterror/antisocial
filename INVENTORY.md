@@ -215,3 +215,31 @@ Checked against the real platforms from the screenshots of each new surface (`sc
 **Jotter**
 - *Fixed:* Notion's "/" menu with block types and inserts; `[[` page links; handles to add, drag and turn blocks; an open page follows a reorder from another device.
 - Open: to-dos aren't checkboxes; the block menu opens below the handle without search; links in the editor can't be followed.
+
+## After Round 21
+
+Checked against the real platforms from the screenshots of each new surface (`screenshots/r21-*`); what each helper compared from memory, because the platform's help pages refuse automated fetches, is said in its DECISIONS subsection.
+
+**Roomful**
+- *Fixed:* Forward, the rail, the DM list and search draw each place by one rule (`placePicture`), so servers show their icons; announcement copies carry the source's files and the source server's icon; the header marks an announcement channel by its megaphone; Discord's Create Channel (Text, Forum, Announcement, private), from the server menu and the list's +; the NEW mark and the day divider are one line; followers of an announcement channel are read by its managers; roles with colours, display separately, mentionable, members, deletion; onboarding questions and rules, with Channels & Roles; events with an own page, answers, repeats, sharing into a channel and cancelling; friends (All, Pending, Add Friend); voice messages recorded and played with a waveform and speeds; "About this community" no longer left in pond people's header by the layout steps.
+- Open: no Voice, Stage or Media channels and no categories; Create Channel's footer band doesn't reach the dialog's edges and Private Channel has no "add members or roles" step; the merged divider centres the date in the space left of NEW; a group DM without a picture shows an initial; Roles has no Permissions tab, @everyone, icon, custom colour, reorder or unsaved-changes bar; onboarding is a dialog, not Discord's page, with no Server Guide; no Edit Event or Start Event; no Online or Blocked friends tabs and the home header keeps the chat tools; a voice message is a pill, not Discord's card; several pictures stack instead of Discord's mosaic; the Discord poll steps in the click-through failed in some runs (cause not found).
+
+**Quipline**
+- *Fixed:* Follow, Follow back, Following (Unfollow on hover), Requested; Protect your posts with follower requests; Lists (Your Lists, a list's timeline, Pick a List); Settings with whom notices come from; More as a menu; videos play inline, muted while in view; a protected profile says so around its posts.
+- Open: settings is one column, not X's sections beside the open one; a declined requester keeps seeing Requested, and there's no "accepted your request" notice; X's own video controls aren't imitated.
+
+**Threadhouse**
+- *Fixed:* a side card of upcoming events; carousels for several pictures (tests only: no seeded gallery post).
+- Open: as after Round 20 (Join, user pages, karma, the squeezed sort bar).
+
+**Photoloop**
+- *Fixed:* Follow back, Following and Requested on profiles and in the notifications panel, Suggested for you from follows, the home feed from follows; private accounts and Settings; Create with up to 20 photos and videos; albums as carousels with dots, marked on profile tiles; Reels as a 9:16 tab; videos loop muted with a sound button.
+- Open: Following has no menu and there's no Message button; Create is one dialog, not Instagram's steps; someone without a pictures place is told there's nowhere to post.
+
+**Jotter**
+- *Fixed:* a block's type and a to-do's tick are props, markdown only a shortcut; real checkboxes, ticked by click or Ctrl+Enter, seen on other devices; the block menu opens beside the handle with Search actions…, Turn into, Duplicate, Move to and Delete; numbered items show numbers; headings have space above; the drop line is over the ghost; links in the editor are followed.
+- Open: the checkbox is the browser's own; no Color, Copy link, Comment or AI items and no shortcut hints in the menu; the handle and menu aren't reachable by keyboard; the cursor can enter a divider; code blocks have no language.
+
+**Every site**
+- *Fixed:* axe finds nothing on any surface the click-through reaches (contrast inside an owner-styled space excepted: the owner's colours); landmarks with one `main` per page, skip links on Quipline, Roomful and Threadhouse; menus, the tab strip, toolbars and radio groups by arrow keys; new messages, typing and outcomes said to screen readers; every animation follows the person's and the system's reduced motion; owner stylesheets attach to a page, a site or the whole space.
+- Open: lists have j/k but not Page Up/Down; every list is labelled "Items"; the reaction picker's arrows move one emoji at a time; Roomful's and Quipline's accent buttons have black text where Discord and X use white.

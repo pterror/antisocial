@@ -1597,9 +1597,13 @@ async function main(): Promise<void> {
     await check("a block dragged by its handle is lifted, with a line where it would land", (await deepCount(page, ".block-drop")) === 1 && (await deepCount(page, ".document-body .cm-line.block-dragged")) === 1 && (await deepCount(page, ".block-ghost")) === 1);
     const layers = await page.evaluate(() => {
       const z = (sel: string) => Number(getComputedStyle(deepAll(sel)[0] ?? document.body).zIndex);
-      return { drop: z(".block-drop"), ghost: z(".block-ghost"), seen: Number(getComputedStyle(deepAll(".block-ghost")[0] ?? document.body).opacity) };
+      // How opaque the ghost's background is, read back from a pixel it paints, whatever form the colour is computed in.
+      const c = document.createElement("canvas").getContext("2d");
+      if (c !== null) c.fillStyle = getComputedStyle(deepAll(".block-ghost")[0] ?? document.body).backgroundColor;
+      c?.fillRect(0, 0, 1, 1);
+      return { drop: z(".block-drop"), ghost: z(".block-ghost"), seen: (c?.getImageData(0, 0, 1, 1).data[3] ?? 255) / 255 };
     });
-    await check(`the drop line is drawn over the ghost, which is seen through (${JSON.stringify(layers)})`, layers.drop > layers.ghost && layers.seen < 1);
+    await check(`the drop line is drawn over the ghost, whose background is seen through (${JSON.stringify(layers)})`, layers.drop > layers.ghost && layers.seen < 1);
     await shot(page, "88-jotter-block-drag");
     await page.mouse.up();
     await Bun.sleep(900);

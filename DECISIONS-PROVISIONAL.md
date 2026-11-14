@@ -1230,6 +1230,16 @@ Round 20's "Left for the user" 1-5, and the owner-stylesheet question, are settl
 ### Click-through hygiene
 
 Steps that publish what later steps see now put it back as they found it: the layout editor's published layout of pond people, Dae's escape-test stylesheet and Wren's edited profile style. `remember(who, scope, prop)` in `scripts/browse.ts` reads the prop as it is and returns what sets it back, as the owner, through the same `/api/act` any program uses; the layout step then checks the server is drawn as before. The cause of "About this community" in every later Roomful screenshot was that the layout steps published a composition for everyone and never took it back.
+### Merging, and what it found
+
+The six branches were merged in this order: roomful, graph, community, jotter, a11y, media; interact's `list-gaps-jotter` (`segmentData`, `popover`'s left side) and `list-gaps-a11y` (`toolbarKeys`) were merged into `list-gaps` and the flake input moved to af31d7b. The helpers' new core findings are numbered 29 to 34 here. Found by the merged click-through and axe, and fixed:
+
+- **The look editor published to the wrong page.** What the editor edits was captured once when the space's page was made; once Home and one's own profile became pages over the same space (the graph branch), the attachment still named the timeline when the profile was shown, so the sheet went to `style:page:timeline` and the profile drew nothing. The editor now keeps which kind of attachment was chosen (page, site, space) and resolves it against the page shown.
+- **A channel's mark didn't follow its channel.** The channel list and the header drew their icon once from the first value (`Show` not keyed), so a channel made as Announcement kept "#" until redrawn.
+- **The merged surfaces' axe findings**: carousel tracks that scroll take focus; friends' headings follow the page's order; Unfollow names the button while it shows (it was `aria-hidden`); accent-coloured text uses `--accent-ink`; role-coloured names keep their hue at a lightness that reads against the page (a role's colour is whoever made it's choice); Lists and Settings have a `main`; a dragged block and its ghost keep readable text; rules both the Jotter and accessibility branches rewrote were kept once.
+- The modules the new branches added read their kinds from props, as resolution 1 has it (the roomful branch's channel mark and a test, the graph and community branches' fixtures).
+- The click-through's moderator check brings the moderator online first (Discord lists offline members under Offline whatever their roles), and it now names the address of any answer of 400, which twice showed in console errors without one.
+
 ### Roomful (floor4-roomful)
 
 What Discord does is from memory where it says so: Discord's support articles refuse automated fetches, and searches found no source quoting the Create Channel dialog's wording.
