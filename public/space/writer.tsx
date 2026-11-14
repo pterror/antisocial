@@ -1,5 +1,5 @@
 /** Writing something: the markdown editor, an optional title and length limit, and the button that sends it. */
-import { Show } from "solid-js";
+import { Show, type JSX } from "solid-js";
 import type { EditorView } from "@codemirror/view";
 import { Editor, type EditorCommands, type EnterDoes } from "../text/editor.tsx";
 import { inputDraft, type Draft } from "./draft.ts";
@@ -39,6 +39,10 @@ export interface WriterProps {
   /** A title field above the text, as a forum post has. */
   title?: { value: string; onChange: (v: string) => void } | null;
   tools?: boolean;
+  /** Whether there's something to send besides the text (attached files), so it may be sent without words. */
+  more?: boolean;
+  /** Controls of the composer's own at the start of the bar (choosing files). */
+  bar?: JSX.Element;
 }
 
 export function Writer(props: WriterProps) {
@@ -47,7 +51,7 @@ export function Writer(props: WriterProps) {
   let titleInput: HTMLInputElement | undefined;
   const left = () => (props.limit === undefined || props.limit === null ? null : props.limit - props.value.length);
   const blocked = () => {
-    const empty = props.title ? props.title.value.trim() === "" : props.value.trim() === "";
+    const empty = props.title ? props.title.value.trim() === "" : props.value.trim() === "" && props.more !== true;
     const l = left();
     return empty || (l !== null && l < 0);
   };
@@ -97,6 +101,7 @@ export function Writer(props: WriterProps) {
         tools={props.tools ?? props.enter === "newline"}
       />
       <footer class="composer-bar">
+        {props.bar}
         <Show when={left() !== null}>
           <output class="composer-count" data-state={(left() ?? 0) < 0 ? "over" : (left() ?? 0) < 20 ? "near" : undefined}>
             {props.value.length > 0 ? left() : ""}

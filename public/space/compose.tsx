@@ -95,6 +95,8 @@ export interface App {
   open: Cell<Opened | null>;
   /** The message being answered by the next one sent. */
   replying: Cell<string | null>;
+  /** The item whose own words its author is changing, if any. */
+  editing: Cell<string | null>;
   /** What the viewer searched for in this view, if anything. */
   query: Cell<{ text: string; filters: SearchFilters } | null>;
   /** The viewer's own setting by key, kept in their prefs. */
@@ -272,6 +274,7 @@ export function Composed(props: ComposedProps) {
   const [panelState, setPanelState] = createSignal<{ in: string | null; item: string | null }>({ in: null, item: null });
   const [open, setOpen] = createSignal<Opened | null>(null);
   const [replying, setReplying] = createSignal<string | null>(null);
+  const [editing, setEditing] = createSignal<string | null>(null);
   const [tab, setTab] = createSignal<string | null>(null);
   const [query, setQuery] = createSignal<{ text: string; filters: SearchFilters } | null>(null);
   const reads = useContext(FirstReadsContext);
@@ -329,6 +332,7 @@ export function Composed(props: ComposedProps) {
         panel: { get: panel, set: setPanel },
         open: { get: open, set: setOpen },
         replying: { get: replying, set: setReplying },
+        editing: { get: editing, set: setEditing },
         query: { get: query, set: setQuery },
         setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
         get here() {

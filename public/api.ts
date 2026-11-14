@@ -6,12 +6,14 @@
 import { createComputed, createContext, createSignal, onCleanup, untrack, useContext, type Accessor } from "solid-js";
 import type { Action, Outcome } from "../src/actions.ts";
 import { createLoaded, type Loaded } from "./space/read.ts";
+import { mediaType } from "./space/attach.tsx";
 import type { Typed } from "../src/kinds.ts";
-import type { Here, Projection, Thing } from "../src/views.ts";
+import type { Here, Projection, Thing, Version } from "../src/views.ts";
+import type { Previewed } from "../src/preview.ts";
 import type { SearchQuery } from "../src/search.ts";
 import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
 
-export type { Thing, Typed };
+export type { Thing, Typed, Version };
 
 export interface Session {
   device: string;
@@ -169,7 +171,8 @@ export const paths = {
   devices: () => `/api/devices?api=${String(UI_API.speaks)}`,
   view: (s: Session, scope: string, depth = 1) => `/api/view?${q(s, { scope, depth })}`,
   project: (s: Session, fn: string, args: Record<string, string | number>, depth = 1) => `/api/project?${q(s, { fn, depth, ...args })}`,
-  blob: (s: Session, scope: string, prop: string) => `/api/blob?${q(s, { scope, prop })}`,
+  blob: (s: Session, scope: string, prop: string, file?: { name: string; download: boolean }) =>
+    `/api/blob?${q(s, file === undefined ? { scope, prop } : { scope, prop, name: file.name, download: file.download ? 1 : 0 })}`,
 };
 
 export function createThing(s: Accessor<Session>, scope: Accessor<string | null>, depth = 1): Accessor<Loaded<Thing>> {
@@ -323,13 +326,61 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     },
     /** What many people are writing about in the last `days`, from the search stand-in (src/search.ts). */
     trends: async (days: number, n: number) => (await project("trends", { days, n }, 0)).trends ?? [],
+    /** Every version of a prop, oldest first, from the core's op history. */
+    edits: async (scope: string, prop: string) => (await project("edits", { scope, prop }, 0)).versions ?? [],
     invite: (scope: string) => inviteTo(s, scope),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
+    /** Where an attached file is served under its own name, to open or to save. */
+    file: (scope: string, prop: string, name: string, download: boolean) => paths.blob(s, scope, prop, { name, download }),
+    /** Bytes attached to a thing as `prop`, reporting how much has been sent; every failure is an answer with a reason. */
+    upload: (scope: string, prop: string, file: Blob, progress: (sent: number, total: number) => void) => upload(s, scope, prop, file, progress),
+    /** A link's preview, made by the node; its image is fetched through `previewImage`. */
+    preview: (url: string) => getJson<Previewed>(`/api/preview?${q(s, { url })}`).catch((): Previewed => ({ ok: false, reason: NOT_ANSWERING })),
+    previewImage: (url: string) => `/api/preview/image?${q(s, { url })}`,
     act: (action: Action) => act(s, action),
   };
 }
 
 export type World = ReturnType<typeof world>;
+
+/**
+ * Uploads bytes as an attachment over XMLHttpRequest, the one request a page can watch the upload
+ * progress of. Answers as `act` does: every failure with a readable reason, never thrown.
+ */
+function upload(s: Session, scope: string, prop: string, file: Blob, progress: (sent: number, total: number) => void): Promise<Outcome> {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `/api/attach?${q(s, { scope, prop, type: mediaType(file) })}`);
+    x.upload.onprogress = (e) => {
+      progress(e.loaded, e.lengthComputable ? e.total : file.size);
+    };
+    x.onerror = () => {
+      resolve({ ok: false, reason: NOT_ANSWERING });
+    };
+    x.onabort = () => {
+      resolve({ ok: false, reason: "The upload was stopped." });
+    };
+    x.onload = () => {
+      bump();
+      if (x.status === UPDATE_REQUIRED) {
+        updateRequired();
+        resolve({ ok: false, reason: "This page is older than its node and is updating now. Try again once it has." });
+        return;
+      }
+      let b: Record<string, unknown> = {};
+      try {
+        const v: unknown = JSON.parse(x.responseText);
+        if (typeof v === "object" && v !== null) b = v as Record<string, unknown>;
+      } catch {
+        resolve({ ok: false, reason: `The node answered ${String(x.status)} instead of what was asked.` });
+        return;
+      }
+      if (x.status < 300 && b.ok !== false) resolve({ ok: true });
+      else resolve({ ok: false, reason: readable(typeof b.reason === "string" ? b.reason : typeof b.error === "string" ? b.error : `That didn't work (${String(x.status)})`) });
+    };
+    x.send(file);
+  });
+}
 
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
 export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | Failed> {

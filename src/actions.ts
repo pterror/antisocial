@@ -87,10 +87,8 @@ export async function perform(device: Device, as: string, action: Action): Promi
         return judged(device, action.scope, device.editText(who, action.scope, action.prop, action.index, action.deleteCount, action.insert));
       case "change":
         return judged(device, action.scope, device.changeLoro(who, action.scope, action.prop, action.changes));
-      case "attach": {
-        const bytes = Uint8Array.from(atob(action.base64), (c) => c.charCodeAt(0));
-        return judged(device, action.scope, device.attach(who, action.scope, action.prop, bytes, action.type));
-      }
+      case "attach":
+        return attachBytes(device, as, action.scope, action.prop, Uint8Array.from(atob(action.base64), (c) => c.charCodeAt(0)), action.type);
       case "copy":
         return await copy(device, as, action.scope, action.in, COPY_DEPTH);
       case "verb":
@@ -104,6 +102,17 @@ export async function perform(device: Device, as: string, action: Action): Promi
   } catch (e) {
     if (e instanceof DeviceError || e instanceof LinkError || e instanceof ActionError) return { ok: false, reason: e.message };
     // The core reports refusals it can't express as a rejected op (an unheld scope, bad Loro input) by throwing strings.
+    if (typeof e === "string") return { ok: false, reason: e };
+    throw e;
+  }
+}
+
+/** Attaches bytes to `scope` as `prop`, as `as`: the `attach` action, for bytes that arrive as they are rather than as base64. */
+export function attachBytes(device: Device, as: string, scope: string, prop: string, bytes: Uint8Array, type: string): Outcome {
+  try {
+    return judged(device, scope, device.attach(device.identity(as), scope, prop, bytes, type));
+  } catch (e) {
+    if (e instanceof DeviceError || e instanceof LinkError || e instanceof ActionError) return { ok: false, reason: e.message };
     if (typeof e === "string") return { ok: false, reason: e };
     throw e;
   }

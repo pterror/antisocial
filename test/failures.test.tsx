@@ -83,7 +83,7 @@ const icon = (meaning: string) => <i data-icon={meaning} />;
 const none = () => () => undefined;
 const look = { style: "", composition: null };
 const space: Thing = { id: "space", held: true, typed: { kind: "place", place: "server", name: "S", topic: "", columns: [], look } };
-const post: Thing = { id: "post", held: true, kind: "message", typed: { kind: "message", text: "hello", title: null, image: null, published: null, replyTo: null } };
+const post: Thing = { id: "post", held: true, kind: "message", typed: { kind: "message", text: "hello", title: null, image: null, attachments: [], published: null, replyTo: null } };
 const being = (id: string, posts: string): Thing => ({ id, held: true, typed: { kind: "being", name: id, handle: null, bio: "", posts, follows: null, stories: null, notes: null, gallery: null, prefs: null, banner: null, pronouns: "", look } });
 
 const drawn = new Map<Element, () => void>();
@@ -165,7 +165,7 @@ for (const how of ["refuses", "down"] as const) {
 
   test(`a post, put back in the field with why, when the node ${how}`, async () => {
     node(how);
-    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, icon });
+    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, icon, upload: w.upload });
     const host = await draw(() => made.draw());
     await answered();
     await type(host, "a post");

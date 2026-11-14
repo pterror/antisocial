@@ -2,13 +2,13 @@
  * The HTTP API over a set of devices: generic projections, views, blobs and actions. It holds no
  * state of its own; every answer is read from a device's replica when asked.
  */
-import { ActionError, parseAction, perform } from "./actions.ts";
+import { ActionError, attachBytes, parseAction, perform } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
-import { decode } from "./kinds.ts";
-import { backlinks, chain, feed, graph, here, items, markers, mutual, page, score, tally, view, type Projection } from "./views.ts";
+import { backlinks, chain, edits, feed, graph, here, items, markers, mutual, page, score, tally, view, type Projection } from "./views.ts";
+import type { Previews } from "./preview.ts";
 import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
@@ -20,7 +20,15 @@ export interface Served {
   directory: Directory;
   /** The node's own device, holding accounts' beings: used only by a request whose session may act as the being it names. */
   hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean>; inviteLink: Hosted["inviteLink"] };
+  /** Link previews made at the node's edge; none where the node doesn't make them. */
+  previews?: Previews;
 }
+
+/** The largest upload one attach takes, in bytes. */
+export const MAX_UPLOAD = 100 * 1024 * 1024;
+
+/** A media type as an upload names it: `type/subtype`, nothing else. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
 export { MEMBERSHIP };
 
@@ -39,7 +47,7 @@ class BadRequest extends Error {}
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
 /** The endpoints a person acts through. Every failure they answer is `{ ok: false, reason }`, as a refusal is; the read endpoints answer `{ error }`. */
-const ACTIONS = new Set(["/api/act", "/api/invite", "/api/meet"]);
+const ACTIONS = new Set(["/api/act", "/api/attach", "/api/invite", "/api/meet"]);
 
 const failure = (url: URL, message: string, status: number): Response => json(ACTIONS.has(url.pathname) ? { ok: false, reason: message } : { error: message }, status);
 
@@ -157,6 +165,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const answer = search(device, reader, { text: url.searchParams.get("q") ?? "", filters: filtersFrom(url), sort: sort as SearchSort, n, ...(cursor === null ? {} : { cursor }) }, (id) => score(device, reader, id, "vote") + (tally(device, reader, id, "like")["1"] ?? 0));
         return { ...things(answer.hits.map((h) => h.id)), hits: answer.hits, next: answer.next };
       }
+      case "edits":
+        return { ids: [], things: [], versions: edits(device, reader, param(url, "scope"), param(url, "prop")) };
       case "trends":
         return { ids: [], things: [], trends: trends(device, reader, Date.now() - whole(url, "days", 7, 365) * 86_400_000, n) };
       default:
@@ -197,9 +207,36 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const typed = device.world.state(scope);
         const ref = typed?.props[param(url, "prop")];
         const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
-        const decoded = typed ? decode(typed.kind, typed.props) : null;
-        const type = decoded?.kind === "message" && decoded.image ? decoded.image.type : "application/octet-stream";
-        return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": type, "cache-control": "max-age=3600" } });
+        // Each blob is served as the type it was attached with, sandboxed; markup and script types as plain text, so no upload runs as a page of this node.
+        const named = typeof ref === "object" && ref !== null && !Array.isArray(ref) && typeof ref.type === "string" && MEDIA_TYPE.test(ref.type) ? ref.type : "application/octet-stream";
+        const type = /^(text\/(html|xml|javascript)|application\/(xhtml\+xml|xml|javascript|ecmascript))$/i.test(named) ? "text/plain; charset=utf-8" : named;
+        const name = url.searchParams.get("name");
+        const headers: Record<string, string> = { "content-type": type, "cache-control": "max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
+        if (name !== null) headers["content-disposition"] = `${url.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
+        return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers });
+      }
+      case "/api/attach": {
+        if (req.method !== "POST") return failure(url, "POST only", 405);
+        const device = deviceFrom(url);
+        const as = param(url, "as");
+        if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+        const type = param(url, "type");
+        if (!MEDIA_TYPE.test(type)) throw new BadRequest("type must be a media type");
+        if (Number(req.headers.get("content-length") ?? "0") > MAX_UPLOAD) return failure(url, `That file is larger than this node takes (${String(MAX_UPLOAD / 1024 / 1024)} MB).`, 413);
+        const bytes = new Uint8Array(await req.arrayBuffer());
+        if (bytes.byteLength > MAX_UPLOAD) return failure(url, `That file is larger than this node takes (${String(MAX_UPLOAD / 1024 / 1024)} MB).`, 413);
+        return json(attachBytes(device, as, param(url, "scope"), param(url, "prop"), bytes, type));
+      }
+      case "/api/preview": {
+        readerFrom(url);
+        if (served.previews === undefined) return json({ ok: false, reason: "this node doesn't make link previews" });
+        return json(await served.previews.page(param(url, "url")));
+      }
+      case "/api/preview/image": {
+        readerFrom(url);
+        if (served.previews === undefined) return json({ error: "this node doesn't make link previews" }, 404);
+        const got = await served.previews.image(param(url, "url"));
+        return got.ok ? new Response(new Blob([new Uint8Array(got.bytes)]), { headers: { "content-type": got.type, "cache-control": "max-age=3600", "x-content-type-options": "nosniff" } }) : json({ error: got.reason }, 404);
       }
       case "/api/act": {
         if (req.method !== "POST") return failure(url, "POST only", 405);
