@@ -12,7 +12,7 @@ import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
 const out = process.env.OUT ?? "screenshots";
-const port = 8800 + Math.floor(Math.random() * 100);
+const port = process.env.BROWSE_PORT === undefined ? 8800 + Math.floor(Math.random() * 100) : Number(process.env.BROWSE_PORT);
 const base = `http://localhost:${String(port)}`;
 
 const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
@@ -97,8 +97,14 @@ async function clickText(page: Page, selector: string, wanted: string): Promise<
 
 const deepCount = (page: Page, sel: string) => page.evaluate((s) => deepAll(s).length, sel);
 
+/** Waits out a page transition: while one runs, what it morphs into is hidden under its copy. */
+async function settledMotion(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelector("[data-navigation]") === null, { timeout: 4000, polling: 50 });
+}
+
 /** Clicks the first `sel` in any root that is drawn, as a person would (a real pointer click at its middle). */
 async function clickDeep(page: Page, sel: string): Promise<void> {
+  await settledMotion(page);
   const box = await page.evaluate((s) => {
     const el = deepAll(s).find((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden");
     if (!el) return null;
@@ -297,7 +303,7 @@ async function main(): Promise<void> {
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");
   await check("Ctrl+T opens a new tab with the address bar focused", (await page.evaluate(() => document.activeElement?.className)) === "omni-input");
-  await page.keyboard.type("thick");
+  await page.keyboard.type("threadh");
   await page.waitForSelector(".omni-item");
   await shot(page, "06-address-suggestions");
   await page.keyboard.press("ArrowDown");

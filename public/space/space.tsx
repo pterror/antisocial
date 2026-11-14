@@ -80,7 +80,7 @@ export function ItemView(props: { parts: readonly ItemPart[]; item: Thing; depth
     byRegion.set(part.region, list);
   });
   return (
-    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined}>
+    <article class="item" data-kind={item.kind} data-id={item.id} data-morph={`item:${item.id}`} data-depth={depth} data-state={props.focused ? "focused" : undefined}>
       {ITEM_REGIONS.map((r) =>
         r === "body" ? (
           <div key={r} class="item-body">

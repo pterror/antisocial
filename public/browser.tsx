@@ -13,6 +13,8 @@ import { KEYS_PAGE, NEW_TAB, parseUrl, redirected, resolveTyped, setNavigator, s
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
+import { transition, type Navigation } from "./motion/navigate.ts";
+import { MOTION_SETTINGS, type MotionSetting } from "./motion/motion.ts";
 
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
@@ -279,6 +281,7 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
           </label>
           <ThemeChoice s={props.session} />
+          <MotionChoice s={props.session} />
           <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); props.openKeys(); }}>
             ⌨ Keyboard shortcuts
           </button>
@@ -455,10 +458,18 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const route = useMemo(() => parseUrl(url), [url]);
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
+  const latest = useRef(state);
+  latest.current = state;
+  /** Moves the page to what `fn` makes of the browser, as a view transition: `fn` is applied to the state as it is when the transition runs. */
+  const moveTo = useCallback((fn: (s: BrowserState) => BrowserState, how: Navigation) => {
+    transition(() => { setState(fn(latest.current)); }, how, document.querySelector(".browser-page"), () => document.querySelector(".viewport"));
+  }, [setState]);
   const navigate = useCallback(
     (raw: string, opts?: { newTab?: boolean; background?: boolean }) => {
       const to = redirected(raw);
-      update((s) => {
+      const here = latest.current.tabs.find((t) => t.id === latest.current.active);
+      const how: Navigation = opts?.newTab === true || here === undefined || siteOf(parseUrl(to))?.host !== siteOf(parseUrl(urlOf(here)))?.host ? "site" : "forward";
+      const apply = (s: BrowserState): BrowserState => {
         const visits = [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
         if (opts?.newTab === true) {
           const tab = { id: nextTab++, history: [to], index: 0, title: "" };
@@ -467,9 +478,11 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
           return { tabs, active: opts.background === true ? s.active : tab.id, visits };
         }
         return { ...s, visits, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: [...t.history.slice(0, t.index + 1), to], index: t.index + 1, title: "" } : t)) };
-      });
+      };
+      if (opts?.background === true) update(apply);
+      else moveTo(apply, how);
     },
-    [update],
+    [update, moveTo],
   );
   useEffect(() => {
     setNavigator(navigate);
@@ -505,7 +518,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     });
   };
   const step = (by: number) => {
-    update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: Math.min(t.history.length - 1, Math.max(0, t.index + by)), title: "" } : t)) }));
+    moveTo((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: Math.min(t.history.length - 1, Math.max(0, t.index + by)), title: "" } : t)) }), by < 0 ? "back" : "forward");
   };
   const setTitle = useCallback(
     (title: string) => {
@@ -619,6 +632,24 @@ function ThemeChoice(props: { s: Session }) {
           <input type="radio" name="theme" checked disabled /> Your own
         </label>
       )}
+    </fieldset>
+  );
+}
+
+const MOTION_LABELS: Record<MotionSetting, string> = { system: "As the system says", reduced: "Reduced", full: "Full" };
+
+/** How much the page moves for this viewer: as their system asks, reduced, or full. */
+function MotionChoice(props: { s: Session }) {
+  const prefs = usePrefs(props.s);
+  if (!prefs.ready) return null;
+  return (
+    <fieldset class="menu-themes">
+      <legend class="menu-label">Motion</legend>
+      {MOTION_SETTINGS.map((m) => (
+        <label key={m} class="menu-row">
+          <input type="radio" name="motion" data-motion-setting={m} checked={prefs.motion === m} onChange={() => void setPref(props.s, prefs.id, "motion", m)} /> {MOTION_LABELS[m]}
+        </label>
+      ))}
     </fieldset>
   );
 }

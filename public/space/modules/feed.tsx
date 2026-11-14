@@ -1,13 +1,13 @@
 /** What the space holds, as a list, and one item opened on its own. */
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { messages, when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Closed, Empty, owner, Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 import { sorted } from "../order.ts";
-import { Windowed } from "../windowed.tsx";
+import { Windowed, type WindowedMotion } from "../windowed.tsx";
 
 type Order = "newest" | "oldest" | "hot" | "top";
 
@@ -65,6 +65,8 @@ export interface FeedNeeds {
   linkTo: (item: string) => string;
   up: () => string;
   drawItem: (item: Thing, depth: number) => JSX.Element;
+  /** Motion for the list: a windowed one's facets, and settling one drawn whole after each render. */
+  motion: WindowedMotion & { settle: (list: HTMLElement) => void };
 }
 
 export function feed(o: FeedOptions, n: FeedNeeds) {
@@ -82,7 +84,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   const focus = n.focus();
   if (focus !== null) return <Focused n={n} id={focus} />;
   if (shown !== null && o.source === "items" && (order === "newest" || order === "oldest")) {
-    return <Windowed changes={n.changes} page={n.page} things={n.things} provide={n.provide} go={n.go} container={shown.id} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} />;
+    return <Windowed changes={n.changes} page={n.page} things={n.things} provide={n.provide} go={n.go} container={shown.id} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} />;
   }
   return <WholeFeed o={o} n={n} order={order} />;
 }
@@ -104,6 +106,10 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
   const { o, n, order } = props;
   const list = sorted(useFeedItems(o, n), order);
   const [sel, setSel] = useState(-1);
+  const listRef = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) n.motion.settle(listRef.current);
+  });
   const selected = () => list[sel];
   const keyed = () => o.keys;
   useCommand(n.provide, "feed.next", () => { setSel((i) => Math.min(list.length - 1, i + 1)); }, keyed);
@@ -119,12 +125,12 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
   if (n.shown() === null) return null;
   if (list.length === 0) return <Empty>{o.empty}</Empty>;
   return (
-    <ol class="items" role="feed" aria-label="Items" data-order={order}>
+    <ol ref={listRef} class="items" role="feed" aria-label="Items" data-order={order} data-from={order === "oldest" ? "end" : undefined}>
       {list.map((t, i) => {
         const prev = list[i - 1];
         const grouped = o.group && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < 5 * 60 * 1000;
         return (
-          <li key={t.id} data-state={i === sel ? "selected" : undefined} data-grouped={grouped ? "" : undefined} aria-setsize={list.length} aria-posinset={i + 1}>
+          <li key={t.id} data-key={t.id} data-state={i === sel ? "selected" : undefined} data-grouped={grouped ? "" : undefined} aria-setsize={list.length} aria-posinset={i + 1}>
             {n.drawItem(t, 0)}
           </li>
         );

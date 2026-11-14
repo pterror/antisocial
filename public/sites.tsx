@@ -19,6 +19,7 @@ import { peopleIn } from "./space/people.ts";
 import { useTitle } from "./title.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
+import type { MotionSetting } from "./motion/motion.ts";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
 
@@ -78,7 +79,7 @@ function meOf(t: Thing | null, id: string): Me {
 }
 
 /** The viewer's prefs thing: their theme and patches, kept in the core, read only by them. */
-export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; patches: Record<string, Patch> } {
+export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; motion: MotionSetting; patches: Record<string, Patch> } {
   const me = useThing(s, s.as, 0);
   const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
   const prefs = useThing(s, id, 0);
@@ -87,11 +88,11 @@ export function usePrefs(s: Session): { ready: boolean; id: string | null; theme
   for (const [space, p] of Object.entries(typed?.patches ?? {})) patches[space] = p.value;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", patches };
+  return { ready, id, theme: typed?.theme ?? "", motion: typed?.motion ?? "system", patches };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches", value: import("../src/actions.ts").Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches" | "motion", value: import("../src/actions.ts").Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });

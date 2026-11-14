@@ -15,6 +15,7 @@ import { go } from "../urls.ts";
 import { Closed, Show } from "../common.tsx";
 import { Bad, type Obj } from "./options.ts";
 import { ItemView, Regions, type ItemPart, type Made } from "./space.tsx";
+import { motion, type AppMotion } from "../motion/index.ts";
 
 export interface Me {
   id: string;
@@ -56,6 +57,7 @@ export interface App {
   /** The item whose replies are open beside the list. */
   panel: { get: () => string | null; set: (item: string | null) => void };
   drawItem: (item: Thing, depth: number) => JSX.Element;
+  motion: AppMotion;
 }
 
 /** Where the space is, before any module has chosen what it shows. */
@@ -175,6 +177,7 @@ export function Composed(props: ComposedProps) {
     links: props.links,
     order: { get: () => order, set: setOrder },
     panel: { get: () => panel, set: setPanel },
+    motion,
     drawItem: (item, depth) => <ItemView parts={itemParts} item={item} depth={depth} focused={props.focus === item.id} />,
   };
   const made = loaded.map((l) => l.make(app, of));

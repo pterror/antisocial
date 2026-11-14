@@ -67,6 +67,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     linkTo: app.links.focus,
     up: app.links.up,
     drawItem: app.drawItem,
+    motion: app.motion,
   });
 } });
 
