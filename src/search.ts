@@ -266,35 +266,36 @@ class Index {
   }
 
   /**
-   * What many people are writing about lately, as `reader` reads it: each tag (`#word`) and each
-   * longer word written by more than one author in posts made since `since` (ms), ranked by how many
-   * authors wrote it, then how many posts. A stand-in, as search is, for what the core's index and
-   * trusted counts would answer (CF3, CF14).
+   * What many people are writing about lately, as `reader` reads it: the topics (`topicsOf`) of
+   * posts made since `since` (ms). A tag is a topic as soon as anyone uses it; a term or a phrase
+   * only once more than one author wrote it. A phrase stands in for its words where they were written
+   * nowhere else. Ranked by how many authors, then how many posts.
    */
   trends(reader: Identity, since: number, n: number): Trend[] {
     this.refresh();
     const proof = this.device.world.proveSession(reader.key);
-    const terms = new Map<string, { authors: Set<string>; posts: number; tag: boolean }>();
+    const found = new Map<string, { authors: Set<string>; posts: number; kind: "tag" | "phrase" | "term" }>();
     for (const d of this.byKind.get("message") ?? []) {
       const doc = this.docs.get(d);
       if (doc === undefined || doc.at < since) continue;
       if (!this.device.world.canRead(d, proof) || this.device.world.belongsIn(d) === false) continue;
-      const tags = new Set((doc.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1).toLowerCase()));
-      for (const word of new Set([...doc.tokens.keys(), ...tags])) {
-        const tag = tags.has(word);
-        if (!tag && (word.length < LONG_WORD || COMMON.has(word))) continue;
-        const t = terms.get(word) ?? { authors: new Set(), posts: 0, tag };
-        t.authors.add(doc.owner);
-        t.posts++;
-        t.tag ||= tag;
-        terms.set(word, t);
+      const t = topicsOf(doc.text);
+      const seen = [...t.tags.map((x) => [`#${x}`, "tag"] as const), ...t.phrases.map((x) => [x, "phrase"] as const), ...t.terms.map((x) => [x, "term"] as const)];
+      for (const [key, kind] of seen) {
+        const f = found.get(key) ?? { authors: new Set<string>(), posts: 0, kind };
+        f.authors.add(doc.owner);
+        f.posts++;
+        found.set(key, f);
       }
     }
-    return [...terms]
-      .filter(([, t]) => t.tag || t.authors.size > 1)
+    const kept = [...found].filter(([, f]) => f.kind === "tag" || f.authors.size > 1);
+    const phrases = kept.filter(([, f]) => f.kind === "phrase");
+    const covered = (word: string, f: { authors: Set<string>; posts: number }) => phrases.some(([p, pf]) => p.split(" ").includes(word) && f.posts <= pf.posts && [...f.authors].every((a) => pf.authors.has(a)));
+    return kept
+      .filter(([key, f]) => f.kind !== "term" || !covered(key, f))
       .sort(([a, x], [b, y]) => y.authors.size - x.authors.size || y.posts - x.posts || (a < b ? -1 : 1))
       .slice(0, n)
-      .map(([term, t]) => ({ term: t.tag ? `#${term}` : term, posts: t.posts }));
+      .map(([term, f]) => ({ term, posts: f.posts }));
   }
 }
 
@@ -321,9 +322,67 @@ function decodeCursor(c: string): { score: number; id: string } | null {
 
 const indexes = new WeakMap<Device, Index>();
 
-/** Words too short to be a topic on their own, and the commonest longer ones, which trends leave out. */
-const LONG_WORD = 5;
-const COMMON = new Set(["about", "after", "again", "being", "could", "every", "first", "going", "great", "really", "should", "still", "their", "there", "these", "thing", "things", "think", "those", "today", "where", "which", "while", "would", "youre"]);
+/**
+ * Words that never make a topic on their own, as `tokens` writes them (lower case, apostrophes
+ * dropped): the Snowball English stopword list (snowballstem.org/algorithms/english/stop.txt) with
+ * its contractions, less those that are words of their own once their apostrophe goes (he'd, she'll,
+ * I'll), then number words, then the commonest verbs, hedges, intensifiers and chat
+ * fillers, which carry how something is said and not what it's about.
+ */
+const STOPWORDS = new Set(
+  [
+    "i me my myself we our ours ourselves you your yours yourself yourselves he him his himself she her hers herself it its itself they them their theirs themselves",
+    "what which who whom this that these those am is are was were be been being have has had having do does did doing would should could ought",
+    "im youre hes shes its were theyre ive youve weve theyve youd theyd youll well theyll",
+    "isnt arent wasnt werent hasnt havent hadnt doesnt dont didnt wont wouldnt shant shouldnt cant cannot couldnt mustnt",
+    "lets thats whos whats heres theres whens wheres whys hows",
+    "a an the and but if or because as until while of at by for with about against between into through during before after above below to from up down in out on off over under",
+    "again further then once here there when where why how all any both each few more most other some such no nor not only own same so than too very",
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty hundred thousand million first second third",
+    "get got gets getting go goes going went gone make makes made making know knows knew think thinks thought see sees saw seen say says said want wants wanted come came take took give gave look looks tell told feel felt let use used try tried need needs keep kept",
+    "just also really actually basically literally genuinely honestly seriously totally definitely probably maybe perhaps quite pretty rather still even ever never always already almost enough much many lot lots",
+    "thing things stuff something anything nothing everything someone anyone everyone way ways bit kind sort",
+    "yes yeah yep nope no ok okay oh ah um uh lol lmao omg haha anyway anyways like gonna wanna gotta kinda sorta",
+    "now today tonight tomorrow yesterday soon later time times new old good great nice bad best better",
+  ].flatMap((line) => line.split(" ")),
+);
+
+/** Shorter words are too ambiguous to be a topic by themselves; a tag of any length still is. */
+const SHORTEST = 3;
+
+const CLAUSE = /[.!?,;:()[\]{}"“”…\n—–]+|\s-\s/u;
+const URL_OR_MENTION = /https?:\/\/\S+|@[\w.]+|#[\p{L}\p{N}_]+/gu;
+
+/**
+ * The topics a piece of text is about, as the trends stand-in sees them: its tags (`#word`, without
+ * the mark), its terms (words that aren't stopwords, numbers, links or mentions) and its phrases
+ * (two terms written next to each other in one clause, a stopword or punctuation breaking them).
+ *
+ * STAND-IN, with the rest of this file, until the core's index (CF14) can answer topics: it knows
+ * English only, has no stemming (`frog` and `frogs` are two terms) and no parts of speech, so an
+ * adjective that two people share is a topic as a noun is.
+ */
+export function topicsOf(text: string): { tags: string[]; terms: string[]; phrases: string[] } {
+  const tags = [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1).toLowerCase()))];
+  const terms = new Set<string>();
+  const phrases = new Set<string>();
+  for (const clause of text.replace(URL_OR_MENTION, " | ").split(CLAUSE)) {
+    for (const part of clause.split("|")) {
+      let before: string | null = null;
+      for (const w of tokens(part)) {
+        const topical = w.length >= SHORTEST && !STOPWORDS.has(w) && /\p{L}/u.test(w);
+        if (!topical) {
+          before = null;
+          continue;
+        }
+        terms.add(w);
+        if (before !== null) phrases.add(`${before} ${w}`);
+        before = w;
+      }
+    }
+  }
+  return { tags, terms: [...terms], phrases: [...phrases] };
+}
 
 export interface Trend {
   term: string;
