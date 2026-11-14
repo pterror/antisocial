@@ -22,6 +22,7 @@
     "@tabler/icons": "3.24.0",
     "@types/babel__core": "^7.20.5",
     "@types/bun": "^1.2.0",
+    "emojibase-data": "16.0.3",
     "eslint": "^9.17.0",
     "happy-dom": "20.8.9",
     "lucide-static": "0.460.0",

@@ -3,7 +3,8 @@ import { For, Show, type JSX } from "solid-js";
 import { createMenu } from "../../menu.ts";
 import { mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
-import { ReactionPicker } from "../picker.tsx";
+import { ReactionPicker, Value } from "../picker.tsx";
+import type { CustomEmoji } from "../../emoji/emoji.ts";
 
 export interface ItemToolsOptions {
   reply: boolean;
@@ -21,7 +22,9 @@ export const decodeItemTools = (o: Obj): ItemToolsOptions => itemToolsOptions.de
 
 export interface ItemToolsNeeds {
   /** Reacting to an item, if the space offers it: the values and the prop they mark. */
-  reacting: { values: readonly (string | number)[]; prop: string; toggle: (item: Thing, v: string | number) => void } | null;
+  reacting: { values: readonly (string | number)[]; any: boolean; prop: string; toggle: (item: Thing, v: string | number) => void } | null;
+  /** The space's own emoji, for the picker. */
+  custom: () => readonly CustomEmoji[];
   /** Answering an item with the next message sent. */
   reply: ((item: string) => void) | null;
   /** Opening an item's thread beside the list. */
@@ -46,7 +49,7 @@ function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
             {(v) => (
               <li>
                 <button type="button" class="item-tool" data-tool="quick-react" aria-label={`React ${String(v)}`} onClick={() => { r.toggle(item, v); }}>
-                  {v}
+                  <Value v={v} custom={n.custom()} />
                 </button>
               </li>
             )}
@@ -55,7 +58,7 @@ function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
             <button ref={picker.button} type="button" class="item-tool" data-tool="react" aria-haspopup="dialog" aria-expanded={picker.open()} onClick={() => { picker.toggle(); }}>
               {n.icon("emoji", "Add reaction")}
             </button>
-            <ReactionPicker panel={picker.panel} open={picker.open()} values={r.values} mine={mine(item, r.prop)} onPick={(v) => { picker.set(false); r.toggle(item, v); }} />
+            <ReactionPicker panel={picker.panel} open={picker.open()} values={r.values} any={r.any} custom={n.custom()} mine={mine(item, r.prop)} onPick={(v) => { picker.set(false); r.toggle(item, v); }} />
           </li>
         </>
       )}

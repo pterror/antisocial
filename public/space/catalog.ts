@@ -37,6 +37,8 @@ import { userSettingsOptions } from "./modules/user-settings.tsx";
 import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
 import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
+import { mentionsOptions } from "./modules/mentions.tsx";
+import { emojiOptions } from "./modules/emoji.tsx";
 
 export interface Described {
   label: string;
@@ -59,6 +61,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   toggle: d("Show/hide button", "A button that shows or hides a region with the same toggle, remembered per person.", "layout", toggleOptions.fields),
   profile: d("Profile header", "A person's banner, picture, names, bio, counts and tabs.", "layout"),
   "profile-editor": d("Profile editor", "Editing one's own profile, over the page.", "layout"),
+  mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
+  emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
   provenance: d("Where it came from", "On a copy, where it came from and when, for those who may read that, with a way to the original for its own readers.", "item", provenanceOptions.fields),
   feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),

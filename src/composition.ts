@@ -195,7 +195,7 @@ const r = (name: string, dir: Direction, children: Node[], extra: { size?: numbe
 const postItem = (actions: Node[]) =>
   r("item", "column", [
     r("context", "row", [m("included-by", { verb: "reposted" })]),
-    r("post", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote")]), r("foot", "row", actions)])]),
+    r("post", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote"), m("mentions", { roles: false, broadcast: [] })]), r("foot", "row", actions)])]),
   ]);
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
@@ -207,7 +207,7 @@ const messageItem = r("item", "column", [
       r("context", "row", [m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
       r("body", "column", [m("embeds")]),
-      r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3 })]),
+      r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
     ]),
   ]),
@@ -235,6 +235,7 @@ const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), 
     ],
   }),
   m("confirm"),
+  m("emoji"),
   m("space-profile", { title: "Server profile", fields: ["name"] }),
   m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
 ]);
@@ -255,7 +256,7 @@ export const PRESETS = {
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
       ], { size: 600 }),
       r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" })]),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" }), m("emoji", { most: 0 })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
@@ -266,7 +267,7 @@ export const PRESETS = {
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [r("header", "column", [m("profile")]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 }),
       r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" })]),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" }), m("emoji", { most: 0 })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
@@ -322,7 +323,7 @@ export const PRESETS = {
       r("photo", "column", [m("media")]),
       r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" })]),
       r("body", "column", []),
-      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" })]),
+      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
     ]),
   },
   /** A notes vault (jotter.notes). */

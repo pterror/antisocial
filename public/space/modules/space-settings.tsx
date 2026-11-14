@@ -40,6 +40,8 @@ export interface SpaceSettingsNeeds {
   editLook: () => (() => void) | null;
   /** Opens what the space is made of in the composition editor; null when the viewer can't. */
   editLayout: () => (() => void) | null;
+  /** More of the space's settings, each opened over the space by another part of it (its emoji, its notifications). */
+  more: () => readonly { label: string; open: () => void }[];
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -80,6 +82,13 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
           {([k, label]) => (
             <button type="button" data-section={k} aria-current={section() === k ? "page" : undefined} onClick={() => { setSection(k); }}>
               {label}
+            </button>
+          )}
+        </For>
+        <For each={n.more()}>
+          {(m) => (
+            <button type="button" data-section="more" onClick={() => { n.close(); m.open(); }}>
+              {m.label}
             </button>
           )}
         </For>

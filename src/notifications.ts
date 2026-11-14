@@ -1,0 +1,134 @@
+/**
+ * What has happened that concerns a being: other people's things born in its things (replies,
+ * reactions, votes, comments), their relations to its things (follows, reposts, links), and text that
+ * mentions it (its handle, a role it holds where it was said, or a word for everyone there), each as
+ * the reader may read it.
+ *
+ * STAND-IN, as search is (src/search.ts): it reads the device's stand-in index and walks what the
+ * being made on every ask, which is O(what it made) per ask. The core needs an index per being of
+ * what relates to it and its things, kept as ops arrive, and a push edge for devices that aren't
+ * connected (FEATURES AG-18). Delivery is the reader asking; nothing is pushed.
+ *
+ * Which of these a person hears about is theirs to say, per place: their settings (`notify`, a map
+ * from a scope to the causes they hear about there) are read from their own prefs, and the nearest
+ * scope with one, from the item up through the places it is in, decides; with none, `defaults`.
+ */
+import type { Identity, State } from "./core.ts";
+import { beingOf, type Device } from "./device.ts";
+import { indexed } from "./search.ts";
+import { profileOf } from "./views.ts";
+
+type Json = State["props"][string];
+
+/**
+ * Why something concerns the reader, as a path of words from general to particular, matched by
+ * prefix against what a person hears about: `born/<their thing's kind>/<its kind>[/<prop>]` (a reply
+ * is `born/message/message`, a like `born/message/mark/like`, a post in their channel
+ * `born/place.channel/message`), `rel/follows`,
+ * `mention/you`, `mention/role/mod`, `mention/everyone`, `in/message` (said anywhere in a place they
+ * hear everything from).
+ */
+export type Cause = string;
+
+export interface Notice {
+  /** The thing that happened: the item born, the scope that relates, the item that mentions. */
+  item: string;
+  by: string;
+  at: number;
+  /** The reader's thing it happened to, if any. */
+  about: string | null;
+  causes: Cause[];
+}
+
+/** Whether `causes` includes something `heard` names: a cause is heard when one of `heard` is it or a path above it, `*` everything. */
+export function heard(causes: readonly Cause[], allowed: readonly string[]): boolean {
+  return causes.some((c) => allowed.some((a) => a === "*" || c === a || c.startsWith(`${a}/`)));
+}
+
+const NEWEST = 50;
+
+/** The mark's prop, for a mark: a like, a vote, a reaction. */
+function markProp(props: Record<string, Json>): string | null {
+  return Object.keys(props)[0] ?? null;
+}
+
+/** Whether a mark still says something: taking a like back (0) or a reaction ("") isn't news. */
+function marks(props: Record<string, Json>): boolean {
+  const v = Object.values(props)[0];
+  return v !== undefined && v !== null && v !== 0 && v !== "";
+}
+
+/** The time a scope came to relate to `to`: the newest relate op in it, else its making. */
+function relatedAt(s: State): number {
+  return s.history.filter((h) => h.verb === "relate").at(-1)?.at ?? s.history[0]?.at ?? 0;
+}
+
+/** Notices for `reader`'s being, newest first, at most `n`. `settings` is their `notify` map; `defaults` what they hear where it says nothing. */
+export function notices(device: Device, reader: Identity, o: { n: number; settings: Readonly<Record<string, readonly string[]>>; defaults: readonly string[] }): Notice[] {
+  const me = beingOf(reader);
+  const world = device.world;
+  const proof = world.proveSession(reader.key);
+  const index = indexed(device);
+  const may = (id: string) => !device.refusedHere.has(id) && world.canRead(id, proof) && world.belongsIn(id) !== false;
+  const found = new Map<string, Notice>();
+  const add = (n: Notice) => {
+    const had = found.get(n.item);
+    if (had === undefined) found.set(n.item, n);
+    else had.causes = [...new Set([...had.causes, ...n.causes])];
+  };
+  const mine = index.ownedBy(me);
+  for (const thing of mine) {
+    const parent = world.state(thing)?.kind ?? "";
+    // Newest first: an author's later mark of a prop takes the place of their earlier ones.
+    const marked = new Set<string>();
+    for (const child of world.newestIn(thing, NEWEST)) {
+      const s = world.state(child);
+      if (!s?.ready || s.owner === me || !may(child)) continue;
+      const prop = s.kind === "mark" ? markProp(s.props) : null;
+      if (prop !== null) {
+        const key = `${s.owner} ${prop}`;
+        if (marked.has(key)) continue;
+        marked.add(key);
+        if (!marks(s.props)) continue;
+      }
+      add({ item: child, by: s.owner, at: s.history[0]?.at ?? 0, about: thing, causes: [prop === null ? `born/${parent}/${s.kind}` : `born/${parent}/${s.kind}/${prop}`] });
+    }
+    for (const from of device.relatedTo(thing)) {
+      const s = world.state(from);
+      if (!s?.ready || s.owner === me || !may(from)) continue;
+      for (const r of s.relations) if (r.to === thing) add({ item: from, by: s.owner, at: relatedAt(s), about: thing, causes: [`rel/${r.rel}`] });
+    }
+  }
+  const handle = profileOf(device, reader, me, null).handle;
+  const broadcast = ["everyone", "here"];
+  for (const m of index.mentioning()) {
+    const s = world.state(m.id);
+    if (!s?.ready || s.owner === me || !may(m.id)) continue;
+    const chain = index.chain(m.id);
+    const causes = m.words.flatMap((w) => {
+      if (handle !== "" && w === handle.toLowerCase()) return ["mention/you"];
+      if (broadcast.includes(w)) return [`mention/${w}`];
+      return chain.some((c) => world.state(c)?.roles[me]?.includes(w) === true) ? [`mention/role/${w}`] : [];
+    });
+    if (causes.length > 0) add({ item: m.id, by: s.owner, at: s.history[0]?.at ?? 0, about: null, causes });
+  }
+  for (const [scope, allowed] of Object.entries(o.settings)) {
+    if (!heard(["in/message"], allowed)) continue;
+    for (const place of [scope, ...world.newestIn(scope, NEWEST).filter((c) => world.state(c)?.kind.startsWith("place.") === true)]) {
+      for (const item of world.newestIn(place, NEWEST)) {
+        const s = world.state(item);
+        if (s?.kind !== "message" || !s.ready || s.owner === me || !may(item)) continue;
+        add({ item, by: s.owner, at: s.history[0]?.at ?? 0, about: null, causes: ["in/message"] });
+      }
+    }
+  }
+  const allowedFor = (n: Notice): readonly string[] => {
+    for (const at of [n.about, n.item, ...index.chain(n.item)]) if (at !== null && o.settings[at] !== undefined) return o.settings[at];
+    return o.defaults;
+  };
+  return [...found.values()]
+    .filter((n) => heard(n.causes, allowedFor(n)))
+    .sort((a, b) => b.at - a.at || (a.item < b.item ? -1 : 1))
+    .slice(0, o.n);
+}
+

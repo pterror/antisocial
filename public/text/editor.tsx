@@ -5,7 +5,8 @@
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { grammarLanguage, keyHints, lookDecorations, textEditor, toolbar } from "@pterror/interact-editor";
+import { grammarLanguage, keyHints, lookDecorations, suggestions, textEditor, toolbar } from "@pterror/interact-editor";
+import type { Suggest } from "@pterror/interact-editor/suggestions";
 import type { Tool } from "@pterror/interact-editor/tool-buttons";
 import { hasStyle, inLink, inList, inQuote, link, list, markdownPaste, overtype, quote, toggleStyle } from "@pterror/interact-markdown";
 import type { Style } from "@pterror/interact-markdown/format";
@@ -59,7 +60,11 @@ export interface EditorProps {
   language?: Language;
   /** Hands over the editor's view once made, for tools that change the text as edits of their own (so undo covers them). */
   onView?: (view: EditorView | null) => void;
+  /** What to suggest while typing (mentions, emoji by name), asked in order. */
+  suggest?: readonly Suggest[];
 }
+
+export type { Suggest };
 
 type CommandTool = Tool & { id: string };
 
@@ -139,7 +144,7 @@ export function Editor(props: EditorProps) {
         for (const l of d.listeners) l();
         props.onChange(text);
       },
-      extensions: extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown"),
+      extensions: [...extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown"), ...(props.suggest === undefined || props.suggest.length === 0 ? [] : [suggestions(props.suggest)])],
     });
     made = editor;
     props.onView?.(editor.view);

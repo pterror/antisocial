@@ -6,13 +6,15 @@
 import { For, Show, type JSX } from "solid-js";
 import { isRegion, type Entry, type Node, type Region } from "../../src/composition.ts";
 import { textOf, type Thing } from "../things.ts";
-import { Markdown } from "../text/reader.tsx";
+import { Markdown, type Overlay } from "../text/reader.tsx";
 
 /** What one module made: a part of the space where it is placed in the layout, or a part of each item where it is placed inside items. */
 export interface Made {
   draw?: () => JSX.Element;
   /** `via`: the item that includes this one, when it is drawn in that item's place (see `inclusion` in things.ts). */
   item?: (item: Thing, depth: number, via: Thing | null) => JSX.Element;
+  /** Ranges this module draws over every item's own words: mentions, custom emoji. */
+  text?: Overlay;
 }
 
 export interface RegionsProps {
@@ -93,6 +95,8 @@ export interface ItemTree {
   made: ReadonlyMap<Entry, Made>;
   /** As `RegionsProps.marks`, for the inside of items. */
   marks?: boolean;
+  /** What modules draw over items' words. */
+  overlays: readonly Overlay[];
 }
 
 /** One item, drawn from the inside tree with what each module placed there made. */
@@ -105,7 +109,7 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
         if (isRegion(n)) {
           return (
             <div class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)} data-path={marks() ? at : undefined}>
-              {n.region === "body" && <Body item={props.item} />}
+              {n.region === "body" && <Body item={props.item} overlays={props.tree.overlays} />}
               {inside(n, at)}
             </div>
           );
@@ -122,10 +126,10 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
 }
 
 /** An item's own words. Drawn for every item at the top of its `body` region; it isn't a module because an item without its text isn't the item. */
-function Body(props: { item: Thing }) {
+function Body(props: { item: Thing; overlays: readonly Overlay[] }) {
   return (
     <Show when={textOf(props.item) !== ""}>
-      <Markdown class="text" text={textOf(props.item)} />
+      <Markdown class="text" text={textOf(props.item)} overlays={props.overlays} />
     </Show>
   );
 }

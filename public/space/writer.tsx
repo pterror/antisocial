@@ -1,7 +1,7 @@
 /** Writing something: the markdown editor, an optional title and length limit, and the button that sends it. */
 import { Show } from "solid-js";
 import type { EditorView } from "@codemirror/view";
-import { Editor, type EditorCommands, type EnterDoes } from "../text/editor.tsx";
+import { Editor, type EditorCommands, type EnterDoes, type Suggest } from "../text/editor.tsx";
 import { inputDraft, type Draft } from "./draft.ts";
 
 /** What a send takes from: the text, and the title when there is one. */
@@ -39,6 +39,7 @@ export interface WriterProps {
   /** A title field above the text, as a forum post has. */
   title?: { value: string; onChange: (v: string) => void } | null;
   tools?: boolean;
+  suggest?: readonly Suggest[];
 }
 
 export function Writer(props: WriterProps) {
@@ -95,6 +96,7 @@ export function Writer(props: WriterProps) {
         autofocus={props.autofocus === true}
         focusKey={props.focusKey ?? 0}
         tools={props.tools ?? props.enter === "newline"}
+        suggest={props.suggest}
       />
       <footer class="composer-bar">
         <Show when={left() !== null}>

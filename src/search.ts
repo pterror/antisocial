@@ -228,6 +228,24 @@ class Index {
     return out;
   }
 
+  /** What `owner` made, of what the index holds (not marks or profiles). */
+  ownedBy(owner: string): string[] {
+    this.refresh();
+    return [...(this.byOwner.get(owner) ?? [])];
+  }
+
+  /** Everything that mentions anything (`@word`), with the words, lower-cased; the reader's rights are the caller's to check. */
+  mentioning(): { id: string; words: string[] }[] {
+    this.refresh();
+    return [...this.docs.values()].filter((d) => d.mentions.size > 0).map((d) => ({ id: d.id, words: [...d.mentions] }));
+  }
+
+  /** The containers an item is in, nearest first, as far as this device holds them. */
+  chain(id: string): string[] {
+    this.refresh();
+    return this.within(id);
+  }
+
   search(reader: Identity, q: SearchQuery, score: (id: string) => number): SearchAnswer {
     this.refresh();
     const words = tokens(q.text);
@@ -401,11 +419,21 @@ export interface Trend {
   posts: number;
 }
 
-/** What many people are writing about since `since`, as `reader` reads it. */
-export function trends(device: Device, reader: Identity, since: number, n: number): Trend[] {
+function indexOf(device: Device): Index {
   let index = indexes.get(device);
   if (!index) indexes.set(device, (index = new Index(device)));
-  return index.trends(reader, since, n);
+  return index;
+}
+
+/** What many people are writing about since `since`, as `reader` reads it. */
+export function trends(device: Device, reader: Identity, since: number, n: number): Trend[] {
+  return indexOf(device).trends(reader, since, n);
+}
+
+/** The stand-in index's answers the notifications stand-in reads (src/notifications.ts): what a being made, what mentions given words, and an item's containers. */
+export function indexed(device: Device): { ownedBy: (owner: string) => string[]; mentioning: () => { id: string; words: string[] }[]; chain: (id: string) => string[] } {
+  const index = indexOf(device);
+  return { ownedBy: (o) => index.ownedBy(o), mentioning: () => index.mentioning(), chain: (id) => index.chain(id) };
 }
 
 /** Searches what `device` holds, as `reader`. `score` gives an item's tally for the `top` sort. */

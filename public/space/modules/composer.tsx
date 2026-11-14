@@ -9,7 +9,7 @@ import { textOf, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import type { EditorCommands } from "../../text/editor.tsx";
+import type { EditorCommands, Suggest } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 import { createRead, readyValue } from "../read.ts";
 import { sendDraft } from "../draft.ts";
@@ -75,6 +75,8 @@ export interface ComposerNeeds {
   changes: (listener: () => void) => () => void;
   thing: (id: string, depth: number) => Promise<Thing>;
   me: () => { id: string; name: string };
+  /** What to suggest while writing: people and roles to mention, emoji by name. */
+  suggest: readonly Suggest[];
   /** Whether a dialog composer is open, and closing it. */
   isOpen: () => boolean;
   close: () => void;
@@ -174,6 +176,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
                 focusKey={focusKey() + (answering() === null ? 0 : 1000)}
                 autofocus={o.surface === "dialog"}
                 tools={o.tools === "auto" ? o.enter === "newline" : o.tools === "on"}
+                suggest={n.suggest}
               />
             </div>
             <Failed reason={posting.failed()} />

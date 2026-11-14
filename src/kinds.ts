@@ -67,6 +67,8 @@ export type Typed =
    * server nickname, a community flair), or none for everywhere.
    */
   | { kind: "profile"; for: string | null; fields: ProfileFields }
+  /** One of a space's own emoji: a picture (`image`) used by name, written `:name:`. */
+  | { kind: "emoji"; name: string; image: BlobRef | null }
   /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
   | { kind: "provenance"; label: string; at: number }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
@@ -125,6 +127,11 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     }
     case "being":
       return { kind: "being", name: str(props.name) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), look: lookOf(props) };
+    case "emoji": {
+      const image = blobRef(props.image);
+      if (image === "bad") return bad("its image isn't a blob reference");
+      return { kind: "emoji", name: str(props.name) ?? "", image };
+    }
     case "provenance":
       return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
     case "profile":

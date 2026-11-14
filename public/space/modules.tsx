@@ -66,6 +66,10 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodeMentions, mentions, mentionSuggest } from "./modules/mentions.tsx";
+import { customIn, decodeEmoji, emoji, emojiSuggest } from "./modules/emoji.tsx";
+import type { CustomEmoji } from "../emoji/emoji.ts";
+import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
 import { toUrl } from "../urls.ts";
@@ -90,7 +94,60 @@ const openFor = (app: App, what: string) => {
 
 export const Sort = module({ decode: decodeSort, make: (o, app) => sort(o, { order: { get: () => app.order.get() ?? o.choices[0] ?? "newest", set: app.order.set }, focused: () => app.focus !== null }) });
 
-export const Reactions = module({ decode: decodeReactions, make: (o, app, of) => reactions(o, { act: app.world.act, who: of(WhoReacted) === undefined ? null : (item, prop, from) => { app.open.set({ what: "reactions", id: `${item.id} ${prop}`, from }); }, icon: iconOf(app) }) });
+/** The space's own emoji, read once per space drawn and shared by everything offering or drawing them; none where the composition has no `emoji`. */
+const customReads = new WeakMap<App, () => readonly CustomEmoji[]>();
+const customOf = (app: App, of: Of): (() => readonly CustomEmoji[]) => {
+  if ((of(Emoji)?.most ?? 0) === 0) return () => [];
+  let read = customReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.changes, app.world.items, () => [app.space.id, 0]);
+    read = () => customIn(readyValue(loaded()) ?? [], app.world.blob);
+    customReads.set(app, read);
+  }
+  return read;
+};
+
+/** The viewer's own handle, as their profile gives it, read once per space drawn. */
+const handleReads = new WeakMap<App, () => string | null>();
+const myHandle = (app: App): (() => string | null) => {
+  let read = handleReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.changes, app.world.thing, () => [app.me.id, 0]);
+    read = () => {
+      const h = readyValue(loaded())?.profile?.handle ?? "";
+      return h === "" ? null : h;
+    };
+    handleReads.set(app, read);
+  }
+  return read;
+};
+
+/** The roles the viewer holds in the space drawn and in what it shows. */
+const myRoles = (app: App) => (): string[] => [...new Set([app.space, ...(app.shown === null ? [] : [app.shown])].flatMap((t) => beingsIn(t).find((b) => b.id === app.me.id)?.roles ?? []))];
+
+/** Role names held by anyone in the space drawn, for mentioning them. */
+const rolesHere = (app: App) => (): string[] => [...new Set(beingsIn(app.space).flatMap((b) => b.roles))].filter((r) => !(MEMBERSHIP as readonly string[]).includes(r) && r !== "admin");
+
+/** What writers in the space suggest: people and roles to mention, emoji by name, as the composition offers them. */
+const suggestOf = (app: App, of: Of): Suggest[] => {
+  const m = of(Mentions);
+  return [
+    ...(m === undefined ? [] : [mentionSuggest(m, {
+      people: async (prefix) => (await app.world.search({ text: prefix, filters: { kinds: ["being"] }, sort: "relevance", n: 6 })).hits.flatMap((h) => {
+        const handle = h.thing.profile?.handle ?? "";
+        return handle === "" ? [] : [{ handle, name: h.thing.name ?? "" }];
+      }),
+      roles: rolesHere(app),
+    })]),
+    ...(of(Emoji) === undefined ? [] : [emojiSuggest(customOf(app, of))]),
+  ];
+};
+
+export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
+
+export const Emoji = module({ decode: decodeEmoji, make: (o, app, of) => emoji(o, { custom: customOf(app, of), space: () => app.space.id, act: app.world.act, isOpen: () => openFor(app, "emoji") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+
+export const Reactions = module({ decode: decodeReactions, make: (o, app, of) => reactions(o, { act: app.world.act, who: of(WhoReacted) === undefined ? null : (item, prop, from) => { app.open.set({ what: "reactions", id: `${item.id} ${prop}`, from }); }, icon: iconOf(app), custom: customOf(app, of) }) });
 
 export const PersonCard = module({ decode: none, make: (_o, app) => personCard(_o, {
   changes: app.world.changes,
@@ -140,7 +197,16 @@ export const ProfileEditor = module({ decode: none, make: (_o, app) => profileEd
 
 export const ThreadPanel = module({ decode: none, make: (_o, app) => threadPanel(_o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, provide: app.provide, editor: app.editor, space: () => app.space, panel: app.panel, drawItem: app.drawItem, icon: iconOf(app) }) });
 
-export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app) => spaceSettings(o, { space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "space-settings") !== null, close: () => { app.open.set(null); }, editLook: () => app.tools.editLook, editLayout: () => app.tools.editLayout, icon: iconOf(app) }) });
+export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app, of) => spaceSettings(o, {
+  space: () => app.space,
+  act: app.world.act,
+  isOpen: () => openFor(app, "space-settings") !== null,
+  close: () => { app.open.set(null); },
+  editLook: () => app.tools.editLook,
+  editLayout: () => app.tools.editLayout,
+  more: () => of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })),
+  icon: iconOf(app),
+}) });
 
 export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { changes: app.world.changes, thing: app.world.thing, backlinks: app.world.backlinks, findPerson: findPerson(app), act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: iconOf(app) }) });
 
@@ -230,6 +296,7 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   me: () => ({ id: app.me.id, name: app.me.name }),
   isOpen: () => openFor(app, "compose") !== null,
   close: () => { app.open.set(null); },
+  suggest: suggestOf(app, of),
   icon: iconOf(app),
 }) });
 
@@ -269,6 +336,8 @@ const placeName = (app: App) => (place: Thing): string => {
 };
 
 export const MODULES: Table = {
+  mentions: Mentions,
+  emoji: Emoji,
   "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo() }) }),
@@ -308,6 +377,7 @@ export const MODULES: Table = {
     const c = of(Composer);
     return itemTools(o, {
       reacting: r === undefined || r.values.length < 2 ? null : { ...reacting(r, { act: app.world.act }), prop: r.prop },
+      custom: customOf(app, of),
       reply: c?.replies === true ? app.replying.set : null,
       thread: of(ThreadPanel) === undefined ? null : app.panel.set,
       icon: iconOf(app),

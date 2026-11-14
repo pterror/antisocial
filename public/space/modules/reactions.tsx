@@ -6,7 +6,8 @@ import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
-import { ReactionPicker } from "../picker.tsx";
+import { ReactionPicker, Value } from "../picker.tsx";
+import type { CustomEmoji } from "../../emoji/emoji.ts";
 import { fromEvent, type From } from "../surface.tsx";
 import { attempt, Failed, useFailure } from "../../failure.tsx";
 
@@ -18,6 +19,8 @@ export interface ReactionsOptions {
   open: boolean;
   /** How many of the values are offered on hover without opening the picker. */
   quick: number;
+  /** Whether any emoji may be chosen, the space's own included, beyond `values`. */
+  any: boolean;
 }
 
 export const reactionsOptions = options({
@@ -26,6 +29,7 @@ export const reactionsOptions = options({
   show: opt.choice(["count", "score"] as const, "count"),
   open: opt.bool(false),
   quick: opt.int(0),
+  any: opt.bool(false),
 });
 
 export const decodeReactions = (o: Obj): ReactionsOptions => reactionsOptions.decode(o);
@@ -35,6 +39,8 @@ export interface ReactionsNeeds {
   /** Shows who marked the item, and with what; null where nothing can. */
   who: ((item: Thing, prop: string, from: From | null) => void) | null;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** The space's own emoji, offered and drawn where `any` is. */
+  custom: () => readonly CustomEmoji[];
 }
 
 /** Where an item's marking failed, so its reactions say it whichever control marked it (a button, the like key, a tool). */
@@ -52,9 +58,9 @@ export function oneValue(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): {
 }
 
 /** Marking an item with any of the offered values, or taking one's mark back: for other modules that offer reacting. */
-export function reacting(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): { values: readonly (string | number)[]; toggle: (item: Thing, v: string | number) => void } {
+export function reacting(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): { values: readonly (string | number)[]; any: boolean; toggle: (item: Thing, v: string | number) => void } {
   const clear = typeof o.values[0] === "number" ? 0 : "";
-  return { values: o.values, toggle: (item, v) => void attempt(markedAt(item, o.prop), n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v))) };
+  return { values: o.values, any: o.any, toggle: (item, v) => void attempt(markedAt(item, o.prop), n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v))) };
 }
 
 export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
@@ -141,7 +147,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
                 who(item, o.prop, fromEvent(e));
               }}
             >
-              <span class="reaction-value">{v}</span> <Count class="reaction-count" value={counts().byValue[v] ?? 0} />
+              <span class="reaction-value"><Value v={v} custom={n.custom()} /></span> <Count class="reaction-count" value={counts().byValue[v] ?? 0} />
             </button>
           )}
         </For>
@@ -150,7 +156,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
             <button ref={picker.button} type="button" class="reaction-open" aria-haspopup="dialog" aria-expanded={picker.open()} aria-label="Add reaction" onClick={() => { picker.toggle(); }}>
               {n.icon("emoji")}
             </button>
-            <ReactionPicker panel={picker.panel} open={picker.open()} values={o.values} mine={my()} onPick={(v) => { picker.set(false); toggle(item, v); }} />
+            <ReactionPicker panel={picker.panel} open={picker.open()} values={o.values} any={o.any} custom={n.custom()} mine={my()} onPick={(v) => { picker.set(false); toggle(item, v); }} />
           </span>
         </Show>
         <Show when={n.who}>

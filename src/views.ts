@@ -391,6 +391,8 @@ export interface Projection {
   next?: string | null;
   /** For a search: each hit, in the order of `ids`. */
   hits?: import("./search.ts").SearchHit[];
+  /** For notifications: each notice, in the order of `ids`. */
+  notices?: import("./notifications.ts").Notice[];
   /** For profiles: how each being presenting one of the space's is shown there. */
   profiles?: Record<string, Profile>;
   /** For trends: the terms many people are writing about, most first. */

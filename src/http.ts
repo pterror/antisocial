@@ -3,13 +3,13 @@
  * state of its own; every answer is read from a device's replica when asked.
  */
 import { ActionError, parseAction, perform } from "./actions.ts";
-import { DeviceError, type Device } from "./device.ts";
+import { beingOf, DeviceError, type Device } from "./device.ts";
 import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
-import { decode } from "./kinds.ts";
 import { backlinks, chain, feed, graph, here, items, markers, mutual, page, profilesIn, score, tally, view, type Projection } from "./views.ts";
 import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
+import { notices } from "./notifications.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
 import { LIFETIME } from "./accounts/lifetimes.ts";
@@ -100,6 +100,15 @@ function filtersFrom(url: URL): SearchFilters {
   return out;
 }
 
+/** The being's own `notify` setting, from its prefs: what it hears about, by scope. */
+function notifySettings(device: Device, being: string): Record<string, string[]> {
+  const prefs = device.world.state(being)?.props.prefs;
+  const settings = typeof prefs === "string" ? device.world.state(prefs)?.props.settings : undefined;
+  const notify = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings.notify : undefined;
+  if (typeof notify !== "object" || notify === null || Array.isArray(notify)) return {};
+  return Object.fromEntries(Object.entries(notify).flatMap(([k, v]) => (Array.isArray(v) ? [[k, v.filter((x): x is string => typeof x === "string")]] : [])));
+}
+
 function depthFrom(url: URL): number {
   return whole(url, "depth", 1, 6);
 }
@@ -157,6 +166,13 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const answer = search(device, reader, { text: url.searchParams.get("q") ?? "", filters: filtersFrom(url), sort: sort as SearchSort, n, ...(cursor === null ? {} : { cursor }) }, (id) => score(device, reader, id, "vote") + (tally(device, reader, id, "like")["1"] ?? 0));
         return { ...things(answer.hits.map((h) => h.id)), hits: answer.hits, next: answer.next };
       }
+      case "notifications": {
+        const raw = url.searchParams.get("defaults");
+        const defaults: unknown = raw === null ? ["*"] : JSON.parse(raw);
+        if (!Array.isArray(defaults) || !defaults.every((d): d is string => typeof d === "string")) throw new BadRequest("defaults must be a list of causes");
+        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader)), defaults });
+        return { ...things(list.map((x) => x.item)), notices: list };
+      }
       case "profiles":
         return { ids: [], things: [], profiles: profilesIn(device, reader, param(url, "scope")) };
       case "trends":
@@ -199,8 +215,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const typed = device.world.state(scope);
         const ref = typed?.props[param(url, "prop")];
         const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
-        const decoded = typed ? decode(typed.kind, typed.props) : null;
-        const type = decoded?.kind === "message" && decoded.image ? decoded.image.type : "application/octet-stream";
+        // A blob's reference carries the type it was attached with, whatever prop it's under.
+        const type = typeof ref === "object" && ref !== null && !Array.isArray(ref) && typeof ref.type === "string" ? ref.type : "application/octet-stream";
         return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": type, "cache-control": "max-age=3600" } });
       }
       case "/api/act": {

@@ -151,7 +151,7 @@ for (const how of ["refuses", "down"] as const) {
   test(`a reaction, by its button and by the like key, when the node ${how}`, async () => {
     const sent = node(how);
     const o = decodeReactions({ prop: "like", values: ["♥"] });
-    const host = await draw(() => reactions(o, { act: w.act, who: null, icon }).item(post));
+    const host = await draw(() => reactions(o, { act: w.act, who: null, icon, custom: () => [] }).item(post));
     await click(host.querySelector(".reaction"));
     await answered();
     expect(said(host.querySelector(".reactions"))).toBe(reason);
@@ -165,7 +165,7 @@ for (const how of ["refuses", "down"] as const) {
 
   test(`a post, put back in the field with why, when the node ${how}`, async () => {
     node(how);
-    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, icon });
+    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, suggest: [], icon });
     const host = await draw(() => made.draw());
     await answered();
     await type(host, "a post");
@@ -320,7 +320,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(creating);
 
     const held: Thing = { ...space, roles: [{ principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
-    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, icon }).draw());
+    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, more: () => [], icon }).draw());
     const name = settings.querySelector<HTMLInputElement>(".identity-field input");
     await fire(name, "change", "Renamed");
     await answered();
