@@ -9,7 +9,7 @@ import { SitePage, setPref, usePrefs } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { TitleContext } from "./title.ts";
-import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
+import { KEYS_PAGE, NEW_TAB, parseUrl, redirected, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
@@ -30,19 +30,19 @@ export const browserCommands = [
   { id: "history.back", label: "Back", category: "Browser", keys: ["alt+ArrowLeft"] },
   { id: "history.forward", label: "Forward", category: "Browser", keys: ["alt+ArrowRight"] },
   { id: "settings.keys", label: "Keyboard settings", category: "General", keys: [] },
-  { id: "app.timeline", label: "Open murmur", category: "Go to", keys: [] },
-  { id: "app.chat", label: "Open porch", category: "Go to", keys: [] },
-  { id: "app.forum", label: "Open thicket", category: "Go to", keys: [] },
-  { id: "app.photos", label: "Open glimpse", category: "Go to", keys: [] },
-  { id: "app.notes", label: "Open loam", category: "Go to", keys: [] },
+  { id: "app.timeline", label: "Open Quipline", category: "Go to", keys: [] },
+  { id: "app.chat", label: "Open Roomful", category: "Go to", keys: [] },
+  { id: "app.forum", label: "Open Threadhouse", category: "Go to", keys: [] },
+  { id: "app.photos", label: "Open Photoloop", category: "Go to", keys: [] },
+  { id: "app.notes", label: "Open Jotter", category: "Go to", keys: [] },
 ] as const;
 
 const APP_SITES: readonly (readonly [string, string])[] = [
-  ["app.timeline", "https://murmur.social/"],
-  ["app.chat", "https://porch.chat/"],
-  ["app.forum", "https://thicket.forum/"],
-  ["app.photos", "https://glimpse.photos/"],
-  ["app.notes", "https://loam.notes/"],
+  ["app.timeline", "https://quipline.social/"],
+  ["app.chat", "https://roomful.chat/"],
+  ["app.forum", "https://threadhouse.forum/"],
+  ["app.photos", "https://photoloop.pics/"],
+  ["app.notes", "https://jotter.notes/"],
 ];
 
 interface Tab {
@@ -456,7 +456,8 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
   const navigate = useCallback(
-    (to: string, opts?: { newTab?: boolean; background?: boolean }) => {
+    (raw: string, opts?: { newTab?: boolean; background?: boolean }) => {
+      const to = redirected(raw);
       update((s) => {
         const visits = [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
         if (opts?.newTab === true) {

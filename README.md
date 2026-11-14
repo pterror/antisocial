@@ -46,7 +46,7 @@ At startup the world is built with the same generic actions the UI offers (`src/
 
 ## What to look at
 
-The page is a browser on the device you look through. Its sites are the platforms, all over the same world: **murmur.social** (timeline and profiles), **porch.chat** (servers and DMs), **thicket.forum**, **glimpse.photos** (with stories) and **loam.notes**. The profile button switches persona and device, picks a client theme, and turns on the raw inspector.
+The page is a browser on the device you look through. Its sites are the platforms, all over the same world: **quipline.social** (timeline and profiles), **roomful.chat** (servers and DMs), **threadhouse.forum**, **photoloop.pics** (with stories) and **jotter.notes** (Round 13 renamed them; the old domains redirect). The profile button switches persona and device, picks a client theme, and turns on the raw inspector.
 
 Above every page is a bar the page owns, outside the space: what the space is composed as, **Parts** (turn modules on and off, for you), **My theme** (edit your client theme on the live page), and, on a space you own, **Customise look**. A space someone styled says who, with a switch to see it without their style. Wren's profile is styled; frogposting has its own composition (no downvotes).
 
@@ -103,7 +103,7 @@ Every composer is interact's markdown editor (interact, from the flake input in 
 
 ## Platforms are compositions
 
-A platform is a list of modules with options (`src/composition.ts`), nothing more. murmur's timeline is `composer, feed(followed), byline, repost, thread(count), reactions(like)`; porch's server is `spaces, channels, title, feed(oldest, grouped), byline, pins, embeds, reactions(emoji), thread(panel), composer(trail), members(mod)`; and so on for the profile, DMs, forum, photos and notes. None of the six has code of its own: a site (`public/sites.tsx`) only says which preset and which space a URL shows.
+A platform is a list of modules with options (`src/composition.ts`), nothing more. Quipline's timeline is `composer, feed(followed), byline, repost, thread(count), reactions(like)`; Roomful's server is `spaces, channels, title, feed(oldest, grouped), byline, pins, embeds, reactions(emoji), thread(panel), composer(trail), members(mod)`; and so on for the profile, DMs, forum, photos and notes. None of the six has code of its own: a site (`public/sites.tsx`) only says which preset and which space a URL shows.
 
 - **Modules** are behaviour and data drawn as semantic parts into regions: a space has `nav`, `header`, `lead`, `items`, `trail`, `aside`; each item has `head`, `side`, `body`, `foot`. A module may give a space part, item parts, and a `target` (which container the space shows: a chosen channel, a page). Each module declares the shapes it needs (`ShoutNeeds` and the like: functions and small records of functions) and is handed them by the app in `public/space/modules.tsx`; modules never import one another or see the table. A new module is a file of its own and one entry in that table (`test/composition-modules.test.tsx` adds one from outside every existing file).
 - **A space's composition** is its `composition` prop, set like any prop (so the core decides who may); without one, the site's preset. **A person's patch** (`remove`, `add`) lies over it for them alone, kept in their own `prefs` thing in the core.

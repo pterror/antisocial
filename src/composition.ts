@@ -100,7 +100,7 @@ const m = (module: string, options: Obj = {}): Entry => ({ module, options });
  * these over spaces of the matching kinds. Options left out take the module's own defaults.
  */
 export const PRESETS = {
-  /** A microblog timeline (murmur.social). */
+  /** A microblog timeline (quipline.social). */
   timeline: {
     preset: "timeline",
     modules: [
@@ -112,7 +112,7 @@ export const PRESETS = {
       m("reactions", { prop: "like", values: [1], show: "count" }),
     ],
   },
-  /** A person's profile and posts (murmur.social/@…). */
+  /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
     modules: [
@@ -124,7 +124,7 @@ export const PRESETS = {
       m("reactions", { prop: "like", values: [1], show: "count" }),
     ],
   },
-  /** A channel server and its channels (porch.chat). */
+  /** A channel server and its channels (roomful.chat). */
   server: {
     preset: "server",
     modules: [
@@ -141,7 +141,7 @@ export const PRESETS = {
       m("members", { roles: ["mod"] }),
     ],
   },
-  /** Direct and group messages (porch.chat/dm). */
+  /** Direct and group messages (roomful.chat/dm). */
   dms: {
     preset: "dms",
     modules: [
@@ -155,7 +155,7 @@ export const PRESETS = {
       m("composer", { enter: "submit", label: "Message", region: "trail" }),
     ],
   },
-  /** A forum community (thicket.forum). */
+  /** A forum community (threadhouse.forum). */
   forum: {
     preset: "forum",
     modules: [
@@ -171,7 +171,7 @@ export const PRESETS = {
       m("about"),
     ],
   },
-  /** An image feed with stories (glimpse.photos). */
+  /** An image feed with stories (photoloop.pics). */
   photos: {
     preset: "photos",
     modules: [
@@ -184,7 +184,7 @@ export const PRESETS = {
       m("composer", { enter: "submit", label: "Add a comment…", region: "trail" }),
     ],
   },
-  /** A notes vault (loam.notes). */
+  /** A notes vault (jotter.notes). */
   notes: {
     preset: "notes",
     modules: [m("tree", { kinds: ["page", "journal", "database"] }), m("blocks"), m("table"), m("links", { rel: "links" }), m("graph", { kind: "page", rel: "links" })],

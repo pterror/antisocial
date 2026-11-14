@@ -38,11 +38,11 @@ function plan(r: SiteRoute): Plan {
   const murmur: Plan["links"] = () => ({ space: (id) => href("profile", id), sub: (id) => href("profile", id), focus: (id) => href("post", id), up: () => href("home") });
   switch (r.app) {
     case "home":
-      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: null, links: murmur, title: () => "Home / murmur" };
+      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: null, links: murmur, title: () => "Home / Quipline" };
     case "post":
-      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: r.id, links: murmur, title: () => "Post / murmur" };
+      return { preset: "timeline", where: { mine: "follows" }, sub: null, focus: r.id, links: murmur, title: () => "Post / Quipline" };
     case "profile":
-      return { preset: "profile", where: { id: r.id }, sub: null, focus: null, links: murmur, title: (t) => `${titleOf(t)} / murmur` };
+      return { preset: "profile", where: { id: r.id }, sub: null, focus: null, links: murmur, title: (t) => `${titleOf(t)} / Quipline` };
     case "chat": {
       const porch: Plan["links"] = (space) => ({
         space: (id) => toUrl(id === "dm" ? { app: "chat", server: null, channel: null } : { app: "chat", server: id, channel: null }),
@@ -51,8 +51,8 @@ function plan(r: SiteRoute): Plan {
         up: () => toUrl({ app: "chat", server: r.server, channel: null }),
       });
       return r.server === null
-        ? { preset: "dms", where: { mine: "self" }, sub: r.channel, focus: null, links: porch, title: () => "Direct messages | porch" }
-        : { preset: "server", where: { id: r.server }, sub: r.channel, focus: null, links: porch, title: (t) => `${titleOf(t)} | porch` };
+        ? { preset: "dms", where: { mine: "self" }, sub: r.channel, focus: null, links: porch, title: () => "Direct messages | Roomful" }
+        : { preset: "server", where: { id: r.server }, sub: r.channel, focus: null, links: porch, title: (t) => `${titleOf(t)} | Roomful` };
     }
     case "forum": {
       const thicket: Plan["links"] = (space) => ({
@@ -61,13 +61,13 @@ function plan(r: SiteRoute): Plan {
         focus: (id) => toUrl({ app: "forum", forum: space, post: id }),
         up: () => toUrl({ app: "forum", forum: space, post: null }),
       });
-      return { preset: "forum", where: r.forum === null ? { first: "community" } : { id: r.forum }, sub: null, focus: r.post, links: thicket, title: (t) => `${titleOf(t)} · thicket` };
+      return { preset: "forum", where: r.forum === null ? { first: "community" } : { id: r.forum }, sub: null, focus: r.post, links: thicket, title: (t) => `${titleOf(t)} · Threadhouse` };
     }
     case "photos":
-      return { preset: "photos", where: { mine: "self" }, sub: null, focus: null, links: murmur, title: () => "glimpse" };
+      return { preset: "photos", where: { mine: "self" }, sub: null, focus: null, links: murmur, title: () => "Photoloop" };
     case "notes": {
       const loam: Plan["links"] = () => ({ space: () => toUrl({ app: "notes", page: null }), sub: (id) => toUrl({ app: "notes", page: id }), focus: (id) => toUrl({ app: "notes", page: id }), up: () => toUrl({ app: "notes", page: null }) });
-      return { preset: "notes", where: { mine: "notes" }, sub: r.page, focus: null, links: loam, title: () => "loam" };
+      return { preset: "notes", where: { mine: "notes" }, sub: r.page, focus: null, links: loam, title: () => "Jotter" };
     }
   }
 }

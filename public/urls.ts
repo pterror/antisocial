@@ -25,12 +25,35 @@ export interface Site {
 }
 
 export const SITES: Site[] = [
-  { host: "murmur.social", name: "murmur", glyph: "◖", hue: 200, home: "https://murmur.social/" },
-  { host: "porch.chat", name: "porch", glyph: "☷", hue: 265, home: "https://porch.chat/" },
-  { host: "thicket.forum", name: "thicket", glyph: "▲", hue: 18, home: "https://thicket.forum/" },
-  { host: "glimpse.photos", name: "glimpse", glyph: "◉", hue: 330, home: "https://glimpse.photos/" },
-  { host: "loam.notes", name: "loam", glyph: "✎", hue: 140, home: "https://loam.notes/" },
+  { host: "quipline.social", name: "Quipline", glyph: "◖", hue: 200, home: "https://quipline.social/" },
+  { host: "roomful.chat", name: "Roomful", glyph: "☷", hue: 265, home: "https://roomful.chat/" },
+  { host: "threadhouse.forum", name: "Threadhouse", glyph: "▲", hue: 18, home: "https://threadhouse.forum/" },
+  { host: "photoloop.pics", name: "Photoloop", glyph: "◉", hue: 330, home: "https://photoloop.pics/" },
+  { host: "jotter.notes", name: "Jotter", glyph: "✎", hue: 140, home: "https://jotter.notes/" },
 ];
+
+/** The sites' domains before Round 13, each to the domain that replaced it. */
+const MOVED: Readonly<Record<string, string>> = {
+  "murmur.social": "quipline.social",
+  "porch.chat": "roomful.chat",
+  "thicket.forum": "threadhouse.forum",
+  "glimpse.photos": "photoloop.pics",
+  "loam.notes": "jotter.notes",
+};
+
+/** Where a URL on a moved domain now lives (same path), or the URL itself, as a permanent redirect would answer. */
+export function redirected(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  const to = MOVED[u.host];
+  if (to === undefined) return url;
+  u.host = to;
+  return u.toString();
+}
 
 export const NEW_TAB = "about:newtab";
 export const KEYS_PAGE = "about:keys";
@@ -38,27 +61,27 @@ export const KEYS_PAGE = "about:keys";
 const seg = (s: string) => encodeURIComponent(s);
 
 export function siteOf(route: Route): Site | null {
-  const host = { home: "murmur.social", post: "murmur.social", profile: "murmur.social", chat: "porch.chat", forum: "thicket.forum", photos: "glimpse.photos", notes: "loam.notes", newtab: null, keys: null, unknown: null }[route.app];
+  const host = { home: "quipline.social", post: "quipline.social", profile: "quipline.social", chat: "roomful.chat", forum: "threadhouse.forum", photos: "photoloop.pics", notes: "jotter.notes", newtab: null, keys: null, unknown: null }[route.app];
   return SITES.find((s) => s.host === host) ?? null;
 }
 
 export function toUrl(r: Route): string {
   switch (r.app) {
     case "home":
-      return "https://murmur.social/";
+      return "https://quipline.social/";
     case "post":
-      return `https://murmur.social/post/${seg(r.id)}`;
+      return `https://quipline.social/post/${seg(r.id)}`;
     case "profile":
-      return `https://murmur.social/@${seg(r.id)}`;
+      return `https://quipline.social/@${seg(r.id)}`;
     case "chat":
-      if (r.server === null) return r.channel === null ? "https://porch.chat/" : `https://porch.chat/dm/${seg(r.channel)}`;
-      return r.channel === null ? `https://porch.chat/${seg(r.server)}` : `https://porch.chat/${seg(r.server)}/${seg(r.channel)}`;
+      if (r.server === null) return r.channel === null ? "https://roomful.chat/" : `https://roomful.chat/dm/${seg(r.channel)}`;
+      return r.channel === null ? `https://roomful.chat/${seg(r.server)}` : `https://roomful.chat/${seg(r.server)}/${seg(r.channel)}`;
     case "forum":
-      return r.forum === null ? "https://thicket.forum/" : r.post === null ? `https://thicket.forum/c/${seg(r.forum)}` : `https://thicket.forum/c/${seg(r.forum)}/${seg(r.post)}`;
+      return r.forum === null ? "https://threadhouse.forum/" : r.post === null ? `https://threadhouse.forum/c/${seg(r.forum)}` : `https://threadhouse.forum/c/${seg(r.forum)}/${seg(r.post)}`;
     case "photos":
-      return "https://glimpse.photos/";
+      return "https://photoloop.pics/";
     case "notes":
-      return r.page === null ? "https://loam.notes/" : `https://loam.notes/${seg(r.page)}`;
+      return r.page === null ? "https://jotter.notes/" : `https://jotter.notes/${seg(r.page)}`;
     case "newtab":
       return NEW_TAB;
     case "keys":
@@ -74,8 +97,10 @@ export function resolveTyped(typed: string): string {
   if (t === "" || t === NEW_TAB) return NEW_TAB;
   if (t === KEYS_PAGE) return KEYS_PAGE;
   if (/^https?:\/\//.test(t)) return t;
-  const bySite = SITES.find((s) => s.name === t.toLowerCase() || s.host === t.toLowerCase().replace(/\/$/, ""));
+  const bySite = SITES.find((s) => s.name.toLowerCase() === t.toLowerCase() || s.host === t.toLowerCase().replace(/\/$/, ""));
   if (bySite) return bySite.home;
+  const moved = Object.keys(MOVED).find((h) => h === t.toLowerCase() || h.split(".")[0] === t.toLowerCase());
+  if (moved !== undefined) return redirected(`https://${moved}/`);
   return `https://${t}`;
 }
 
@@ -91,22 +116,22 @@ export function parseUrl(url: string): Route {
   const parts = u.pathname.split("/").filter((p) => p !== "").map(decodeURIComponent);
   const [a, b, c] = parts;
   switch (u.host) {
-    case "murmur.social":
+    case "quipline.social":
       if (a === undefined) return { app: "home" };
       if (a === "post" && b !== undefined) return { app: "post", id: b };
       if (a.startsWith("@")) return { app: "profile", id: a.slice(1) };
       break;
-    case "porch.chat":
+    case "roomful.chat":
       if (a === undefined) return { app: "chat", server: null, channel: null };
       if (a === "dm") return { app: "chat", server: null, channel: b ?? null };
       return { app: "chat", server: a, channel: b ?? null };
-    case "thicket.forum":
+    case "threadhouse.forum":
       if (a === undefined) return { app: "forum", forum: null, post: null };
       if (a === "c" && b !== undefined) return { app: "forum", forum: b, post: c ?? null };
       break;
-    case "glimpse.photos":
+    case "photoloop.pics":
       return { app: "photos" };
-    case "loam.notes":
+    case "jotter.notes":
       return { app: "notes", page: a ?? null };
     default:
       break;
