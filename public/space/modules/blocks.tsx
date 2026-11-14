@@ -15,7 +15,7 @@ export interface BlocksNeeds {
 }
 
 export function blocks(_o: unknown, n: BlocksNeeds) {
-  return { space: [{ region: "items" as const, draw: () => <Blocks n={n} /> }] };
+  return { draw: () => <Blocks n={n} /> };
 }
 
 const isPage = (t: Thing) => t.typed?.kind === "page";

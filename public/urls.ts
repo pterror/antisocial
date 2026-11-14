@@ -2,6 +2,7 @@
  * Every view has a URL, and every app is a site at its own made-up domain. URLs are parsed here once
  * into routes; nothing else looks at a URL's text.
  */
+import type { SiteMark } from "./logos.tsx";
 
 export type Route =
   | { app: "home" }
@@ -18,18 +19,17 @@ export type Route =
 export interface Site {
   host: string;
   name: string;
-  /** Favicon: a glyph on a colour. */
-  glyph: string;
-  hue: number;
+  /** The site's mark, its favicon and logo. */
+  mark: SiteMark;
   home: string;
 }
 
 export const SITES: Site[] = [
-  { host: "quipline.social", name: "Quipline", glyph: "◖", hue: 200, home: "https://quipline.social/" },
-  { host: "roomful.chat", name: "Roomful", glyph: "☷", hue: 265, home: "https://roomful.chat/" },
-  { host: "threadhouse.forum", name: "Threadhouse", glyph: "▲", hue: 18, home: "https://threadhouse.forum/" },
-  { host: "photoloop.pics", name: "Photoloop", glyph: "◉", hue: 330, home: "https://photoloop.pics/" },
-  { host: "jotter.notes", name: "Jotter", glyph: "✎", hue: 140, home: "https://jotter.notes/" },
+  { host: "quipline.social", name: "Quipline", mark: "quipline", home: "https://quipline.social/" },
+  { host: "roomful.chat", name: "Roomful", mark: "roomful", home: "https://roomful.chat/" },
+  { host: "threadhouse.forum", name: "Threadhouse", mark: "threadhouse", home: "https://threadhouse.forum/" },
+  { host: "photoloop.pics", name: "Photoloop", mark: "photoloop", home: "https://photoloop.pics/" },
+  { host: "jotter.notes", name: "Jotter", mark: "jotter", home: "https://jotter.notes/" },
 ];
 
 /** The sites' domains before Round 13, each to the domain that replaced it. */

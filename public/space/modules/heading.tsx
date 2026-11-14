@@ -7,7 +7,7 @@ export interface HeadingNeeds {
 }
 
 export function heading(_o: unknown, n: HeadingNeeds) {
-  return { item: [{ region: "head" as const, draw: (item: Thing, depth: number) => <Heading n={n} item={item} depth={depth} /> }] };
+  return { item: (item: Thing, depth: number) => <Heading n={n} item={item} depth={depth} /> };
 }
 
 function Heading(props: { n: HeadingNeeds; item: Thing; depth: number }) {

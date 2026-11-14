@@ -6,7 +6,7 @@ export interface AboutNeeds {
 }
 
 export function about(_o: unknown, n: AboutNeeds) {
-  return { space: [{ region: "aside" as const, draw: () => <About n={n} /> }] };
+  return { draw: () => <About n={n} /> };
 }
 
 function About(props: { n: AboutNeeds }) {

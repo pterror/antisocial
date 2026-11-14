@@ -64,11 +64,13 @@ export interface FeedNeeds {
   like: ((item: Thing) => void) | null;
   linkTo: (item: string) => string;
   up: () => string;
+  /** Only items of a kind of content (`media`: with an image), or all. */
+  only: () => string | null;
   drawItem: (item: Thing, depth: number) => JSX.Element;
 }
 
 export function feed(o: FeedOptions, n: FeedNeeds) {
-  return { space: [{ region: "items" as const, draw: () => <Feed o={o} n={n} /> }] };
+  return { draw: () => <Feed o={o} n={n} /> };
 }
 
 /** Items of a kind the feed shows, held and readable. */
@@ -81,7 +83,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   const shown = n.shown();
   const focus = n.focus();
   if (focus !== null) return <Focused n={n} id={focus} />;
-  if (shown !== null && o.source === "items" && (order === "newest" || order === "oldest")) {
+  if (shown !== null && o.source === "items" && (order === "newest" || order === "oldest") && n.only() === null) {
     return <Windowed changes={n.changes} page={n.page} things={n.things} provide={n.provide} go={n.go} container={shown.id} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} />;
   }
   return <WholeFeed o={o} n={n} order={order} />;
@@ -102,7 +104,8 @@ function useFeedItems(o: FeedOptions, n: FeedNeeds): Thing[] {
 
 function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
   const { o, n, order } = props;
-  const list = sorted(useFeedItems(o, n), order);
+  const only = n.only();
+  const list = sorted(useFeedItems(o, n), order).filter((t) => only !== "media" || (t.typed?.kind === "message" && t.typed.image !== null));
   const [sel, setSel] = useState(-1);
   const selected = () => list[sel];
   const keyed = () => o.keys;

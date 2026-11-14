@@ -2,38 +2,120 @@
  * The modules this app offers in compositions, by the names stored compositions use, and how the app
  * wires each: which of its own values, and which values from other entries, it hands the module.
  * Modules know nothing of this table or of each other. The commands the modules bring are collected
- * here too.
+ * here too, and where each module of a flat (pre-Round 13) composition goes.
  */
-import { module, type Table } from "./compose.tsx";
+import type { Entry, Place } from "../../src/composition.ts";
+import { beingsIn } from "../things.ts";
+import { module, type App, type Table } from "./compose.tsx";
+import type { From } from "./surface.tsx";
 import { about } from "./modules/about.tsx";
+import { account, decodeAccount } from "./modules/account.tsx";
+import { avatar, decodeAvatar } from "./modules/avatar.tsx";
 import { blocks } from "./modules/blocks.tsx";
 import { byline, decodeByline } from "./modules/byline.tsx";
 import { channels, channelsCommands, channelTarget, decodeChannels } from "./modules/channels.tsx";
+import { communityHeader } from "./modules/community-header.tsx";
 import { composer, composerCommands, decodeComposer } from "./modules/composer.tsx";
+import { createSpace, decodeCreateSpace } from "./modules/create-space.tsx";
 import { embeds } from "./modules/embeds.tsx";
 import { decodeFeed, feed, feedCommands } from "./modules/feed.tsx";
 import { decodeGraph, graph } from "./modules/graph.tsx";
 import { heading } from "./modules/heading.tsx";
+import { decodeItemTools, itemTools } from "./modules/item-tools.tsx";
 import { decodeLinks, links } from "./modules/links.tsx";
 import { media } from "./modules/media.tsx";
 import { decodeMembers, members } from "./modules/members.tsx";
+import { decodeModerators, moderators } from "./modules/moderators.tsx";
+import { personCard } from "./modules/person-card.tsx";
+import { personModal } from "./modules/person-modal.tsx";
 import { pins } from "./modules/pins.tsx";
 import { profile, profileTarget } from "./modules/profile.tsx";
-import { decodeReactions, oneValue, reactions } from "./modules/reactions.tsx";
+import { profileEditor } from "./modules/profile-editor.tsx";
+import { quote } from "./modules/quote.tsx";
+import { decodeReactions, oneValue, reacting, reactions } from "./modules/reactions.tsx";
+import { replyPreview } from "./modules/reply-preview.tsx";
 import { decodeRepost, repost } from "./modules/repost.tsx";
+import { decodeSiteNav, siteNav } from "./modules/site-nav.tsx";
 import { decodeSort, sort } from "./modules/sort.tsx";
+import { decodeSpaceMenu, spaceMenu } from "./modules/space-menu.tsx";
+import { decodeSpaceSettings, spaceSettings } from "./modules/space-settings.tsx";
 import { spaces, decodeSpaces } from "./modules/spaces.tsx";
 import { decodeStories, stories, storiesCommands } from "./modules/stories.tsx";
 import { table } from "./modules/table.tsx";
-import { decodeThread, thread, threadCommands } from "./modules/thread.tsx";
-import { title } from "./modules/title.tsx";
+import { decodeThread, thread } from "./modules/thread.tsx";
+import { threadPanel, threadPanelCommands } from "./modules/thread-panel.tsx";
+import { decodeTitle, title } from "./modules/title.tsx";
+import { decodeToggle, toggle } from "./modules/toggle.tsx";
 import { decodeTree, tree, treeTarget } from "./modules/tree.tsx";
+import { userPanel } from "./modules/user-panel.tsx";
+import { decodeUserSettings, userSettings } from "./modules/user-settings.tsx";
+import { whoReacted } from "./modules/who-reacted.tsx";
+import { decodeWhoToFollow, whoToFollow } from "./modules/who-to-follow.tsx";
 
 const none = () => ({});
 
+/** Whether the viewer may change a space: they made it, it's them, or they hold its admin role. */
+const owns = (app: App) => app.space.owner?.id === app.me.id || app.space.id === app.me.id || beingsIn(app.space).some((b) => b.id === app.me.id && b.roles.includes("admin"));
+
+/** Opening one of the surfaces over the space, by what it shows. */
+const opener = (app: App, what: string) => (id: string, from: From | null = null) => { app.open.set({ what, id, from }); };
+const openFor = (app: App, what: string) => {
+  const o = app.open.get();
+  return o?.what === what ? o : null;
+};
+
 export const Sort = module({ decode: decodeSort, make: (o, app) => sort(o, { order: { get: () => app.order.get() ?? o.choices[0] ?? "newest", set: app.order.set }, focused: () => app.focus !== null }) });
 
-export const Reactions = module({ decode: decodeReactions, make: (o, app) => reactions(o, { act: app.world.act }) });
+export const Reactions = module({ decode: decodeReactions, make: (o, app, of) => reactions(o, { act: app.world.act, who: of(WhoReacted) === undefined ? null : (item, prop, from) => { app.open.set({ what: "reactions", id: `${item.id} ${prop}`, from }); }, icon: app.icon }) });
+
+export const PersonCard = module({ decode: none, make: (_o, app) => personCard(_o, {
+  changes: app.world.changes,
+  thing: app.world.thing,
+  held: app.world.held,
+  act: app.world.act,
+  me: app.world.me,
+  space: () => app.space,
+  open: () => openFor(app, "person"),
+  close: () => { app.open.set(null); },
+  full: opener(app, "person-full"),
+  goTo: (chat) => { app.go(app.links.sub(chat)); },
+  icon: app.icon,
+}) });
+
+export const WhoReacted = module({ decode: none, make: (_o, app, of) => whoReacted(_o, {
+  changes: app.world.changes,
+  markers: app.world.markers,
+  open: () => {
+    const o = openFor(app, "reactions");
+    if (o === null) return null;
+    const [item = "", prop = ""] = o.id.split(" ");
+    return { item, prop };
+  },
+  close: () => { app.open.set(null); },
+  person: (id) => {
+    if (of(PersonCard) !== undefined) app.open.set({ what: "person", id, from: null });
+    else app.open.set(null);
+  },
+  icon: app.icon,
+}) });
+
+/** Showing a person: their card where the composition has one, else their page on the site, if it has one. */
+const person = (app: App, of: <O>(d: import("./compose.tsx").Def<O>) => O | undefined) => (id: string, from: From | null) => {
+  if (of(PersonCard) !== undefined) {
+    app.open.set({ what: "person", id, from });
+    return;
+  }
+  const to = app.links.person(id);
+  if (to !== null) app.go(to);
+};
+
+export const ProfileEditor = module({ decode: none, make: (_o, app) => profileEditor(_o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "edit-profile") !== null, close: () => { app.open.set(null); }, editLook: app.tools.editLook, icon: app.icon }) });
+
+export const ThreadPanel = module({ decode: none, make: (_o, app) => threadPanel(_o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, provide: app.provide, editor: app.editor, space: () => app.space, panel: app.panel, drawItem: app.drawItem, icon: app.icon }) });
+
+export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app) => spaceSettings(o, { space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "space-settings") !== null, close: () => { app.open.set(null); }, editLook: app.tools.editLook, editLayout: app.tools.editLayout, icon: app.icon }) });
+
+export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: app.icon }) });
 
 export const Composer = module({ decode: decodeComposer, make: (o, app, of) => composer(o, {
   act: app.world.act,
@@ -41,14 +123,20 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   editor: app.editor,
   space: () => app.space,
   into: () => (of(Feed)?.source === "followed" ? app.me.posts : (app.shown?.id ?? null)),
+  name: () => (app.shown === null ? "" : app.shown.kind === "place.channel" ? `#${app.shown.typed?.kind === "place" ? app.shown.typed.name : ""}` : (app.shown.typed?.kind === "place" && app.shown.typed.name !== "" ? app.shown.typed.name : beingsIn(app.shown).filter((b) => b.id !== app.me.id).map((b) => b.name).join(", "))),
   posts: () => app.me.posts,
   focused: () => app.focus !== null,
   keyed: of(Feed)?.keys === true,
+  replying: app.replying,
+  changes: app.world.changes,
+  thing: app.world.thing,
+  me: () => ({ id: app.me.id, name: app.me.name }),
+  icon: app.icon,
 }) });
 
 export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
   const sorting = of(Sort);
-  const reacting = of(Reactions);
+  const liking = of(Reactions);
   return feed(o, {
     changes: app.world.changes,
     thing: app.world.thing,
@@ -63,29 +151,60 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     shown: () => app.shown,
     focus: () => app.focus,
     order: () => (sorting === undefined ? o.order : (app.order.get() ?? sorting.choices[0] ?? o.order)),
-    like: reacting === undefined ? null : (oneValue(reacting, { act: app.world.act })?.toggle ?? null),
+    like: liking === undefined ? null : (oneValue(liking, { act: app.world.act })?.toggle ?? null),
     linkTo: app.links.focus,
     up: app.links.up,
+    only: app.tab.get,
     drawItem: app.drawItem,
   });
 } });
 
 export const MODULES: Table = {
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: app.links.space }) }),
-  channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app) => channels(o, { changes: app.world.changes, held: app.world.held, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: app.links.sub }) }),
-  title: module({ decode: none, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me }) }),
-  profile: module({ decode: none, target: profileTarget, make: (o, app) => profile(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, space: () => app.space, follows: () => app.me.follows }) }),
+  "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: app.icon }) }),
+  "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: app.icon }) }),
+  channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app) => channels(o, { changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: app.links.sub, icon: app.icon }) }),
+  "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, icon: app.icon }) }),
+  title: module({ decode: decodeTitle, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act }) }),
+  toggle: module({ decode: decodeToggle, make: (o, app) => toggle(o, { setting: app.setting(o.setting), icon: app.icon }) }),
+  profile: module({ decode: none, target: profileTarget, make: (_o, app, of) => profile(_o, {
+    changes: app.world.changes,
+    thing: app.world.thing,
+    backlinks: app.world.backlinks,
+    act: app.world.act,
+    me: app.world.me,
+    space: () => app.space,
+    shown: () => app.shown,
+    follows: () => app.me.follows,
+    tab: app.tab,
+    edit: () => { if (of(ProfileEditor) !== undefined) opener(app, "edit-profile")(app.me.id); },
+    back: () => app.links.named("home"),
+    icon: app.icon,
+  }) }),
+  "profile-editor": ProfileEditor,
   feed: Feed,
   sort: Sort,
   composer: Composer,
-  byline: module({ decode: decodeByline, make: (o, app) => byline(o, { linkTo: app.links.focus }) }),
+  avatar: module({ decode: decodeAvatar, make: (o, app, of) => avatar(o, { person: person(app, of) }) }),
+  byline: module({ decode: decodeByline, make: (o, app, of) => byline(o, { linkTo: app.links.focus, person: person(app, of) }) }),
   heading: module({ decode: none, make: (o, app) => heading(o, { focus: () => app.focus, linkTo: app.links.focus }) }),
   reactions: Reactions,
+  "who-reacted": WhoReacted,
+  "reply-preview": module({ decode: none, make: (_o, app) => replyPreview(_o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal }) }),
+  "item-tools": module({ decode: decodeItemTools, make: (o, app, of) => {
+    const r = of(Reactions);
+    const c = of(Composer);
+    return itemTools(o, {
+      reacting: r === undefined || r.values.length < 2 ? null : { ...reacting(r, { act: app.world.act }), prop: r.prop },
+      reply: c?.replies === true ? app.replying.set : null,
+      thread: of(ThreadPanel) === undefined ? null : app.panel.set,
+      icon: app.icon,
+    });
+  } }),
   thread: module({ decode: decodeThread, make: (o, app, of) => thread(o, {
     changes: app.world.changes,
     thing: app.world.thing,
     act: app.world.act,
-    provide: app.provide,
     editor: app.editor,
     space: () => app.space,
     focus: () => app.focus,
@@ -94,17 +213,29 @@ export const MODULES: Table = {
     drawItem: app.drawItem,
     enter: of(Composer)?.enter ?? "newline",
     replyOrder: of(Sort) === undefined ? "oldest" : "top",
+    icon: app.icon,
   }) }),
-  repost: module({ decode: decodeRepost, make: (o, app) => repost(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, editor: app.editor, posts: () => app.me.posts, drawItem: app.drawItem }) }),
+  "thread-panel": ThreadPanel,
+  repost: module({ decode: decodeRepost, make: (o, app) => repost(o, { act: app.world.act, editor: app.editor, posts: () => app.me.posts, icon: app.icon }) }),
+  quote: module({ decode: none, make: (_o, app) => quote(_o, { changes: app.world.changes, thing: app.world.thing, drawItem: app.drawItem }) }),
   media: module({ decode: none, make: (o, app, of) => {
-    const reacting = of(Reactions);
-    return media(o, { blob: app.world.blob, activate: reacting === undefined ? null : (oneValue(reacting, { act: app.world.act })?.set ?? null) });
+    const liking = of(Reactions);
+    return media(o, { blob: app.world.blob, activate: liking === undefined ? null : (oneValue(liking, { act: app.world.act })?.set ?? null) });
   } }),
   embeds: module({ decode: none, make: (o, app) => embeds(o, { act: app.world.act, me: app.world.me }) }),
-  pins: module({ decode: none, make: (o, app) => pins(o, { shown: () => app.shown }) }),
-  members: module({ decode: decodeMembers, make: (o, app) => members(o, { space: () => app.space }) }),
+  pins: module({ decode: none, make: (o, app) => pins(o, { shown: () => app.shown, icon: app.icon }) }),
+  members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of) }) }),
+  "person-card": PersonCard,
+  "person-modal": module({ decode: none, make: (_o, app) => personModal(_o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, me: app.world.me, open: () => openFor(app, "person-full")?.id ?? null, close: () => { app.open.set(null); }, linkToSpace: app.links.space, icon: app.icon }) }),
+  "space-settings": SpaceSettings,
+  "user-settings": UserSettings,
+  "community-header": module({ decode: none, make: (_o, app, of) => communityHeader(_o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: app.icon }) }),
+  moderators: module({ decode: decodeModerators, make: (o, app) => moderators(o, { space: () => app.space, person: app.links.person }) }),
   about: module({ decode: none, make: (o, app) => about(o, { space: () => app.space }) }),
   stories: module({ decode: decodeStories, make: (o, app) => stories(o, { changes: app.world.changes, held: app.world.held, provide: app.provide }) }),
+  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: app.links.named, current: () => app.page, act: of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: app.logo, icon: app.icon }) }),
+  account: module({ decode: decodeAccount, make: (o, app) => account(o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, accounts: () => app.here.beings, switchTo: app.here.switchTo, icon: app.icon }) }),
+  "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app) => whoToFollow(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: app.links.person, icon: app.icon }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: app.links.sub, linkToSpace: app.links.space }) }),
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: app.links.sub }) }),
   table: module({ decode: none, make: (o, app) => table(o, { shown: () => app.shown, linkTo: app.links.sub }) }),
@@ -112,4 +243,54 @@ export const MODULES: Table = {
   graph: module({ decode: decodeGraph, make: (o, app) => graph(o, { changes: app.world.changes, graph: app.world.graph, space: () => app.space, shown: () => app.shown, linkTo: app.links.sub }) }),
 };
 
-export const MODULE_COMMANDS = [...feedCommands, ...composerCommands, ...channelsCommands, ...threadCommands, ...storiesCommands];
+export const MODULE_COMMANDS = [...feedCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands];
+
+/**
+ * Where each module of a flat composition (stored before Round 13) goes in the standard layout: the
+ * region it drew into then, or the one its `region` option named. A flat `thread` shown as a panel
+ * becomes the thread link in each item and the panel beside the list; a flat `repost`, the action
+ * and the quoted post.
+ */
+export const FLAT_PLACES: Place = (e: Entry) => {
+  const at = (region: string, entry: Entry = e) => ({ region, entry });
+  const region = typeof e.options.region === "string" ? e.options.region : null;
+  switch (e.module) {
+    case "spaces":
+    case "channels":
+    case "tree":
+      return [at("nav")];
+    case "title":
+    case "profile":
+      return [at("header")];
+    case "sort":
+    case "stories":
+      return [at("lead")];
+    case "composer":
+      return [at(region ?? "lead")];
+    case "feed":
+    case "blocks":
+    case "table":
+    case "graph":
+      return [at("items")];
+    case "links":
+      return [at("trail")];
+    case "members":
+    case "about":
+      return [at("aside")];
+    case "byline":
+    case "heading":
+    case "pins":
+      return [at("head")];
+    case "media":
+    case "embeds":
+      return [at("body")];
+    case "reactions":
+      return [at(region ?? "foot")];
+    case "repost":
+      return [at("foot"), at("body", { module: "quote", options: {} })];
+    case "thread":
+      return e.options.show === "panel" ? [at("foot"), at("aside", { module: "thread-panel", options: {} })] : [at("foot")];
+    default:
+      return [at("lead")];
+  }
+};

@@ -9,7 +9,7 @@ export interface MediaNeeds {
 }
 
 export function media(_o: unknown, n: MediaNeeds) {
-  return { item: [{ region: "body" as const, draw: (item: Thing) => <Media n={n} item={item} /> }] };
+  return { item: (item: Thing) => <Media n={n} item={item} /> };
 }
 
 function Media(props: { n: MediaNeeds; item: Thing }) {

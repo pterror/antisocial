@@ -1,103 +1,104 @@
 /**
- * Draws what a space's modules made: each space part into its named region, and each item with the
- * item parts in theirs. Which modules there are and what they draw is the app's; nothing here knows
- * any module.
+ * Draws a composition's trees: the layout's regions, each a row, a column or a stack of layers,
+ * with what each placed module made; and each item with the inside tree. Which modules there are and
+ * what they draw is the app's; nothing here knows any module.
  */
 import type { JSX } from "preact";
+import { isRegion, type Entry, type Region } from "../../src/composition.ts";
 import { textOf, type Thing } from "../things.ts";
 import { Markdown } from "../text/reader.tsx";
 
-export type Region = "nav" | "header" | "lead" | "items" | "trail" | "aside";
-export type ItemRegion = "head" | "body" | "foot" | "side";
-
-export interface SpacePart {
-  region: Region;
-  draw: () => JSX.Element | null;
-}
-
-export interface ItemPart {
-  region: ItemRegion;
-  draw: (item: Thing, depth: number) => JSX.Element | null;
-}
-
-/** What one module made for a space: parts for the space's regions and for each item's. */
+/** What one module made: a part of the space where it is placed in the layout, or a part of each item where it is placed inside items. */
 export interface Made {
-  space?: readonly SpacePart[];
-  item?: readonly ItemPart[];
+  draw?: () => JSX.Element | null;
+  item?: (item: Thing, depth: number) => JSX.Element | null;
 }
-
-const MAIN: Region[] = ["header", "lead", "items", "trail"];
-const ITEM_REGIONS: ItemRegion[] = ["head", "side", "body", "foot"];
 
 export interface RegionsProps {
-  made: readonly Made[];
+  layout: Region;
+  /** What each placed entry made; an entry absent here (it didn't load) is skipped. */
+  made: ReadonlyMap<Entry, Made>;
+  /** Whether a region with a toggle is shown. */
+  shown: (toggle: string) => boolean;
+  /** The viewer's settings with text values, for stylesheets to key on (`data-set-roomful-density="compact"`). */
+  flags: Readonly<Record<string, string>>;
   /** The composition's preset and module names, for stylesheets to key on. */
   preset: string;
   names: readonly string[];
   kind: string | undefined;
 }
 
+const sizeOf = (r: Region) => (r.size === null ? undefined : { "--region-size": `${String(r.size)}px` });
+
 export function Regions(props: RegionsProps) {
-  const parts = new Map<Region, { key: string; node: JSX.Element | null }[]>();
-  props.made.forEach((m, i) => {
-    (m.space ?? []).forEach((part, j) => {
-      const list = parts.get(part.region) ?? [];
-      list.push({ key: `${String(i)}.${String(j)}`, node: part.draw() });
-      parts.set(part.region, list);
-    });
-  });
-  const region = (r: Region) => {
-    const list = parts.get(r);
-    if (!list) return null;
-    return (
-      <div key={r} class={`space-${r}`} data-region={r}>
-        {list.map((p) => (
-          <Slot key={p.key} node={p.node} />
-        ))}
-      </div>
-    );
-  };
+  const { layout } = props;
+  const flags = Object.fromEntries(Object.entries(props.flags).map(([k, v]) => [`data-set-${k.replace(/[^a-z0-9]+/gi, "-")}`, v]));
   return (
-    <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")}>
-      {region("nav")}
-      <main class="space-main">{MAIN.map(region)}</main>
-      {region("aside")}
+    <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={layout.region} data-dir={layout.dir} {...flags}>
+      <Children r={layout} p={props} />
     </div>
   );
 }
 
-function Slot(props: { node: JSX.Element | null }) {
-  return props.node;
+function Children(props: { r: Region; p: RegionsProps }) {
+  return (
+    <>
+      {props.r.children.map((n, i) => {
+        if (isRegion(n)) return <RegionView key={`r:${n.region}:${String(i)}`} r={n} p={props.p} />;
+        const draw = props.p.made.get(n)?.draw;
+        return draw === undefined ? null : <Slot key={`m:${n.module}:${String(i)}`} draw={draw} />;
+      })}
+    </>
+  );
 }
 
-/** One item, with every item part the space's modules made. */
-export function ItemView(props: { parts: readonly ItemPart[]; item: Thing; depth: number; focused: boolean }) {
-  const { item, depth } = props;
-  const byRegion = new Map<ItemRegion, JSX.Element[]>();
-  props.parts.forEach((part, i) => {
-    const list = byRegion.get(part.region) ?? [];
-    list.push(<Slot key={String(i)} node={part.draw(item, depth)} />);
-    byRegion.set(part.region, list);
-  });
+function RegionView(props: { r: Region; p: RegionsProps }) {
+  const { r } = props;
+  const hidden = r.toggle !== null && !props.p.shown(r.toggle);
   return (
-    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined}>
-      {ITEM_REGIONS.map((r) =>
-        r === "body" ? (
-          <div key={r} class="item-body">
-            <Body item={item} />
-            {byRegion.get("body")}
+    <div class={`space-${r.region}`} data-region={r.region} data-dir={r.dir} data-sized={r.size === null ? undefined : ""} data-shown={r.toggle === null ? undefined : String(!hidden)} style={sizeOf(r)} inert={hidden}>
+      <Children r={r} p={props.p} />
+    </div>
+  );
+}
+
+function Slot(props: { draw: () => JSX.Element | null }) {
+  return props.draw();
+}
+
+export interface ItemTree {
+  root: Region;
+  made: ReadonlyMap<Entry, Made>;
+}
+
+/** One item, drawn from the inside tree with what each module placed there made. */
+export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; focused: boolean }) {
+  const { item, depth, tree } = props;
+  const inside = (r: Region): (JSX.Element | null)[] =>
+    r.children.map((n, i) => {
+      if (isRegion(n)) {
+        return (
+          <div key={`r:${n.region}:${String(i)}`} class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)}>
+            {n.region === "body" && <Body item={item} />}
+            {inside(n)}
           </div>
-        ) : byRegion.has(r) ? (
-          <div key={r} class={`item-${r}`}>
-            {byRegion.get(r)}
-          </div>
-        ) : null,
-      )}
+        );
+      }
+      const draw = tree.made.get(n)?.item;
+      return draw === undefined ? null : <ItemSlot key={`m:${n.module}:${String(i)}`} draw={draw} item={item} depth={depth} />;
+    });
+  return (
+    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined} data-region={tree.root.region} data-dir={tree.root.dir}>
+      {inside(tree.root)}
     </article>
   );
 }
 
-/** An item's own words. Drawn for every item; it isn't a module because an item without its text isn't the item. */
+function ItemSlot(props: { draw: (item: Thing, depth: number) => JSX.Element | null; item: Thing; depth: number }) {
+  return props.draw(props.item, props.depth);
+}
+
+/** An item's own words. Drawn for every item at the top of its `body` region; it isn't a module because an item without its text isn't the item. */
 function Body(props: { item: Thing }) {
   const text = textOf(props.item);
   if (text === "") return null;

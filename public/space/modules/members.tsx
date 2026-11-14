@@ -1,28 +1,37 @@
-/** Who holds roles in the space, grouped by the named roles. */
+/** Who holds roles in a space, grouped by the named roles. Opening a member shows them. */
 import { beingsIn, type Thing } from "../../things.ts";
-import { Avatar, href } from "../../common.tsx";
+import { Avatar } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { fromEvent, type From } from "../surface.tsx";
 
 export interface MembersOptions {
   roles: string[];
+  /** Whose members: the space's, or the shown conversation's (a group DM's). */
+  of: "space" | "shown";
 }
 
-export const decodeMembers = (o: Obj): MembersOptions => ({ roles: get.strs(o, "roles", []) });
+export const decodeMembers = (o: Obj): MembersOptions => ({ roles: get.strs(o, "roles", []), of: get.oneOf(o, "of", ["space", "shown"] as const, "space") });
 
 export interface MembersNeeds {
   space: () => Thing;
+  shown: () => Thing | null;
+  person: (id: string, from: From | null) => void;
 }
 
 export function members(o: MembersOptions, n: MembersNeeds) {
-  return { space: [{ region: "aside" as const, draw: () => <Members o={o} n={n} /> }] };
+  return { draw: () => <Members o={o} n={n} /> };
 }
 
+const LABELS: Readonly<Record<string, string>> = { mod: "Moderators", admin: "Admins", member: "Members" };
+
 function Members(props: { o: MembersOptions; n: MembersNeeds }) {
-  const holders = beingsIn(props.n.space());
-  const roles = props.o.roles;
+  const { o, n } = props;
+  const of = o.of === "shown" ? n.shown() : n.space();
+  if (of === null) return null;
+  const holders = beingsIn(of).filter((h) => !h.name.includes("(not here)"));
   const groups: [string, typeof holders][] = [
-    ...roles.map((r): [string, typeof holders] => [r, holders.filter((h) => h.roles.includes(r))]),
-    ["member", holders.filter((h) => !h.roles.some((r) => roles.includes(r)))],
+    ...o.roles.map((r): [string, typeof holders] => [r, holders.filter((h) => h.roles.includes(r))]),
+    ["member", holders.filter((h) => !h.roles.some((r) => o.roles.includes(r)))],
   ];
   return (
     <aside class="members" aria-label="Members">
@@ -30,15 +39,15 @@ function Members(props: { o: MembersOptions; n: MembersNeeds }) {
         list.length === 0 ? null : (
           <section key={role} class="members-group" data-role={role}>
             <h2 class="members-label">
-              {role === "mod" ? "Moderators" : role === "member" ? "Members" : role} <span class="members-count">{list.length}</span>
+              {LABELS[role] ?? role} <span class="members-count">— {list.length}</span>
             </h2>
             <ul>
               {list.map((m) => (
                 <li key={m.id}>
-                  <a class="member" href={href("profile", m.id)}>
-                    <Avatar id={m.id} name={m.name} size={28} />
+                  <button type="button" class="member" data-member={m.name} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
+                    <Avatar id={m.id} name={m.name} size={32} />
                     <span class="member-name">{m.name}</span>
-                  </a>
+                  </button>
                 </li>
               ))}
             </ul>

@@ -24,7 +24,7 @@ export interface LinksNeeds {
 }
 
 export function links(o: LinksOptions, n: LinksNeeds) {
-  return { space: [{ region: "trail" as const, draw: () => <Links o={o} n={n} /> }] };
+  return { draw: () => <Links o={o} n={n} /> };
 }
 
 function Links(props: { o: LinksOptions; n: LinksNeeds }) {

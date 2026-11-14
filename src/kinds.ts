@@ -6,7 +6,6 @@
  * The core keeps props as JSON, and the tic-tac-toe kind (the spike's own) keeps its board as a
  * nine-character string; that is decoded here into cells and not passed on.
  */
-import { decodeComposition, decodePatch, type Composition, type Decoded, type Patch } from "./composition.ts";
 import type { State } from "./core.ts";
 
 type Json = State["props"][string];
@@ -25,7 +24,8 @@ export interface BlobRef {
  * `style` is untrusted text from whoever could set it; it is drawn only through the sanitiser.
  */
 export interface Look {
-  composition: Decoded<Composition> | null;
+  /** The stored composition, undecoded: only the app knows where a flat one's modules go. */
+  composition: Json | null;
   style: string;
 }
 
@@ -36,15 +36,15 @@ export interface ListEntry {
 
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; published: number | null }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; published: number | null; replyTo: string | null }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
-  | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
+  | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; banner: string | null; pronouns: string; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
-  /** A person's own settings: their client theme and their patches over other spaces' compositions. */
-  | { kind: "prefs"; theme: string; patches: Record<string, Decoded<Patch>> }
+  /** A person's own settings: their client theme, their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
+  | { kind: "prefs"; theme: string; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
 
@@ -80,7 +80,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "message": {
       const image = blobRef(props.image);
       if (image === "bad") return bad("its image isn't a blob reference");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, published: typeof props.published === "number" ? props.published : null };
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo) };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -98,12 +98,9 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "list", name: str(props.name) ?? "", entries };
     }
     case "being":
-      return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), look: lookOf(props) };
+      return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), banner: str(props.banner), pronouns: str(props.pronouns) ?? "", look: lookOf(props) };
     case "prefs": {
-      const raw = props.patches;
-      const patches: Record<string, Decoded<Patch>> = {};
-      if (isObj(raw)) for (const [space, p] of Object.entries(raw)) patches[space] = decodePatch(p);
-      return { kind: "prefs", theme: str(props.theme) ?? "", patches };
+      return { kind: "prefs", theme: str(props.theme) ?? "", patches: isObj(props.patches) ? props.patches : {}, settings: isObj(props.settings) ? props.settings : {} };
     }
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
@@ -114,5 +111,5 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
 }
 
 function lookOf(props: Record<string, Json>): Look {
-  return { composition: decodeComposition(props.composition), style: str(props.style) ?? "" };
+  return { composition: props.composition ?? null, style: str(props.style) ?? "" };
 }

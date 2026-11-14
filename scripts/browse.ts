@@ -153,6 +153,14 @@ async function asPersona(page: Page, name: string): Promise<void> {
   await Bun.sleep(800);
 }
 
+/** The look of one's own profile, from Edit profile, as its owner opens it. */
+async function openLook(page: Page): Promise<void> {
+  await clickDeep(page, ".profile-edit");
+  await waitDeep(page, '.profile-editor [data-open="look"]');
+  await clickDeep(page, '.profile-editor [data-open="look"]');
+  await page.waitForSelector(".style-source .cm-content");
+}
+
 /** Type into the source view of the open style editor, at the end. */
 async function typeSource(page: Page, css: string): Promise<void> {
   await page.click(".style-source .cm-content");
@@ -221,22 +229,6 @@ async function main(): Promise<void> {
   await waitDeep(page, `.space-lead .composer`);
   await check("back returns to the timeline", (await activeUrl(page)) === "https://quipline.social/");
 
-  // Recomposing a platform: take the likes off this timeline and add sorting, for this viewer only.
-  await page.click('[data-tool="parts"]');
-  await page.waitForSelector(".parts-list");
-  await page.click('[data-module-toggle="reactions"]');
-  await Bun.sleep(1200);
-  await check("without the reactions module, no item has reactions", (await deepCount(page, ".reactions")) === 0 && (await deepCount(page, ".item")) > 2);
-  await page.click('[data-module-toggle="sort"]');
-  await Bun.sleep(1200);
-  await check("with the sort module added, the timeline can be sorted", (await deepCount(page, ".sort-choice")) === 3);
-  await check("the composition says so (data-modules)", await page.evaluate(() => { const m = deepAll(".space")[0]?.dataset.modules ?? ""; return m.includes("sort") && !m.includes("reactions"); }));
-  await shot(page, "24-recomposed-timeline");
-  await clickText(page, ".tool-panel-foot button", "Back to this space's own");
-  await Bun.sleep(1200);
-  await check("back to the space's own composition", (await deepCount(page, ".reactions")) > 0 && (await deepCount(page, ".sort")) === 0);
-  await page.click('[data-tool="parts"]');
-
   // The second tab is the chat site: a server, a channel, a message, a thread.
   const tabs = await page.$$("[data-tab]");
   await tabs[1]?.click();
@@ -287,17 +279,70 @@ async function main(): Promise<void> {
   await clickText(page, ".channel", "games-n-stuff");
   await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
-  // A link to another site opens it in a new tab.
+  // A member's name opens their card beside it, as a chat client does; the card opens their full profile.
   const before = await tabCount(page);
   await clickText(page, ".member", "tomek");
-  await check("a profile link from chat opens a new tab on the timeline site", (await tabCount(page)) === before + 1 && (await activeUrl(page)).startsWith("https://quipline.social/@"));
-  await waitDeep(page, `.profile-name`);
-  await shot(page, "05-profile-in-new-tab");
+  await waitDeep(page, ".person-card .person-name");
+  await check("a member opens a profile card in place, not another site", (await tabCount(page)) === before && (await activeUrl(page)).startsWith("https://roomful.chat/"));
+  await shot(page, "05-roomful-profile-card");
+  await clickDeep(page, ".person-full");
+  await waitDeep(page, ".person-modal");
+  await clickDeep(page, '.person-tabs [data-tab="servers"]');
+  await expectText(page, "pond people", "the full profile lists mutual servers");
+  await shot(page, "05-roomful-full-profile");
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
+  await check("Escape closes the profile", (await deepCount(page, ".person-modal")) === 0);
+  // Replies, as a chat client does them: a bar over the composer, a preview line over the sent message.
+  await page.evaluate(() => { deepAll(".item").at(-1)?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+  await clickDeep(page, '.items-scroll li:last-child [data-tool="reply"]');
+  await waitDeep(page, ".reply-bar");
+  await check("the composer says who is being answered", await page.evaluate(() => (deepAll(".reply-bar")[0]?.textContent ?? "").includes("Replying to")));
+  await clickDeep(page, `.space-trail .composer .cm-content`);
+  await page.keyboard.type("answering that one");
+  await page.keyboard.press("Enter");
+  await expectText(page, "answering that one", "the reply is sent into the channel");
+  await waitDeep(page, ".reply-preview[data-of]");
+  await check("the reply carries a one-line preview of what it answers", (await deepCount(page, ".reply-preview[data-of]")) > 0 && (await deepCount(page, ".reply-bar")) === 0);
+  await shot(page, "05-roomful-reply");
+  await clickDeep(page, ".reply-preview[data-of]");
+  await waitDeep(page, ".item[data-flash]");
+  await check("opening the preview marks the original", (await deepCount(page, ".item[data-flash]")) === 1);
+  // Reacting from the picker, and who reacted.
+  await clickDeep(page, '.items-scroll li:last-child [data-tool="react"]');
+  await waitDeep(page, ".reaction-picker");
+  await clickDeep(page, ".reaction-picker-search");
+  await page.keyboard.type("fire");
+  await Bun.sleep(200);
+  await check("the picker finds a reaction by name", (await deepCount(page, ".reaction-picker-grid button")) === 1);
+  await shot(page, "05-roomful-reaction-picker");
+  await clickDeep(page, ".reaction-picker-grid button");
+  await waitDeep(page, '.reaction[data-value="🔥"]');
+  await clickDeep(page, ".reaction-who");
+  await waitDeep(page, ".who-reacted-person");
+  await check("who reacted lists the people behind a reaction", await page.evaluate(() => deepAll(".who-reacted-person").length > 0));
+  await shot(page, "05-roomful-who-reacted");
+  await page.keyboard.press("Escape");
+  // The server's own settings, from its name, for its owner.
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="settings"]');
+  await waitDeep(page, ".settings-layer");
+  await clickDeep(page, '.settings-nav [data-section="roles"]');
+  await waitDeep(page, ".roles-table");
+  await shot(page, "05-roomful-server-settings");
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
+  // The user panel, and the viewer's own account settings.
+  await clickDeep(page, '.user-panel [data-tool="settings"]');
+  await waitDeep(page, ".settings-layer .identity-form");
+  await shot(page, "05-roomful-user-settings");
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
 
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");
   await check("Ctrl+T opens a new tab with the address bar focused", (await page.evaluate(() => document.activeElement?.className)) === "omni-input");
-  await page.keyboard.type("thick");
+  await page.keyboard.type("threadh");
   await page.waitForSelector(".omni-item");
   await shot(page, "06-address-suggestions");
   await page.keyboard.press("ArrowDown");
@@ -460,6 +505,36 @@ async function main(): Promise<void> {
   await page.evaluate(() => { deepAll(".channel").find((c) => c.querySelector(".channel-name")?.textContent === "tomek")?.click(); });
   await expectText(page, "did you see dae's heron", "DM history loads");
   await shot(page, "10-dm");
+  // Group DMs show who's in them, as servers do (lost in Round 6), and the member list is toggled from the header and remembered.
+  await page.evaluate(() => { deepAll(".channel").find((c) => c.querySelector(".channel-name")?.textContent === "group chat (do not leave)")?.click(); });
+  await waitDeep(page, ".space-aside .members .member");
+  await check("a group DM lists its members", await page.evaluate(() => deepAll(".space-aside .member").length >= 2));
+  await shot(page, "10-group-dm-members");
+  await clickDeep(page, '.toggle[data-setting="roomful.members"]');
+  await page.waitForFunction(() => deepAll('.space-aside[data-shown="false"]').length === 1, { timeout: 5000 }).catch(() => problems.push("the member list toggle didn't hide the list"));
+  await address(page, "roomful.chat");
+  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await waitDeep(page, ".space-aside");
+  await Bun.sleep(600);
+  await check("hiding the member list is remembered, across group DMs and servers", (await deepCount(page, '.space-aside[data-shown="false"]')) === 1);
+  await clickDeep(page, '.toggle[data-setting="roomful.members"]');
+  await page.waitForFunction(() => deepAll('.space-aside[data-shown="true"]').length === 1, { timeout: 5000 }).catch(() => problems.push("the member list toggle didn't show the list again"));
+  // A group DM is renamed from its header.
+  await address(page, "roomful.chat");
+  await page.evaluate(() => { deepAll(".channel").find((c) => c.querySelector(".channel-name")?.textContent === "group chat (do not leave)")?.click(); });
+  await clickDeep(page, "button.title-name");
+  await page.keyboard.down(mod);
+  await page.keyboard.press("a");
+  await page.keyboard.up(mod);
+  await page.keyboard.type("the pond committee");
+  await page.keyboard.press("Enter");
+  await expectText(page, "the pond committee", "a group DM is renamed");
+  // A new server, from the rail.
+  await clickDeep(page, '.create-space[data-kind="place.server"]');
+  await waitDeep(page, ".create-space-dialog input");
+  await shot(page, "10-create-server");
+  await clickDeep(page, ".create-space-dialog button.primary");
+  await expectText(page, "general", "a new server opens with its #general");
 
   // A client theme, chosen from the profile menu: the page and every space follow.
   const surface = () => page.evaluate(() => { const i = deepAll(".channels")[0]; return i ? getComputedStyle(i).backgroundColor : ""; });
@@ -500,13 +575,16 @@ async function main(): Promise<void> {
   await Bun.sleep(600);
   const wrenBg = await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; });
   await check(`Wren's profile is drawn with her stylesheet for Tomek (${wrenBg})`, wrenBg === "rgb(14, 26, 43)");
-  await check("the page says whose style it is, outside the space", (await page.$eval(".space-bar-styled", (e) => e.textContent)).includes("wren"));
-  await check("Tomek can't customise Wren's look", (await page.$('[data-tool="look"]')) === null);
+  await page.click(".omni-lock");
+  await page.waitForSelector(".site-info");
+  await check("the browser's site information says whose style it is, outside the space", (await page.$eval(".site-info", (e) => e.textContent)).includes("wren"));
+  await check("Tomek can't edit Wren's profile or its look", (await deepCount(page, ".profile-edit")) === 0);
   await shot(page, "26-owner-styled-seen-by-tomek");
-  await page.click(".space-bar-plain");
+  await page.click('.site-info [data-info="style"] input');
   await Bun.sleep(400);
   await check("without her style, the base look", (await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; })) !== wrenBg);
-  await page.click(".space-bar-plain");
+  await page.click('.site-info [data-info="style"] input');
+  await page.mouse.move(5, 5);
 
   // An escape attempt: Dae writes a stylesheet meant to cover the browser, fetch a beacon and put words in the page.
   await asDevice(page, "dae's tablet");
@@ -515,8 +593,7 @@ async function main(): Promise<void> {
   await waitDeep(page, `.profile-name`);
   const daeProfile = await activeUrl(page);
   if (!daeProfile.includes("@")) problems.push("didn't reach a profile as dae");
-  await page.waitForSelector('[data-tool="look"]');
-  await page.click('[data-tool="look"]');
+  await openLook(page);
   await page.waitForSelector(".style-source .cm-content");
   await typeSource(page, `:host { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; }
 .space { position: fixed; inset: -400px -400px 0 -400px; z-index: 2147483647; background: red; background-image: url(https://evil.example/beacon?css); }
@@ -538,7 +615,7 @@ async function main(): Promise<void> {
   await check("the space is red: the owner's styling applies inside", (await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; })) === "rgb(255, 0, 0)");
   await check("the address bar is still on top, not covered", await at(".omni-input"));
   await check("the tabs are still on top, not covered", await at(".btab"));
-  await check("the bar naming who styled it is still on top", await at(".space-bar"));
+  await check("the site information naming who styled it is still on top", await at(".omni-lock"));
   await check("no request left for the beacon", !requests.some((u) => u.includes("evil.example")));
   await check("no words were added to the page", !(await page.evaluate(() => deepText().includes("verified by Roomful staff"))));
   await shot(page, "28-escape-attempt-seen-by-tomek");
@@ -548,8 +625,7 @@ async function main(): Promise<void> {
   await asPersona(page, "wren 🕯️");
   await address(page, "quipline.social");
   await clickText(page, ".byline-name", "wren");
-  await page.waitForSelector('[data-tool="look"]');
-  await page.click('[data-tool="look"]');
+  await openLook(page);
   await page.waitForSelector(".style-source .cm-content");
   await clickDeep(page, `.profile-name`);
   await Bun.sleep(300);

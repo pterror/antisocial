@@ -27,7 +27,7 @@ export interface StoriesNeeds {
 }
 
 export function stories(o: StoriesOptions, n: StoriesNeeds) {
-  return { space: [{ region: "lead" as const, draw: () => <Stories o={o} n={n} /> }] };
+  return { draw: () => <Stories o={o} n={n} /> };
 }
 
 /** How long one story shows, in ms. */

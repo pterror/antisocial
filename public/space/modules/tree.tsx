@@ -32,7 +32,7 @@ export interface TreeNeeds {
 }
 
 export function tree(o: TreeOptions, n: TreeNeeds) {
-  return { space: [{ region: "nav" as const, draw: () => <Tree o={o} n={n} /> }] };
+  return { draw: () => <Tree o={o} n={n} /> };
 }
 
 function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: number }) {

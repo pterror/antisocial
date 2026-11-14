@@ -7,7 +7,7 @@ export interface TableNeeds {
 }
 
 export function table(_o: unknown, n: TableNeeds) {
-  return { space: [{ region: "items" as const, draw: () => <Table n={n} /> }] };
+  return { draw: () => <Table n={n} /> };
 }
 
 /** A database column is a prop the database names; it has no type the core knows, so it shows as text. */

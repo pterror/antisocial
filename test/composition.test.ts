@@ -3,30 +3,22 @@
  * core carries a space's composition and style. Also the style model the visual editor writes with.
  */
 import { expect, test } from "bun:test";
-import { decodePatch, encodeComposition, patched, PRESETS } from "../src/composition.ts";
+import { decodeComposition, encodeComposition, mapEntries, PRESETS } from "../src/composition.ts";
 import { decode } from "../src/kinds.ts";
 import { removeDeclaration, rulesOf, setDeclaration } from "../public/style/model.ts";
 import { fetch, net, ok, refused } from "./helpers.ts";
-
-test("a viewer's patch removes, replaces and adds modules over a space's composition", () => {
-  const base = PRESETS.timeline;
-  const p = decodePatch({ remove: ["reactions"], add: [{ module: "sort" }, { module: "composer", label: "say it", region: "trail" }] }).value;
-  const out = patched(base, p);
-  expect(out.modules.map((m) => m.module)).toEqual(["composer", "feed", "byline", "repost", "thread", "sort"]);
-  expect(out.modules[0]?.options.region).toBe("trail");
-});
 
 test("a space carries its composition and owner stylesheet in the core, and readers decode them", async () => {
   const n = await net("ana", "ben");
   const { ana, ben } = n.people as Record<"ana" | "ben", NonNullable<(typeof n.people)[string]>>;
   const forum = await ok(ana, { do: "make", kind: "community", in: null, props: { name: "f" }, relations: [], readers: [ben.id], writers: [], admins: [], until: null });
-  const upOnly = { ...PRESETS.forum, modules: PRESETS.forum.modules.map((m) => (m.module === "reactions" ? { ...m, options: { ...m.options, values: [1] } } : m)) };
+  const upOnly = mapEntries(PRESETS.forum, (m) => (m.module === "reactions" ? { ...m, options: { ...m.options, values: [1] } } : m));
   await ok(ana, { do: "set", scope: forum, prop: "composition", value: encodeComposition(upOnly) });
   await ok(ana, { do: "set", scope: forum, prop: "style", value: ":host { --accent: green }" });
   await fetch(ben, forum);
   const s = ben.device.world.state(forum);
   const typed = s ? decode(s.kind, s.props) : null;
-  expect(typed?.kind === "place" ? typed.look.composition?.value : null).toEqual(upOnly);
+  expect(typed?.kind === "place" ? decodeComposition(typed.look.composition ?? undefined)?.value : null).toEqual(upOnly);
   expect(typed?.kind === "place" ? typed.look.style : null).toBe(":host { --accent: green }");
   // A reader can't change how it's composed. (Any writer can: the core has no permission per prop.)
   const reason = await refused(ben, { do: "set", scope: forum, prop: "composition", value: encodeComposition(PRESETS.timeline) });

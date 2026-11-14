@@ -1,13 +1,18 @@
 /**
- * What a space is made of: an ordered list of entries, each naming a module and carrying that
- * module's options as JSON. A platform is a composition, nothing more; a variant is a different list.
- * A space carries its composition as its `composition` prop (set by whoever the core lets set it,
- * normally its admins), and a person can lay a patch over any space for themselves alone, kept in
- * their `prefs`. Presets are the compositions a space gets when it carries none.
+ * What a space is made of: a tree of regions, each a row, a column or a stack of layers, holding
+ * module entries and further regions; and a second tree for the inside of each item. A module entry
+ * names a module and carries its options as JSON. A platform is a composition, nothing more; a
+ * variant is a different tree. A space carries its composition as its `composition` prop (set by
+ * whoever the core lets set it, normally its admins), and a person can keep their own composition of
+ * any space, for themselves alone, in their `prefs`. Presets are the compositions a space gets when
+ * it carries none.
  *
  * Nothing here knows any module: which names exist and what their options mean is the app's, which
- * loads entries through its own table of modules. An entry that isn't an object with a `module`
- * name is reported as a problem and left out; it never stops the rest of the composition.
+ * loads entries through its own table of modules. A node that is neither a region nor an entry is
+ * reported as a problem and left out; it never stops the rest of the composition.
+ *
+ * Stored compositions from before Round 13 are a flat list (`modules`) whose places each module
+ * decided; `fromFlat` turns one into a tree, given where the app puts each entry.
  */
 import type { Json } from "./actions.ts";
 
@@ -19,16 +24,30 @@ export interface Entry {
   options: Obj;
 }
 
+export type Direction = "row" | "column" | "stack";
+
+/**
+ * A named place in the layout. `size` is its extent along its parent's direction, in px (none: it
+ * takes what's left). `toggle` names a per-person setting that shows or hides it (shown by default).
+ */
+export interface Region {
+  region: string;
+  dir: Direction;
+  size: number | null;
+  toggle: string | null;
+  children: Node[];
+}
+
+export type Node = Region | Entry;
+
+export const isRegion = (n: Node): n is Region => "region" in n;
+
 export interface Composition {
   /** The preset it started from, for stylesheets to key on (`data-composition`). */
   preset: string;
-  modules: Entry[];
-}
-
-/** A person's own change to a space's composition: modules taken out by name, then entries added or replaced. */
-export interface Patch {
-  remove: string[];
-  add: Entry[];
+  layout: Region;
+  /** The inside of every item the space draws. */
+  item: Region;
 }
 
 export interface Decoded<T> {
@@ -38,62 +57,164 @@ export interface Decoded<T> {
 
 const isObj = (v: Json | undefined): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
-function entries(v: Json | undefined, problems: string[]): Entry[] {
+function node(v: Json, where: string, problems: string[]): Node | null {
+  if (!isObj(v)) {
+    problems.push(`${where} isn't an object`);
+    return null;
+  }
+  const { module, ...options } = v;
+  if (typeof module !== "string" && typeof v.region === "string") return region(v, where, problems);
+  if (typeof module !== "string") {
+    problems.push(`${where} names no module or region`);
+    return null;
+  }
+  return { module, options };
+}
+
+function region(v: Obj, where: string, problems: string[]): Region {
+  const name = typeof v.region === "string" ? v.region : "";
+  const dir: Direction = v.dir === "row" || v.dir === "stack" ? v.dir : "column";
+  const size = typeof v.size === "number" && v.size > 0 ? v.size : null;
+  const toggle = typeof v.toggle === "string" ? v.toggle : null;
+  const raw = Array.isArray(v.children) ? v.children : [];
+  if (v.children !== undefined && !Array.isArray(v.children)) problems.push(`${where} region ${name}: children must be a list`);
+  const children: Node[] = [];
+  raw.forEach((c, i) => {
+    const n = node(c, `${where}.${name}[${String(i)}]`, problems);
+    if (n !== null) children.push(n);
+  });
+  return { region: name, dir, size, toggle, children };
+}
+
+/**
+ * Where the app puts an entry of a flat composition: in which regions of the standard layout, as
+ * which modules (one flat entry may become more than one module in the tree).
+ */
+export type Place = (e: Entry) => { region: string; entry: Entry }[];
+
+/** The layout every flat composition had: navigation, a main column, a side, and the inside of items. */
+export function standardLayout(): { layout: Region; item: Region } {
+  const r = (name: string, dir: Direction, children: Node[] = []): Region => ({ region: name, dir, size: null, toggle: null, children });
+  return {
+    layout: r("space", "row", [r("nav", "row"), r("main", "column", [r("header", "row"), r("lead", "column"), r("items", "column"), r("trail", "column")]), r("aside", "column"), r("overlay", "stack")]),
+    item: r("item", "row", [r("side", "column"), r("content", "column", [r("head", "row"), r("body", "column"), r("foot", "row")])]),
+  };
+}
+
+/** Finds the region named `name` in a tree. */
+export function regionNamed(root: Region, name: string): Region | null {
+  if (root.region === name) return root;
+  for (const c of root.children) {
+    if (!isRegion(c)) continue;
+    const found = regionNamed(c, name);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function fromFlat(preset: string, modules: Entry[], place: Place): Composition {
+  const { layout, item } = standardLayout();
+  for (const e of modules) {
+    for (const p of place(e)) {
+      const target = regionNamed(layout, p.region) ?? regionNamed(item, p.region);
+      (target ?? layout).children.push(p.entry);
+    }
+  }
+  return { preset, layout, item };
+}
+
+function flatEntries(v: Json | undefined, problems: string[]): Entry[] {
   if (!Array.isArray(v)) {
     problems.push("modules must be a list");
     return [];
   }
   const out: Entry[] = [];
   v.forEach((e, i) => {
-    if (!isObj(e)) {
-      problems.push(`module ${String(i)} isn't an object`);
-      return;
-    }
-    const { module, ...options } = e;
-    if (typeof module !== "string") {
-      problems.push(`module ${String(i)} names no module`);
-      return;
-    }
-    out.push({ module, options });
+    const n = node(e, `module ${String(i)}`, problems);
+    if (n !== null && !isRegion(n)) out.push(n);
   });
   return out;
 }
 
-export function decodeComposition(v: Json | undefined): Decoded<Composition> | null {
+/**
+ * A stored composition. A flat one (before Round 13) is turned into a tree by `place`; with no
+ * `place`, its entries are reported as problems rather than guessed at.
+ */
+export function decodeComposition(v: Json | undefined, place?: Place): Decoded<Composition> | null {
   if (v === undefined || v === null) return null;
   const problems: string[] = [];
-  if (!isObj(v)) return { value: { preset: "", modules: [] }, problems: ["a composition must be an object"] };
+  if (!isObj(v)) return { value: { preset: "", ...standardLayout() }, problems: ["a composition must be an object"] };
   const preset = typeof v.preset === "string" ? v.preset : "";
-  return { value: { preset, modules: entries(v.modules, problems) }, problems };
+  if (v.layout === undefined && v.modules !== undefined) {
+    const flat = flatEntries(v.modules, problems);
+    if (place === undefined) return { value: { preset, ...standardLayout() }, problems: [...problems, "a flat composition needs the app to place its modules"] };
+    return { value: fromFlat(preset, flat, place), problems };
+  }
+  const fallback = standardLayout();
+  const layout = isObj(v.layout) && typeof v.layout.region === "string" ? region(v.layout, "layout", problems) : (problems.push("layout must be a region"), fallback.layout);
+  const item = isObj(v.item) && typeof v.item.region === "string" ? region(v.item, "item", problems) : fallback.item;
+  return { value: { preset, layout, item }, problems };
 }
 
-export function decodePatch(v: Json | undefined): Decoded<Patch> {
-  const problems: string[] = [];
-  if (!isObj(v)) return { value: { remove: [], add: [] }, problems: v === undefined ? [] : ["a patch must be an object"] };
-  const remove = Array.isArray(v.remove) ? v.remove.filter((x): x is string => typeof x === "string") : [];
-  return { value: { remove, add: v.add === undefined ? [] : entries(v.add, problems) }, problems };
+function encodeNode(n: Node): Json {
+  if (!isRegion(n)) return { ...n.options, module: n.module };
+  const out: Obj = { region: n.region, dir: n.dir, children: n.children.map(encodeNode) };
+  if (n.size !== null) out.size = n.size;
+  if (n.toggle !== null) out.toggle = n.toggle;
+  return out;
 }
-
-/** A person's patch over a composition: removed modules go, added ones replace any of the same module or come last. */
-export function patched(base: Composition, patch: Patch): Composition {
-  const removed = new Set(patch.remove);
-  const added = new Map(patch.add.map((e) => [e.module, e]));
-  const kept = base.modules.filter((m) => !removed.has(m.module)).map((m) => added.get(m.module) ?? m);
-  const fresh = patch.add.filter((e) => !kept.includes(e));
-  return { preset: base.preset, modules: [...kept, ...fresh] };
-}
-
-const encodeEntry = (e: Entry): Json => ({ ...e.options, module: e.module });
 
 export function encodeComposition(c: Composition): Json {
-  return { preset: c.preset, modules: c.modules.map(encodeEntry) };
+  return { preset: c.preset, layout: encodeNode(c.layout), item: encodeNode(c.item) };
 }
 
-export function encodePatch(p: Patch): Json {
-  return { remove: [...p.remove], add: p.add.map(encodeEntry) };
+/** Every entry in a composition, layout first, in tree order. */
+export function entriesOf(c: Composition): Entry[] {
+  const out: Entry[] = [];
+  const walk = (r: Region) => {
+    for (const n of r.children) {
+      if (isRegion(n)) walk(n);
+      else out.push(n);
+    }
+  };
+  walk(c.layout);
+  walk(c.item);
+  return out;
+}
+
+/** The same tree with every entry passed through `fn`. */
+export function mapEntries(c: Composition, fn: (e: Entry) => Entry): Composition {
+  const map = (r: Region): Region => ({ ...r, children: r.children.map((n) => (isRegion(n) ? map(n) : fn(n))) });
+  return { preset: c.preset, layout: map(c.layout), item: map(c.item) };
 }
 
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
+const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, children });
+
+/** The inside of a post on a microblog: avatar beside, byline over the text, actions under it. */
+const postItem = (actions: Node[]) =>
+  r("item", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote")]), r("foot", "row", actions)])]);
+
+/** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
+const messageItem = r("item", "row", [
+  r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
+  r("content", "column", [r("context", "row", [m("reply-preview")]), r("head", "row", [m("byline", { time: "clock", avatar: false }), m("pins")]), r("body", "column", [m("embeds")]), r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3 }), m("thread", { show: "panel", depth: 1 })])]),
+  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true })]),
+]);
+
+/** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
+const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
+
+const chatMain = (header: Node[], members: "space" | "shown"): Region =>
+  r("main", "column", [
+    r("header", "row", header),
+    r("body", "row", [
+      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true })])]),
+      r("aside", "column", [m("thread-panel"), m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
+    ]),
+  ]);
+
+const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted")]);
 
 /**
  * The platforms. Each is a composition and nothing else; the sites at the made-up domains host
@@ -103,92 +224,120 @@ export const PRESETS = {
   /** A microblog timeline (quipline.social). */
   timeline: {
     preset: "timeline",
-    modules: [
-      m("composer", { enter: "newline", limit: 280, label: "What's happening?", region: "lead" }),
-      m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." }),
-      m("byline", { handle: true, time: "ago" }),
-      m("repost", { quote: true }),
-      m("thread", { show: "count", depth: 1 }),
-      m("reactions", { prop: "like", values: [1], show: "count" }),
-    ],
+    layout: r("space", "row", [
+      r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
+      r("main", "column", [
+        r("header", "column", [m("title", { text: "Home" })]),
+        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true })]),
+        r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
+      ], { size: 600 }),
+      r("aside", "column", [m("who-to-follow")], { size: 350 }),
+      r("overlay", "stack", [m("profile-editor")]),
+    ]),
+    item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
   /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
-    modules: [
-      m("profile"),
-      m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." }),
-      m("byline", { handle: true, time: "ago" }),
-      m("repost", { quote: true }),
-      m("thread", { show: "count", depth: 1 }),
-      m("reactions", { prop: "like", values: [1], show: "count" }),
-    ],
+    layout: r("space", "row", [
+      r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
+      r("main", "column", [r("header", "column", [m("profile")]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 }),
+      r("aside", "column", [m("who-to-follow")], { size: 350 }),
+      r("overlay", "stack", [m("profile-editor")]),
+    ]),
+    item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
   /** A channel server and its channels (roomful.chat). */
   server: {
     preset: "server",
-    modules: [
-      m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }),
-      m("channels", { kind: "place.channel", label: "Text channels" }),
-      m("title"),
-      m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." }),
-      m("byline", { time: "clock" }),
-      m("pins"),
-      m("embeds"),
-      m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉"], show: "count", open: true }),
-      m("thread", { show: "panel", depth: 1 }),
-      m("composer", { enter: "submit", label: "Message", region: "trail" }),
-      m("members", { roles: ["mod"] }),
-    ],
+    layout: r("space", "row", [
+      rail,
+      r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels" })]), m("user-panel")], { size: 240 }),
+      chatMain([m("title"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" })], "space"),
+      chatOverlay,
+    ]),
+    item: messageItem,
   },
   /** Direct and group messages (roomful.chat/dm). */
   dms: {
     preset: "dms",
-    modules: [
-      m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }),
-      m("channels", { kind: "place.chat", label: "Direct messages", from: "held" }),
-      m("title"),
-      m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." }),
-      m("byline", { time: "clock" }),
-      m("embeds"),
-      m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉"], show: "count", open: true }),
-      m("composer", { enter: "submit", label: "Message", region: "trail" }),
-    ],
+    layout: r("space", "row", [
+      rail,
+      r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
+      chatMain([m("title", { rename: true }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" })], "shown"),
+      chatOverlay,
+    ]),
+    item: messageItem,
   },
   /** A forum community (threadhouse.forum). */
   forum: {
     preset: "forum",
-    modules: [
-      m("spaces", { kinds: ["community"], label: "Communities", home: null }),
-      m("title"),
-      m("sort", { choices: ["hot", "newest", "top"] }),
-      m("composer", { enter: "newline", title: true, label: "Text (optional)", region: "lead" }),
-      m("feed", { source: "items", order: "hot", empty: "No posts yet." }),
-      m("reactions", { prop: "vote", values: [1, -1], show: "score", region: "side" }),
-      m("byline", { time: "ago" }),
-      m("heading"),
-      m("thread", { show: "count", depth: 6 }),
-      m("about"),
-    ],
+    layout: r("space", "column", [
+      r("banner", "column", [m("community-header")]),
+      r("body", "row", [
+        r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
+        r("main", "column", [
+          r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post" })])]),
+          r("items", "column", [m("feed", { source: "items", order: "hot", empty: "No posts yet." })]),
+        ]),
+        r("aside", "column", [m("about"), m("moderators")], { size: 312 }),
+      ]),
+      r("overlay", "stack", [m("space-settings")]),
+    ]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("body", "column", [m("heading")]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
     preset: "photos",
-    modules: [
-      m("stories", { kind: "stories" }),
-      m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." }),
-      m("byline", { time: "ago" }),
-      m("media"),
-      m("reactions", { prop: "like", values: [1], show: "count" }),
-      m("thread", { show: "nested", depth: 1 }),
-      m("composer", { enter: "submit", label: "Add a comment…", region: "trail" }),
-    ],
+    layout: r("space", "row", [
+      r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null })], { size: 245 }),
+      r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
+      r("aside", "column", [m("account", { compact: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
+    ]),
+    item: r("item", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true })]), r("body", "column", [m("media")]), r("foot", "column", [m("reactions", { prop: "like", values: [1], show: "count" }), m("thread", { show: "nested", depth: 1 }), m("composer", { enter: "submit", label: "Add a comment…" })])]),
   },
   /** A notes vault (jotter.notes). */
   notes: {
     preset: "notes",
-    modules: [m("tree", { kinds: ["page", "journal", "database"] }), m("blocks"), m("table"), m("links", { rel: "links" }), m("graph", { kind: "page", rel: "links" })],
+    layout: r("space", "row", [
+      r("nav", "column", [m("tree", { kinds: ["page", "journal", "database"] })], { size: 260 }),
+      r("main", "column", [r("items", "column", [m("blocks"), m("table"), m("graph", { kind: "page", rel: "links" })])]),
+      r("aside", "column", [m("links", { rel: "links" })], { size: 300, toggle: "jotter.side" }),
+    ]),
+    item: r("item", "column", []),
   },
 } satisfies Record<string, Composition>;
 
 export type PresetName = keyof typeof PRESETS;
+
+/**
+ * A person's change to a space, before Round 13: module names taken out, then entries that replace
+ * one of the same module or are placed by `place`. Kept so stored prefs still apply; a person's own
+ * composition is now a whole tree.
+ */
+export function withFlatPatch(base: Composition, v: Json | undefined, place: Place): Decoded<Composition> {
+  const problems: string[] = [];
+  if (!isObj(v)) return { value: base, problems: v === undefined ? [] : ["a patch must be an object"] };
+  const removed = new Set(Array.isArray(v.remove) ? v.remove.filter((x): x is string => typeof x === "string") : []);
+  const added = v.add === undefined ? [] : flatEntries(v.add, problems);
+  const byName = new Map(added.map((e) => [e.module, e]));
+  const used = new Set<string>();
+  const map = (r: Region): Region => ({
+    ...r,
+    children: r.children
+      .filter((n) => isRegion(n) || !removed.has(n.module))
+      .map((n) => {
+        if (isRegion(n)) return map(n);
+        const replace = byName.get(n.module);
+        if (replace === undefined) return n;
+        used.add(n.module);
+        return replace;
+      }),
+  });
+  const out: Composition = { preset: base.preset, layout: map(base.layout), item: map(base.item) };
+  for (const e of added) {
+    if (used.has(e.module)) continue;
+    for (const p of place(e)) (regionNamed(out.layout, p.region) ?? regionNamed(out.item, p.region) ?? out.layout).children.push(p.entry);
+  }
+  return { value: out, problems };
+}

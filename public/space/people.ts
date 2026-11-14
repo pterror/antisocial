@@ -7,4 +7,4 @@ export function peopleIn(t: Thing, me: string): string {
   return others.map((b) => b.name).join(", ") || "Just you";
 }
 
-export const nameIn = (t: Thing, me: string) => (titleOf(t) === "" || t.kind === "place.chat" ? peopleIn(t, me) : titleOf(t));
+export const nameIn = (t: Thing, me: string) => (titleOf(t) === "" ? peopleIn(t, me) : titleOf(t));

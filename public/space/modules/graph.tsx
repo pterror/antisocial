@@ -22,7 +22,7 @@ export interface GraphNeeds {
 }
 
 export function graph(o: GraphOptions, n: GraphNeeds) {
-  return { space: [{ region: "items" as const, draw: () => <Graph o={o} n={n} /> }] };
+  return { draw: () => <Graph o={o} n={n} /> };
 }
 
 interface Point {

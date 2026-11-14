@@ -1,0 +1,68 @@
+/** A site's own navigation: its pages, by name, each with its icon, and the site's main action. */
+import type { JSX } from "preact";
+import { get, type Obj } from "../options.ts";
+
+export interface SiteNavOptions {
+  /** The site's pages, by name; one the site has no page for is left out. */
+  items: string[];
+  /** The label of the main action (a big button under the pages), if any. */
+  action: string | null;
+}
+
+export const decodeSiteNav = (o: Obj): SiteNavOptions => ({ items: get.strs(o, "items", []), action: get.strOrNull(o, "action") });
+
+const LABELS: Readonly<Record<string, string>> = { home: "Home", explore: "Explore", search: "Search", notifications: "Notifications", messages: "Messages", bookmarks: "Bookmarks", profile: "Profile", more: "More", create: "Create" };
+
+export interface SiteNavNeeds {
+  /** A page of the site by name, or null where it has none. */
+  linkTo: (name: string) => string | null;
+  /** Which page is shown, by name. */
+  current: () => string | null;
+  /** The main action, where the site has one. */
+  act: (() => void) | null;
+  /** The site's mark, linked to its home. */
+  logo: () => JSX.Element | null;
+  icon: (meaning: string, label?: string) => JSX.Element;
+}
+
+export function siteNav(o: SiteNavOptions, n: SiteNavNeeds) {
+  return { draw: () => <Nav o={o} n={n} /> };
+}
+
+function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
+  const { o, n } = props;
+  const current = n.current();
+  return (
+    <nav class="site-nav" aria-label="Primary">
+      <a class="site-nav-logo" href={n.linkTo("home") ?? undefined} aria-label="Home">
+        {n.logo()}
+      </a>
+      <ul>
+        {o.items.map((name) => {
+          const to = n.linkTo(name);
+          const label = LABELS[name] ?? name;
+          return (
+            <li key={name}>
+              {to === null ? (
+                <span class="site-nav-item" data-page={name} aria-disabled="true" title={`${label} isn't built`}>
+                  {n.icon(name === "messages" ? "messages" : name)}
+                  <span class="site-nav-label">{label}</span>
+                </span>
+              ) : (
+                <a class="site-nav-item" data-page={name} href={to} aria-current={current === name ? "page" : undefined}>
+                  {n.icon(name)}
+                  <span class="site-nav-label">{label}</span>
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {o.action !== null && n.act !== null && (
+        <button type="button" class="site-nav-action" onClick={n.act}>
+          {o.action}
+        </button>
+      )}
+    </nav>
+  );
+}

@@ -85,8 +85,7 @@ test("a module works against fakes of its declared shapes, applying only the ans
     linkTo: (sub: string) => `#${sub}`,
   };
   const made = links({ rel: "links" }, n);
-  const draw = made.space[0]?.draw;
-  if (draw === undefined) throw new Error("links draws nothing");
+  const { draw } = made;
   const host = document.createElement("div");
   await act(() => { render(draw(), host); });
   shown = page("b", "B");

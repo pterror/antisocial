@@ -10,7 +10,7 @@ export interface EmbedsNeeds {
 }
 
 export function embeds(_o: unknown, n: EmbedsNeeds) {
-  return { item: [{ region: "body" as const, draw: (item: Thing) => <Embeds n={n} item={item} /> }] };
+  return { item: (item: Thing) => <Embeds n={n} item={item} /> };
 }
 
 function Embeds(props: { n: EmbedsNeeds; item: Thing }) {

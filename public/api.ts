@@ -180,6 +180,10 @@ export function world(s: Session) {
       const p = await project("page", after === undefined ? { scope: container, n } : { scope: container, n, after }, 0);
       return { ids: p.ids, next: p.next ?? undefined };
     },
+    markers: async (scope: string, prop: string) => {
+      const p = await project("markers", { scope, prop }, 0);
+      return p.things.map((t) => ({ id: t.id, name: t.typed?.kind === "being" ? t.typed.name : (t.name ?? ""), value: p.values?.[t.id] ?? "" }));
+    },
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     act: (action: Action) => act(s, action),
   };

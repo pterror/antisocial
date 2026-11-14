@@ -1,0 +1,37 @@
+/** An item's author's picture beside it; opening it shows the person. Beside a grouped item, its time instead. */
+import { when, type Thing } from "../../things.ts";
+import { Avatar, owner, Time } from "../../common.tsx";
+import { get, type Obj } from "../options.ts";
+import { fromEvent, type From } from "../surface.tsx";
+
+export interface AvatarOptions {
+  /** What a grouped item (one under another by the same author) shows in the avatar's place. */
+  grouped: "time" | "avatar";
+}
+
+export const decodeAvatar = (o: Obj): AvatarOptions => ({ grouped: get.oneOf(o, "grouped", ["time", "avatar"] as const, "avatar") });
+
+export interface AvatarNeeds {
+  /** Shows a person: their card, or their page. */
+  person: (id: string, from: From | null) => void;
+}
+
+export function avatar(o: AvatarOptions, n: AvatarNeeds) {
+  return {
+    item: (item: Thing, depth: number) => {
+      const who = owner(item);
+      return (
+        <span class="avatar-slot" data-grouped-shows={o.grouped}>
+          <button type="button" class="avatar-open" aria-label={who.name} onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
+            <Avatar id={who.id} name={who.name} size={depth > 0 ? 26 : 40} />
+          </button>
+          {o.grouped === "time" && (
+            <span class="avatar-time">
+              <Time at={when(item)} as="clock" />
+            </span>
+          )}
+        </span>
+      );
+    },
+  };
+}

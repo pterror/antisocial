@@ -132,6 +132,20 @@ export function tally(device: Device, reader: Identity, target: string, prop: st
   return out;
 }
 
+/** Who marked `target` with `prop`, each author once with their latest value: who reacted, and with what. */
+export function markers(device: Device, reader: Identity, target: string, prop: string): { by: string; value: string }[] {
+  const latest = new Map<string, { at: number; value: string }>();
+  for (const id of items(device, reader, target)) {
+    const s = device.world.state(id);
+    const v = s?.props[prop];
+    if (!s || v === undefined || v === null || v === "" || v === 0) continue;
+    const at = s.history[0]?.at ?? 0;
+    const prev = latest.get(s.owner);
+    if (!prev || prev.at <= at) latest.set(s.owner, { at, value: typeof v === "string" ? v : JSON.stringify(v) });
+  }
+  return [...latest].map(([by, { value }]) => ({ by, value }));
+}
+
 /** A numeric tally's sum: a score from votes of +1 and -1. */
 export function score(device: Device, reader: Identity, target: string, prop: string): number {
   return Object.entries(tally(device, reader, target, prop)).reduce((n, [v, count]) => n + Number(v) * count, 0);
@@ -311,6 +325,8 @@ export interface Projection {
   things: Thing[];
   edges?: { from: string; to: string }[];
   outside?: Record<string, number>;
+  /** For markers: each listed author's value. */
+  values?: Record<string, string>;
   /** For a page: the cursor of the page after it, null at the oldest. */
   next?: string | null;
 }

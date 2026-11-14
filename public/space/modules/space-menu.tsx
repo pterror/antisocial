@@ -1,0 +1,79 @@
+/** The space's name over its side column, opening what can be done to it: settings for its owner, a new channel. */
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import { make } from "../../../src/inputs.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { titleOf, type Thing } from "../../things.ts";
+import { get, type Obj } from "../options.ts";
+
+export interface SpaceMenuOptions {
+  /** The kind of space "Create channel" makes inside this one. */
+  child: string;
+}
+
+export const decodeSpaceMenu = (o: Obj): SpaceMenuOptions => ({ child: get.str(o, "child", "place.channel") });
+
+export interface SpaceMenuNeeds {
+  space: () => Thing;
+  /** Whether the viewer may change the space's settings. */
+  owns: () => boolean;
+  act: (action: Action) => Promise<Outcome>;
+  settings: () => void;
+  goTo: (sub: string) => void;
+  icon: (meaning: string, label?: string) => JSX.Element;
+}
+
+export function spaceMenu(o: SpaceMenuOptions, n: SpaceMenuNeeds) {
+  return { draw: () => <Menu o={o} n={n} /> };
+}
+
+function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
+  const { o, n } = props;
+  const [open, setOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const space = n.space();
+  const create = (name: string) =>
+    void n.act(make(o.child, { in: space.id, props: { name, topic: "" }, readers: [`read@${space.id}`], writers: [`write@${space.id}`], admins: [`mod@${space.id}`] })).then((out) => {
+      if (out.ok && out.made !== undefined) n.goTo(out.made);
+    });
+  return (
+    <header class="space-menu">
+      <button type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(!open); }}>
+        <span class="space-menu-name">{titleOf(space)}</span>
+        {n.icon(open ? "close" : "chevron-down")}
+      </button>
+      {open && (
+        <menu class="space-menu-list" role="menu" data-surface="menu" data-state="open">
+          {n.owns() && (
+            <li>
+              <button type="button" role="menuitem" data-menu="settings" onClick={() => { setOpen(false); n.settings(); }}>
+                Server settings {n.icon("settings")}
+              </button>
+            </li>
+          )}
+          <li>
+            <button type="button" role="menuitem" data-menu="create-channel" onClick={() => { setOpen(false); setNaming(true); }}>
+              Create channel {n.icon("add")}
+            </button>
+          </li>
+        </menu>
+      )}
+      {naming && (
+        <form
+          class="space-menu-create"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = new FormData(e.currentTarget).get("name");
+            setNaming(false);
+            if (typeof name === "string" && name.trim() !== "") create(name.trim().toLowerCase().replace(/\s+/g, "-"));
+          }}
+        >
+          <label>
+            Channel name
+            <input name="name" autofocus placeholder="new-channel" onKeyDown={(e) => { if (e.key === "Escape") setNaming(false); }} />
+          </label>
+        </form>
+      )}
+    </header>
+  );
+}

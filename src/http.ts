@@ -8,7 +8,7 @@ import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
-import { backlinks, chain, feed, graph, here, items, mutual, page, view, type Projection } from "./views.ts";
+import { backlinks, chain, feed, graph, here, items, markers, mutual, page, view, type Projection } from "./views.ts";
 import type { Directory } from "./world.ts";
 
 export interface Served {
@@ -78,6 +78,10 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         return things(backlinks(device, param(url, "scope"), url.searchParams.get("rel") ?? undefined));
       case "held":
         return things(device.heldOfKind(param(url, "kind")));
+      case "markers": {
+        const list = markers(device, reader, param(url, "scope"), param(url, "prop"));
+        return { ...things(list.map((m) => m.by)), values: Object.fromEntries(list.map((m) => [m.by, m.value])) };
+      }
       case "mutual":
         return things(mutual(device, param(url, "scope"), param(url, "rel")));
       case "graph": {

@@ -1,36 +1,51 @@
-/** Who wrote an item and when. */
+/** Who wrote an item and when. Opening the name shows the person. */
 import { when, type Thing } from "../../things.ts";
-import { Avatar, handle, href, owner, Time } from "../../common.tsx";
+import { Avatar, handle, owner, Time } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
+import { fromEvent, type From } from "../surface.tsx";
 
 export interface BylineOptions {
   handle: boolean;
   time: "ago" | "clock";
+  /** Draw the author's picture in the byline itself. */
+  avatar: boolean;
+  /** Written before the name, as a site writes its people ("u/"). */
+  prefix: string;
 }
 
-export const decodeByline = (o: Obj): BylineOptions => ({ handle: get.bool(o, "handle", false), time: get.oneOf(o, "time", ["ago", "clock"] as const, "ago") });
+export const decodeByline = (o: Obj): BylineOptions => ({
+  handle: get.bool(o, "handle", false),
+  time: get.oneOf(o, "time", ["ago", "clock"] as const, "ago"),
+  avatar: get.bool(o, "avatar", true),
+  prefix: get.str(o, "prefix", ""),
+});
 
 export interface BylineNeeds {
   linkTo: (item: string) => string;
+  /** Shows a person: their card, or their page. */
+  person: (id: string, from: From | null) => void;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
-  return { item: [{ region: "head" as const, draw: (item: Thing) => <Byline o={o} n={n} item={item} /> }] };
+  return { item: (item: Thing) => <Byline o={o} n={n} item={item} /> };
 }
 
 function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
+  const { o, n } = props;
   const who = owner(props.item);
   return (
     <header class="byline">
-      <a class="byline-avatar" href={href("profile", who.id)} tabIndex={-1}>
-        <Avatar id={who.id} name={who.name} />
-      </a>
-      <a class="byline-name" href={href("profile", who.id)}>
-        {who.name}
-      </a>
-      {props.o.handle && <span class="byline-handle">{handle(who)}</span>}
-      <a class="byline-time" href={props.n.linkTo(props.item.id)}>
-        <Time at={when(props.item)} as={props.o.time} />
+      {o.avatar && (
+        <button type="button" class="byline-avatar" tabIndex={-1} aria-hidden="true" onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
+          <Avatar id={who.id} name={who.name} size={22} />
+        </button>
+      )}
+      <button type="button" class="byline-name" onClick={(e) => { n.person(who.id, fromEvent(e)); }}>
+        {o.prefix === "" ? who.name : `${o.prefix}${who.handle ?? who.name}`}
+      </button>
+      {o.handle && <span class="byline-handle">{handle(who)}</span>}
+      <a class="byline-time" href={n.linkTo(props.item.id)}>
+        <Time at={when(props.item)} as={o.time} />
       </a>
     </header>
   );

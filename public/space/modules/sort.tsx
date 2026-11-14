@@ -15,7 +15,7 @@ export interface SortNeeds {
 }
 
 export function sort(o: SortOptions, n: SortNeeds) {
-  return { space: [{ region: "lead" as const, draw: () => <Sort o={o} n={n} /> }] };
+  return { draw: () => <Sort o={o} n={n} /> };
 }
 
 const sortLabel: Record<Order, string> = { hot: "Hot", newest: "New", oldest: "Old", top: "Top" };

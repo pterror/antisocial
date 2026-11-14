@@ -5,9 +5,11 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { reload, type Devices, type Session } from "./api.ts";
-import { SitePage, setPref, usePrefs } from "./sites.tsx";
+import { SitePage, setPref, usePrefs, type SitePageProps } from "./sites.tsx";
+import type { IconFn } from "./space/compose.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
+import { Logo } from "./logos.tsx";
 import { TitleContext } from "./title.ts";
 import { KEYS_PAGE, NEW_TAB, parseUrl, redirected, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
 import type { Commands } from "./commands.ts";
@@ -75,12 +77,8 @@ const urlOf = (t: Tab): string => t.history[t.index] ?? NEW_TAB;
 
 function Favicon(props: { url: string }) {
   const site = siteOf(parseUrl(props.url));
-  if (!site) return <span class="favicon blank">◌</span>;
-  return (
-    <span class="favicon" style={{ "--site-hue": String(site.hue) }}>
-      {site.glyph}
-    </span>
-  );
+  if (!site) return <span class="favicon blank" aria-hidden="true" />;
+  return <span class="favicon"><Logo mark={site.mark} size={16} /></span>;
 }
 
 function defaultTitle(url: string): string {
@@ -89,7 +87,10 @@ function defaultTitle(url: string): string {
   return siteOf(parseUrl(url))?.name ?? url;
 }
 
-function Page(props: { s: Session; commands: Commands; route: Route; open: (url: string) => void }) {
+/** What a page gets from the browser around it, beyond its route. */
+type PageShell = Omit<SitePageProps, "s" | "commands" | "route">;
+
+function Page(props: { s: Session; commands: Commands; route: Route; open: (url: string) => void; shell: PageShell }) {
   const r = props.route;
   switch (r.app) {
     case "home":
@@ -99,7 +100,7 @@ function Page(props: { s: Session; commands: Commands; route: Route; open: (url:
     case "forum":
     case "photos":
     case "notes":
-      return <SitePage s={props.s} commands={props.commands} route={r} />;
+      return <SitePage s={props.s} commands={props.commands} route={r} {...props.shell} />;
     case "newtab":
       return <NewTab open={props.open} />;
     case "keys":
@@ -121,8 +122,8 @@ function NewTab(props: { open: (url: string) => void }) {
       <div class="dial">
         {SITES.map((s) => (
           <a key={s.host} class="dial-item" href={s.home}>
-            <span class="dial-icon" style={{ "--site-hue": String(s.hue) }}>
-              {s.glyph}
+            <span class="dial-icon">
+              <Logo mark={s.mark} size={48} />
             </span>
             <span class="dial-name">{s.name}</span>
           </a>
@@ -159,7 +160,8 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number }) {
+function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void }) {
+  const [info, setInfo] = useState(false);
   const shown = props.url === NEW_TAB ? "" : props.url;
   const [text, setText] = useState(shown);
   const [editing, setEditing] = useState(false);
@@ -182,9 +184,26 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   };
   return (
     <div class="omnibox">
-      <span class="omni-lock" title={props.url === NEW_TAB ? "" : "Connection is secure"}>
+      <button type="button" class="omni-lock" data-styled={props.styledBy === null ? undefined : ""} aria-label="Site information" aria-expanded={info} disabled={props.url === NEW_TAB} onClick={() => { setInfo(!info); }}>
         {props.url === NEW_TAB ? "⌕" : "🔒"}
-      </span>
+      </button>
+      {info && (
+        <div class="site-info" role="dialog" aria-label="Site information" onMouseLeave={() => { setInfo(false); }}>
+          <p class="site-info-row">Connection is secure</p>
+          {props.styledBy === null ? (
+            <p class="site-info-row">This page uses the site's own look.</p>
+          ) : (
+            <label class="site-info-row" data-info="style">
+              <span>
+                Styled by <b>{props.styledBy}</b>
+              </span>
+              <span>
+                <input type="checkbox" checked={!props.plain} onChange={(e) => { props.onPlain(!e.currentTarget.checked); }} /> Show their style
+              </span>
+            </label>
+          )}
+        </div>
+      )}
       <input
         ref={input}
         class="omni-input"
@@ -246,7 +265,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   );
 }
 
-function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; editTheme: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const here = props.devices.devices.find((d) => d.device === props.session.device);
   const me = here?.beings.find((b) => b.id === props.session.as);
@@ -279,6 +298,9 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
           </label>
           <ThemeChoice s={props.session} />
+          <button class="menu-row" data-menu="theme" onClick={() => { setOpen(false); props.editTheme(); }}>
+            Edit your theme on this page…
+          </button>
           <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); props.openKeys(); }}>
             ⌨ Keyboard shortcuts
           </button>
@@ -439,7 +461,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   );
 }
 
-export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
+export function Browser(props: { devices: Devices; session: Session; commands: Commands; icon: IconFn; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
   const { state, setState } = props;
   const [vertical, setVertical] = useState(() => {
     try {
@@ -449,10 +471,22 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     }
   });
   const [inspect, setInspect] = useState(false);
+  const [editingTheme, setEditingTheme] = useState(false);
+  const [styledBy, setStyledBy] = useState<string | null>(null);
+  const [plain, setPlain] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
+  useEffect(() => { setPlain(false); }, [url]);
+  const shell: PageShell = {
+    here: { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona },
+    icon: props.icon,
+    editingTheme,
+    onThemeClose: () => { setEditingTheme(false); },
+    onStyledBy: setStyledBy,
+    plain,
+  };
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
   const navigate = useCallback(
@@ -566,8 +600,8 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       <button class="nav-btn" title="Reload" onClick={reload}>
         ↻
       </button>
-      <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} />
-      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+      <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} />
+      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");
@@ -589,7 +623,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
           <div class="browser-page">
             <div class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}:${url}`}>
               <TitleContext.Provider value={setTitle}>
-                <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
+                <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} shell={shell} />
               </TitleContext.Provider>
             </div>
             {inspect && props.inspector(scope)}

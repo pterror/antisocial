@@ -24,7 +24,7 @@ export interface SpacesNeeds {
 }
 
 export function spaces(o: SpacesOptions, n: SpacesNeeds) {
-  return { space: [{ region: "nav" as const, draw: () => <Spaces o={o} n={n} /> }] };
+  return { draw: () => <Spaces o={o} n={n} /> };
 }
 
 function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
