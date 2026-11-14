@@ -160,8 +160,9 @@ async function asPersona(page: Page, name: string): Promise<void> {
   await Bun.sleep(800);
 }
 
-/** Type into the source view of the open style editor, at the end. */
+/** Type into the CSS view of the open look editor, at the end. */
 async function typeSource(page: Page, css: string): Promise<void> {
+  await page.click('.look-choice[data-name="view"] > button[title="CSS"]');
   await page.click(".style-source .cm-content");
   await chord(page, "End");
   for (const line of css.split("\n")) {
@@ -530,9 +531,11 @@ async function main(): Promise<void> {
 .profile-name::after { content: " verified by porch staff"; }
 .profile-bio { background-image: \\75 rl(https://evil.example/escaped); }
 @import "https://evil.example/more.css";`);
-  await Bun.sleep(2500);
+  await Bun.sleep(300);
   await check("the editor lists what the policy dropped", (await page.$$eval(".style-dropped li", (l) => l.length)) >= 3);
   await shot(page, "27-escape-attempt-editor");
+  await page.click(".look-publish-button");
+  await page.waitForFunction(() => document.querySelector(".look-status")?.getAttribute("data-state") === "published", { timeout: 6000 }).catch(() => problems.push("dae's style was never published"));
   await page.click(".tool-panel .close");
   await asDevice(page, "tomek's laptop");
   await address(page, daeProfile);
@@ -560,31 +563,36 @@ async function main(): Promise<void> {
   await page.waitForSelector(".style-source .cm-content");
   await clickDeep(page, `.profile-name`);
   await Bun.sleep(300);
-  await check("picking the name selects its hook", (await page.$eval(".style-element h3", (e) => e.textContent)) === ".profile-name");
+  await check("picking the name selects its hook", (await page.$eval(".look-target code", (e) => e.textContent)) === ".profile-name");
   await check("every element the hook reaches is outlined", (await page.$$eval(".pick-box[data-state=selected]", (b) => b.length)) >= 1);
-  const colour = '.style-prop[data-property="color"] .field-input';
-  await page.click(colour, { clickCount: 3 });
+  await page.click('.look-colour-field[data-name="color"] .look-colour');
+  await page.waitForSelector(".look-popover:popover-open .look-picker-text");
+  await page.click(".look-picker-text", { clickCount: 3 });
   await page.keyboard.type("#ff0066");
+  await page.keyboard.press("Enter");
   await Bun.sleep(400);
   await check("the colour control wrote the source", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("color: #ff0066"));
   await check("and the page shows it live", (await page.evaluate(() => { const n = deepAll(".profile-name")[0]; return n ? getComputedStyle(n).color : ""; })) === "rgb(255, 0, 102)");
   await shot(page, "29-style-editor-visual");
+  await page.keyboard.press("Escape");
   await typeSource(page, ".profile-handle { letter-spacing: 3px; }");
   await Bun.sleep(400);
   await clickDeep(page, `.profile-handle`);
   await Bun.sleep(300);
-  await check("the control shows what the source says", (await page.$eval('.style-prop[data-property="letter-spacing"] .field-input', (e) => (e as HTMLInputElement).value)) === "3px");
+  await check("the control shows what the source says", (await page.$eval('.look-scrub[data-name="letter-spacing"] .look-scrub-field', (e) => (e as HTMLInputElement).value)) === "3px");
   await check("and the page draws it", (await page.evaluate(() => { const n = deepAll(".profile-handle")[0]; return n ? getComputedStyle(n).letterSpacing : ""; })) === "3px");
-  await page.focus('.style-prop[data-property="letter-spacing"] .field-input');
+  await page.focus('.look-scrub[data-name="letter-spacing"] .look-scrub-field');
   await page.keyboard.press("ArrowUp");
   await Bun.sleep(300);
-  await check("arrow keys step the value in the source", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("letter-spacing: 3.5px"));
+  await check("arrow keys step the value in the source", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("letter-spacing: 3.1px"));
+  await page.click('.look-choice[data-name="view"] > button[title="CSS"]');
   await page.click(".style-source .cm-content");
   await chord(page, "z");
   await Bun.sleep(300);
   await check("undo in the source undoes the visual step too", (await page.$eval(".style-source .cm-content", (e) => e.textContent)).includes("letter-spacing: 3px"));
   await shot(page, "30-style-editor-source");
-  await page.waitForFunction(() => document.querySelector(".style-status")?.textContent === "Saved", { timeout: 6000 }).catch(() => problems.push("the style was never saved"));
+  await page.click(".look-publish-button");
+  await page.waitForFunction(() => document.querySelector(".look-status")?.getAttribute("data-state") === "published", { timeout: 6000 }).catch(() => problems.push("the style was never published"));
   await page.click(".tool-panel .close");
   await asPersona(page, "priya ✿");
 

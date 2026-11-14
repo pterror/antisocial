@@ -1,0 +1,116 @@
+/**
+ * A page for driving the look editor in a browser by itself: a space drawn in the real frame with
+ * the real stylesheets, markup with the hooks the modules use, and the editor opened on it through
+ * its entry point. What it publishes is kept on `window.published`, and clicks that reach the page
+ * are counted on `window.clicks`.
+ */
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { Frame, loadSpaceSheet } from "../public/space/frame.tsx";
+import { LookEditor } from "../public/style/index.ts";
+
+declare global {
+  interface Window {
+    published: string[];
+    /** Clicks that reached the page. */
+    clicks: number;
+  }
+}
+window.published = [];
+window.clicks = 0;
+
+const items = [
+  { id: "m1", name: "wren", text: "The light at the end of the pier is on again." },
+  { id: "m2", name: "tomek", text: "Saw it from the ferry. Lovely." },
+  { id: "m3", name: "dae", text: "Who keeps it running?" },
+];
+
+function Space() {
+  return (
+    <div class="space" data-composition="timeline">
+      <main class="space-main">
+        <header class="space-header">
+          <div class="title">
+            <h1 class="title-name">The pier</h1>
+            <p class="title-topic">Lights and ferries</p>
+          </div>
+        </header>
+        <div class="space-items">
+          <ol class="items" role="feed">
+            {items.map((i) => (
+              <li key={i.id}>
+                <article class="item" data-id={i.id}>
+                  <header class="item-head">
+                    <span class="byline">
+                      <a class="byline-name" href="#">
+                        {i.name}
+                      </a>
+                      <time class="byline-time">2h</time>
+                    </span>
+                  </header>
+                  <div class="item-body">
+                    <div class="text">
+                      <p>{i.text}</p>
+                    </div>
+                  </div>
+                  <footer class="item-foot">
+                    <span class="reactions">
+                      <button type="button" class="reaction" data-prop="like" aria-pressed="false" onClick={() => { window.clicks++; }}>
+                        <span class="reaction-count">3</span>
+                      </button>
+                    </span>
+                  </footer>
+                </article>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <form class="composer" onSubmit={(e) => { e.preventDefault(); }}>
+          <div class="composer-bar">
+            <button type="submit" class="composer-submit">
+              Post
+            </button>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+function Page() {
+  const [root, setRoot] = useState<ShadowRoot | null>(null);
+  const [published, setPublished] = useState(localStorage.getItem("test-published") ?? "");
+  const [preview, setPreview] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
+  return (
+    <div class="hosted" data-editing={open ? "look" : undefined}>
+      <div class="hosted-body">
+        <Frame style={preview ?? published} plain={false} onRoot={setRoot}>
+          <Space />
+        </Frame>
+        {open && root !== null && (
+          <LookEditor
+            sheet="owner"
+            published={published}
+            draftKey="test-space"
+            root={root}
+            preview={setPreview}
+            publish={(css) => {
+              window.published.push(css);
+              localStorage.setItem("test-published", css);
+              setPublished(css);
+              return Promise.resolve(true);
+            }}
+            commands={{ provide: () => () => undefined, keysOf: () => undefined }}
+            title="The pier's look"
+            onClose={() => { setOpen(false); }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+await loadSpaceSheet();
+const app = document.getElementById("app");
+if (app) render(<Page />, app);

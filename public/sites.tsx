@@ -11,7 +11,7 @@ import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
 import { titleOf, type Thing } from "./things.ts";
 import { Avatar, Closed, Empty, Show } from "./common.tsx";
-import { StyleEditor } from "./style/editor.tsx";
+import { LookEditor } from "./style/index.ts";
 import { compositionOf, Composed, type Links, type Me } from "./space/compose.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { MODULES } from "./space/modules.tsx";
@@ -175,26 +175,28 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
           <Composed table={MODULES} s={s} commands={props.commands} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
         </Frame>
         {editing === "look" && root !== null && (
-          <StyleEditor
+          <LookEditor
+            sheet="owner"
             commands={editorKeys(props.commands)}
             root={root}
-            initial={style}
+            published={style}
+            draftKey={`space:${space.id}`}
             preview={setPreview}
-            policed
             title={`${titleOf(space)}'s look`}
-            onSave={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
+            publish={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
             onClose={() => { setEditing(null); }}
           />
         )}
         {editing === "theme" && root !== null && (
-          <StyleEditor
+          <LookEditor
+            sheet="theme"
             commands={editorKeys(props.commands)}
             root={root}
-            initial={props.theme}
+            published={props.theme}
+            draftKey={`theme:${s.as}`}
             preview={(css) => { setTheme(css ?? props.theme); }}
-            policed={false}
             title="Your theme"
-            onSave={(css) => setPref(s, props.prefsId, "theme", css)}
+            publish={(css) => setPref(s, props.prefsId, "theme", css)}
             onClose={() => { setEditing(null); }}
           />
         )}
