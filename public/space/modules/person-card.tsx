@@ -113,23 +113,23 @@ function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
   if (dm === undefined) return null;
   return (
     <>
-    <input
-      class="person-message"
-      placeholder={`Message @${props.name}`}
-      aria-label={`Message @${props.name}`}
-      value={text}
-      onInput={(e) => { setText(e.currentTarget.value); }}
-      onKeyDown={(e) => {
-        if (e.key !== "Enter" || text.trim() === "") return;
-        void sending.attempt(n.act(say(dm.id, text.trim(), { openTo: dm.id }))).then((o) => {
-          if (!o.ok) return;
-          setText("");
-          n.close();
-          n.goTo(dm.id);
-        });
-      }}
-    />
-    <Failed reason={sending.failed} />
+      <input
+        class="person-message"
+        placeholder={`Message @${props.name}`}
+        aria-label={`Message @${props.name}`}
+        value={text}
+        onInput={(e) => { setText(e.currentTarget.value); }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || text.trim() === "") return;
+          void sending.attempt(n.act(say(dm.id, text.trim(), { openTo: dm.id }))).then((o) => {
+            if (!o.ok) return;
+            setText("");
+            n.close();
+            n.goTo(dm.id);
+          });
+        }}
+      />
+      <Failed reason={sending.failed} />
     </>
   );
 }

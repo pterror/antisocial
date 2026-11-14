@@ -341,10 +341,10 @@ async function main(): Promise<void> {
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/act*", requestStage: "Request" }] });
     await page.keyboard.type("a refused message");
     await page.keyboard.press("Enter");
-    const shown = await page.waitForFunction(() => deepAll("[data-failed]").some((e) => e.previousElementSibling?.classList.contains("composer") === true), { timeout: 5000 }).then(() => true, () => false);
+    const shown = await page.waitForFunction(() => deepAll(".composer-wrap > [data-failed]").length > 0, { timeout: 5000 }).then(() => true, () => false);
     await cdp.send("Fetch.disable");
     await cdp.detach();
-    const said = await page.evaluate(() => { const f = deepAll("[data-failed]").find((e) => e.previousElementSibling?.classList.contains("composer") === true); return { text: f?.textContent ?? "", field: f?.previousElementSibling?.querySelector(".cm-content")?.textContent ?? "" }; });
+    const said = await page.evaluate(() => { const f = deepAll(".composer-wrap > [data-failed]")[0]; return { text: f?.textContent ?? "", field: f?.parentElement?.querySelector(".cm-content")?.textContent ?? "" }; });
     await check(`a refused post is said beside the composer, in plain words (${said.text})`, shown && said.text === "You aren't allowed to do that here: it takes write access, which you don't have.");
     await check("…and its text is put back in the field", said.field === "a refused message");
     await shot(page, "03-chat-refused");
