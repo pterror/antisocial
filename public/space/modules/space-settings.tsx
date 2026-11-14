@@ -15,18 +15,19 @@ import { Failed, saveField, useFailure } from "../../failure.tsx";
 export interface SpaceSettingsOptions {
   /** What the space is called on this site ("Server", "Community"). */
   noun: string;
-  /** The roles that can be given here, by role name, with what each is called. */
+  /** The roles that can be given here, by role name, with what each is called; none, and the settings have no table of them (a space whose roles another part keeps). */
   roles: Record<string, string>;
   /** The space's pictures changed in its overview: a server's icon, a community's icon and banner. */
   pictures: PlacePicture[];
   crop: boolean;
 }
 
-/** Role names to what each is called; none given, the moderator role. */
+/** Role names to what each is called; not an object, the moderator role. */
 function roleNames(raw: Json | undefined): Record<string, string> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { mod: "Moderator" };
   const roles: Record<string, string> = {};
-  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === "string") roles[k] = v;
-  return Object.keys(roles).length === 0 ? { mod: "Moderator" } : roles;
+  for (const [k, v] of Object.entries(raw)) if (typeof v === "string") roles[k] = v;
+  return roles;
 }
 
 export const spaceSettingsOptions = options({
@@ -82,7 +83,18 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   const describing = useFailure();
   const granting = useFailure();
   const holders = () => beingsIn(n.space()).filter((h) => !h.name.includes("(not here)"));
-  const sections: [Section, string][] = [["overview", "Overview"], ["roles", "Roles"], ["look", "Appearance"], ["developer", "Developer"]];
+  // The space's own pages first, the ones other parts bring next, how it's made last.
+  const first: [Section, string][] = [["overview", "Overview"], ...(Object.keys(o.roles).length === 0 ? [] : [["roles", "Roles"] as [Section, string]])];
+  const last: [Section, string][] = [["look", "Appearance"], ["developer", "Developer"]];
+  const own = (list: [Section, string][]) => (
+    <For each={list}>
+      {([k, label]) => (
+        <button type="button" data-section={k} aria-current={section() === k ? "page" : undefined} onClick={() => { setSection(k); }}>
+          {label}
+        </button>
+      )}
+    </For>
+  );
   const open = (fn: (() => void) | null) => {
     if (fn === null) return;
     n.close();
@@ -92,13 +104,7 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
     <Modal label={`${o.noun} settings`} class="settings-layer" onClose={n.close}>
       <nav class="settings-nav" aria-label="Settings">
         <h2 class="settings-group">{titleOf(n.space())}</h2>
-        <For each={sections}>
-          {([k, label]) => (
-            <button type="button" data-section={k} aria-current={section() === k ? "page" : undefined} onClick={() => { setSection(k); }}>
-              {label}
-            </button>
-          )}
-        </For>
+        {own(first)}
         <For each={n.sections()}>
           {(m, i) => (
             <button type="button" data-section={m.label} aria-current={section() === i() ? "page" : undefined} onClick={() => { setSection(i()); }}>
@@ -113,6 +119,7 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
             </button>
           )}
         </For>
+        {own(last)}
       </nav>
       <section class="settings-content">
         <button type="button" class="close" aria-label="Close settings" onClick={() => { n.close(); }}>

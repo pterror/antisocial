@@ -78,6 +78,8 @@ export interface ChannelsNeeds {
   under: ((channel: Thing) => JSX.Element) | null;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** The space's places the viewer chose not to see; the one shown is listed anyway. */
+  hidden: () => ReadonlySet<string>;
 }
 
 /** A conversation's picture: the other person's, in one with one other person; none for a group. */
@@ -103,7 +105,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
   const { o, n } = props;
   const held = createRead(n.changes, n.held, () => (o.from === "held" ? [o.kind, 2] : null));
   const [creating, setCreating] = createSignal(false);
-  const list = () => (o.from === "held" ? (readyValue(held()) ?? []).filter((t) => t.held) : (n.space().contains ?? []).filter((c) => c.kind === o.kind));
+  const list = () => (o.from === "held" ? (readyValue(held()) ?? []).filter((t) => t.held) : (n.space().contains ?? []).filter((c) => c.kind === o.kind && (!n.hidden().has(c.id) || c.id === n.shown())));
   const { unreads } = n;
   const counts = createRead(n.changes, (scopes: string) => (unreads === null ? Promise.resolve(NONE) : unreads(scopes)), () => (unreads === null ? null : [JSON.stringify(list().map((c) => c.id))] as const));
   const countOf = (id: string): Count | null => {

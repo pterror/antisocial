@@ -175,14 +175,14 @@ test("events: the button counts those coming; each card says its stage from the 
   expect(stageOf({ start: now + 10 * 60_000, end: now + HOUR }, now, 60)).toBe("soon");
   expect(stageOf({ start: now - 1, end: now + HOUR }, now, 60)).toBe("live");
   expect(eventOf(message("m", ""), "event")).toBeNull();
-  const host = draw(() => events(decodeEvents({}), { changes: none, items: () => Promise.resolve(list), space: () => ({ id: "server", places: [{ id: "general", name: "general", kind: "place.channel" }] }), act, upload: () => Promise.resolve({ ok: true as const }), blob: (s, p) => `/blob/${s}/${p}`, voters: () => Promise.resolve([]), link: (id) => `/e/${id}`, icon }).draw());
+  const host = draw(() => events(decodeEvents({}), { changes: none, items: () => Promise.resolve(list), thing: () => Promise.reject(new Error("no thing")), space: () => ({ id: "server", places: [{ id: "general", name: "general", kind: "place.channel" }] }), act, upload: () => Promise.resolve({ ok: true as const }), blob: (s, p) => `/blob/${s}/${p}`, voters: () => Promise.resolve([]), link: (id) => `/e/${id}`, me: () => "priya", icon }).draw());
   await settled();
   expect(host.querySelector(".events-count")?.textContent).toBe("2 Events");
   host.querySelector<HTMLButtonElement>(".events-open")?.click();
   await settled();
   expect([...host.querySelectorAll(".event-card")].map((c) => `${c.getAttribute("data-id") ?? ""}:${c.getAttribute("data-stage") ?? ""}`)).toEqual(["soon:soon", "walk:coming", "over:ended"]);
   expect(host.querySelector('[data-id="walk"] .event-interested-count')?.textContent).toContain("2");
-  host.querySelector<HTMLButtonElement>('[data-id="walk"] .event-interested')?.click();
+  host.querySelector<HTMLButtonElement>('[data-id="walk"] .event-answer')?.click();
   await settled();
   expect(acts.at(-1)).toMatchObject({ do: "make", kind: "mark", in: "walk", props: { interested: 1 } });
   host.querySelector<HTMLButtonElement>(".events-create")?.click();

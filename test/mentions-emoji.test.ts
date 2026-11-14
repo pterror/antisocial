@@ -14,7 +14,7 @@ test("mentions are words after @, not addresses, without a sentence's last dot",
 });
 
 test("an item reaches the viewer by handle, by a role they hold, or by a word for everyone", () => {
-  const n = { myHandle: () => "pri.ya", myRoles: () => ["mod"] };
+  const n = { myHandle: () => "pri.ya", myRoles: () => ["mod"], shownRoles: () => [] };
   expect(mentionOf(o, n, message("@pri.ya look"))).toBe("you");
   expect(mentionOf(o, n, message("@mod help"))).toBe("role");
   expect(mentionOf(o, n, message("@everyone dinner"))).toBe("everyone");
@@ -24,12 +24,12 @@ test("an item reaches the viewer by handle, by a role they hold, or by a word fo
 
 test("mentions are drawn over the words, each saying whom it reaches", async () => {
   const text = "ok @pri.ya and @tomek";
-  const drawn = await mentions(o, { myHandle: () => "pri.ya", myRoles: () => [] }).text.ranges(0, text.length, { read: read(text), tree: null as never });
+  const drawn = await mentions(o, { myHandle: () => "pri.ya", myRoles: () => [], shownRoles: () => [] }).text.ranges(0, text.length, { read: read(text), tree: null as never });
   expect(drawn.map((r) => [text.slice(r.from, r.to), r.attributes?.["data-mention"]])).toEqual([["@pri.ya", "you"], ["@tomek", "other"]]);
 });
 
 test("after @, people, roles and the words for everyone are suggested; nothing elsewhere", async () => {
-  const suggest = mentionSuggest(o, { people: (p) => Promise.resolve([{ handle: `${p}ek_ponds`, name: "tomek" }]), roles: () => ["mod", "artist"] });
+  const suggest = mentionSuggest(o, { people: (p) => Promise.resolve([{ handle: `${p}ek_ponds`, name: "tomek" }]), roles: () => [{ word: "mod", name: "mod" }, { word: "artist", name: "artist" }] });
   const text = "hey @tom";
   const answer = await suggest(read(text), text.length, false);
   expect(answer?.from).toBe(4);

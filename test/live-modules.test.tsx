@@ -152,7 +152,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
   const counts = { general: { unread: 2, mentions: 1 }, quiet: { unread: 1, mentions: 0 }, here: { unread: 4, mentions: 4 } };
   const answer = (ids: string[]) => Promise.resolve({ unreads: Object.fromEntries(Object.entries(counts).filter(([k]) => ids.includes(k))) });
   const server = { ...place("srv", "place.server", "pond"), contains: [place("general", "place.channel", "general"), place("quiet", "place.channel", "quiet"), place("here", "place.channel", "here")] };
-  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
+  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, hidden: () => new Set(), unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
   await settled();
   const row = (id: string) => list.querySelector<HTMLElement>(`a[href="/${id}"]`);
   expect(row("general")?.dataset.unread).toBe("");
@@ -262,9 +262,9 @@ test("a status is a being's latest presence signal; the viewer is said idle afte
 });
 
 test("members by status: hoisted roles hold those online, then Online and Offline with counts", async () => {
-  const space: Thing = { ...place("srv", "place.server", "pond"), roles: [{ principal: { id: "a", name: "ana" }, roles: ["mod"] }, { principal: { id: "b", name: "bo" }, roles: ["mod"] }, { principal: { id: "c", name: "cy" }, roles: ["member"] }, { principal: { id: "d", name: "di" }, roles: ["member"] }] };
+  const space: Thing = { ...place("srv", "place.server", "pond"), roles: [{ principal: { id: "a", name: "ana" }, roles: ["mod", "read"] }, { principal: { id: "b", name: "bo" }, roles: ["mod", "read"] }, { principal: { id: "c", name: "cy" }, roles: ["read"] }, { principal: { id: "d", name: "di" }, roles: ["read"] }] };
   const status: Record<string, string> = { a: "online", b: "offline", c: "idle", d: "offline" };
-  const host = draw(() => members(decodeMembers({ roles: ["mod"] }), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: () => null, presence: (id) => status[id] ?? "offline" }).draw());
+  const host = draw(() => members(decodeMembers({ roles: ["mod"] }), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: () => null, presence: (id) => status[id] ?? "offline", listed: () => [], colourOf: () => null }).draw());
   await settled();
   const groups = [...host.querySelectorAll<HTMLElement>(".members-group")].map((g) => [g.dataset.role, [...g.querySelectorAll(".member-name")].map((m) => m.textContent)]);
   expect(groups).toEqual([["mod", ["ana"]], ["online", ["cy"]], ["offline", ["bo", "di"]]]);

@@ -24,12 +24,11 @@
  * node can act as the being, and history shows the being, not "the being via this program", since
  * the core can't import a program's own key or grant a narrower one (CORE-FINDINGS 9, 10).
  */
-import { signedText } from "../accounts/device-key.ts";
-import type { Action, Json, Outcome } from "../actions.ts";
+import type { Json } from "../actions.ts";
 import { presentProfile, profile } from "../inputs.ts";
 import { shareActions, type ShareParts } from "../share.ts";
-import { UI_API } from "../ui-api.ts";
-import type { Projection, Thing } from "../views.ts";
+import type { Thing } from "../views.ts";
+import { joinByInvite, runPasses } from "./client.ts";
 
 export interface AnnouncerOptions {
   /** Where the node answers. */
@@ -64,8 +63,6 @@ const TAG = "SERVER";
 
 export class AnnouncerError extends Error {}
 
-type Body = Record<string, unknown>;
-
 /** Joins the node by the invite and starts posting copies; answers once the being and its profile exist. */
 export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
   const role = o.role ?? "broadcast";
@@ -74,44 +71,10 @@ export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
     refusals.push({ where, reason });
     o.refused?.(where, reason);
   };
-  const device = o.device ?? "this node";
-  const account = async (path: string, body: object, token: string | null = null): Promise<Body> => {
-    const r = await fetch(`${o.base}/account/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...(token === null ? {} : { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
-    return (await r.json()) as Body;
-  };
-
-  const inviteToken = new URL(o.invite).hash.slice("#invite=".length);
-  const about = await account("invite/about", { token: inviteToken });
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
-  const challenge = String((await account("device-key/challenge", {})).challenge);
-  const signature = Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(signedText(o.origin ?? o.base, challenge)))).toString("base64url");
-  const joined = await account("device-key", { publicKey: await crypto.subtle.exportKey("jwk", pair.publicKey), challenge, signature, signup: { name: typeof about.to === "string" ? about.to : "announcements", invite: inviteToken }, bearer: true });
-  if (joined.ok !== true || typeof joined.token !== "string" || typeof joined.being !== "string") throw new AnnouncerError(`couldn't join: ${String(joined.reason)}`);
-  const being = joined.being;
-  const granted = Array.isArray(joined.granted) ? joined.granted.filter((g): g is string => typeof g === "string") : [];
+  const { being, granted, api } = await joinByInvite({ base: o.base, ...(o.origin === undefined ? {} : { origin: o.origin }), invite: o.invite, name: null, ...(o.device === undefined ? {} : { device: o.device }), label: "announcements" });
   const channel = granted.find((g) => g.startsWith(`${role}@`))?.slice(role.length + 1);
   if (channel === undefined) throw new AnnouncerError(`the invite didn't grant ${role} on a channel`);
-  const limited = await account("tokens/make", { label: "announcements", beings: [being] }, joined.token);
-  if (limited.ok !== true || typeof limited.token !== "string") throw new AnnouncerError(`couldn't make a token: ${String(limited.reason)}`);
-  const token = limited.token;
-  // The session the signup started could do everything the account can; only the limited token is kept.
-  await account("sign-out", {}, joined.token);
-
-  const headers = { authorization: `Bearer ${token}` };
-  const query = (extra: Record<string, string>) => new URLSearchParams({ device, as: being, api: String(UI_API.speaks), ...extra }).toString();
-  const get = async <T>(path: string, extra: Record<string, string>): Promise<T> => {
-    const r = await fetch(`${o.base}/api/${path}?${query(extra)}`, { headers });
-    if (!r.ok) throw new AnnouncerError(`${path} answered ${String(r.status)}`);
-    return (await r.json()) as T;
-  };
-  const view = (scope: string, depth: number) => get<Thing>("view", { scope, depth: String(depth) });
-  const items = async (scope: string, depth: number) => (await get<Projection>("project", { fn: "items", scope, depth: String(depth) })).things;
-  const act = async (action: Action): Promise<Outcome> => (await (await fetch(`${o.base}/api/act?${query({})}`, { method: "POST", headers, body: JSON.stringify(action) })).json()) as Outcome;
-  const must = async (action: Action): Promise<string | undefined> => {
-    const out = await act(action);
-    if (!out.ok) throw new AnnouncerError(`${action.do} refused: ${out.reason}`);
-    return out.made;
-  };
+  const { view, items, act, must } = api;
 
   await must({ do: "fetch", scope: channel });
   const followersOf = async (): Promise<{ id: string; name: string }> => {
@@ -200,55 +163,14 @@ export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
     return true;
   };
 
-  // Passes run one at a time; changes heard during one ask for one more after it.
-  let running: Promise<void> | null = null;
-  const asked = { again: false };
-  const wanted = () => asked.again;
-  const ask = (): void => {
-    if (running !== null) {
-      asked.again = true;
-      return;
-    }
-    running = (async () => {
-      do {
-        asked.again = false;
-        try {
-          await pass();
-        } catch (e) {
-          refused(channel, e instanceof Error ? e.message : String(e));
-        }
-      } while (wanted());
-      running = null;
-    })();
-  };
-
-  const stopping = new AbortController();
-  const listen = async (): Promise<void> => {
-    const r = await fetch(`${o.base}/api/events?${query({})}`, { headers, signal: stopping.signal });
-    const body = r.body;
-    if (!r.ok || body === null) throw new AnnouncerError(`events answered ${String(r.status)}`);
-    const reader = body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      if (new TextDecoder().decode(value).includes("data:")) ask();
-    }
-  };
-  void listen().catch((e: unknown) => {
-    if (!stopping.signal.aborted) refused(channel, e instanceof Error ? e.message : String(e));
-  });
-  ask();
+  const passes = runPasses(api, pass, (reason) => { refused(channel, reason); });
 
   return {
     being,
     channel,
     refusals,
-    idle: async () => {
-      while (running !== null) await running;
-    },
-    stop: () => {
-      stopping.abort();
-    },
+    idle: passes.idle,
+    stop: passes.stop,
   };
 }
 

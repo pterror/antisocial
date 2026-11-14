@@ -1205,3 +1205,88 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
 5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
 6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.
+
+## Round 21 — floor
+
+### Events, roles and onboarding (floor4-community)
+
+Built on `floor4` at 529a169. Everything marked *provisional* is this helper's choice, for the user to confirm. Facts about Discord's data come from its developer docs, read this round (the scheduled event's recurrence rule and its limits, the onboarding, prompt and option objects, the role object); Discord's UI wording and layout (Server Settings → Roles, the onboarding pages, the event's page, the repeat choices) are **from memory**: `support.discord.com` refused automated fetches (403), and so did Reddit's and Meetup's help centres, Facebook's returned only its title, and the web archive couldn't be fetched.
+
+#### Built
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `roles` (new) | A space's named roles: each the core's role on the space by an opaque key (`r` and 12 hex digits, so `@<key>` is one mention word and never a handle), shown by a thing of kind `role` born in the space (`name`, `colour`, `hoist`, `mentionable`, `position`), read by the space's readers, written by its admins (`admin@<space>`); a role thing counts only when its maker made the space or holds `admin` there. Server Settings → Roles: the list with member counts and search, Create Role, Display (name, colour swatches, shown apart, mentionable, Delete Role) and Manage Members (search, Add Members, remove). Deleting revokes the role from every holder and the space hides the thing | `server`, `dms` (the chat overlay) |
+| `onboarding` (new), with `src/onboarding.ts` and `src/programs/onboarder.ts` | Discord's server onboarding: the welcome, each question asked while joining (options as cards with emoji and description, one or several, required or skippable), then the rules to agree to; Channels & Roles in the side column to answer again. Answers are a thing the member makes (`in: null`, read by them and `admin@<space>`, the space relating to it by `answered`); their latest counts. The channels they see follow from their own answers; the roles are given by the onboarding program | `server` |
+| `events` (extended) | Answers as data (`answers`: Discord's Interested by default; Facebook's or Meetup's Going, Maybe, Can't go are the same option), the first counted on cards; an event's own page (Event Info, who gave each answer, who made it); repeats by Discord's rule (`recurrence`, worked out by readers: `startsOf`, `occurrenceOf`); sharing into one of the space's places as a message relating to the event (`shared`), drawn there as its card by the same module placed inside items; Cancel Event for its maker (`cancelled`); `surface: card`, a side card of coming events | `server` (button, and inside messages), `forum` (Threadhouse's side card) |
+
+The onboarding program is a being like the announcement program: it joins by an invite the space's admin makes (granting `read` and `admin`, since only an admin may grant), keeps only a token limited to its being, and acts over the HTTP API. For each member's latest answers that agree to the rules (where there are some), it grants every role the chosen options name that the space shows as its own role and the member doesn't hold; never `admin`, `read` or `write`, and nothing from an onboarding a non-admin made. It takes none away. Its profile shows the tag APP by its name (*provisional*, Discord's word for an app's account, from memory), and it is a member of the space like anyone, listed as one. The click-through runs it in its own process, as any outside program, and revokes its grants afterwards; the demo node doesn't start it (*provisional*), so it isn't a member of pond people in every screenshot. `src/programs/client.ts` is what it and the announcement program share: joining by an invite, the API with a token, and passes after each change (moved out of `announcer.ts`, which now uses it).
+
+**Who does what, as the task asked (the user's rule that a bot is no different from a person):** the channels a member sees are the member's own data (their answers), since seeing a channel needs no grant and nobody else need agree; the roles their answers name are granted by a being that may grant (the program, holding admin), since a member granting themselves a role is exactly what the core forbids. *Provisional.*
+
+Options added to existing modules: `members` `listed` and `colourOf` Needs (roles listed apart come from the wiring, each member once under the first group they're in; before, a member holding two listed roles was drawn twice); `byline` `colourOf`; `mentions` `shownRoles` (a role's word drawn as `@Name` in its colour) and suggestions by role name; `channels` `hidden` (places the viewer's answers leave out, the shown one listed anyway); `space-settings` `roles: {}` drops its own table of the core's roles (Roomful's Roles page is now the `roles` module's; Threadhouse keeps the table for `mod`).
+
+Seed: pond people's roles as things (Moderators over the core's `mod`, green, shown apart; frog spotters, yellow, held by tomek).
+
+#### Provisional choices
+
+- A role's key is random and opaque; its name is display only, so renaming changes every mention and byline at once. Mentions carry the key in the text (`@rspot0f1a9c`), which the reader draws as the role's name with CSS over the key (`data-label`); while writing, the editor shows the key.
+- A role thing is trusted only when an admin made it, and the newest of two showing one key wins by position.
+- New roles go on top; there's no reordering yet.
+- Onboarding answers are private to the member and the admins; that someone answered is visible to the space's readers (the space's relation). The onboarding thing is the newest an admin made; hiding it (`hides`) turns it off.
+- Admins don't meet onboarding (they make it); members who joined before it was made meet it the next time they open the space, since the core has no join time to compare.
+- Repeating events: Discord's choices (weekly, every other week, monthly on the nth weekday, yearly, every weekday), stored in Discord's rule fields; a repeating event's stage, count and card follow its next time.
+- Sharing an event makes a message with no words and a relation; Discord pastes a link that its client unfurls.
+- Cancel Event is offered to the event's maker; any writer of the event may set it (PPR).
+- Threadhouse's side card: Reddit's calendar widget, from memory (Reddit's reads a Google Calendar; this lists events made in the community), with no answers.
+
+#### Defects fixed, with causes
+
+- **A member holding two listed roles was drawn under both** (`members` filtered each group from all members); now each is placed once, highest first.
+- **The member list counted anyone holding any role as a member** (`beingsIn` lists every principal with a role), so a kicked member who kept a named role stayed listed. Members are now those holding a membership role (`members` `membership`, by default read, write, admin), in the member list and the Roles page alike.
+- **Three reads of the same list per space drawn**: the space's emoji, roles and onboarding each asked for the space's items on every change. One shared read (`spaceItemsOf` in `modules.tsx`) now serves them.
+- **The click-through left Round 20's "frog count night" event and its interest behind** for every later screenshot; the step now takes its interest back and cancels it. Its Create Thread check read the starter before it was drawn (it passed by timing alone); it now waits for it.
+- Found on the way: `members.test.ts`'s kick assumed a kicked member holds no role at all; with named roles, a kick (`revoke-membership`) leaves them, which is the open Round 18 question 4, so the test now checks membership only. Server settings listed other parts' pages after Appearance and Developer; they now come between the space's own pages and those, as Discord's Roles, Emoji, Invites and Audit Log do.
+
+#### CORE-FINDINGS, continued
+
+29+?. **No grant waits for its grantee.** Reddit's moderator invite makes someone a moderator only once they accept; the core's `invite` grants at once and drops a note in the inbox. A pending grant would need a program to finish it (as onboarding's roles do), or a grant that holds only once its principal relates back (as profiles' two halves).
+30+?. **Nothing says when someone joined.** Onboarding shows to every member who hasn't answered, since nothing records when a being was first granted `read` in a form a view returns.
+
+#### Blocked on the core, and not worked around
+
+- **Rights per prop and overwrites** (PPR, OVR): what a role may do (Discord's permissions tab, per channel, per category); a role that may manage roles but not the server; only Manage Events cancelling events. No Permissions tab is drawn.
+- **Ordered roles** (HIER): managing only roles below one's own, and acting only on members below; the onboarding program holds `admin` with no way to hold less.
+- **Something acting on its own** (RUN, PUSH): event reminders, events moving to active and completed, a welcome message on joining (Reddit's), Discord's "not started a few hours after" cancellation.
+- **Rules as data that refuse** (RULEX): agreeing to the rules gating what one may say.
+- **Trusted counts** (CF3): interest and answer counts are the marks the device holds.
+- **Deletion** (AG-5): a deleted role and a cancelled event are hidden or marked, not removed; the click-through's shared-event message stays in #🎶-music, saying the event was cancelled.
+
+#### Not done
+
+- Server Settings → Onboarding (no editor: the click-through makes one through the API, as an admin's program would), default channels' limits, the server guide, to-dos and resource pages, Browse Channels.
+- Reddit's moderator list in Mod tools and invites (needs CORE-FINDINGS 29+? or a program); Threadhouse keeps its table granting `mod`.
+- First-run on a site (X's or Bluesky's interests at sign-up): no site has a sign-up here to put it after.
+- Facebook- and Meetup-style events on a site: answers, the event page and the card are options any site can use, tested with Going, Maybe and Can't go, but no site imitates Facebook or Meetup, so none draws them. Whether to add such a site is the user's.
+- Events on a person's page; calendar views and export (EVT-04); exceptions to a repeating event.
+- Role icons, gradient colours, a custom colour picker, reordering roles, View Server As Role, the unsaved-changes bar (each setting saves at once).
+
+#### Tested
+
+`test/community-modules.test.tsx` (roles: what counts as one, colours, the Roles page's acts, members grouped and coloured, members only, role mentions drawn by name; events: repeats and their words, answers as data with the event's page, sharing into a place and drawing it there, cancelling, the side card; onboarding: what counts, latest answers, hidden channels, roles waiting for the rules, the newcomer's pages and the answers they make); `test/onboarding.test.ts` (end to end over the relay: the program joins with admin, grants only after the rules, only the space's own roles, never `admin`; answers private to their maker and the admins; a non-admin's onboarding ignored); the click-through, `r21-community-01` to `14`, each step taking back what it made.
+
+#### Remaining defects, by looking at each surface against its platform (Discord's and Reddit's from memory)
+
+- **Roles** (`r21-community-02` to `05`): no Permissions or Links tab (PPR, OVR), no `@everyone` row, no role icon, no custom colour, no reordering by drag; each setting saves at once, without Discord's unsaved-changes bar. While writing, a role mention shows its key (`@rspot0f1a9c`) until sent; once drawn, a screen reader hears the key and the name.
+- **Names** (`01`): the colour is the role's as given, with no adjustment for contrast on the site's background.
+- **Events** (`06` to `10`): no Edit Event or Start Event; Cancel sits in the page's footer, not in a "…" menu; sharing is a menu on the card rather than Discord's dialog, and the shared message has no words of its own where Discord's has the link; the repeat field is called Event Frequency from memory; the Threadhouse card is my reading of Reddit's calendar widget.
+- **Onboarding** (`11` to `14`): a dialog over the server, not Discord's full page with the server's banner; no Server Guide after it; Channels & Roles reopens the same questions rather than Discord's page with Customize and Browse Channels; the program is listed as a member, "onboarding" with APP, where Discord's server acts without one.
+- Every Roomful page after the Round 20 layout-editor steps still has "About this community" in its header (Round 20's open defect, not touched).
+
+#### Left for the user
+
+1. Whether role keys stay opaque random words (as built) and role mentions carry them in the text, or roles get names that are unique in their space.
+2. Whether a kick or ban should also take named roles (Round 18's question 4, more visible now that roles have names).
+3. Whether onboarding's roles should come from a program holding `admin` (as built), or wait for the core's rules that grant on request (RULEX), and whether the demo node should start it.
+4. Whether to add a site that imitates Facebook or Meetup, where Going, Maybe and Can't go, events on a person's page and an event's own page would be drawn.
+5. Which of the from-memory details to check: Discord's Roles page wording, onboarding's pages, the repeat choices' words, Reddit's calendar widget.

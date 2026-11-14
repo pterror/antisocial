@@ -194,7 +194,8 @@ test("a kick revokes membership through the core; one the core refuses comes bac
   expect(String(refused.body.reason)).toContain("admin");
 
   expect(await kick("priya's phone", priya, tomek)).toEqual({ status: 200, body: { ok: true } });
-  expect(scenario.devices.get("priya's phone")?.world.state(server)?.roles[tomek] ?? []).toEqual([]);
+  // Membership only: a named role he holds (the seed's frog spotters) stays; whether a kick takes roles too is the user's to decide.
+  expect(scenario.devices.get("priya's phone")?.world.state(server)?.roles[tomek] ?? []).not.toContainAnyValues(["read", "write"]);
   await laptop.settle();
   expect(await laptop.fetch(server, laptop.identity(tomek))).toBe(false);
 });

@@ -156,7 +156,7 @@ test("post flair (labels): the pill in its colours; choosing one keeps the colou
 });
 
 test("a byline can name a person by their bare handle, and draws their flair in its colours", () => {
-  const n = { linkTo: (id: string) => `/${id}`, person: () => undefined, nameOf: (w: { name: string }) => w.name, flairOf: () => ({ text: "tree frog enthusiast", colours: { background: "#099268", color: "#ffffff" } }), avatarOf: () => null };
+  const n = { linkTo: (id: string) => `/${id}`, person: () => undefined, nameOf: (w: { name: string }) => w.name, flairOf: () => ({ text: "tree frog enthusiast", colours: { background: "#099268", color: "#ffffff" } }), avatarOf: () => null, colourOf: () => null };
   const bare = draw(() => byline(decodeByline({ name: "handle" }), n).item(message("p")));
   expect(bare.querySelector(".byline-name")?.textContent).toBe("daedraws365");
   const flair = bare.querySelector<HTMLElement>(".byline-flair");
