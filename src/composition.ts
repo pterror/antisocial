@@ -204,14 +204,14 @@ const messageItem = r("item", "column", [
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
-      r("context", "row", [m("reply-preview")]),
+      r("context", "row", [m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
       r("body", "column", [m("embeds")]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3 })]),
       r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
     ]),
   ]),
-  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true })], { size: 0 }),
+  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("share-to", { label: "Forward" })], { size: 0 }),
 ]);
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
@@ -236,6 +236,7 @@ const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), 
   }),
   m("confirm"),
   m("space-profile", { title: "Server profile", fields: ["name"] }),
+  m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
 ]);
 
 /**
@@ -304,9 +305,9 @@ export const PRESETS = {
         ]),
         r("aside", "column", [m("about"), m("moderators")], { size: 312 }),
       ]),
-      r("overlay", "stack", [m("space-settings")]),
+      r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("title", "column", [m("heading")]), r("body", "column", []), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("title", "column", [m("heading")]), r("body", "column", [m("quote")]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {

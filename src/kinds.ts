@@ -67,6 +67,8 @@ export type Typed =
    * server nickname, a community flair), or none for everywhere.
    */
   | { kind: "profile"; for: string | null; fields: ProfileFields }
+  /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
+  | { kind: "provenance"; label: string; at: number }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
   | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
@@ -123,6 +125,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     }
     case "being":
       return { kind: "being", name: str(props.name) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), look: lookOf(props) };
+    case "provenance":
+      return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
     case "profile":
       return { kind: "profile", for: str(props.for), fields: profileFields(props) };
     case "prefs": {

@@ -65,7 +65,9 @@ import { decodeNoteSearch, noteSearch } from "./modules/note-search.tsx";
 import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
-import { beingsIn, titleOf } from "../things.ts";
+import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodeProvenance, provenance } from "./modules/provenance.tsx";
+import { beingsIn, titleOf, type Thing } from "../things.ts";
 import { toUrl } from "../urls.ts";
 
 const none = () => ({});
@@ -257,7 +259,18 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
   });
 } });
 
+/** Where a place lies, in words: a channel with its server ("#general · pond people"), a conversation by who's in it. */
+const placeName = (app: App) => (place: Thing): string => {
+  const name = titleOf(place);
+  if (place.kind === "place.channel") return app.space.kind === "place.server" && (app.space.contains ?? []).some((c) => c.id === place.id) ? `#${name} · ${titleOf(app.space)}` : `#${name}`;
+  if (name !== "" && place.kind !== "place.chat") return name;
+  const others = beingsIn(place).filter((b) => b.id !== app.me.id).map((b) => b.name);
+  return name !== "" ? name : others.length > 0 ? others.join(", ") : "a conversation";
+};
+
 export const MODULES: Table = {
+  "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
+  provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo() }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
   "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, invite: () => (of(Invite) !== undefined && mayInvite(app) ? () => { opener(app, "invite")(app.space.id); } : null), removePeople: () => (of(Moderation) !== undefined && mayInvite(app) ? () => { opener(app, "moderation")(app.space.id); } : null), profile: () => (of(SpaceProfile) === undefined ? null : () => { opener(app, "space-profile")(app.me.id); }), goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: iconOf(app) }) }),
