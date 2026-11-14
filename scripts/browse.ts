@@ -1420,6 +1420,7 @@ async function main(): Promise<void> {
   await expectText(page, "liked your post", "notifications word grouped likes");
   await check("a reply is drawn whole in notifications", (await deepCount(page, ".notification[data-full] article.item")) > 0);
   await check("opening notifications marks them seen", (await page.waitForFunction(() => deepAll(".site-nav-badge").length === 0, { timeout: 8000 }).then(() => true, () => false)));
+  await settledMotion(page);
   await shot(page, "50-quipline-notifications");
   await clickDeep(page, '.notifications-tab:nth-child(2)');
   await Bun.sleep(400);
@@ -1427,6 +1428,7 @@ async function main(): Promise<void> {
   await clickDeep(page, '.site-nav-item[data-page="explore"]');
   await waitDeep(page, ".trends-list li");
   await check("Explore lists what's being written about beside its search box", (await deepCount(page, ".space-header .search-box")) === 1);
+  await settledMotion(page);
   await shot(page, "51-quipline-explore");
   await clickDeep(page, '.site-nav-item[data-page="home"]');
   await waitDeep(page, ".saved-toggle");
@@ -1435,12 +1437,14 @@ async function main(): Promise<void> {
   await clickDeep(page, '.site-nav-item[data-page="bookmarks"]');
   await waitDeep(page, ".saved-list article.item");
   await check("Bookmarks lists the saved post", (await deepCount(page, ".saved-list article.item")) >= 1);
+  await settledMotion(page);
   await shot(page, "52-quipline-bookmarks");
   await clickDeep(page, '.site-nav-item[data-page="messages"]');
   await waitDeep(page, ".channel");
   await clickDeep(page, ".channel");
   await waitDeep(page, ".item[data-mine]");
   await check("Messages draw the viewer's own messages as theirs", (await deepCount(page, ".item[data-mine]")) > 0);
+  await settledMotion(page);
   await shot(page, "53-quipline-messages");
 
   // Roomful: a mention drawn and marked, the server's own emoji, the inbox, the bell, suggestions and Forward.
@@ -1450,6 +1454,7 @@ async function main(): Promise<void> {
   await waitDeep(page, '.mention[data-mention="you"]');
   await check("a message mentioning the viewer is marked for them", (await deepCount(page, '.item:has(.mentioned[data-mentioned="you"])')) > 0);
   await page.waitForFunction(() => deepAll(".custom-emoji").length > 0, { timeout: 8000 }).then(() => check("a server's own emoji is drawn in words", true), () => check("a server's own emoji is drawn in words", false));
+  await settledMotion(page);
   await shot(page, "54-roomful-mention-emoji");
   await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
   await waitDeep(page, '.space-inbox[data-shown="true"] .notification');
@@ -1480,6 +1485,7 @@ async function main(): Promise<void> {
   await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("games-n-stuff"))?.click(); });
   await waitDeep(page, ".provenance");
   await check("a forwarded copy says where it came from", (await page.evaluate(() => deepAll(".provenance-label")[0]?.textContent ?? "")).includes("#general"));
+  await settledMotion(page);
   await shot(page, "59-roomful-forwarded");
 
   // Photoloop: a person's profile as a picture grid, a post opened over it.
@@ -1488,6 +1494,7 @@ async function main(): Promise<void> {
   await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
   await waitDeep(page, ".gallery-tile");
   await check("a Photoloop profile shows its posts as a grid", (await deepCount(page, ".gallery-tile")) === 2);
+  await settledMotion(page);
   await shot(page, "60-photoloop-profile");
   await clickDeep(page, ".gallery-open");
   await waitDeep(page, ".post-modal .item");
@@ -1500,6 +1507,7 @@ async function main(): Promise<void> {
   await waitDeep(page, ".post-flair-pill");
   await check("posts carry their flair", (await page.evaluate(() => deepAll(".post-flair-pill").map((e) => e.textContent))).includes("PSA"));
   await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
+  await settledMotion(page);
   await shot(page, "62-threadhouse-flair");
 
   // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.

@@ -544,7 +544,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .item { border: 0; padding-block: 2px; padding-inline: 16px; background: transparent; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .item:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) li:not([data-grouped]) > .item { margin-block-start: 14px; }
-:where(.space:is([data-composition="server"], [data-composition="dms"])) li[data-grouped] .item-head, :where(.space:is([data-composition="server"], [data-composition="dms"])) li[data-grouped] .item-context:not(:has(.reply-preview)) { display: none; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) li[data-grouped] .item-head, :where(.space:is([data-composition="server"], [data-composition="dms"])) li[data-grouped] .item-context:not(:has(.reply-preview, .provenance, .muted)) { display: none; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .item-foot { margin: 2px 0 0; }
 :where(.space[data-set-roomful-density="compact"]) li:not([data-grouped]) > .item { margin-block-start: 4px; }
 :where(.space[data-set-roomful-density="compact"]) .item-side .avatar { --avatar-size: 24px !important; }
@@ -1048,8 +1048,8 @@ button.edited:hover { text-decoration: underline; }
 .gallery-open:hover .gallery-counts, .gallery-open:focus-visible .gallery-counts { opacity: 1; }
 .gallery-count { display: inline-flex; align-items: center; gap: 6px; }
 .gallery-empty { padding: 48px 16px; text-align: center; }
-.post-modal { inline-size: min(1100px, 94vw); max-block-size: 92vh; padding: 0; overflow: hidden; }
-.post-modal-body > .item { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); grid-template-rows: auto auto auto 1fr; grid-template-areas: "photo head" "photo body" "photo comments" "photo foot"; max-block-size: 92vh; padding: 0; }
+.post-modal { inline-size: min(1100px, 94%); max-inline-size: 94%; max-block-size: 92vh; padding: 0; overflow: hidden; }
+.post-modal-body > .item { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto auto auto 1fr; grid-template-areas: "photo head" "photo body" "photo comments" "photo foot"; max-block-size: 92vh; padding: 0; }
 .post-modal-body > .item > .item-photo { grid-area: photo; background: #000; display: grid; place-items: center; }
 .post-modal-body > .item > .item-photo .media-image { max-block-size: 92vh; inline-size: 100%; object-fit: contain; border-radius: 0; }
 .post-modal-body > .item > .item-head { grid-area: head; padding: 14px 16px; border-block-end: 1px solid var(--line); }
@@ -1078,7 +1078,7 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) .profile-tabs button[aria-selected="true"] { border-color: var(--text); color: var(--text); }
 :where(.space[data-composition="photo-profile"]) .space-header > .person-actions { position: absolute; inset-block-start: 40px; inset-inline-end: 24px; }
 :where(.space[data-composition="photo-profile"]) .space-header { position: relative; }
-.post-modal-body { inline-size: min(1000px, 88vw); }
+.post-modal-body { inline-size: min(1000px, 88vw); max-inline-size: 100%; }
 .post-modal-body > .item > .item-photo { min-block-size: min(600px, 80vh); }
 .post-modal-close { color: var(--text); }
 :where(.space[data-composition="photo-profile"]) .profile-tabs { display: flex; }
