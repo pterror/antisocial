@@ -369,7 +369,7 @@ test("reads after the first ones, such as those a change to the world asks again
   await page.click("[role=tablist] > [data-tab]:nth-child(1)");
   await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "reload", { timeout: 5000 });
   await page.click("[data-site-info]");
-  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  await page.waitForSelector(".site-info [data-row=owner-style] input:enabled");
   net.hold(true);
   // Writing a pref changes the world, and every read on the page asks again.
   await page.click(".site-info [data-row=owner-style] input");
@@ -409,6 +409,27 @@ test("stop cuts off the first reads still out, keeps what is drawn, and the butt
   await Bun.sleep(500);
   expect(await page.$eval(".viewport", (v) => v.innerHTML)).toBe(drawn);
   expect(await page.$$eval(".viewport .problem", (els) => els.length)).toBe(0);
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+test("nothing in the site information moves once it's open, while who the viewer is here is still coming", async () => {
+  const { page, errors } = await open(false);
+  await page.click("[role=tablist] > [data-tab]:nth-child(1)");
+  await page.setRequestInterception(true);
+  const held: { continue: () => Promise<void> }[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/account/api/me")) held.push(r);
+    else void r.continue();
+  });
+  await page.click("[data-site-info]");
+  await page.waitForSelector(".site-info [data-row=account-pending]");
+  const top = () => page.$eval(".site-info [data-row=owner-style]", (el) => el.getBoundingClientRect().top);
+  const before = await top();
+  for (const r of held.splice(0)) await r.continue();
+  await page.waitForSelector(".site-info [data-row=sign-in]");
+  expect(await page.$(".site-info [data-row=account-pending]")).toBeNull();
+  expect(await top()).toBe(before);
   expect(errors).toEqual([]);
   await page.close();
 }, 60_000);

@@ -307,6 +307,8 @@ async function main(): Promise<void> {
   await expectText(page, "posted from the nav button", "a post from the nav's composer appears");
   await page.waitForFunction(() => deepAll(".composer-dialog").length === 0, { timeout: 5000 }).then(() => check("the composer over the page closes once posted", true), () => check("the composer over the page closes once posted", false));
   await check("trends say what people are writing about lately", await page.evaluate(() => deepAll(".trends .trend-term").length > 0));
+  const sideEdges = await page.evaluate(() => [".space-aside .search-box", ".space-aside .trends", ".space-aside .who-to-follow"].map((s) => { const r = deepAll(s)[0]?.getBoundingClientRect(); return r === undefined ? null : `${String(Math.round(r.left))}-${String(Math.round(r.right))}`; }));
+  await check(`the side column's search box, trends and who to follow share their edges (${sideEdges.join(", ")})`, sideEdges.every((e) => e !== null && e === sideEdges[0]));
   await shot(page, "02b-post-dialog-trends");
 
   // The second tab is the chat site: a server, a channel, a message, a thread.
@@ -814,7 +816,7 @@ async function main(): Promise<void> {
   const spaceBg = () => page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; });
   const wrenProfile = await activeUrl(page);
   await page.click("[data-site-info]");
-  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  await page.waitForSelector(".site-info [data-row=owner-style] input:enabled");
   await check("the site information names the site and the node it's reached through", (await page.$eval(".site-info", (e) => e.textContent)).includes("quipline.social") && (await page.$eval(".site-info [data-row=connection]", (e) => e.textContent)).startsWith("Connection: this node"));
   await shot(page, "26b-site-info");
   await page.click(".site-info [data-row=owner-style] input");
@@ -827,7 +829,7 @@ async function main(): Promise<void> {
   await Bun.sleep(600);
   await check("and it's kept for the site, across navigations", (await spaceBg()) !== wrenBg);
   await page.click("[data-site-info]");
-  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  await page.waitForSelector(".site-info [data-row=owner-style] input:enabled");
   await page.click(".site-info [data-row=owner-style] input");
   await Bun.sleep(600);
   await page.keyboard.press("Escape");

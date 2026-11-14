@@ -219,7 +219,13 @@ export function transition(update: () => void, how: Navigation, scope: Element |
   scope.dataset.navigation = how;
   const held = holdPresses(scope, () => running?.skipTransition());
   const t = scope.startViewTransition(async () => {
-    old?.remove();
+    // Taken out of the transition but kept laid out until it ends: Chromium 157 checks the old
+    // element's layout object in the frames after the old state's capture, and aborts ("Prepaint
+    // layout check failed") when it's gone.
+    if (old !== null) {
+      old.style.viewTransitionName = "none";
+      old.style.visibility = "hidden";
+    }
     update();
     await settled(page, held.pressed);
     const p = page();
@@ -231,10 +237,11 @@ export function transition(update: () => void, how: Navigation, scope: Element |
     }
   });
   running = t;
-  // Chromium sometimes abandons a transition carrying a morph ("Prepaint layout check failed", cause not found); `update` has still run, without motion.
+  // A transition can still be skipped (a press, a newer navigation); `update` has run either way.
   t.ready.catch(() => undefined);
   const end = () => {
     held.release();
+    old?.remove();
     after?.remove();
     if (hidden !== null) hidden.style.visibility = "";
     if (running === t) {

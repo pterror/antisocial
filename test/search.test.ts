@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { beingOf } from "../src/device.ts";
 import { make, mark, presentProfile, profile, say } from "../src/inputs.ts";
-import { search, tokens, trends, type SearchQuery } from "../src/search.ts";
+import { search, tokens, topicsOf, trends, type SearchQuery } from "../src/search.ts";
 import { score } from "../src/views.ts";
 import { fetch, net, ok, type Net, type Person } from "./helpers.ts";
 
@@ -96,13 +96,33 @@ test("new items are found after they arrive, without asking for a rebuild", asyn
   expect(texts(bob, q("tadpole"))).toEqual(["first tadpole spotted"]);
 });
 
-test("trends are tags and words more than one author wrote lately, as the reader reads them", async () => {
+test("a text's topics are its tags, its words that aren't stopwords, numbers, links or mentions, and the pairs of them written together", () => {
+  expect(topicsOf("ELEVEN frogs!! it's genuinely the best #PondWatch, see https://example.org/frog-pond @al.ice")).toEqual({ tags: ["pondwatch"], terms: ["frogs"], phrases: [] });
+  expect(topicsOf("the reservoir walk on saturday. reservoir walk again, tree frogs")).toEqual({ tags: [], terms: ["reservoir", "walk", "saturday", "tree", "frogs"], phrases: ["reservoir walk", "tree frogs"] });
+  expect(topicsOf("day 317 of 365").terms).toEqual(["day"]);
+});
+
+test("trends are tags, and terms and phrases more than one author wrote lately, as the reader reads them", async () => {
   await ok(alice, say(chat, "the #pondwatch begins: frogs everywhere"));
   await ok(bob, say(chat, "frogs again, frogs forever #pondwatch"));
   await n.settle();
-  const top = trends(bob.device, bob.who, Date.now() - 86_400_000, 5);
-  expect(top[0]).toEqual({ term: "frogs", posts: 4 });
-  expect(top.map((t) => t.term)).toContain("#pondwatch");
-  expect(top.map((t) => t.term)).not.toContain("count");
+  const top = trends(bob.device, bob.who, Date.now() - 86_400_000, 10).map((t) => t.term);
+  expect(top).toContain("#pondwatch");
+  expect(top).toContain("frogs");
+  expect(top).not.toContain("count");
+  expect(top).not.toContain("everywhere");
   expect(trends(bob.device, bob.who, Date.now() + 60_000, 5)).toEqual([]);
+});
+
+test("words two people happen to share aren't trends; a phrase two people wrote is, in place of its words", async () => {
+  await ok(alice, say(chat, "ELEVEN tree frogs. genuinely amazing"));
+  await ok(bob, say(chat, "genuinely? eleven tree frogs is a record"));
+  await n.settle();
+  const top = trends(bob.device, bob.who, Date.now() - 86_400_000, 20);
+  const terms = top.map((t) => t.term);
+  expect(terms).not.toContain("genuinely");
+  expect(terms).not.toContain("eleven");
+  expect(top.find((t) => t.term === "tree frogs")).toEqual({ term: "tree frogs", posts: 2 });
+  expect(terms).not.toContain("tree");
+  expect(terms).toContain("frogs");
 });

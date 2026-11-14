@@ -33,8 +33,8 @@ function Trends(props: { o: TrendsOptions; n: TrendsNeeds }) {
   const list = () => readyValue(read()) ?? [];
   return (
     <Show when={list().length > 0}>
-      <section class="trends" aria-label={o.title}>
-        <h2 class="trends-title">{o.title}</h2>
+      <section class="trends card" aria-label={o.title}>
+        <h2 class="trends-title card-title">{o.title}</h2>
         <ol class="trends-list">
           <For each={list()}>
             {(t, i) => (
