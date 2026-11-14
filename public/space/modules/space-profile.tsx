@@ -11,6 +11,9 @@ import type { Thing } from "../../things.ts";
 import { Modal } from "../surface.tsx";
 import { Failed, saveField, useFailure } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
+import { PROFILE_PICTURES } from "../../../src/kinds.ts";
+import { Avatar } from "../../common.tsx";
+import { PictureChooser, type PictureNeeds } from "../picture.tsx";
 
 /** The fields a space's profile may carry, and what each is called for people. */
 export const SPACE_PROFILE_FIELDS = { name: "Nickname", pronouns: "Pronouns", flair: "Flair" } as const;
@@ -21,17 +24,22 @@ export const spaceProfileOptions = options({
   fields: opt.choices(Object.keys(SPACE_PROFILE_FIELDS) as SpaceProfileField[], ["name"]),
   /** Drawn as this button where it's placed, opening it, if set; else something else opens it (a space's menu). */
   button: opt.textOrNone(),
+  /** The pictures a profile here may carry (a server avatar), shown in place of one's own. */
+  pictures: opt.choices(PROFILE_PICTURES, []),
+  crop: opt.bool(true),
 });
 
 export type SpaceProfileOptions = ReturnType<typeof spaceProfileOptions.decode>;
 
 export const decodeSpaceProfile = (o: Obj): SpaceProfileOptions => spaceProfileOptions.decode(o);
 
-export interface SpaceProfileNeeds {
+export interface SpaceProfileNeeds extends PictureNeeds {
   space: () => { id: string; name: string };
   me: () => string;
   /** The viewer's own profile for this space, if they present one. */
   mine: () => Thing | null;
+  /** How the viewer is shown in this space: their name, and where their avatar is served (null: none). */
+  shownAs: () => { name: string; avatar: string | null };
   act: (action: Action) => Promise<Outcome>;
   isOpen: () => boolean;
   open: () => void;
@@ -65,14 +73,31 @@ function SpaceProfile(props: { o: SpaceProfileOptions; n: SpaceProfileNeeds }) {
     const m = n.mine();
     return m?.typed?.kind === "profile" ? m.typed.fields[f] : "";
   };
-  const save = async (f: SpaceProfileField, value: string): Promise<Outcome> => {
+  // One profile made here at most, however many fields and pictures are saved before it's read back.
+  let making: Promise<{ ok: true; scope: string } | { ok: false; reason: string }> | null = null;
+  const into = () => {
     const m = n.mine();
-    if (m !== null) return n.act({ do: "set", scope: m.id, prop: f, value });
-    const space = n.space().id;
-    const made = await n.act(profile(n.me(), space, { [f]: value }, space));
-    if (!made.ok) return made;
-    if (made.made === undefined) return { ok: false, reason: "The node made no profile." };
-    return n.act(presentProfile(n.me(), made.made));
+    if (m !== null) return Promise.resolve({ ok: true as const, scope: m.id });
+    making ??= (async () => {
+      const space = n.space().id;
+      const made = await n.act(profile(n.me(), space, {}, space));
+      if (!made.ok) return made;
+      if (made.made === undefined) return { ok: false as const, reason: "The node made no profile." };
+      const presented = await n.act(presentProfile(n.me(), made.made));
+      return presented.ok ? { ok: true as const, scope: made.made } : presented;
+    })().then((r) => {
+      if (!r.ok) making = null;
+      return r;
+    });
+    return making;
+  };
+  const save = async (f: SpaceProfileField, value: string): Promise<Outcome> => {
+    const p = await into();
+    return p.ok ? n.act({ do: "set", scope: p.scope, prop: f, value }) : p;
+  };
+  const ownAvatar = () => {
+    const m = n.mine();
+    return m?.typed?.kind === "profile" && m.typed.avatar !== undefined;
   };
   return (
     <Modal label={`${o.title}: ${n.space().name}`} class="space-profile-dialog" onClose={n.close}>
@@ -81,6 +106,14 @@ function SpaceProfile(props: { o: SpaceProfileOptions; n: SpaceProfileNeeds }) {
           {o.title} <span class="space-profile-space">{n.space().name}</span>
         </h2>
         <p class="space-profile-note">Shown in place of your own here only. Leave a field empty to show your own.</p>
+        <Show when={o.pictures.includes("avatar")}>
+          <div class="identity-field space-profile-avatar" data-field="avatar">
+            <span class="identity-label">Avatar</span>
+            <PictureChooser label="Change avatar" prop="avatar" aspect={o.crop ? 1 : null} round own={ownAvatar()} into={into} n={n}>
+              <Avatar id={n.me()} name={n.shownAs().name} size={80} src={n.shownAs().avatar} />
+            </PictureChooser>
+          </div>
+        </Show>
         <For each={o.fields}>
           {(f) => (
             <label class="identity-field" data-field={f}>

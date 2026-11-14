@@ -4,6 +4,7 @@ import { when, type Thing } from "../../things.ts";
 import { Avatar, handle, owner, Time } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { fromEvent, type From } from "../surface.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 
 export interface BylineOptions {
   handle: boolean;
@@ -31,6 +32,8 @@ export interface BylineNeeds {
   nameOf: (who: { id: string; name: string }) => string;
   /** The flair a person shows in this space, if any (their profile here). */
   flairOf: (who: { id: string }) => string;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -44,7 +47,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
     <header class="byline">
       <Show when={o.avatar}>
         <button type="button" class="byline-avatar" tabIndex={-1} aria-hidden="true" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
-          <Avatar id={who().id} name={who().name} size={22} />
+          <Avatar id={who().id} name={who().name} size={22} src={n.avatarOf(who())} />
         </button>
       </Show>
       <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>

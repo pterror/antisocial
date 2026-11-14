@@ -6,7 +6,8 @@
 import { identityOf } from "../identity.tsx";
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
-import { Avatar, handle } from "../../common.tsx";
+import { Avatar, handle, pictureUrl } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { Bad, get, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
 import { createPages } from "../pages.ts";
@@ -85,6 +86,10 @@ export interface SearchResultsNeeds {
   drawItem: (item: Thing, depth: number) => JSX.Element;
   blob: (item: string, prop: string) => string;
   me: () => string;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
 }
 
 export function searchResults(o: SearchResultsOptions, n: SearchResultsNeeds) {
@@ -201,7 +206,7 @@ function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: S
               return (
                 <li class="search-person">
                   <a href={n.hitUrl(h) ?? undefined}>
-                    <Avatar id={h.id} name={b?.name ?? h.thing.name ?? ""} size={44} />
+                    <Avatar id={h.id} name={b?.name ?? h.thing.name ?? ""} size={44} src={n.avatarOf(b ?? { id: h.id })} />
                     <span class="search-person-name">{b?.name ?? h.thing.name}</span>
                     <span class="search-person-handle">{handle({ id: h.id, handle: b?.handle ?? null })}</span>
                     {b !== null && b.bio !== "" && <span class="search-person-bio">{b.bio}</span>}
@@ -218,7 +223,7 @@ function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: S
             {(h) => (
               <li class="search-place" data-kind={h.kind}>
                 <a href={n.hitUrl(h) ?? undefined}>
-                  <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} />
+                  <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} src={h.thing.typed?.kind === "place" ? pictureUrl(n.picture, h.thing.typed.icon) : null} />
                   <span class="search-place-name">{nameIn(h.thing, n.me())}</span>
                   {h.thing.typed?.kind === "place" && h.thing.typed.topic !== "" && <span class="search-place-topic">{h.thing.typed.topic}</span>}
                 </a>

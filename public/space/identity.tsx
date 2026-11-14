@@ -6,8 +6,10 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Action, Outcome } from "../../src/actions.ts";
 import { presentProfile, profile } from "../../src/inputs.ts";
-import { hueOf } from "../common.tsx";
+import { Avatar, Banner, hueOf } from "../common.tsx";
+import { PictureChooser, type PictureNeeds } from "./picture.tsx";
 import type { Thing } from "../things.ts";
+import type { Picture, ProfilePicture } from "../../src/kinds.ts";
 import { createRead, readyValue } from "./read.ts";
 import { Failed, saveField, useFailure } from "../failure.tsx";
 
@@ -24,13 +26,15 @@ export interface Identity {
   banner: string | null;
   /** When the being was made, ms since the epoch, if known. */
   since: number;
+  avatar?: Picture;
+  bannerImage?: Picture;
 }
 
 export function identityOf(t: Thing): Identity | null {
   if (t.typed?.kind !== "being") return null;
   const p = t.profile;
   const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
-  return { id: t.id, profile: p?.id ?? null, name: said(p?.name) ?? t.typed.name, handle: said(p?.handle), pronouns: p?.pronouns ?? "", bio: p?.bio ?? "", banner: said(p?.banner), since: t.at ?? 0 };
+  return { id: t.id, profile: p?.id ?? null, name: said(p?.name) ?? t.typed.name, handle: said(p?.handle), pronouns: p?.pronouns ?? "", bio: p?.bio ?? "", banner: said(p?.banner), since: t.at ?? 0, ...(p?.avatar === undefined ? {} : { avatar: p.avatar }), ...(p?.bannerImage === undefined ? {} : { bannerImage: p.bannerImage }) };
 }
 
 /**
@@ -38,11 +42,67 @@ export function identityOf(t: Thing): Identity | null {
  * where its readers read it) when there is none.
  */
 export async function setProfileField(act: (a: Action) => Promise<Outcome>, me: Pick<Identity, "id" | "profile">, field: string, value: string): Promise<Outcome> {
-  if (me.profile !== null) return act({ do: "set", scope: me.profile, prop: field, value });
-  const made = await act(profile(me.id, me.id, { [field]: value }));
+  const p = await ensureProfile(act, me);
+  return p.ok ? act({ do: "set", scope: p.scope, prop: field, value }) : p;
+}
+
+type Made = { ok: true; scope: string } | { ok: false; reason: string };
+/** Profiles made here, by being, so pictures chosen before the view shows the new profile go to it and don't make another. */
+const making = new Map<string, Promise<Made>>();
+
+/** The profile a being presents everywhere, made first (in the being, where its readers read it) where there's none. */
+export function ensureProfile(act: (a: Action) => Promise<Outcome>, me: Pick<Identity, "id" | "profile">): Promise<Made> {
+  if (me.profile !== null) return Promise.resolve({ ok: true, scope: me.profile });
+  const pending = making.get(me.id);
+  if (pending !== undefined) return pending;
+  const p = makeProfile(act, me.id).then((r) => {
+    if (!r.ok) making.delete(me.id);
+    return r;
+  });
+  making.set(me.id, p);
+  return p;
+}
+
+async function makeProfile(act: (a: Action) => Promise<Outcome>, being: string): Promise<Made> {
+  const made = await act(profile(being, being, {}));
   if (!made.ok) return made;
   if (made.made === undefined) return { ok: false, reason: "The node made no profile." };
-  return act(presentProfile(me.id, made.made));
+  const presented = await act(presentProfile(being, made.made));
+  return presented.ok ? { ok: true, scope: made.made } : presented;
+}
+
+export interface ProfilePicturesNeeds extends PictureNeeds {
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
+}
+
+/**
+ * One's own banner and avatar as a profile shows them, each with the control that changes it, as
+ * Edit profile has them. `pictures`: which can be changed here; `crop`: whether a chosen picture is
+ * cropped to its shape first.
+ */
+export function ProfilePictures(props: { me: Identity; pictures: readonly ProfilePicture[]; crop: boolean; size: number; n: ProfilePicturesNeeds }) {
+  const into = () => ensureProfile(props.n.act, props.me);
+  const url = (p: Picture | undefined) => (p === undefined ? null : props.n.picture(p));
+  const own = (p: Picture | undefined) => p?.scope === props.me.profile;
+  const banner = () => <Banner class="profile-banner" colour={bannerColour(props.me)} src={url(props.me.bannerImage)} />;
+  const avatar = () => <Avatar id={props.me.id} name={props.me.name} size={props.size} src={url(props.me.avatar)} />;
+  return (
+    <div class="profile-pictures">
+      <Show when={props.pictures.includes("bannerImage")} fallback={banner()}>
+        <PictureChooser label="Change banner" prop="bannerImage" aspect={props.crop ? 3 : null} own={own(props.me.bannerImage)} into={into} n={props.n}>
+          {banner()}
+        </PictureChooser>
+      </Show>
+      <div class="profile-head">
+        <Show when={props.pictures.includes("avatar")} fallback={avatar()}>
+          <PictureChooser label="Change avatar" prop="avatar" aspect={props.crop ? 1 : null} round own={own(props.me.avatar)} into={into} n={props.n}>
+            {avatar()}
+          </PictureChooser>
+        </Show>
+      </div>
+    </div>
+  );
 }
 
 export const bannerColour = (p: { id: string; banner: string | null }) => p.banner ?? `hsl(${String(hueOf(p.id))} 45% 42%)`;

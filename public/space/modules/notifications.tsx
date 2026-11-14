@@ -9,6 +9,7 @@ import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import type { Json } from "../../../src/actions.ts";
 import type { Notice } from "../../../src/notifications.ts";
 import { Avatar } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { textOf, timeAgo, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
@@ -75,6 +76,8 @@ export interface NotificationsNeeds {
   drawItem: (item: Thing, depth: number) => JSX.Element;
   linkTo: (item: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 const prefixOf = (cause: string, keys: readonly string[]): string | undefined =>
@@ -134,7 +137,8 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
   };
   const thingOf = (id: string) => readyValue(read())?.things.find((t) => t.id === id);
   /** Who caused a notice is the owner of what caused it, as the answer viewed it. */
-  const nameOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner?.name ?? "Someone";
+  const whoOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner ?? { id: by, name: "Someone" };
+  const nameOf = (by: string) => whoOf(by).name;
   return (
     <section class="notifications" aria-label={o.title}>
       <header class="notifications-head">
@@ -162,7 +166,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
                 const t = thingOf(first.item);
                 return (
                   <li class="notification" data-unseen={first.at > opened() ? "" : undefined} data-cause={first.causes[0]} data-full={full ? "" : undefined}>
-                    <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} />}>
+                    <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} avatarOf={(by) => n.avatarOf(whoOf(by))} />}>
                       {(item) => (
                         <>
                           <p class="notification-context"><CauseIcon n={n} meaning={iconFor(o, first)} /> <span>{t?.owner?.name} {phrase(o, first)}</span></p>
@@ -192,7 +196,7 @@ const iconFor = (o: NotificationsOptions, n: Notice | undefined): string => {
 };
 
 /** A notice drawn as a line: who, what they did, when, and what it was about. `nameOf` names who did it. */
-function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string }) {
+function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string; avatarOf: (by: string) => string | null }) {
   const first = () => props.row[0];
   const about = createRead(props.n.changes, props.n.thing, () => {
     const a = first()?.about;
@@ -204,7 +208,7 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
     <a class="notification-line" href={first()?.about === null || first()?.about === undefined ? undefined : props.n.linkTo(first()?.about ?? "")}>
       <span class="notification-icon"><CauseIcon n={props.n} meaning={iconFor(props.o, first())} /></span>
       <span class="notification-avatars">
-        <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} />}</For>
+        <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} src={props.avatarOf(by)} />}</For>
       </span>
       <span class="notification-text">
         {name(people()[0])}

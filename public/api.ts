@@ -7,13 +7,13 @@ import { createComputed, createContext, createSignal, onCleanup, untrack, useCon
 import type { Action, Outcome } from "../src/actions.ts";
 import { createLoaded, type Loaded } from "./space/read.ts";
 import { mediaType } from "./space/attach.tsx";
-import type { Typed } from "../src/kinds.ts";
+import type { Picture, Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing, Version } from "../src/views.ts";
 import type { Previewed } from "../src/preview.ts";
 import type { SearchQuery } from "../src/search.ts";
 import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
 
-export type { Thing, Typed, Version };
+export type { Picture, Thing, Typed, Version };
 
 export interface Session {
   device: string;
@@ -173,6 +173,8 @@ export const paths = {
   project: (s: Session, fn: string, args: Record<string, string | number>, depth = 1) => `/api/project?${q(s, { fn, depth, ...args })}`,
   blob: (s: Session, scope: string, prop: string, file?: { name: string; download: boolean }) =>
     `/api/blob?${q(s, file === undefined ? { scope, prop } : { scope, prop, name: file.name, download: file.download ? 1 : 0 })}`,
+  /** A picture's own bytes, by hash: the address changes when the picture does, so it can be kept. */
+  picture: (s: Session, p: Picture) => `/api/blob?${q(s, { scope: p.scope, prop: p.prop, blob: p.blob })}`,
 };
 
 export function createThing(s: Accessor<Session>, scope: Accessor<string | null>, depth = 1): Accessor<Loaded<Thing>> {
@@ -311,7 +313,7 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     },
     markers: async (scope: string, prop: string) => {
       const p = await project("markers", { scope, prop }, 0);
-      return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "" }));
+      return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "", ...(t.profile?.avatar === undefined ? {} : { avatar: t.profile.avatar }) }));
     },
     /** Full-text search as this session reads; the server's index is a stand-in until the core has one (src/search.ts). */
     search: async (q: SearchQuery) => {
@@ -337,6 +339,8 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     edits: async (scope: string, prop: string) => (await project("edits", { scope, prop }, 0)).versions ?? [],
     invite: (scope: string) => inviteTo(s, scope),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
+    /** Where a picture a view names is served. */
+    picture: (p: Picture) => paths.picture(s, p),
     /** Where an attached file is served under its own name, to open or to save. */
     file: (scope: string, prop: string, name: string, download: boolean) => paths.blob(s, scope, prop, { name, download }),
     /** Bytes attached to a thing as `prop`, reporting how much has been sent; every failure is an answer with a reason. */

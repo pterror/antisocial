@@ -228,12 +228,16 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         await device.fetchBlobs(scope, reader);
         const typed = device.world.state(scope);
         const ref = typed?.props[param(url, "prop")];
+        // `blob` names the bytes asked for; once the prop holds others, these aren't served from it, so an answer for one hash is always the same bytes.
+        const hash = url.searchParams.get("blob");
+        const held = typeof ref === "object" && ref !== null && !Array.isArray(ref) ? ref.blob : undefined;
+        if (hash !== null && hash !== held) return json({ error: "that picture was replaced" }, 404);
         const bytes = ref === undefined ? undefined : device.world.openBlob(scope, ref);
         // Each blob is served as the type it was attached with, sandboxed; markup and script types as plain text, so no upload runs as a page of this node.
         const named = typeof ref === "object" && ref !== null && !Array.isArray(ref) && typeof ref.type === "string" && MEDIA_TYPE.test(ref.type) ? ref.type : "application/octet-stream";
         const type = /^(text\/(html|xml|javascript)|application\/(xhtml\+xml|xml|javascript|ecmascript))$/i.test(named) ? "text/plain; charset=utf-8" : named;
         const name = url.searchParams.get("name");
-        const headers: Record<string, string> = { "content-type": type, "cache-control": "max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
+        const headers: Record<string, string> = { "content-type": type, "cache-control": hash === null ? "max-age=3600" : "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
         if (name !== null) headers["content-disposition"] = `${url.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
         return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers });
       }

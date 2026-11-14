@@ -6,6 +6,7 @@ import { Match, Show, Switch } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { textOf } from "../../things.ts";
 import { Avatar, owner } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { createRead } from "../read.ts";
 
 export interface ReplyPreviewNeeds {
@@ -14,6 +15,8 @@ export interface ReplyPreviewNeeds {
   thing: (id: string, depth: number) => Promise<Thing>;
   /** Brings an item into view in the list and marks it; false when the list can't find it. */
   reveal: (item: string) => boolean;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function replyPreview(_o: unknown, n: ReplyPreviewNeeds) {
@@ -47,7 +50,7 @@ function Preview(props: { n: ReplyPreviewNeeds; of: string }) {
       <Match when={original()}>
         {(m) => (
           <button type="button" class="reply-preview" data-of={props.of} onClick={() => { props.n.reveal(props.of); }}>
-            <Avatar id={owner(m()).id} name={owner(m()).name} size={16} />
+            <Avatar id={owner(m()).id} name={owner(m()).name} size={16} src={props.n.avatarOf(owner(m()))} />
             <span class="reply-preview-name">{owner(m()).name}</span>
             <span class="reply-preview-text">{textOf(m())}</span>
           </button>

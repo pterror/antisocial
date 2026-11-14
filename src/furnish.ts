@@ -11,6 +11,7 @@ import { perform, type Action, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { encodeComposition, mapEntries, PRESETS } from "./composition.ts";
 import { make, mark, presentProfile, profile, say } from "./inputs.ts";
+import { ART, base64Of } from "./artwork.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
   const out = await perform(device, as, action);
@@ -124,9 +125,15 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
   const names = new Map([[b.priya, "priya ✿"], [b.wren, "wren 🕯️"], [b.tomek, "tomek"], [b.dae, "dae ✏️"], [b.gloria, "Gloria Mendes"]]);
+  // Each one's avatar, and a banner for all but Gloria, who hasn't found where that goes yet.
+  const pictures = new Map<string, [string, string | null]>([[b.priya, [ART.priyaAvatar, ART.priyaBanner]], [b.wren, [ART.wrenAvatar, ART.wrenBanner]], [b.tomek, [ART.tomekAvatar, ART.tomekBanner]], [b.dae, [ART.daeAvatar, ART.daeBanner]], [b.gloria, [ART.gloriaAvatar, null]]]);
+  const attachArt = (being: string, scope: string, prop: string, art: string) => run(being, { do: "attach", scope, prop, base64: base64Of(art), type: "image/svg+xml" });
   for (const [being, p] of profiles) {
     const shown = await by(being, profile(being, being, { name: names.get(being) ?? "", handle: p.handle, bio: p.bio }));
     await run(being, presentProfile(being, shown));
+    const [avatar, banner] = pictures.get(being) ?? [null, null];
+    if (avatar !== null) await attachArt(being, shown, "avatar", avatar);
+    if (banner !== null) await attachArt(being, shown, "bannerImage", banner);
   }
   // Wren styles her own profile, as a page of her own; everyone who visits sees it that way.
   await run(b.wren, { do: "set", scope: b.wren, prop: "style", value: WREN_STYLE });
@@ -175,6 +182,11 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const music = await channel("🎶-music", "what's on");
   await channel("pets", "only pictures of pets. tomek this includes frogs");
   for (const being of [b.tomek, b.dae]) await fetch(being, server);
+  await attachArt(b.priya, server, "icon", ART.pondServerIcon);
+  // Tomek's profile for this server: his avatar here is the frog in a hard hat.
+  const tomekHere = await by(b.tomek, profile(b.tomek, server, {}, server));
+  await run(b.tomek, presentProfile(b.tomek, tomekHere));
+  await attachArt(b.tomek, tomekHere, "avatar", ART.tomekServerAvatar);
   const chat = (being: string, ch: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
     by(being, say(ch, text, { openTo: server, relations, props: at(minutesAgo) }));
   await chat(b.priya, general, 2 * D, "welcome to the pond 🐸");
@@ -209,6 +221,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const upOnly = mapEntries(PRESETS.forum, (m) => (m.module === "reactions" ? { ...m, options: { ...m.options, values: [1] } } : m));
   await run(b.priya, { do: "set", scope: forum, prop: "composition", value: encodeComposition(upOnly) });
   for (const being of [b.tomek, b.dae]) await fetch(being, forum);
+  await attachArt(b.priya, forum, "icon", ART.frogpostingIcon);
+  await attachArt(b.priya, forum, "bannerImage", ART.frogpostingBanner);
   const thread = (being: string, minutesAgo: number, title: string, text: string) => by(being, say(forum, text, { openTo: forum, props: { title, ...at(minutesAgo) } }));
   const comment = (being: string, on: string, minutesAgo: number, text: string) => by(being, say(on, text, { openTo: forum, props: at(minutesAgo) }));
   const f1 = await thread(b.tomek, 2 * D, "best frog. go.", "genuinely asking. i have opinions but i want yours first");

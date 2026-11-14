@@ -27,6 +27,7 @@ import { includedByOptions } from "./modules/included-by.tsx";
 import { moderationOptions } from "./modules/moderation.tsx";
 import { trendsOptions } from "./modules/trends.tsx";
 import { spaceProfileOptions } from "./modules/space-profile.tsx";
+import { profileEditorOptions } from "./modules/profile-editor.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
 import { spaceMenuOptions } from "./modules/space-menu.tsx";
@@ -72,7 +73,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   title: d("Title", "The shown space's name and topic, or a fixed heading.", "layout", titleOptions.fields),
   toggle: d("Show/hide button", "A button that shows or hides a region with the same toggle, remembered per person.", "layout", toggleOptions.fields),
   profile: d("Profile header", "A person's banner, picture, names, bio, counts and tabs, over the place of theirs the options name.", "layout", profileOptions.fields),
-  "profile-editor": d("Profile editor", "Editing one's own profile, over the page.", "layout"),
+  "profile-editor": d("Profile editor", "Editing one's own profile and its pictures, over the page.", "layout", profileEditorOptions.fields),
   notifications: d("Notifications", "What concerns the viewer: replies, reactions, follows, reposts and mentions, under tabs, grouped and worded as the options say.", "layout", notificationsOptions.fields),
   "notify-settings": d("Notification settings", "What the viewer hears about here: a level for the space and what it shows, or, inside items, for each item.", "either", notifySettingsOptions.fields),
   "person-actions": d("Person actions", "Mute, block, restrict and the like as bundles of primitives (mute, quiet, restrict, deny), each with its undo: on the person shown, or inside items on each author.", "either", personActionsOptions.fields),
@@ -113,7 +114,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   invite: d("Invite", "A link inviting people to the space, over the page.", "layout"),
   moderation: d("Moderation", "The space's members, each with the space's moderation actions (kick, ban…), each a bundle of the core's own acts, over the page.", "layout", moderationOptions.fields),
   confirm: d("Confirmation", "Asks before an action that opts in goes ahead, over the page.", "layout"),
-  "space-profile": d("Profile here", "A member's own nickname, pronouns or flair for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
+  "space-profile": d("Profile here", "A member's own nickname, pronouns, flair or avatar for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
   "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
   "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
   "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),

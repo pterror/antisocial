@@ -35,6 +35,8 @@ test("results apply only the answer to the latest question, whenever older ones 
     hitUrl: () => null,
     drawItem: () => <></>,
     blob: () => "",
+    avatarOf: () => null,
+    picture: () => "",
     me: () => "me",
   };
   const made = searchResults(decodeSearchResults({ tabs: [{ id: "people", label: "People", kinds: ["being"], show: "people" }] }), n);
