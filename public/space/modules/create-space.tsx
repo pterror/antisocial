@@ -3,7 +3,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
 
 export interface CreateSpaceOptions {
@@ -14,7 +14,14 @@ export interface CreateSpaceOptions {
   label: string;
 }
 
-export const decodeCreateSpace = (o: Obj): CreateSpaceOptions => ({ kind: get.str(o, "kind", "place.server"), child: get.strOrNull(o, "child"), childName: get.str(o, "childName", "general"), label: get.str(o, "label", "Create") });
+export const createSpaceOptions = options({
+  kind: opt.text("place.server"),
+  child: opt.textOrNone(),
+  childName: opt.text("general"),
+  label: opt.text("Create"),
+});
+
+export const decodeCreateSpace = (o: Obj): CreateSpaceOptions => createSpaceOptions.decode(o);
 
 export interface CreateSpaceNeeds {
   act: (action: Action) => Promise<Outcome>;

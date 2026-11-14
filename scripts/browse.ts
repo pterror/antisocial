@@ -293,6 +293,83 @@ async function main(): Promise<void> {
   await clickText(page, ".channel", "games-n-stuff");
   await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
+  // The layout editor, as the server's owner, from its settings: select, configure, undo, move, add, publish.
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="settings"]');
+  await clickDeep(page, '.settings-nav [data-section="developer"]');
+  await clickDeep(page, '[data-open="layout"]');
+  await page.waitForSelector(".layout-editor");
+  await page.waitForFunction(() => document.querySelectorAll('.layout-box[data-kind="entry"]').length > 5, { timeout: 5000 }).catch(() => problems.push("the layout editor outlines no parts"));
+  await check("the space's regions and parts are outlined and named on the page", await page.evaluate(() => [...document.querySelectorAll(".layout-box-label")].some((l) => l.textContent === "Member list")));
+  await shot(page, "31-layout-editor");
+  const boxOf = (name: string) => page.evaluate((n) => { const b = document.querySelector(`.layout-box[data-name="${n}"]`)?.getBoundingClientRect(); return b ? { x: b.left, y: b.top, w: b.width, h: b.height } : null; }, name);
+  const headerOrder = () => page.evaluate(() => deepAll(".space-header > .layout-entry").map((e) => e.dataset.module ?? ""));
+  const title = await boxOf("title");
+  if (title === null) throw new Error("no title box");
+  await page.mouse.click(title.x + title.w / 2, title.y + title.h / 2);
+  await page.waitForSelector(".layout-inspector-title");
+  await check("pressing a part selects it and names it for people", (await page.$eval(".layout-inspector-title", (e) => e.textContent)) === "Title");
+  await page.click('[data-option="rename"] input');
+  await page.waitForFunction(() => deepAll("button.title-name").length > 0, { timeout: 3000 }).catch(() => problems.push("an option changed in the editor isn't drawn live"));
+  await check("an option set in the editor shows on the page at once", (await deepCount(page, "button.title-name")) > 0);
+  await page.click(".layout-hint");
+  await chord(page, "z");
+  await check("undo takes the option back", (await deepCount(page, "button.title-name")) === 0);
+  await chord(page, "z", true);
+  await check("redo puts it back", (await deepCount(page, "button.title-name")) > 0);
+  const orderWas = await headerOrder();
+  const toggleBox = await boxOf("toggle");
+  const titleBox = await boxOf("title");
+  if (toggleBox === null || titleBox === null) throw new Error("no header boxes");
+  await page.mouse.move(toggleBox.x + toggleBox.w / 2, toggleBox.y + toggleBox.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(titleBox.x + 30, titleBox.y + titleBox.h / 2, { steps: 8 });
+  await Bun.sleep(150);
+  await shot(page, "32-layout-dragging");
+  await page.mouse.up();
+  await Bun.sleep(400);
+  const moved = await headerOrder();
+  await check(`dragging a part moves it within its region (${orderWas.join(",")} -> ${moved.join(",")})`, moved[0] === "toggle" && moved.includes("title"));
+  const toggleNow = await boxOf("toggle");
+  if (toggleNow !== null) await page.mouse.click(toggleNow.x + toggleNow.w / 2, toggleNow.y + toggleNow.h / 2);
+  await page.click('[data-action="add-after"]');
+  await page.waitForSelector(".layout-picker-search");
+  await page.type(".layout-picker-search", "side card about");
+  await page.hover('.layout-picker [data-module="about"]');
+  await page.waitForFunction(() => deepAll(".space-header .about").length > 0, { timeout: 3000 }).catch(() => problems.push("pointing at a part in the picker doesn't preview it"));
+  await check("pointing at a part in the picker previews it in place", (await deepCount(page, ".space-header .about")) > 0);
+  await shot(page, "33-layout-picker-preview");
+  await page.click('.layout-picker [data-module="about"]');
+  await Bun.sleep(300);
+  await check("picking places it after the selected part", (await headerOrder()).join(",") === "toggle,about,title");
+  await page.click('[data-save="everyone"]');
+  await page.waitForFunction(() => document.querySelector(".layout-status")?.textContent === "Published for everyone", { timeout: 6000 }).catch(() => problems.push("the layout was never published"));
+  await shot(page, "34-layout-published");
+  await page.click(".layout-editor .close");
+  await Bun.sleep(1200);
+  await check("the published layout is the server's, after the editor closes", (await deepCount(page, ".space-header .about")) === 1 && (await deepCount(page, "button.title-name")) > 0);
+  // Arranging the page for oneself, from the browser's site information: take a part out, then go back to the space's own.
+  await page.click(".omni-lock");
+  await page.click('.site-info [data-info="arrange"]');
+  await page.waitForSelector(".layout-editor");
+  await page.waitForSelector('.layout-box[data-name="about"]');
+  const sortBox = await boxOf("about");
+  if (sortBox !== null) await page.mouse.click(sortBox.x + sortBox.w / 2, sortBox.y + sortBox.h / 2);
+  await page.waitForSelector('.layout-inspector [data-action="remove"]');
+  await page.click('.layout-inspector [data-action="remove"]');
+  await page.click('[data-save="mine"]');
+  await page.waitForFunction(() => document.querySelector(".layout-status")?.textContent === "Saved for you", { timeout: 6000 }).catch(() => problems.push("the viewer's own layout was never saved"));
+  await page.click(".layout-editor .close");
+  await Bun.sleep(1200);
+  await check("the viewer's own layout applies to them", (await deepCount(page, ".space-header .about")) === 0);
+  await page.click(".omni-lock");
+  await page.click('.site-info [data-info="arrange"]');
+  await page.waitForSelector('[data-save="reset"]');
+  await page.click('[data-save="reset"]');
+  await page.click(".layout-editor .close");
+  await Bun.sleep(1200);
+  await check("going back to the space's own layout", (await deepCount(page, ".space-header .about")) === 1);
+
   // A member's name opens their card beside it, as a chat client does; the card opens their full profile.
   const before = await tabCount(page);
   await clickText(page, ".member", "tomek");
@@ -359,6 +436,7 @@ async function main(): Promise<void> {
   await page.keyboard.press("Enter");
   await waitDeep(page, ".site-nav");
   await check("a new tab opens the timeline site", (await activeUrl(page)) === "https://quipline.social/");
+
 
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");

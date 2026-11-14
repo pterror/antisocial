@@ -1,7 +1,7 @@
 /** A button that shows or hides a region, by a setting the viewer keeps (a member list, a side panel). */
 import type { JSX } from "preact";
 import type { Json } from "../../../src/actions.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 
 export interface ToggleOptions {
   /** The viewer's setting it flips; a region with the same `toggle` follows it. */
@@ -10,7 +10,13 @@ export interface ToggleOptions {
   label: string;
 }
 
-export const decodeToggle = (o: Obj): ToggleOptions => ({ setting: get.str(o, "setting", ""), icon: get.str(o, "icon", "more"), label: get.str(o, "label", "Show") });
+export const toggleOptions = options({
+  setting: opt.text(""),
+  icon: opt.text("more"),
+  label: opt.text("Show"),
+});
+
+export const decodeToggle = (o: Obj): ToggleOptions => toggleOptions.decode(o);
 
 export interface ToggleNeeds {
   setting: { get: () => Json | undefined; set: (v: Json) => void };

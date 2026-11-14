@@ -3,7 +3,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
 
@@ -12,7 +12,11 @@ export interface AccountOptions {
   compact: boolean;
 }
 
-export const decodeAccount = (o: Obj): AccountOptions => ({ compact: get.bool(o, "compact", false) });
+export const accountOptions = options({
+  compact: opt.bool(false),
+});
+
+export const decodeAccount = (o: Obj): AccountOptions => accountOptions.decode(o);
 
 export interface AccountNeeds {
   /** Tells when answers already given may be out of date. */

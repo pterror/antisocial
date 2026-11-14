@@ -596,3 +596,8 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space[data-composition="photos"]) .space-lead { padding-block-end: 16px; }
 :where(.space[data-composition="photos"]) .item-foot { align-items: start; margin: 0; gap: 4px; }
 :where(.space[data-composition="photos"]) .item-head { padding-block: 8px; }
+
+/* --- Marked for the layout editor ---------------------------------------------------------------- */
+.layout-entry { display: contents; }
+.layout-missing { display: inline-block; padding: 2px 8px; border: 1px dashed var(--bad); border-radius: 4px; color: var(--bad); font: 12px ui-monospace, monospace; }
+.space[data-marks] [data-path]:empty { min-inline-size: 40px; min-block-size: 32px; }

@@ -2,7 +2,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { mine, type Thing } from "../../things.ts";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker } from "../picker.tsx";
 
 export interface ItemToolsOptions {
@@ -11,7 +11,13 @@ export interface ItemToolsOptions {
   thread: boolean;
 }
 
-export const decodeItemTools = (o: Obj): ItemToolsOptions => ({ reply: get.bool(o, "reply", true), react: get.bool(o, "react", true), thread: get.bool(o, "thread", false) });
+export const itemToolsOptions = options({
+  reply: opt.bool(true),
+  react: opt.bool(true),
+  thread: opt.bool(false),
+});
+
+export const decodeItemTools = (o: Obj): ItemToolsOptions => itemToolsOptions.decode(o);
 
 export interface ItemToolsNeeds {
   /** Reacting to an item, if the space offers it: the values and the prop they mark. */

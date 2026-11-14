@@ -1,7 +1,7 @@
 /** Who holds roles in a space, grouped by the named roles. Opening a member shows them. */
 import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { fromEvent, type From } from "../surface.tsx";
 
 export interface MembersOptions {
@@ -10,7 +10,12 @@ export interface MembersOptions {
   of: "space" | "shown";
 }
 
-export const decodeMembers = (o: Obj): MembersOptions => ({ roles: get.strs(o, "roles", []), of: get.oneOf(o, "of", ["space", "shown"] as const, "space") });
+export const membersOptions = options({
+  roles: opt.texts([]),
+  of: opt.choice(["space", "shown"] as const, "space"),
+});
+
+export const decodeMembers = (o: Obj): MembersOptions => membersOptions.decode(o);
 
 export interface MembersNeeds {
   space: () => Thing;

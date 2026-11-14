@@ -8,7 +8,7 @@ import { useState } from "preact/hooks";
 import type { Action, Outcome, Json } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { IdentityForm, identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
@@ -18,7 +18,11 @@ export interface UserSettingsOptions {
   density: string;
 }
 
-export const decodeUserSettings = (o: Obj): UserSettingsOptions => ({ density: get.str(o, "density", "roomful.density") });
+export const userSettingsOptions = options({
+  density: opt.text("roomful.density"),
+});
+
+export const decodeUserSettings = (o: Obj): UserSettingsOptions => userSettingsOptions.decode(o);
 
 export interface UserSettingsNeeds {
   /** Tells when answers already given may be out of date. */

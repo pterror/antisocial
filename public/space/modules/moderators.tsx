@@ -1,14 +1,19 @@
 /** A side card naming who moderates the space. */
 import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 
 export interface ModeratorsOptions {
   role: string;
   prefix: string;
 }
 
-export const decodeModerators = (o: Obj): ModeratorsOptions => ({ role: get.str(o, "role", "mod"), prefix: get.str(o, "prefix", "u/") });
+export const moderatorsOptions = options({
+  role: opt.text("mod"),
+  prefix: opt.text("u/"),
+});
+
+export const decodeModerators = (o: Obj): ModeratorsOptions => moderatorsOptions.decode(o);
 
 export interface ModeratorsNeeds {
   space: () => Thing;

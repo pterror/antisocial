@@ -1,5 +1,5 @@
 /** Choosing the order items are shown in. */
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 
 type Order = "newest" | "oldest" | "hot" | "top";
 
@@ -7,7 +7,11 @@ export interface SortOptions {
   choices: Order[];
 }
 
-export const decodeSort = (o: Obj): SortOptions => ({ choices: get.someOf(o, "choices", ["newest", "oldest", "hot", "top"] as const, ["hot", "newest", "top"]) });
+export const sortOptions = options({
+  choices: opt.choices(["newest", "oldest", "hot", "top"] as const, ["hot", "newest", "top"]),
+});
+
+export const decodeSort = (o: Obj): SortOptions => sortOptions.decode(o);
 
 export interface SortNeeds {
   order: { get: () => Order; set: (o: Order) => void };

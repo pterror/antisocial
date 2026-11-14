@@ -2,14 +2,18 @@
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { textOf, titleOf, type Thing } from "../../things.ts";
 import { Empty, Show } from "../../common.tsx";
-import { get, type Obj } from "../options.ts";
+import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
 
 export interface LinksOptions {
   rel: string;
 }
 
-export const decodeLinks = (o: Obj): LinksOptions => ({ rel: get.str(o, "rel", "links") });
+export const linksOptions = options({
+  rel: opt.text("links"),
+});
+
+export const decodeLinks = (o: Obj): LinksOptions => linksOptions.decode(o);
 
 export interface LinksNeeds {
   /** Tells when answers already given may be out of date. */

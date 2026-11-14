@@ -164,7 +164,7 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void }) {
+function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void; onArrange: () => void }) {
   const [info, setInfo] = useState(false);
   const shown = props.url === NEW_TAB ? "" : props.url;
   const [text, setText] = useState(shown);
@@ -205,6 +205,11 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
                 <input type="checkbox" checked={!props.plain} onChange={(e) => { props.onPlain(!e.currentTarget.checked); }} /> Show their style
               </span>
             </label>
+          )}
+          {siteOf(parseUrl(props.url)) !== null && (
+            <button type="button" class="site-info-row site-info-action" data-info="arrange" onClick={() => { setInfo(false); props.onArrange(); }}>
+              Arrange this page for yourself…
+            </button>
           )}
         </div>
       )}
@@ -479,6 +484,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   });
   const [inspect, setInspect] = useState(false);
   const [editingTheme, setEditingTheme] = useState(false);
+  const [editingLayout, setEditingLayout] = useState(false);
   const [styledBy, setStyledBy] = useState<string | null>(null);
   const [plain, setPlain] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
@@ -489,13 +495,15 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
-  useEffect(() => { setPlain(false); }, [url]);
+  useEffect(() => { setPlain(false); setEditingLayout(false); }, [url]);
   const shell: PageShell = {
     here: { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona },
     icon,
     iconElement,
     editingTheme,
     onThemeClose: () => { setEditingTheme(false); },
+    editingLayout,
+    onLayoutClose: () => { setEditingLayout(false); },
     onStyledBy: setStyledBy,
     plain,
   };
@@ -626,7 +634,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       <button class="nav-btn" title="Reload" onClick={reload}>
         {icon("reload")}
       </button>
-      <AddressBar url={url} icon={icon} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} />
+      <AddressBar url={url} icon={icon} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} onArrange={() => { setEditingLayout(true); }} />
       <ProfileButton devices={props.devices} session={props.session} icon={icon} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
