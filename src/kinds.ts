@@ -70,7 +70,8 @@ export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
   | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** A label its author chose from its place's (post flair). */ flair?: string }
   | { kind: "mark"; values: Record<string, string | number> }
-  | { kind: "page"; title: string; body: string; day: string | null }
+  /** `orderList`: the ids of its `order` kept as a Loro movable list (`ids`), which concurrent reorders merge into; null while its order is a plain list or none. */
+  | { kind: "page"; title: string; body: string; day: string | null; orderList: string[] | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
@@ -133,7 +134,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "mark", values };
     }
     case "page":
-      return { kind: "page", title: str(props.title) ?? str(props.name) ?? "Untitled", body: str(props.body) ?? "", day: str(props.day) };
+      return { kind: "page", title: str(props.title) ?? str(props.name) ?? "Untitled", body: str(props.body) ?? "", day: str(props.day), orderList: orderListOf(props.order) };
     case "block":
       return { kind: "block", text: str(props.text) ?? "" };
     case "list": {
@@ -166,6 +167,10 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }) };
     }
   }
+}
+
+function orderListOf(order: Json | undefined): string[] | null {
+  return isObj(order) && Array.isArray(order.ids) ? order.ids.filter((id): id is string => typeof id === "string") : null;
 }
 
 function attachmentsOf(props: Record<string, Json>): Attachment[] | null {

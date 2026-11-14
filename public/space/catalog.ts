@@ -13,6 +13,8 @@ import { composerOptions } from "./modules/composer.tsx";
 import { createSpaceOptions } from "./modules/create-space.tsx";
 import { feedOptions } from "./modules/feed.tsx";
 import { documentOptions } from "./modules/document.tsx";
+import { slashCommandsOptions } from "./modules/slash-commands.tsx";
+import { pageLinksOptions } from "./modules/page-links.tsx";
 import { graphOptions } from "./modules/graph.tsx";
 import { itemToolsOptions } from "./modules/item-tools.tsx";
 import { linksOptions } from "./modules/links.tsx";
@@ -126,6 +128,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   tree: d("Page tree", "A notes vault's pages, nested.", "layout", treeOptions.fields),
   blocks: d("Blocks", "A page's title and blocks, each edited in a field of its own.", "layout"),
   document: d("Document", "What's shown as one document to write in: its title, then each of its items as a paragraph, Enter starting a new one.", "layout", documentOptions.fields),
+  "slash-commands": d("Block menu", "Typing / at a line's start opens what the line can become (headings, lists, to-dos, quotes, code) or what can be put there (a page, a link to a page, a divider), filtered as you type.", "either", slashCommandsOptions.fields),
+  "page-links": d("Page links", "Typing [[ suggests pages; choosing one writes a link to it and links the page to it.", "either", pageLinksOptions.fields),
   "page-actions": d("Page menu", "A … menu beside the page shown: add a page inside it, duplicate it.", "layout"),
   table: d("Table", "A database page as a table.", "layout"),
   links: d("Links", "A page's links, tags and backlinks.", "layout", linksOptions.fields),

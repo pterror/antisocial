@@ -270,6 +270,35 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 .document-body .cm-line[data-segment]:not(:first-child) { padding-block-start: calc(10px * var(--density)); }
 .document-body .cm-line[data-placeholder]::before { content: attr(data-placeholder); position: absolute; color: var(--text-quiet); opacity: .7; pointer-events: none; }
 .document-end { min-block-size: 30vh; cursor: text; }
+/* Block handles, the drop line and the block menu (document's `handles`) */
+.document-frame { position: relative; margin-inline-start: -56px; padding-inline-start: 56px; }
+.block-handle { position: absolute; inset-inline-start: 6px; translate: 0 -50%; display: flex; align-items: center; transition: opacity var(--duration); }
+.block-handle[data-state="hidden"] { opacity: 0; pointer-events: none; }
+.block-handle button { display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: calc(var(--radius) * 1); background: transparent; color: color-mix(in srgb, var(--text) 40%, transparent); }
+.block-handle button:hover, .block-handle-grip[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: color-mix(in srgb, var(--text) 70%, transparent); }
+.block-handle .block-handle-grip { inline-size: 18px; cursor: grab; touch-action: none; }
+.block-handle .icon { --icon-size: 18px; inline-size: 18px; block-size: 18px; }
+.block-drop { position: absolute; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
+.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; padding: 2px 6px; translate: 12px -50%; border-radius: calc(var(--radius) * 1); background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .15); opacity: .7; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
+.document-body .cm-line.block-dragged { opacity: .4; }
+.document-frame:has(.block-ghost) { cursor: grabbing; }
+.block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 240px; }
+.block-menu:popover-open { display: grid; }
+.block-menu[role="menu"][data-surface="menu"] button { justify-content: flex-start; color: var(--text); }
+.block-menu[role="menu"][data-surface="menu"] button:hover, .block-menu[role="menu"][data-surface="menu"] button[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.block-menu > li[role="separator"] { block-size: 1px; margin: 4px 6px; background: var(--line); }
+.document-body .mark { color: var(--text-quiet); opacity: .6; font-weight: 400; }
+.block-menu [data-menu="turn-into"] > .icon:last-child { margin-inline-start: auto; color: var(--text-quiet); }
+.block-menu[role="menu"][data-surface="menu"] [data-menu="delete"]:hover { color: var(--bad); }
+/* Suggestions grouped in sections, each with an icon, as a block menu shows them; in the text's own font (CodeMirror's theme sets monospace, scoped to a class that outranks one class) */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul { font-family: var(--font); }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText { text-decoration: none; font-weight: 600; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section { display: block; padding: 8px 10px 4px; border: 0; color: var(--text-quiet); font-size: .75em; font-weight: 500; opacity: 1; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li > .icon { flex: none; inline-size: 22px; block-size: 22px; padding: 2px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1); background: var(--bg); }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li > .cm-completionIcon:empty { display: none; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li > .cm-completionDetail { margin-inline-start: auto; color: var(--text-quiet); font-style: normal; font-size: .8em; }
+.document-body .cm-tooltip.cm-tooltip-autocomplete { min-inline-size: 300px; }
+.document-body .cm-tooltip.cm-tooltip-autocomplete > ul { max-block-size: 22em; }
 .page-actions { display: flex; margin-inline-start: auto; }
 .page-actions-open { display: grid; place-items: center; inline-size: 30px; block-size: 28px; border: 0; border-radius: calc(var(--radius) * 1.2); background: transparent; color: var(--text-quiet); }
 .page-actions-open:hover, .page-actions-open[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }

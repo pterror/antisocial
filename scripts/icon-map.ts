@@ -97,4 +97,13 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   italic: { lucide: "italic", tabler: "outline/italic", phosphor: "regular/text-italic", material: "format_italic", remix: "italic" },
   strikethrough: { lucide: "strikethrough", tabler: "outline/strikethrough", phosphor: "regular/text-strikethrough", material: "format_strikethrough", remix: "strikethrough" },
   list: { lucide: "list", tabler: "outline/list", phosphor: "regular/list-bullets", material: "format_list_bulleted", remix: "list-unordered" },
+  // Block types, as notes apps' block menus show them
+  text: { lucide: "type", tabler: "outline/typography", phosphor: "regular/text-t", material: "title", remix: "text" },
+  "heading-1": { lucide: "heading-1", tabler: "outline/h-1", phosphor: "regular/text-h-one", material: "format_h1", remix: "h-1" },
+  "heading-2": { lucide: "heading-2", tabler: "outline/h-2", phosphor: "regular/text-h-two", material: "format_h2", remix: "h-2" },
+  "heading-3": { lucide: "heading-3", tabler: "outline/h-3", phosphor: "regular/text-h-three", material: "format_h3", remix: "h-3" },
+  "list-ordered": { lucide: "list-ordered", tabler: "outline/list-numbers", phosphor: "regular/list-numbers", material: "format_list_numbered", remix: "list-ordered" },
+  "list-todo": { lucide: "list-todo", tabler: "outline/list-check", phosphor: "regular/list-checks", material: "checklist", remix: "list-check" },
+  divider: { lucide: "minus", tabler: "outline/minus", phosphor: "regular/minus", material: "horizontal_rule", remix: "separator" },
+  "turn-into": { lucide: "refresh-cw", tabler: "outline/refresh", phosphor: "regular/arrows-clockwise", material: "sync", remix: "loop-right-line" },
 };
