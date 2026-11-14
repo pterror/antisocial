@@ -2,14 +2,14 @@
 
 A prototype of the idea in `~/git/rhizone/github-io/incubating/antisocial-network.md`. It's built on the spike core in `~/git/exoplace/antisocial` and uses only that core's typed wrapper (`bindings/index.ts`, mapped in `tsconfig.json`). A chat, a personal page, a game and a shared list are all built on the same core at once, and none of them comes first. The notes say the architecture is tested by building on it together, and this is that kind of test.
 
-The core and interact are flake inputs (`flake.nix`), built inside nix: the core with its native and WebAssembly backends. The dev shell links or copies them into `deps/` (untracked), which `package.json` and `tsconfig.json` point at. Neither repository is published, so the inputs are local `git+file` URLs (the core's `master`, interact's `list-gaps`); a build anywhere else, CI included, needs both published and the URLs changed. To try a different revision: `nix develop --override-input core git+file:///home/me/git/exoplace/antisocial?ref=<branch>`.
+The core and interact are flake inputs (`flake.nix`), built inside nix: the core with its native and WebAssembly backends. The dev shell links or copies them into `deps/` (untracked), which `package.json` and `tsconfig.json` point at. Neither repository is published, so the inputs are local `git+file` URLs (the core's `storage` branch pinned at 6d151de, interact's `list-gaps`); a build anywhere else, CI included, needs both published and the URLs changed. To try a different revision: `nix develop --override-input core git+file:///home/me/git/exoplace/antisocial?ref=<branch>`.
 
 ## Run
 
 ```sh
 nix develop -c bun install      # once
-nix develop -c bun run start    # the demo: http://localhost:8787 (PORT=… to change)
-nix develop -c bun run relay    # a relay node alone: ws://localhost:8788, --data FILE to keep what it takes
+nix develop -c bun run start    # the demo: http://localhost:8787 (PORT=… to change; -- --data DIR keeps its accounts and ops)
+nix develop -c bun run relay    # a relay node alone: ws://localhost:8788, --data DIR to keep what it takes
 ```
 
 ## Look at it in a browser, headless
@@ -84,8 +84,8 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/world.ts`: the test world
 - `src/cli.ts`: the command line (`relay`, `demo`, `version`)
 - `src/server.ts`: a relay node, or the demo with its UI; `src/http.ts`: the HTTP API; `src/ui.ts`: the UI files and their routes
-- `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
-- `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
+- `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's data on disk, its formats and upgrades; `src/durable.ts`: files replaced whole and journals appended, each fsynced
+- `src/link.ts`: a device's connection to its relay, kept across restarts; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
 - `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
 - `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), the node's settings (`settings.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the account page and the node's settings, drawn in a tab (`page.tsx`, `node.tsx`), over the account API (`api.ts`), this browser's key (`device-key.ts`) and passkeys (`passkey.ts`)
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
@@ -201,7 +201,7 @@ nix develop -c bun run src/cli.ts admin invite --uses 3 --days 2
 
 Lifetimes and their sources are in `src/accounts/lifetimes.ts`.
 
-**Node settings** (`<origin>/account/node`, for the owner and the admins the owner makes) cover sign-ups and who may invite, members, invites (listed, revoked), email (SMTP host, port, TLS, credentials and sender, with a test email), the providers people sign in with (added, edited, removed, tested), the apps that sign in with the node, and the node's address and version. Changes take effect on the next request. They are kept with the accounts, which are in memory only, so a restart loses them too (Round 16).
+**Node settings** (`<origin>/account/node`, for the owner and the admins the owner makes) cover sign-ups and who may invite, members, invites (listed, revoked), email (SMTP host, port, TLS, credentials and sender, with a test email), the providers people sign in with (added, edited, removed, tested), the apps that sign in with the node, and the node's address and version. Changes take effect on the next request. They are kept with the accounts: on disk when the node runs with `--data`, otherwise in memory only (Round 17). The beings' keys aren't kept: after a restart an account signs in but its being can't act until the core keeps keys (CORE-FINDINGS 14).
 
 Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`invite` or `open`), `INVITES` (`members`, `admins` or `owner`), `ADMIN_SOCKET`, `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `SMTP_TLS` (`none`, `starttls`, `tls`), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts` and `settings.ts`). Each one set there shows in node settings as set by the operator and can't be changed there. With mailpit from the dev shell:
 
@@ -234,8 +234,8 @@ A target is **covered** only where it was run here.
 
 | Target | Steps | Covered |
 | --- | --- | --- |
-| This machine, with nix | `nix develop -c bun run relay -- --data ./data/relay.log`, or `bun run start` for the demo | yes |
-| NixOS server | import `nixosModules.relay`; `services.antisocial-relay = { enable = true; domain = "relay.example.org"; acmeEmail = "…"; memoryMax = "2G"; };` and `security.acme.acceptTerms = true;`. Without `domain`, the relay listens on `port` for your own proxy (`openFirewall` opens it) | yes, in a `nixosTest` (`nix/module-test.nix`): readiness, nginx with TLS at a domain, the memory limit and the refusal when the log doesn't fit. ACME issuance itself isn't: no ACME server runs in the test, so nginx served the self-signed certificate the ACME module makes first. Importing the flake from another machine needs the inputs published |
+| This machine, with nix | `nix develop -c bun run relay -- --data ./data/relay`, or `bun run start` for the demo | yes |
+| NixOS server | import `nixosModules.relay`; `services.antisocial-relay = { enable = true; domain = "relay.example.org"; acmeEmail = "…"; memoryMax = "2G"; };` and `security.acme.acceptTerms = true;`. Without `domain`, the relay listens on `port` for your own proxy (`openFirewall` opens it) | yes, in a `nixosTest` (`nix/module-test.nix`): readiness, nginx with TLS at a domain, the memory limit, and the refusal of data from a newer version. ACME issuance itself isn't: no ACME server runs in the test, so nginx served the self-signed certificate the ACME module makes first. Importing the flake from another machine needs the inputs published |
 | Any systemd Linux, through the launcher | `deploy/antisocial-relay.service` with `antisocial-launcher` and a `launcher.json` | partly: the compiled launcher ran as a `Type=notify` transient user unit (same properties), installed the real release from a local signed manifest, started the relay and reported ready. The unit file was checked with `systemd-analyze verify`, not installed |
 | Docker with TLS (compose and Caddy) | `DOMAIN=relay.example.org docker compose -f deploy/compose.yaml up -d` | yes, on other ports with `DOMAIN=localhost` (Caddy's local CA): `/version` over HTTPS and pushes over `wss://` through Caddy. A public ACME certificate wasn't (no public domain here) |
 | OCI image, amd64 | `docker run -d -p 8788:8788 -v relay-data:/data <image>:stable` | yes: loaded, served `/version` |
@@ -246,7 +246,7 @@ A target is **covered** only where it was run here.
 | macOS, Windows | a version archive per platform from CI (`scripts/archive.ts`), run by the launcher | no: not run on either. Windows archives carry only the WebAssembly backend |
 | Static UI host | serve `ui/` | no (the UI's API is the demo server's; a UI talking to a remote relay isn't built) |
 
-The relay answers `GET /version` and `GET /healthz`, and with `--data` keeps what it takes in a log. It holds the whole log in memory (about 13 KB per op once serving, 6.4 KB per op just after replay, 570 bytes per op on disk; `src/memory.ts`), so a 1 GB machine holds roughly 60,000 ops. A relay whose log won't fit in the memory it has (the cgroup limit, or MemAvailable) refuses to start, says the numbers, and exits 78, which every unit here doesn't restart on. That check is a stopgap until the core's on-disk store lands; replay time at size hasn't been measured.
+The relay answers `GET /version` and `GET /healthz`, and with `--data` keeps what it takes in the core's disk store, syncing after every batch before it answers anything after it; blobs are files beside it. A format-1 log from an earlier release is upgraded on open and kept beside it (`relay.log.v1`). At 200,000 messages it sat at 248 MB of RSS and restarted in 426 ms, against 1,256 MB and 4,242 ms before (DECISIONS-PROVISIONAL Round 17). Its memory still grows with what it serves (CORE-FINDINGS 18). Data from a newer version is refused with exit 78, which the units don't restart on.
 
 `scripts/probe-relay.ts` checks a running relay from outside: `push N URL` and `count ID URL`.
 
