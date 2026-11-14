@@ -85,6 +85,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
 - `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
 - `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
+- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
@@ -130,6 +131,19 @@ All styling is two stylesheets over semantic markup: `chrome.css` for the page a
 **Two kinds of custom CSS.** A viewer's **client theme** is how everything looks to them: one of the built-in ones (profile menu) or their own (**My theme**), kept in their prefs and applied to the page and inside every space. A space's **owner stylesheet** (its `style` prop) is how everyone sees that space. Each space is drawn in its own shadow root on a host inside a frame the page owns; the owner's sheet is adopted into that root only, the frame clips and contains it, and `src/owner-css.ts` removes anything that could fetch, add words to the page, or hide either by escaping. Inside a styled space the owner's sheet comes after the viewer's theme.
 
 **The style editor** (Customise look, My theme) works on the live page. Hover shows what a click would pick and its hook; a pick selects the hook, outlines every element it reaches, and offers widening to any hook above it. Properties show what the page has now as placeholders; set ones are bold with a reset. Lengths scrub by dragging their label and step with arrow keys (Shift ×10, Alt ÷10). Colours take a picker or a token. Tokens are edited on `:host`. The source view is interact's editor with the CSS grammar; every visual change is an edit in it, so undo covers both, and moving the cursor into a rule picks that rule. What the policy drops is listed under the source, with why. Saving happens a moment after the last change.
+
+## Accounts
+
+The demo node also serves accounts at `/account` (DECISIONS-PROVISIONAL Round 11 has how a login maps onto the core's principals, what was built and tested, and what's left for you). Every method works alongside the others and an account can have any number of them: passkeys, a key held only on the device, recovery codes, magic links, any OIDC provider (PKCE always), and invites with an expiry, a use limit and optional roles. None needs an email. The node is also an OpenID provider (`/.well-known/openid-configuration`). A new account's being is held by the node's own device, "this node"; the API answers for it only to a session holding that being.
+
+Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`open` or `invite`), `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
+
+```sh
+nix develop -c mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 &
+SMTP=127.0.0.1:1025 nix develop -c bun run start     # links arrive at http://127.0.0.1:8025
+```
+
+The tests run their own Dex, mailpit and Chromium (with its WebAuthn virtual authenticator) on free local ports.
 
 ## Scale
 

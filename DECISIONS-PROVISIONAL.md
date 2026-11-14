@@ -243,6 +243,62 @@ Questions the model doesn't settle, with what each option costs:
 
 ### Building on it
 
+What's built (`src/accounts/`, each module declaring the narrow shapes it uses, handed them in `http.ts`):
+
+- **Accounts and sessions** (`accounts.ts`, `store.ts`). An account is a node-local record with an opaque id, its methods, the beings it may act as, and an epoch. Methods are found by claims (a credential id, a key's thumbprint, an issuer and subject, an address, a code's keyed digest); a claim belongs to at most one account. Sessions are opaque 256-bit tokens kept as digests, with an absolute end (30 days), an idle end (14 days) and the account's epoch. "Sign out everywhere" raises the epoch, which ends every session and every provider token in one write. Linking and unlinking need a sign-in within 15 minutes; the last method can't be unlinked; unlinking a method ends the sessions it made. *Lifetimes provisional.*
+- **Invites**: a link with an expiry, a use limit (1 for single-use), optional role grants (`role@scope`, each with its own `until`), revocable by whoever made it. Using one is one atomic step (live, then counted); a signup that fails after counting gives the use back. The grants are made as the inviter's being when the invite is used, through the node's device, so they need the inviter to hold admin then; a grant the core refuses is reported, and the account is still made. `SIGNUPS=invite` closes signup to anyone without one. *Provisional:* open by default.
+- **Signup without email**: a passkey, a key held only on the device, or both, with recovery codes added from the account page. Nothing asks for a name beyond the being's name, which is the being's own prop as before.
+- **Device key** (`device-key.ts`): ECDSA P-256 made by WebCrypto with the private half not extractable, kept in IndexedDB; signs `antisocial device key v1\n<origin>\n<challenge>`. *Provisional* text and curve (P-256 because every browser's WebCrypto has it; Ed25519 isn't in all of them).
+- **Recovery codes** (`recovery.ts`): ten 80-bit Crockford base32 codes, HMAC'd under the node's pepper, each taken atomically on use. New codes replace the old set.
+- **Passkeys** (`passkeys.ts`, @simplewebauthn/server 13): discoverable credentials, user verification required, no attestation, AAGUID not kept.
+- **OIDC/OAuth client** (`oidc-client.ts`, oauth4webapi 3): any provider by discovery, configured in `OIDC_PROVIDERS`. PKCE S256 always, `state` taken once and bound to the browser by a cookie, `nonce` checked, RFC 9207 `iss` checked. Accounts are found only by issuer and subject. *Provisional:* an email a provider reports is never used to find or link an account, since that's how account takeover through a provider that doesn't verify addresses happens.
+- **Magic links** (`magic.ts`, `smtp.ts`): 256-bit tokens in the URL's fragment (never sent to the server by the browser, so not in logs or `Referer`), spent by a POST from the page, 15 minutes, once. The same answer for any address; 3 per address per 15 minutes and the client's general limit, silently. *Provisional:* not bound to the browser that asked, so a link asked for on a laptop works on a phone.
+- **The node as a provider** (`provider.ts`): discovery, JWKS, authorize with a consent page, token, userinfo, revocation. ES256 ID tokens, pairwise subjects, no other claims. Clients are configured in `OIDC_CLIENTS`.
+- **Using the node's beings** (`hosted.ts`, `src/http.ts`): the node has a device of its own, "this node", connected to the relay like the others; signup makes the account's being on it. The existing API answers for that device only to a session whose account holds the named being. The demo's four devices stay as they were, without accounts.
+- **The page** (`public/account/`, served at `/account`): sign in with a passkey, a provider, an email link, this device's key, or a recovery code; create an account by any of them; list, add and remove methods; make an invite; sign out here or everywhere. *Provisional UI*, in the plain sign-in-card shape real platforms use. It isn't one of the shell's sites, and the shell doesn't look through "this node": both are UI decisions left open.
+
+Security properties tested (`test/accounts.test.ts`, `oidc.test.ts`, `magic.test.ts`, `provider.test.ts`, `passkeys.test.ts`):
+
+- expired: device-key challenges, sessions (absolute and idle), invites, OIDC flows, magic links, provider codes and access tokens
+- replayed: device-key challenges, recovery codes, magic links, OIDC callbacks (and a flow cookie copied to another browser), passkey assertions, provider codes (a second use revokes the token the first gave)
+- revoked: invites, sessions by sign-out and sign-out-everywhere (a copied cookie too), provider tokens by RFC 7009 and by sign-out-everywhere, a passkey and a device key after unlinking (and the device key's sessions with it)
+- wrong state: an OIDC callback with a made-up state, in another browser, or after the flow expired
+- tampered: device-key signatures, signatures made for another origin, OIDC codes, magic-link tokens, passkey client data
+- CSRF: account requests without the node's `Origin`, from another origin, or not JSON; the consent POST from another origin
+- enumeration: magic-link requests answer the same for known and unknown addresses; sign-in failures are all "not recognised"
+- rate limits: recovery codes (429 after five), magic links per address (three sent of ten)
+- the provider: PKCE required and `plain` refused, unregistered redirect URIs and unknown clients never redirected to, a wrong verifier, a code exchanged by another client, a wrong client secret, pairwise subjects differing between apps
+- linking: a key or provider account already linked elsewhere is refused; unlinking needs a recent sign-in; the last method stays
+- the hosted device: only a session holding the being may use it
+
+External services, all local: Dex 2.46 (nix `dex-oidc`) as the OIDC provider; mailpit 1.33 as the SMTP sink; Chromium's WebAuthn virtual authenticator (CTAP2, internal, resident keys, UV) for passkeys. Both are in the dev shell.
+
+Specs followed: OAuth 2.1 (draft-ietf-oauth-v2-1: PKCE for every client, exact redirect matching, one-time codes, no implicit grant); RFC 7636 (PKCE); RFC 9207 (`iss`); RFC 7009 (revocation); RFC 7638 (thumbprints); OpenID Connect Core 1.0 (§2 ID token checks, §3.1.2.1 nonce, §5.7 iss+sub as the only stable identifier, §8.1 pairwise subjects) and Discovery 1.0; WebAuthn Level 3 (§6.1.1 signature counters, §7 ceremonies); OWASP cheat sheets for sessions (opaque high-entropy ids, regenerated at sign-in, absolute and idle ends, server-side invalidation), authentication (generic failures), forgot password (same answer for any address, single-use expiring tokens), CSRF (origin verification plus SameSite), and the OWASP guidance on OAuth (state, PKCE, exact redirects).
+
+Scale. Every account operation is a lookup or conditional write by key (`store.ts`), never a scan, so it maps onto a sharded key-value store; a request with a session costs two reads (session, account). Sign-out everywhere is one write whatever the number of sessions. What isn't scaled, and wasn't measured: the store is one process's memory, so a restart loses every account (as the demo loses its world); rate limits are per process; the provider's signing key is made at start. A real node needs a shared store and limiter and a kept, rotated key. No load numbers were taken this round.
+
+Decisions for the user:
+
+1. Which key placements (custody, a key per session, local-first) a node offers, and the default. Only custody is built.
+2. Whether signups are open or by invite by default, and how the first invite on an invite-only node is made (only through the store now; there's no operator command).
+3. Lifetimes: sessions (30 days, idle 14), recent sign-in for changing methods (15 minutes), magic links (15), invites (7 days by default on the page), provider codes (1 minute) and access tokens (10).
+4. Whether an email reported by a provider may ever link accounts (now: never).
+5. Whether magic links should only work in the browser that asked (now: any).
+6. What the provider releases beyond a pairwise `sub` (now: nothing), whether consent is remembered (now: asked every time), refresh tokens, and dynamic client registration (none built).
+7. Where sign-in lives in the UI: a page at `/account` now, outside the shell. Whether the shell gets a site for it, whether the profile menu shows accounts, and whether the shell looks through "this node".
+8. The session cookie's name. On HTTPS it should be `__Host-`-prefixed; the demo runs on plain `http://localhost`, where that prefix can't be set, so it isn't.
+9. Whether signing in with a recovery code should require adding a new method before anything else.
+
+Not done:
+
+- A key per session (placement 2) and local-first keys (placement 3); see the analysis.
+- An app signing in with the node getting a delegated key in the world (`delegate`), as the analysis describes.
+- Account deletion, renaming, a list of sessions to end one by one, RP-initiated or back-channel logout, refresh tokens.
+- Rate limits on the OIDC start and callback and on the provider's token endpoint (only `/account/api/*` POSTs are limited).
+- Persistence of accounts, a shared limiter, signing-key rotation.
+- A passkey with a wrong origin or RP ID and a counter that goes back weren't tested: Chromium won't make the first, and the virtual authenticator's counter can't be wound back. The checks are the library's (`expectedOrigin`, `expectedRPID`, counter).
+- The browse click-through doesn't visit `/account`; the passkey test drives that page in Chromium instead.
+
 
 Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native backend. Nothing in the core was changed; each item says what it would take.
 
@@ -254,3 +310,7 @@ Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native
 6. **No batched pull over the relay.** The core has `pullMany` (findings round 14), but this relay protocol pulls one scope per round trip. A 50k-page vault takes 83 s to fetch: one pull per linked page. That's this prototype's protocol, not the core, so it's next for the prototype rather than a core change, but it needs the core's `pullMany` exposed in the wrapper (it isn't in `bindings/index.ts`).
 7. **The wrapper can't be compiled into one executable.** `bindings/index.ts` loads its backends by computed paths (`createRequire(import.meta.url)("./native/antisocial.node")`, `import(new URL(\`./\${dir}/antisocial_wasm.js\`, import.meta.url).href)`), which `bun build --compile` can't embed. The compiled binary fails with "the wasm backend isn't built". Static import specifiers, or a way to pass the backend in, would allow a single-file executable. The prototype ships a directory instead.
 8. **The native module links to nix store paths** (glibc 2.44, libgcc_s). It loads in the nix package and the OCI image, which carry those paths, but not on a non-nix Linux host, where the wrapper falls back to WebAssembly. Portable builds (manylinux-style, or static) would be needed for native speed outside nix.
+9. **No way to bring a key in or take one out.** A key's secret lives inside a `World`: `newKey` makes one, and nothing imports a secret, exports one, or signs with a signer outside the World. So a key held on a person's own device (a browser's non-extractable WebCrypto key, a hardware key) can be granted `self`, but nothing can sign ops with it; a recovery code can't be rebuilt into the key it stands for; and a being's keys can't move between devices (findings round 6 already notes the box key has to be shared out of band). Local-first accounts (Round 11, placement 3) need one of: `importKey(secret)`/`exportKey(key)` on the wrapper, or a signer interface (`sign(bytes) → later signature`) the World calls for a key it doesn't hold, which would also let an external authenticator sign.
+10. **`self` is all or nothing.** A key granted `self` acts as the being in every way, including granting more keys `self` and revoking the others. A key per session (Round 11, placement 2) or per app would want `self` limited to some verbs or scopes, so a stolen session key can't take over the being. The core would need either roles narrower than `self` that still make a key act as the being (`self` with a verb or scope list), or delegation (`via`) used for sessions, which today shows a second being in history rather than the same one.
+11. **Passkeys can't sign ops.** A WebAuthn assertion signs `authenticatorData ‖ SHA-256(clientDataJSON)` with P-256 (usually), not an op's canonical bytes with Ed25519. Letting a passkey act directly in the world would need ops that carry a WebAuthn assertion as their signature (the challenge being the op's hash), checked by the core alongside Ed25519. Without that, a passkey only ever unlocks a key someone holds (the node, under custody).
+12. **Expiry at create** (already known on the `storage` branch: `until` on genesis grants is ignored). Round 11 doesn't depend on it: invite grants and their `until` are `act` grants made after the scope exists.
