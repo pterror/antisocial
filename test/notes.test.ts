@@ -112,3 +112,19 @@ test("templates: copying a page copies what's born in it", async () => {
   expect(alice.device.world.state(copy)?.props.title).toBe("weekly review");
   expect(items(alice.device, alice.who, copy).map((i) => alice.device.world.state(i)?.props.text)).toEqual(["what went well", "what didn't"]);
 });
+
+test("a block's text made plain is edited like one already edited, in UTF-16 positions, and merges with another reader's edit", async () => {
+  const note = await ok(alice, page("emoji", vault));
+  await ok(alice, { do: "grant", scope: note, principal: bob.id, role: "read", until: null });
+  const block = await ok(alice, make("block", { in: note, props: { text: "books 📚 to read" }, readers: [`read@${note}`], writers: [bob.id] }));
+  const text = () => alice.device.world.state(block)?.props.text;
+  await ok(alice, { do: "edit", scope: block, prop: "text", index: 9, deleteCount: 0, insert: "still " });
+  expect(text()).toBe("books 📚 still to read");
+  await ok(alice, { do: "edit", scope: block, prop: "text", index: 15, deleteCount: 2, insert: "TO" });
+  expect(text()).toBe("books 📚 still TO read");
+  await fetch(bob, block);
+  await ok(bob, { do: "edit", scope: block, prop: "text", index: 0, deleteCount: 0, insert: "my " });
+  await fetch(alice, block);
+  expect(text()).toBe("my books 📚 still TO read");
+  expect(await refused(alice, { do: "edit", scope: block, prop: "text", index: 40, deleteCount: 1, insert: "" })).toContain("past the end");
+});

@@ -255,8 +255,20 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 .block { position: relative; padding-inline-start: calc(18px * var(--density)); }
 .block::before { content: "•"; position: absolute; inset-inline-start: 4px; color: var(--text-quiet); }
 .block .cm-editor { outline: none; }
-.page-actions { display: flex; gap: calc(8px * var(--density)); margin-block-start: calc(10px * var(--density)); }
-.page-actions button { padding: calc(4px * var(--density)) calc(10px * var(--density)); border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.6); background: var(--surface); font-size: .85em; }
+.page-title::placeholder { color: var(--text-quiet); opacity: .6; }
+.document { gap: calc(10px * var(--density)); }
+.document-body .cm-editor { outline: none; }
+.document-body .cm-content { padding: 0; }
+.document-body .cm-line { padding: 0; }
+.document-body .cm-line[data-segment]:not(:first-child) { padding-block-start: calc(10px * var(--density)); }
+.document-body .cm-line[data-placeholder]::before { content: attr(data-placeholder); position: absolute; color: var(--text-quiet); opacity: .7; pointer-events: none; }
+.document-end { min-block-size: 30vh; cursor: text; }
+.page-actions { display: flex; margin-inline-start: auto; }
+.page-actions-open { display: grid; place-items: center; inline-size: 30px; block-size: 28px; border: 0; border-radius: calc(var(--radius) * 1.2); background: transparent; color: var(--text-quiet); }
+.page-actions-open:hover, .page-actions-open[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.page-actions-list { margin: 0; border: 0; color: var(--text); }
+.page-actions-list:popover-open { display: grid; }
+.page-actions-list[role="menu"][data-surface="menu"] button { justify-content: flex-start; }
 .links { max-inline-size: 760px; display: flex; flex-direction: column; gap: calc(8px * var(--density)); padding-block: calc(12px * var(--density)) calc(24px * var(--density)); border-block-start: 1px solid var(--line); }
 .links-label { font-size: .8em; text-transform: uppercase; letter-spacing: .05em; color: var(--text-quiet); }
 .links-out { display: flex; flex-wrap: wrap; gap: calc(6px * var(--density)); align-items: center; }

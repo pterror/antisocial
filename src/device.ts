@@ -336,8 +336,22 @@ export class Device {
     return this.writing(who, scope, () => this.world.act(who, scope, verb, args));
   }
 
+  /**
+   * Replaces `deleteCount` UTF-16 code units at `index` of a text prop with `insert`, as a Loro text
+   * edit, which merges with concurrent ones. The core counts positions in code points, and edits only
+   * a prop already held as a Loro text; a text a thing was made with is a plain value until its
+   * first edit, which makes the Loro text from the edited value. Two first edits made concurrently
+   * on a plain value both insert their whole text.
+   */
   editText(who: Identity, scope: string, prop: string, index: number, deleteCount: number, insert: string): string {
-    return this.writing(who, scope, () => this.world.editText(who, scope, prop, index, deleteCount, insert));
+    const now = this.world.state(scope)?.props[prop];
+    const text = typeof now === "string" ? now : "";
+    if (index + deleteCount > text.length) throw new DeviceError(`that edit runs past the end of ${prop}`);
+    if (this.world.loroSnapshot(scope, prop) == null && text !== "") {
+      const edited = text.slice(0, index) + insert + text.slice(index + deleteCount);
+      return this.writing(who, scope, () => this.world.editText(who, scope, prop, 0, 0, edited));
+    }
+    return this.writing(who, scope, () => this.world.editText(who, scope, prop, codePoints(text.slice(0, index)), codePoints(text.slice(index, index + deleteCount)), insert));
   }
 
   changeLoro(who: Identity, scope: string, prop: string, changes: LoroChange[]): string {
@@ -406,4 +420,15 @@ export class Device {
 export function beingOf(who: Identity): string {
   if (typeof who.as !== "string") throw new DeviceError("an identity without a being");
   return who.as;
+}
+
+/** How many Unicode code points a string has: a surrogate pair is one. */
+function codePoints(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++, n++) {
+    const c = s.charCodeAt(i);
+    const next = s.charCodeAt(i + 1);
+    if (c >= 0xd800 && c <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) i++;
+  }
+  return n;
 }

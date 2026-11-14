@@ -329,7 +329,7 @@ export const PRESETS = {
     preset: "notes",
     layout: r("space", "row", [
       r("nav", "column", [m("note-search"), m("tree", { kinds: ["page", "journal", "database"] })], { size: 260 }),
-      r("main", "column", [r("items", "column", [m("blocks"), m("table"), m("graph", { kind: "page", rel: "links" })])]),
+      r("main", "column", [r("bar", "row", [m("page-actions")]), r("items", "column", [m("document"), m("table"), m("graph", { kind: "page", rel: "links" })])]),
       r("aside", "column", [m("links", { rel: "links" })], { size: 300, toggle: "jotter.side" }),
     ]),
     item: r("item", "column", []),

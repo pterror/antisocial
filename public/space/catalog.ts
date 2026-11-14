@@ -12,6 +12,7 @@ import { channelsOptions } from "./modules/channels.tsx";
 import { composerOptions } from "./modules/composer.tsx";
 import { createSpaceOptions } from "./modules/create-space.tsx";
 import { feedOptions } from "./modules/feed.tsx";
+import { documentOptions } from "./modules/document.tsx";
 import { graphOptions } from "./modules/graph.tsx";
 import { itemToolsOptions } from "./modules/item-tools.tsx";
 import { linksOptions } from "./modules/links.tsx";
@@ -93,7 +94,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   account: d("Account switcher", "The viewer, switching to another account on this device.", "layout", accountOptions.fields),
   "who-to-follow": d("Who to follow", "People the viewer doesn't follow yet.", "layout", whoToFollowOptions.fields),
   tree: d("Page tree", "A notes vault's pages, nested.", "layout", treeOptions.fields),
-  blocks: d("Page", "A page's title and blocks, edited in place.", "layout"),
+  blocks: d("Blocks", "A page's title and blocks, each edited in a field of its own.", "layout"),
+  document: d("Document", "What's shown as one document to write in: its title, then each of its items as a paragraph, Enter starting a new one.", "layout", documentOptions.fields),
+  "page-actions": d("Page menu", "A … menu beside the page shown: add a page inside it, duplicate it.", "layout"),
   table: d("Table", "A database page as a table.", "layout"),
   links: d("Links", "A page's links, tags and backlinks.", "layout", linksOptions.fields),
   graph: d("Graph", "The vault's pages and their links, drawn.", "layout", graphOptions.fields),
