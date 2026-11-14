@@ -1134,7 +1134,6 @@ async function main(): Promise<void> {
   await owner.click('[data-node-section="invites"]');
   await owner.waitForSelector('[data-invite-state="live"]', { timeout: 8000 });
   await shot(owner, "39-node-invites");
-  await owner.close();
 
   // With email set up, the same form now sends the link.
   await page.click('form[data-do="magic"] button');
@@ -1161,7 +1160,43 @@ async function main(): Promise<void> {
     () => check("joining offers adding a passkey afterwards", false),
   );
   await shot(friend, "35-joined");
+
+  // The owner removes the friend from the node: they're signed out at once, and their invite's roles are revoked.
+  await owner.click('[data-node-section="members"]');
+  await owner.waitForSelector('[data-member="a friend"] [data-remove-member]', { timeout: 8000 });
+  await check("the owner's own row has no Remove", (await owner.$('[data-member="the owner"] [data-remove-member]')) === null);
+  await owner.click('[data-member="a friend"] [data-remove-member]');
+  await expectText(owner, "Removed. They're signed out everywhere", "removing a member from node settings says it's done");
+  await owner.waitForFunction(() => document.querySelector('[data-member="a friend"]') === null, { timeout: 8000 }).then(
+    () => check("a removed member leaves the members list", true),
+    () => check("a removed member leaves the members list", false),
+  );
+  await check("revoking the friend's server roles was refused for none", !(await owner.evaluate(() => document.body.innerText)).includes("couldn't be taken back"));
+  await shot(owner, "40-member-removed");
+  await owner.close();
+  await friend.reload();
+  await friend.waitForSelector(".account[data-state]", { timeout: 15000 });
+  await check("a removed member's session stops at once", (await friend.$('.account[data-state="in"]')) === null);
   await friend.close();
+
+  // A kick from the bar over the server: priya, its admin, removes tomek.
+  await address(page, "porch.chat");
+  await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await expectText(page, "welcome to the pond", "the server opens again for a kick");
+  await page.waitForSelector(".space-bar-remove", { timeout: 8000 });
+  await page.click(".space-bar-remove");
+  await page.waitForSelector('.space-remove [data-member="tomek"] button', { timeout: 8000 });
+  await check("Remove people doesn't offer removing yourself", (await page.$('.space-remove [data-member="priya ✿"]')) === null);
+  await page.click('.space-remove [data-member="tomek"] button');
+  await expectText(page, "Removed tomek", "a kick from the bar says it's done");
+  await page.waitForFunction(() => document.querySelector('.space-remove [data-member="tomek"]') === null, { timeout: 8000 }).then(
+    () => check("a kicked member leaves the list, the core having revoked their membership", true),
+    () => check("a kicked member leaves the list, the core having revoked their membership", false),
+  );
+  await check("a kicked member leaves the members list beside the server", !(await page.evaluate(() => deepAll(".members .member-name").some((e) => e.textContent === "tomek"))));
+  await shot(page, "41-kicked");
+  await page.keyboard.press("Escape");
   await browser.close();
 }
 

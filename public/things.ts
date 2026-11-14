@@ -49,9 +49,9 @@ export function clock(at: number | undefined): string {
   return at === undefined ? "" : new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** Being ids among a thing's role holders: principals that aren't `*`, keys or `role@scope`. */
+/** Beings holding a role in a thing: principals that aren't `*`, keys or `role@scope`, with at least one role left (a revoke leaves an empty entry). */
 export function beingsIn(t: Thing): { id: string; name: string; roles: string[] }[] {
-  return (t.roles ?? []).filter((r) => r.principal.id !== "*" && !r.principal.id.includes("@") && !r.principal.id.startsWith("key:")).map((r) => ({ ...r.principal, roles: r.roles }));
+  return (t.roles ?? []).filter((r) => r.roles.length > 0 && r.principal.id !== "*" && !r.principal.id.includes("@") && !r.principal.id.startsWith("key:")).map((r) => ({ ...r.principal, roles: r.roles }));
 }
 
 /** The text change that turns `from` into `to`, as one splice, so concurrent edits elsewhere survive. */
