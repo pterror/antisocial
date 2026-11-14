@@ -83,7 +83,7 @@ Each subscriber is its own WebSocket into one relay process. Most of the cost is
 
 ## What wasn't reached, and why
 
-- **Memory.** The relay keeps everything in memory, at about 13 KB per op (12.9 GB for 1M messages). Trillions of messages, or even one large server's history, can't fit; the core has no on-disk store. 1M was the largest size run. 10M would need about 130 GB.
+- **Memory.** The relay keeps everything in memory, at about 13 KB per op (12.9 GB for 1M messages). Trillions of messages, or even one large server's history, can't fit; the core has no on-disk store. 1M was the largest size run. 10M would need about 130 GB. Since Round 17 the relay keeps its ops in the core's disk store: 248 MB at 200,000 messages against 1,256 MB before, though memory still grows with what it serves (DECISIONS-PROVISIONAL Round 17, CORE-FINDINGS 18). The tables above weren't run again.
 - **Ranked orders** (hot, top) over a big container are still computed over what a device holds. Windowing them needs a server-side index by score, which doesn't exist. Only time order is windowed.
 - **Counts** (likes, replies, followers) are wrong past one fetch (above).
 - **Millions of subscribers, or concurrent users,** weren't run. 10,000 sockets in one process was the largest.
