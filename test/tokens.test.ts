@@ -75,7 +75,7 @@ test("a token acts only as the beings it was made for, and has the node's rights
   const admin = await mint(owner, { label: "ops", admin: true });
   expect((await program(t, String(admin.token)).post("node/settings", {})).body.ok).toBe(true);
 
-  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: t.node.device, mayActAs: t.node.routes.mayActAs, inviteLink: t.node.inviteLink } });
+  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: t.node.device, mayActAs: t.node.routes.mayActAs, inviteLink: t.node.inviteLink, invitesTo: t.node.invitesTo, revokeInviteTo: t.node.revokeInviteTo, paused: t.node.paused } });
   const view = (token: string, as: string) => answer(program(t, token).request(`${ORIGIN}/api/view?device=${encodeURIComponent(t.node.device.name)}&as=${encodeURIComponent(as)}&scope=${encodeURIComponent(as)}`));
   const someone = await member(t, "someone");
   expect((await view(String(plain.token), ownerBeing)).status).toBe(200);
@@ -153,7 +153,7 @@ test("the cookie needs the node's Origin; a bearer token needs none; no request 
   expect(foreign?.status).toBe(403);
 
   // The hosted device's actions follow the same rule.
-  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: t.node.device, mayActAs: t.node.routes.mayActAs, inviteLink: t.node.inviteLink } });
+  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: t.node.device, mayActAs: t.node.routes.mayActAs, inviteLink: t.node.inviteLink, invitesTo: t.node.invitesTo, revokeInviteTo: t.node.revokeInviteTo, paused: t.node.paused } });
   const act = (headers: Record<string, string>) =>
     answer(new Request(`${ORIGIN}/api/act?device=${encodeURIComponent(t.node.device.name)}&as=${encodeURIComponent(a.being)}`, { method: "POST", body: JSON.stringify({ do: "set", scope: a.being, prop: "bio", value: "hi" }), headers }));
   const cookie = [...a.browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");

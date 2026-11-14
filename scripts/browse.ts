@@ -1476,10 +1476,11 @@ async function main(): Promise<void> {
   await page.waitForFunction(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes(":frogwave:")), { timeout: 8000 }).then(() => check("typing :name suggests the server's own emoji", true), () => check("typing :name suggests the server's own emoji", false));
   await page.keyboard.press("Escape");
   for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
-  await clickDeep(page, '.items-scroll li:last-child [data-tool="share"]');
-  await waitDeep(page, ".share-to-place button");
+  await page.evaluate(() => { deepAll('.items-scroll li:last-child [data-tool="share"]')[0]?.click(); });
+  await waitDeep(page, ".share-to-place input");
   await shot(page, "58-roomful-forward");
-  await page.evaluate(() => { deepAll(".share-to-place").find((e) => e.textContent.includes("games-n-stuff"))?.querySelector("button")?.click(); });
+  await page.evaluate(() => { deepAll(".share-to-place").find((e) => e.textContent.includes("games-n-stuff"))?.querySelector("input")?.click(); });
+  await clickDeep(page, ".share-to-send");
   await expectText(page, "Sent to #games-n-stuff", "Forward says where it went");
   await page.keyboard.press("Escape");
   await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("games-n-stuff"))?.click(); });
@@ -1531,6 +1532,125 @@ async function main(): Promise<void> {
   );
   await check("a kicked member leaves the members list beside the server", !(await page.evaluate(() => deepAll(".members .member-name").some((e) => e.textContent === "tomek"))));
   await shot(page, "41-kicked");
+  await page.keyboard.press("Escape");
+
+  // Round 20, the server: Forward with search, several places and a note, carrying the picture; pins; the server's emoji, invites and audit log.
+  const itemWith = (text: string) => page.evaluate((t) => deepAll("article.item").find((a) => a.textContent.includes(t))?.dataset.id ?? "", text);
+  const hoverItem = async (id: string) => {
+    const box = await page.evaluate((i) => {
+      const a = deepAll(`article.item[data-id="${i}"]`)[0];
+      if (a === undefined) return null;
+      a.scrollIntoView({ block: "center" });
+      const r = a.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 20) };
+    }, id);
+    if (box !== null) await page.mouse.move(box.x, box.y);
+  };
+  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("general"))?.click(); });
+  await expectText(page, "drew a heron", "the heron's picture is in #general");
+  const heron = await itemWith("drew a heron");
+  await page.evaluate((i) => { deepAll(`article.item[data-id="${i}"] [data-tool="share"]`)[0]?.click(); }, heron);
+  await waitDeep(page, ".share-to-place");
+  // The frame a dialog centres in is taller than the window here (a defect of the frame, not of Forward), so the dialog is scrolled to.
+  await page.evaluate(() => { deepAll(".share-to-dialog")[0]?.scrollIntoView({ block: "center" }); });
+  await page.evaluate(() => { deepAll(".share-to-search input")[0]?.focus({ preventScroll: true }); });
+  await page.keyboard.type("pe");
+  await page.waitForFunction(() => deepAll(".share-to-place").length > 0 && deepAll(".share-to-place").every((p) => /pe/i.test(p.textContent)), { timeout: 6000 }).then(() => check("Forward's search narrows the places to those matching", true), () => check("Forward's search narrows the places to those matching", false));
+  await page.evaluate(() => { deepAll(".share-to-place").find((e) => e.textContent.includes("pets"))?.querySelector("input")?.click(); });
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type("gam");
+  await page.evaluate(() => { deepAll(".share-to-place").find((e) => e.textContent.includes("games-n-stuff"))?.querySelector("input")?.click(); });
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+  await check("Forward keeps several places chosen across searches", (await deepCount(page, ".share-to-place[data-chosen]")) === 2);
+  await page.evaluate(() => { deepAll(".share-to-note")[0]?.focus({ preventScroll: true }); });
+  await page.keyboard.type("look at this heron");
+  await settledMotion(page);
+  await shot(page, "73-roomful-forward-dialog");
+  await clickDeep(page, ".share-to-send");
+  await expectText(page, "Sent to #games-n-stuff · pond people 🐸 and #pets · pond people 🐸.", "Forward says every place it went");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("games-n-stuff"))?.click(); });
+  await waitDeep(page, ".provenance");
+  await page.waitForFunction(() => deepAll("article.item").some((a) => a.querySelector(".provenance") !== null && a.querySelector('.attachments img, .attachment img, img[src*="file%3A0"], img[src*="file:0"]') !== null), { timeout: 8000 }).then(() => check("the forwarded copy carries the picture, attached to it again", true), () => check("the forwarded copy carries the picture, attached to it again", false));
+  await expectText(page, "look at this heron", "the note is sent with the forward");
+  await page.evaluate(() => { [...deepAll("article.item")].reverse().find((a) => a.querySelector(".provenance") !== null && a.textContent.includes("drew a heron"))?.scrollIntoView({ block: "center" }); });
+  await settledMotion(page);
+  await shot(page, "74-roomful-forwarded-attachment");
+
+  // Pins: from a message's More menu, a line in the conversation, the header's list newest first.
+  const rematch = await itemWith("rematch. now.");
+  await hoverItem(rematch);
+  await page.evaluate((i) => { deepAll(`article.item[data-id="${i}"] .person-actions-open`)[0]?.click(); }, rematch);
+  await clickText(page, ".person-action", "Pin Message");
+  await expectText(page, "pinned a message to this channel", "a pin leaves its line in the conversation");
+  const copy = await page.evaluate(() => deepAll("article.item").find((a) => a.querySelector(".provenance") !== null)?.dataset.id ?? "");
+  await hoverItem(copy);
+  await page.evaluate((i) => { deepAll(`article.item[data-id="${i}"] .person-actions-open`)[0]?.click(); }, copy);
+  await clickText(page, ".person-action", "Pin Message");
+  await page.waitForFunction(() => deepAll(".pin-notice").length >= 2, { timeout: 8000 }).then(() => check("each pin leaves its own line", true), () => check("each pin leaves its own line", false));
+  await page.evaluate(() => { deepAll(".pin-notice").at(-1)?.scrollIntoView({ block: "center" }); });
+  await page.mouse.move(5, 5);
+  await clickDeep(page, ".pins-open");
+  await waitDeep(page, ".pins-popout:popover-open .pins-entry");
+  await check("the pinned list shows the newest pinned first", (await page.evaluate(() => deepAll(".pins-entry")[0]?.textContent ?? "")).includes("drew a heron"));
+  await check("the pinned list shows both pins", (await deepCount(page, ".pins-entry")) === 2);
+  await settledMotion(page);
+  await shot(page, "75-roomful-pinned-messages");
+  await page.keyboard.press("Escape");
+
+  // The bell: the channel's default worded as the server's, its mute with durations.
+  await clickDeep(page, ".notify-settings-open");
+  await waitDeep(page, ".notify-settings-panel:popover-open .notify-level");
+  await check("the channel's default level is worded as Discord's", (await page.evaluate(() => deepAll('.notify-settings-target[data-target="shown"] .notify-level[data-default]')[0]?.textContent ?? "")).includes("Use Server Default"));
+  await clickDeep(page, '.notify-settings-target[data-target="shown"] .notify-mute-open');
+  await waitDeep(page, ".notify-mute-duration");
+  await shot(page, "76c-roomful-bell-mute");
+  await clickText(page, ".notify-mute-duration", "For 1 Hour");
+  await page.waitForFunction(() => deepAll(".notify-unmute").length > 0, { timeout: 8000 }).then(() => check("a timed mute shows when it ends", true), () => check("a timed mute shows when it ends", false));
+  await clickDeep(page, ".notify-unmute");
+  await page.keyboard.press("Escape");
+
+  // A new invite, then Server Settings: the audit log over the server's history, its invites, its emoji.
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="invite"]');
+  await page.waitForFunction(() => (deepAll(".space-invite-link")[0] as HTMLInputElement | undefined)?.value.includes("#invite=") === true, { timeout: 8000 });
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="settings"]');
+  await waitDeep(page, ".settings-layer");
+  await clickDeep(page, '.settings-nav [data-section="Audit Log"]');
+  await waitDeep(page, ".audit-log-entry");
+  await expectText(page, "kicked tomek", "the audit log words the kick from the server's history");
+  await expectText(page, "pinned a message in #games-n-stuff", "the audit log words a pin");
+  await expectText(page, "created the emoji :frogwave:", "the audit log words a new emoji");
+  await settledMotion(page);
+  await shot(page, "76-roomful-audit-log");
+  await page.evaluate(() => {
+    const s = deepAll(".audit-log-filter select")[1] as unknown as HTMLSelectElement | undefined;
+    if (s === undefined) return;
+    s.value = "message-pin";
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForFunction(() => deepAll(".audit-log-entry").length > 0 && deepAll(".audit-log-entry").every((e) => e.dataset.action === "message-pin"), { timeout: 6000 }).then(() => check("the audit log filters by action", true), () => check("the audit log filters by action", false));
+  await clickDeep(page, '.settings-nav [data-section="Invites"]');
+  await waitDeep(page, ".space-invite");
+  await check("the server's invites list the live one with its inviter", (await page.evaluate(() => deepAll(".space-invite-by")[0]?.textContent ?? "")).includes("priya"));
+  await settledMotion(page);
+  await shot(page, "76a-roomful-invites");
+  await clickDeep(page, ".space-invites-pause");
+  await clickText(page, ".space-invites-pauses button", "For 1 hour");
+  await waitDeep(page, ".space-invites-paused");
+  await check("pausing invites says until when", (await deepCount(page, ".space-invites-paused")) === 1);
+  await clickDeep(page, ".space-invites-pause[data-paused]");
+  await page.waitForFunction(() => deepAll(".space-invites-paused").length === 0, { timeout: 6000 }).then(() => check("invites resume", true), () => check("invites resume", false));
+  await clickDeep(page, ".space-invite-revoke");
+  await page.waitForFunction(() => deepAll(".space-invite").length === 0, { timeout: 6000 }).then(() => check("a revoked invite leaves the list", true), () => check("a revoked invite leaves the list", false));
+  await clickDeep(page, '.settings-nav [data-section="Emoji"]');
+  await waitDeep(page, ".emoji-row");
+  await check("the emoji page says who uploaded each", (await page.evaluate(() => deepAll(".emoji-by")[0]?.textContent ?? "")).includes("priya"));
+  await settledMotion(page);
+  await shot(page, "76b-roomful-emoji");
   await page.keyboard.press("Escape");
   await browser.close();
 }

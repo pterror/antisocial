@@ -42,6 +42,8 @@ export interface SpaceSettingsNeeds {
   editLayout: () => (() => void) | null;
   /** More of the space's settings, each opened over the space by another part of it (its emoji, its notifications). */
   more: () => readonly { label: string; open: () => void }[];
+  /** Pages other parts draw inside the settings (the space's emoji, its invites, its audit log), each under its own entry. */
+  sections: () => readonly { label: string; draw: () => JSX.Element }[];
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -55,7 +57,8 @@ export function spaceSettings(o: SpaceSettingsOptions, n: SpaceSettingsNeeds) {
   };
 }
 
-type Section = "overview" | "roles" | "look" | "developer";
+/** One of the settings' own pages, or another part's, by its place in `sections`. */
+type Section = "overview" | "roles" | "look" | "developer" | number;
 
 function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   const { o, n } = props;
@@ -85,6 +88,13 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
             </button>
           )}
         </For>
+        <For each={n.sections()}>
+          {(m, i) => (
+            <button type="button" data-section={m.label} aria-current={section() === i() ? "page" : undefined} onClick={() => { setSection(i()); }}>
+              {m.label}
+            </button>
+          )}
+        </For>
         <For each={n.more()}>
           {(m) => (
             <button type="button" data-section="more" onClick={() => { n.close(); m.open(); }}>
@@ -98,6 +108,9 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
           {n.icon("close")}
         </button>
         <Switch>
+          <Match when={(() => { const k = section(); return typeof k === "number" ? n.sections()[k] : undefined; })()} keyed>
+            {(m) => m.draw()}
+          </Match>
           <Match when={section() === "overview"}>
             <h1>{o.noun} overview</h1>
             <label class="identity-field">

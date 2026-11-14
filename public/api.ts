@@ -336,6 +336,11 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     /** Every version of a prop, oldest first, from the core's op history. */
     edits: async (scope: string, prop: string) => (await project("edits", { scope, prop }, 0)).versions ?? [],
     invite: (scope: string) => inviteTo(s, scope),
+    /** A space's history, newest first, as this session may read it (src/views.ts `audit`). */
+    audit: async (scope: string, n: number) => (await project("audit", { scope, n }, 0)).audit ?? [],
+    /** The node's invites to a space, for its admins, and when its invites are paused until, if they are. */
+    invites: (scope: string) => invitesTo(s, scope),
+    revokeInvite: (scope: string, id: string) => revokeInviteTo(s, scope, id),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     /** Where an attached file is served under its own name, to open or to save. */
     file: (scope: string, prop: string, name: string, download: boolean) => paths.blob(s, scope, prop, { name, download }),
@@ -387,6 +392,40 @@ function upload(s: Session, scope: string, prop: string, file: Blob, progress: (
     };
     x.send(file);
   });
+}
+
+/** One of the node's invites to a space, as its admins see it. */
+export interface SpaceInvite {
+  id: string;
+  by: { id: string; name: string } | null;
+  made: number;
+  expires: number;
+  uses: number;
+  maxUses: number;
+  state: string;
+}
+
+const NOT_JSON = "The node answered without the invites.";
+
+/** The node's invites to a space, for its admins: each invite, and when its invites are paused until (null if they aren't). */
+export async function invitesTo(s: Session, scope: string): Promise<{ ok: true; invites: SpaceInvite[]; paused: number | null } | Failed> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/invites?${q(s, { scope })}`).then(answer);
+  } catch {
+    return { ok: false, reason: NOT_ANSWERING };
+  }
+  const b = (await res.json().catch(() => null)) as { ok?: boolean; invites?: SpaceInvite[]; paused?: number | null; error?: string } | null;
+  if (b === null) return { ok: false, reason: NOT_JSON };
+  if (!res.ok || b.invites === undefined) return { ok: false, reason: readable(b.error ?? NOT_JSON) };
+  return { ok: true, invites: b.invites, paused: b.paused ?? null };
+}
+
+/** Revokes one of a space's invites, as its admin. */
+export async function revokeInviteTo(s: Session, scope: string, id: string): Promise<{ ok: true } | Failed> {
+  const out = await ask(`/api/invites/revoke?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, id }) });
+  bump();
+  return out.ok ? { ok: true } : out;
 }
 
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */

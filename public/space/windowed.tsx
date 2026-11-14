@@ -198,7 +198,7 @@ export function Windowed(props: WindowedProps) {
         const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
         const t = things[key];
         const prev = above === undefined ? undefined : things[above];
-        return t !== undefined && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
+        return t !== undefined && prev !== undefined && prev.kind === t.kind && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
       },
       watch: (listener: (keys?: readonly string[]) => void) => {
         const stops = [thingsChanged.watch(() => { listener(); }), windowed.watchRanks(() => { listener(); })];

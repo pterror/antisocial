@@ -41,7 +41,7 @@ import { decodeMembers, members } from "./modules/members.tsx";
 import { decodeModerators, moderators } from "./modules/moderators.tsx";
 import { personCard } from "./modules/person-card.tsx";
 import { personModal } from "./modules/person-modal.tsx";
-import { pins } from "./modules/pins.tsx";
+import { decodePins, pinning, pins } from "./modules/pins.tsx";
 import { decodeProfile, profile, profileTarget } from "./modules/profile.tsx";
 import { profileEditor } from "./modules/profile-editor.tsx";
 import { quote } from "./modules/quote.tsx";
@@ -80,7 +80,9 @@ import { decodeMuted, muted } from "./modules/muted.tsx";
 import { decodeNotifications, notifications, unseen } from "./modules/notifications.tsx";
 import { decodeNotifySettings, notifySettings } from "./modules/notify-settings.tsx";
 import { decodeMentions, mentions, mentionSuggest } from "./modules/mentions.tsx";
-import { customIn, decodeEmoji, emoji, emojiSuggest } from "./modules/emoji.tsx";
+import { customIn, decodeEmoji, emoji, emojiSettings, emojiSuggest } from "./modules/emoji.tsx";
+import { auditLog, auditLogSection, decodeAuditLog } from "./modules/audit-log.tsx";
+import { decodeSpaceInvites, spaceInvites, spaceInvitesSection } from "./modules/space-invites.tsx";
 import type { CustomEmoji } from "../emoji/emoji.ts";
 import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
@@ -97,6 +99,11 @@ const owns = (app: App) => app.space.owner?.id === app.me.id || app.space.id ===
 
 /** Whether the viewer may invite people to the space: they hold its admin role. The node checks again (`holdsAdmin` in src/http.ts). */
 const mayInvite = (app: App) => app.space.typed?.kind !== "being" && beingsIn(app.space).some((b) => b.id === app.me.id && b.roles.includes("admin"));
+
+/** Brings an item into view where it's drawn, else goes to it. */
+const jumpTo = (app: App) => (id: string) => {
+  if (!app.reveal(id)) app.go(app.links.focus(id));
+};
 
 /** Opening one of the surfaces over the space, by what it shows. */
 const opener = (app: App, what: string) => (id: string, from: From | null = null) => { app.open.set({ what, id, from }); };
@@ -169,7 +176,23 @@ export const PostFlair = module({ decode: decodePostFlair, make: (o, app) => pos
 
 export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
 
-export const Emoji = module({ decode: decodeEmoji, make: (o, app, of) => emoji(o, { custom: customOf(app, of), space: () => app.space.id, act: app.world.act, isOpen: () => openFor(app, "emoji") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+export const Emoji = module({ decode: decodeEmoji, make: (o, app, of) => emoji(o, { custom: customOf(app, of) }) });
+
+export const Pins = module({ decode: decodePins, make: (o, app) => pins(o, {
+  changes: app.world.changes,
+  things: app.world.things,
+  shown: () => app.shown,
+  act: app.world.act,
+  isOpen: () => openFor(app, "pins") !== null,
+  open: () => { opener(app, "pins")(app.shown?.id ?? app.space.id); },
+  close: () => { if (openFor(app, "pins") !== null) app.open.set(null); },
+  jump: jumpTo(app),
+  icon: iconOf(app),
+}) });
+
+export const AuditLog = module({ decode: decodeAuditLog, make: () => auditLog() });
+
+export const SpaceInvites = module({ decode: decodeSpaceInvites, make: () => spaceInvites() });
 
 export const Reactions = module({ decode: decodeReactions, make: (o, app, of) => reactions(o, { act: app.world.act, who: of(WhoReacted) === undefined ? null : (item, prop, from) => { app.open.set({ what: "reactions", id: `${item.id} ${prop}`, from }); }, icon: iconOf(app), custom: customOf(app, of) }) });
 
@@ -228,7 +251,12 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
   close: () => { app.open.set(null); },
   editLook: () => app.tools.editLook,
   editLayout: () => app.tools.editLayout,
-  more: () => [...of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })), ...of.all(PostFlair).map((f) => ({ label: f.title, open: () => { opener(app, "post-flair")(app.space.id); } }))],
+  more: () => of.all(PostFlair).map((f) => ({ label: f.title, open: () => { opener(app, "post-flair")(app.space.id); } })),
+  sections: () => [
+    ...of.all(Emoji).filter((e) => e.most > 0).map((e) => ({ label: e.title, draw: emojiSettings(e, { custom: customOf(app, of), space: () => app.space.id, act: app.world.act, icon: iconOf(app) }) })),
+    ...of.all(SpaceInvites).map((v) => ({ label: v.title, draw: spaceInvitesSection(v, { changes: app.world.changes, invites: app.world.invites, revoke: app.world.revokeInvite, act: app.world.act, space: () => app.space.id, now: Date.now, icon: iconOf(app) }) })),
+    ...of.all(AuditLog).map((a) => ({ label: a.title, draw: auditLogSection(a, { changes: app.world.changes, audit: app.world.audit, space: () => app.space.id, icon: iconOf(app) }) })),
+  ],
   icon: iconOf(app),
 }) });
 
@@ -393,6 +421,16 @@ const savedOf = (app: App): (() => Thing | null) => {
   return read;
 };
 
+/** The bytes of a blob as the viewer may read them, through the same endpoint any program reads them by; null when they may not. */
+const blobOf = (app: App) => async (scope: string, prop: string): Promise<Blob | null> => {
+  try {
+    const r = await fetch(app.world.blob(scope, prop));
+    return r.ok ? await r.blob() : null;
+  } catch {
+    return null;
+  }
+};
+
 /** An item's first picture: its image, else its first attached image that has arrived. */
 const pictureOf = (app: App) => (item: Thing): string | null => {
   const t = item.typed;
@@ -428,21 +466,29 @@ export const MODULES: Table = {
     icon: iconOf(app),
   }) }),
   saved: module({ decode: decodeSaved, make: (o, app) => saved(o, { changes: app.world.changes, thing: app.world.thing, things: app.world.things, act: app.world.act, setting: app.setting("saved"), container: savedOf(app), drawItem: app.drawItem, icon: iconOf(app) }) }),
-  "person-actions": module({ decode: decodePersonActions, make: (o, app) => personActions(o, {
+  "person-actions": module({ decode: decodePersonActions, make: (o, app, of) => personActions(o, {
     me: app.world.me,
     shownPerson: () => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: app.space.name ?? "" } : null),
     setting: app.setting,
     restricted: () => (myBeing(app)()?.relations ?? []).filter((r) => r.rel === "restricts").map((r) => r.to.id),
     places: myPlaces(app),
     act: app.world.act,
+    more: (() => {
+      const p = of(Pins);
+      const entry = p === undefined ? null : pinning(p, { act: app.world.act, shown: () => app.shown });
+      return (item: Thing) => {
+        const e = entry?.(item) ?? null;
+        return e === null ? [] : [e];
+      };
+    })(),
     icon: iconOf(app),
   }) }),
   muted: module({ decode: decodeMuted, make: (o) => muted(o) }),
   notifications: module({ decode: decodeNotifications, make: (o, app) => notifications(o, { changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app) }) }),
-  "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
+  "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), mutes: app.setting("notify.mute"), now: Date.now, space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,
   emoji: Emoji,
-  "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
+  "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, bytes: blobOf(app), attach: (scope, prop, bytes) => app.world.upload(scope, prop, bytes, () => undefined), sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo() }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
@@ -513,7 +559,9 @@ export const MODULES: Table = {
   attachments: module({ decode: decodeAttachments, make: (o, app) => attachments(o, { file: (item, prop, name, download) => app.world.file(item, prop, name, download), icon: iconOf(app) }) }),
   edit: module({ decode: decodeEdit, make: (o, app) => edit(o, { act: app.world.act, me: app.world.me, edits: app.world.edits, changes: app.world.changes, editing: app.editing, editor: app.editor, icon: iconOf(app) }) }),
   "link-preview": module({ decode: decodeLinkPreview, make: (o, app) => linkPreview(o, { preview: app.world.preview, image: app.world.previewImage }) }),
-  pins: module({ decode: none, make: (o, app) => pins(o, { shown: () => app.shown, icon: iconOf(app) }) }),
+  pins: Pins,
+  "audit-log": AuditLog,
+  "space-invites": SpaceInvites,
   members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of) }) }),
   "person-card": PersonCard,
   "person-modal": module({ decode: none, make: (_o, app) => personModal(_o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, me: app.world.me, open: () => openFor(app, "person-full")?.id ?? null, close: () => { app.open.set(null); }, linkToSpace: (id) => app.links.space(id), icon: iconOf(app) }) }),

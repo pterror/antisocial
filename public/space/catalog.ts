@@ -6,6 +6,9 @@
  */
 import type { Fields } from "./options.ts";
 import { accountOptions } from "./modules/account.tsx";
+import { auditLogOptions } from "./modules/audit-log.tsx";
+import { pinsOptions } from "./modules/pins.tsx";
+import { spaceInvitesOptions } from "./modules/space-invites.tsx";
 import { avatarOptions } from "./modules/avatar.tsx";
 import { bylineOptions } from "./modules/byline.tsx";
 import { channelsOptions } from "./modules/channels.tsx";
@@ -82,7 +85,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "post-modal": d("Opened post", "One item opened over the page, drawn whole, with the ones before and after it.", "layout"),
   "post-flair": d("Post flair", "A label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", postFlairOptions.fields),
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
-  emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
+  emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; the space's settings draw its emoji page.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
   provenance: d("Where it came from", "On a copy, where it came from and when, for those who may read that, with a way to the original for its own readers.", "item", provenanceOptions.fields),
   feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),
@@ -106,7 +109,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   attachments: d("Attachments", "The files an item carries: pictures and video in place, other files to download.", "item", attachmentsOptions.fields),
   edit: d("Editing", "Changing the words of what one wrote, a mark that it was changed, and its earlier versions.", "item", editOptions.fields),
   "link-preview": d("Link preview", "A card for each link in an item, with the page's title, words and picture, read by the node.", "item", linkPreviewOptions.fields),
-  pins: d("Pinned mark", "Marks the items the space pins.", "item"),
+  pins: d("Pins", "Pinning items in the place shown, from an item's menu: inside items the mark and the line a pin leaves; in the layout, the button opening the pinned items.", "either", pinsOptions.fields),
+  "space-invites": d("Invites", "The space's invite links, for its admins: who made each, uses, expiry, revoke; and pausing them. Drawn in the space's settings.", "layout", spaceInvitesOptions.fields),
+  "audit-log": d("Audit log", "The space's history worded by rules, filtered by who and by action. Drawn in the space's settings.", "layout", auditLogOptions.fields),
   members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
   "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),

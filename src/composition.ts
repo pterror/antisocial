@@ -221,7 +221,7 @@ const messageItem = r("item", "column", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
       r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
-      r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
+      r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins", { mark: "" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("attachments"), m("link-preview", { max: 5 }), m("embeds")]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
@@ -230,6 +230,39 @@ const messageItem = r("item", "column", [
   r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" }), m("person-actions", { label: "More", actions: [{ label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet"] }] })], { size: 0 }),
 ]);
 
+/** Discord's notification levels, as its bell words them. */
+const ROOMFUL_LEVELS: Obj[] = [
+  { label: "All Messages", causes: ["in", "mention", "born", "rel"] },
+  { label: "Only @mentions", causes: ["mention/you", "mention/role", "born/message/message"] },
+  { label: "Nothing", causes: [] },
+];
+const roomfulBell = (space: string, mute: { shown: string; space: string }) =>
+  m("notify-settings", { space, shown: "{name}", levels: ROOMFUL_LEVELS, default: { space: "", shown: "Use Server Default", item: "Default" }, fallback: "Only @mentions", mute: { ...mute, item: "" } });
+
+/**
+ * Discord's audit log over the space's history: each kind of op as Discord words what it did.
+ * A kick is the core's revokes of membership; a ban is those and a deny, and covers the kick.
+ */
+const ROOMFUL_AUDIT: Obj[] = [
+  { action: "server-update", label: "Update Server", verb: "set", on: "space", prop: "name", text: "{by} updated the server name", detail: "Changed the name from {from} to {value}" },
+  { action: "server-update", label: "Update Server", verb: "set", on: "space", prop: "topic", text: "{by} updated the server", detail: "Changed the description to {value}" },
+  { action: "server-update", label: "Update Server", verb: "set", on: "space", prop: ["composition", "style"], text: "{by} updated the server", detail: "Changed how the server looks" },
+  { action: "invites-pause", label: "Pause Invites", verb: "set", on: "space", prop: "invitesPaused", text: "{by} changed whether invites are paused", detail: "Paused until {time}" },
+  { action: "channel-create", label: "Create Channel", verb: "genesis", on: "thing", kind: "place.channel", text: "{by} created #{scope}" },
+  { action: "channel-update", label: "Update Channel", verb: "set", on: "thing", kind: "place.channel", prop: "name", text: "{by} updated #{scope}", detail: "Changed the name from {from} to {value}" },
+  { action: "channel-update", label: "Update Channel", verb: "set", on: "thing", kind: "place.channel", prop: "topic", text: "{by} updated #{scope}", detail: "Changed the topic to {value}" },
+  { action: "member-role-update", label: "Update Member Roles", verb: "grant", on: "space", role: "mod", text: "{by} updated roles for {target}", detail: "Added {role}" },
+  { action: "member-role-update", label: "Update Member Roles", verb: "revoke", on: "space", role: "mod", deny: false, text: "{by} updated roles for {target}", detail: "Removed {role}" },
+  { action: "member-ban", label: "Ban Member", verb: "revoke", on: "space", deny: true, text: "{by} banned {target}", covers: ["member-kick"] },
+  { action: "member-kick", label: "Kick Member", verb: "revoke", on: "space", role: ["read", "write"], deny: false, text: "{by} kicked {target}" },
+  { action: "member-add", label: "Add Member", verb: "grant", on: "space", role: ["read", "write"], text: "{by} added {target} to the server" },
+  { action: "message-pin", label: "Pin Message", verb: "relate", on: "thing", kind: "place.channel", rel: "pins", text: "{by} pinned a message in #{scope}" },
+  { action: "message-unpin", label: "Unpin Message", verb: "unrelate", on: "thing", kind: "place.channel", rel: "pins", text: "{by} unpinned a message in #{scope}" },
+  { action: "emoji-create", label: "Create Emoji", verb: "genesis", on: "thing", kind: "emoji", text: "{by} created the emoji :{name}:" },
+  { action: "emoji-update", label: "Update Emoji", verb: "set", on: "thing", kind: "emoji", prop: "name", text: "{by} updated the emoji :{value}:", detail: "Changed the name from :{from}: to :{value}:" },
+  { action: "emoji-delete", label: "Delete Emoji", verb: "relate", on: "space", rel: "hides", text: "{by} removed the emoji :{target}:" },
+];
+
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
 const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
 
@@ -237,7 +270,7 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
+      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds: ["message", "notice"], order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       r("aside", "column", [m("thread-panel"), m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
     ]),
@@ -257,8 +290,22 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
   m("confirm"),
   m("emoji"),
   m("space-profile", { title: "Server profile", fields: ["name"] }),
-  m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
+  m("share-to", { label: "Forward", heading: "Forward To", kinds: ["place.channel", "place.chat"], within: ["place.server"], copy: ["text", "attachments"], relate: [], provenance: ["read@{into}"], note: "Add an optional message...", many: 5 }),
+  m("space-invites"),
+  m("audit-log", { rules: ROOMFUL_AUDIT }),
 ]);
+
+/** Reddit's mod log over a community's history, in Reddit's words for each action. */
+const THREADHOUSE_AUDIT: Obj[] = [
+  { action: "editsettings", label: "Edit settings", verb: "set", on: "space", prop: ["name", "topic", "composition", "style"], text: "{by} edited community settings", detail: "{prop}" },
+  { action: "editflair", label: "Edit flair", verb: "set", on: "space", prop: "flairs", text: "{by} edited post flair templates" },
+  { action: "addmoderator", label: "Add moderator", verb: "grant", on: "space", role: "mod", text: "{by} added u/{target} as a moderator" },
+  { action: "removemoderator", label: "Remove moderator", verb: "revoke", on: "space", role: "mod", deny: false, text: "{by} removed u/{target} as a moderator" },
+  { action: "banuser", label: "Ban user", verb: "revoke", on: "space", deny: true, text: "{by} banned u/{target}", covers: ["removecontributor"] },
+  { action: "removecontributor", label: "Remove approved user", verb: "revoke", on: "space", role: ["read", "write"], deny: false, text: "{by} removed u/{target}" },
+  { action: "removelink", label: "Remove post", verb: "relate", on: "space", rel: "hides", text: "{by} removed a post: {target}" },
+  { action: "sticky", label: "Sticky post", verb: "relate", on: "space", rel: "pins", text: "{by} stickied a post: {target}" },
+];
 
 /** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */
 const QUIPLINE_PLACES = ["posts", "follows"];
@@ -356,7 +403,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels" })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title"), m("notify-settings", { space: "{name}", shown: "{name}" }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space"),
+      chatMain([m("title"), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space"),
       chatOverlay,
     ]),
     item: messageItem,
@@ -367,7 +414,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title", { rename: true }), m("notify-settings", { space: "All direct messages", shown: "{name}" }), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown"),
+      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown"),
       chatOverlay,
     ]),
     item: messageItem,
@@ -385,7 +432,7 @@ export const PRESETS = {
         ]),
         r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair" }), m("moderators")], { size: 312 }),
       ]),
-      r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair")]),
+      r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair"), m("audit-log", { title: "Mod log", rules: THREADHOUSE_AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." })]),
     ]),
     item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })])])]),
   },

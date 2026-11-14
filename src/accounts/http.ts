@@ -45,6 +45,7 @@ export interface AccountsConfig {
   makeBeing: AccountsNeeds["makeBeing"];
   grant: AccountsNeeds["grant"];
   revoke: AccountsNeeds["revoke"];
+  paused?: AccountsNeeds["paused"];
   /** Signups, invites, mail, providers and apps, read at each use. */
   settings: NodeSettings;
   /** Sends over the mail server the settings name; rejects with an `SmtpError` in plain words. */
@@ -147,7 +148,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
     const e = await c.settings.effective();
     return { signups: e.signups, invites: e.invites };
   };
-  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, revoke: c.revoke, policy });
+  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, revoke: c.revoke, policy, ...(c.paused === undefined ? {} : { paused: c.paused }) });
   const mail = async (m: Omit<Mail, "from">): Promise<void> => {
     const smtp = (await c.settings.effective()).smtp;
     if (smtp === null) throw new SmtpError(NO_MAIL);
