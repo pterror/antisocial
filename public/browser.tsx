@@ -168,9 +168,6 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!editing) setText(shown);
-  }, [shown, editing]);
-  useEffect(() => {
     if (props.focusKey === 0) return;
     input.current?.focus();
     input.current?.select();
@@ -207,10 +204,11 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
       <input
         ref={input}
         class="omni-input"
-        value={text}
+        value={editing ? text : shown}
         placeholder="Search or type a URL"
         spellcheck={false}
         onFocus={(e) => {
+          setText(shown);
           setEditing(true);
           setSel(0);
           e.currentTarget.select();
@@ -493,8 +491,22 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     onStyledBy: setStyledBy,
     plain,
   };
+  const viewport = useRef<HTMLDivElement>(null);
+  // The page is drawn again in place rather than made anew, so a new address starts at the top as a loaded page would.
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+  }, [url]);
 
-  const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
+  // Each change applies to the state the last one made, not the one this render saw, so two in one tick (a step back, then a title from the page) don't undo each other.
+  const latest = useRef(state);
+  latest.current = state;
+  const update = useCallback(
+    (fn: (s: BrowserState) => BrowserState) => {
+      latest.current = fn(latest.current);
+      setState(latest.current);
+    },
+    [setState],
+  );
   const navigate = useCallback(
     (raw: string, opts?: { newTab?: boolean; background?: boolean }) => {
       const to = redirected(raw);
@@ -627,7 +639,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
         <div class="browser-main">
           {vertical && toolbar}
           <div class="browser-page">
-            <div class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}:${url}`}>
+            <div class="viewport" ref={viewport} onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}`}>
               <TitleContext.Provider value={setTitle}>
                 <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} shell={shell} />
               </TitleContext.Provider>

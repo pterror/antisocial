@@ -12,7 +12,20 @@ import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
 const out = process.env.OUT ?? "screenshots";
-const port = 8800 + Math.floor(Math.random() * 100);
+/** A port in 8800-8899 nothing else listens on. */
+async function freePort(): Promise<number> {
+  for (;;) {
+    const p = 8800 + Math.floor(Math.random() * 100);
+    try {
+      const s = Bun.serve({ port: p, fetch: () => new Response() });
+      await s.stop(true);
+      return p;
+    } catch {
+      // taken; try another
+    }
+  }
+}
+const port = await freePort();
 const base = `http://localhost:${String(port)}`;
 
 const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
@@ -227,7 +240,8 @@ async function main(): Promise<void> {
   await shot(page, "02-thread");
   await page.click(".nav-btn[title^='Back']");
   await waitDeep(page, `.space-lead .composer`);
-  await check("back returns to the timeline", (await activeUrl(page)) === "https://quipline.social/");
+  const backUrl = await activeUrl(page);
+  await check(`back returns to the timeline (${backUrl})`, backUrl === "https://quipline.social/");
 
   // The second tab is the chat site: a server, a channel, a message, a thread.
   const tabs = await page.$$("[data-tab]");
@@ -734,6 +748,10 @@ try {
 } finally {
   server.kill();
 }
+// Every frame across a server switch, a channel switch and a post: never "Loading", never a navigation of another width.
+const frames = Bun.spawn(["bun", "run", "scripts/frames.ts"], { env: { ...process.env, OUT: out }, stdout: "inherit", stderr: "inherit" });
+if ((await frames.exited) !== 0) problems.push("a frame across a switch or a post was neither the old view nor the new one (scripts/frames.ts)");
+else log.push("ok every frame across a switch and a post was the old view or the new one");
 for (const l of log) console.log(l);
 for (const p of problems) console.error(`PROBLEM ${p}`);
 process.exit(problems.length > 0 ? 1 : 0);

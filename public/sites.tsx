@@ -8,7 +8,7 @@
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Json } from "../src/actions.ts";
-import type { PresetName } from "../src/composition.ts";
+import type { Composition, PresetName } from "../src/composition.ts";
 import { act, useProjection, useThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
@@ -16,11 +16,12 @@ import { Logo, type SiteMark } from "./logos.tsx";
 import { titleOf, type Thing } from "./things.ts";
 import { Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
-import { compositionOf, Composed, type Here, type Links, type Me } from "./space/compose.tsx";
+import { compositionOf, Composed, useShown, type Here, type Links, type Me } from "./space/compose.tsx";
 import type { IconElementFn, IconFn } from "./icons/icons.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { FLAT_PLACES, MODULES } from "./space/modules.tsx";
 import { useTitle } from "./title.ts";
+import { useSettled } from "./space/read.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
@@ -170,20 +171,30 @@ export function SitePage(props: SitePageProps) {
   const first = useProjection(s, "held", "first" in p.where ? { kind: p.where.first } : null, 0);
   const id = "id" in p.where ? p.where.id : "first" in p.where ? (first.state === "ready" ? (first.value.ids[0] ?? null) : null) : p.where.mine === "self" ? s.as : p.where.mine === "follows" ? me.follows : me.notes;
   const space = useThing(s, id, 2);
-  if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
-  if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
-  return <Show load={space}>{(t) => (t.held ? <Hosted {...props} plan={p} me={me} space={t} prefs={prefs} /> : <Closed what="space" />)}</Show>;
+  const spaceValue = space.state === "ready" && space.value.held ? space.value : null;
+  const composition = spaceValue === null || !prefs.ready ? null : compositionOf(spaceValue, p.preset, prefs.patches[spaceValue.id], FLAT_PLACES).composition;
+  const target = useShown(MODULES, s, spaceValue, composition, p.sub);
+  const ready = meThing.state === "ready" && spaceValue !== null && composition !== null && target.state === "ready" ? { plan: p, me, space: spaceValue, composition, shown: target.value } : null;
+  // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
+  const view = useSettled(ready);
+  const loading = meThing.state === "loading" || !prefs.ready || (id === null && first.state === "loading") || (id !== null && space.state === "loading") || (spaceValue !== null && target.state === "loading");
+  if (ready === null && !loading) {
+    if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
+    if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
+    if (space.state !== "ready" || !space.value.held) return <Show load={space}>{() => <Closed what="space" />}</Show>;
+    return <Show load={target}>{() => null}</Show>;
+  }
+  if (view === null) return <Show load={{ state: "loading" }}>{() => null}</Show>;
+  return <Hosted key={view.space.id} {...props} plan={view.plan} me={view.me} space={view.space} composition={view.composition} shown={view.shown} prefs={prefs} />;
 }
 
-function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs: Prefs }) {
-  const { s, plan: p, space, prefs } = props;
+function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; composition: Composition; shown: Thing | null; prefs: Prefs }) {
+  const { s, plan: p, space, prefs, composition } = props;
   useTitle(p.title(space, s.as));
   const [editing, setEditing] = useState<"look" | "layout" | null>(null);
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
-  const resolved = compositionOf(space, p.preset, prefs.patches[space.id], FLAT_PLACES);
-  const composition = resolved.composition;
   const style = look?.style ?? "";
   const mine = space.owner?.id === s.as || space.id === s.as;
   const styledBy = style.trim() === "" ? null : space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
@@ -203,6 +214,7 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs
             me={props.me}
             space={space}
             composition={composition}
+            shown={props.shown}
             sub={p.sub}
             focus={p.focus}
             page={p.page === "profile-of" ? (space.id === s.as ? "profile" : null) : p.page}

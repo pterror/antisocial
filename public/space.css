@@ -14,11 +14,17 @@ h1, h2, h3, h4, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .avatar { display: inline-grid; place-items: center; flex: none; inline-size: var(--avatar-size, 40px); block-size: var(--avatar-size, 40px); border-radius: 50%; background: hsl(var(--avatar-hue, 200) 55% 48%); color: #fff; font-weight: 600; font-size: calc(var(--avatar-size, 40px) * .45); }
-.empty, .closed, .loading, .problem { padding: calc(var(--gap) * 1.5); color: var(--text-quiet); }
+.empty, .closed, .problem { padding: calc(var(--gap) * 1.5); color: var(--text-quiet); }
 .close { display: inline-grid; place-items: center; inline-size: 28px; block-size: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--text-quiet); }
 .icon { flex: none; vertical-align: -0.2em; }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 button:where(.byline-name, .byline-avatar, .avatar-open, .member, .reply-preview) { border: 0; padding: 0; background: transparent; text-align: start; }
+/* A skeleton stays invisible for its first 250ms, so a quick answer never flashes it. */
+.loading { min-block-size: 2.5em; margin: var(--gap); border-radius: var(--radius); visibility: hidden; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 50%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 300% 100%; animation: skeleton-in 0s 250ms forwards, skeleton 1.4s linear 250ms infinite; }
+@keyframes skeleton-in { to { visibility: visible; } }
+.loading[data-row] { margin-block: 0; border-radius: 0; }
+@keyframes skeleton { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .loading { animation: skeleton-in 0s 250ms forwards; } }
 
 /* --- Regions: any tree of rows, columns and layers ---------------------------------------------- */
 .space { block-size: 100%; min-block-size: 100%; background: var(--bg); }

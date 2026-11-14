@@ -7,13 +7,13 @@ import type { JSX } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import type { Json } from "../../src/actions.ts";
 import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
-import { useThing, world, type Session, type World } from "../api.ts";
+import { useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
 import { editorKeys } from "../keys.ts";
 import type { EditorCommands } from "../text/editor.tsx";
 import type { Thing } from "../things.ts";
 import { go } from "../urls.ts";
-import { Closed, Show } from "../common.tsx";
+import { Closed } from "../common.tsx";
 import { Bad, type Obj } from "./options.ts";
 import { ItemView, Regions, type ItemTree, type Made } from "./space.tsx";
 
@@ -203,6 +203,21 @@ export function compositionOf(space: Thing, preset: PresetName, own: Json | unde
   return { composition: mine?.value ?? base, base, problems: [...problems, ...(mine === null ? [] : problemsOf(mine))] };
 }
 
+/**
+ * What a space drawn from `composition` shows: the target the first module with one chooses, or the
+ * space itself; null when that module chooses nothing. Ready only once that thing has loaded, so the
+ * caller can hold what it drew before until the whole next view can be drawn at once.
+ */
+export function useShown(table: Table, s: Session, space: Thing | null, composition: Composition | null, sub: string | null): Answer<Thing | null> {
+  const chooser = space === null || composition === null ? undefined : load(table, composition).loaded.find((l) => l.target !== undefined);
+  const targetId = space === null ? null : chooser?.target === undefined ? space.id : chooser.target({ space, sub });
+  const target = useThing(s, space === null || targetId === space.id ? null : targetId, 3);
+  if (space === null) return { state: "loading" };
+  if (targetId === null) return { state: "ready", value: null };
+  if (targetId === space.id) return { state: "ready", value: space };
+  return target;
+}
+
 export interface ComposedProps {
   table: Table;
   s: Session;
@@ -210,6 +225,8 @@ export interface ComposedProps {
   me: Me;
   space: Thing;
   composition: Composition;
+  /** What the space shows, from `useShown`. */
+  shown: Thing | null;
   sub: string | null;
   focus: string | null;
   links: Links;
@@ -225,22 +242,21 @@ export interface ComposedProps {
 
 /** A space drawn from its composition, with every module made from what the app hands it. */
 export function Composed(props: ComposedProps) {
-  const { space, composition } = props;
+  const { space, composition, shown } = props;
   const [order, setOrder] = useState<Order | undefined>(undefined);
-  const [panel, setPanel] = useState<string | null>(null);
+  const [panelState, setPanelState] = useState<{ in: string | null; item: string | null }>({ in: null, item: null });
   const [open, setOpen] = useState<Opened | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
   const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
   const editor = useMemo(() => editorKeys(props.commands, props.iconElement), [props.commands, props.iconElement]);
   const { loaded, of } = load(props.table, composition);
-  const at: At = { space, sub: props.sub };
-  const chooser = loaded.find((l) => l.target !== undefined);
-  const targetId = chooser?.target === undefined ? space.id : chooser.target(at);
-  const target = useThing(props.s, targetId === space.id ? null : targetId, 3);
-  if (targetId !== null && targetId !== space.id && target.state !== "ready") return <Show load={target}>{() => null}</Show>;
-  const shown = targetId === null ? null : targetId === space.id ? space : target.state === "ready" ? target.value : null;
   if (shown !== null && !shown.held) return <Closed what="space" />;
+  // An open panel belongs to what's shown; showing something else closes it.
+  const panel = panelState.in === (shown?.id ?? null) ? panelState.item : null;
+  const setPanel = (item: string | null) => {
+    setPanelState({ in: shown?.id ?? null, item });
+  };
 
   const made = new Map<Entry, Made>();
   const tree: ItemTree = { root: composition.item, made };

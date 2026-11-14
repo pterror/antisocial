@@ -191,7 +191,7 @@ export function Windowed(props: WindowedProps) {
     };
     const row = (key: string) => {
       const t = things.get(key);
-      return t?.held ? latest.current.drawItem(t, 0) : <div class="loading">…</div>;
+      return t?.held ? latest.current.drawItem(t, 0) : <div class="loading" data-row aria-hidden="true" style={{ blockSize: `${String(ESTIMATE)}px` }} />;
     };
     const rendered = render<string>({
       drawn: windowed,

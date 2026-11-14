@@ -8,7 +8,7 @@ import { announce, onNotice, onUpdateRequired, useLoad, useThing, watch, type De
 import { APP_COMMANDS } from "./app-commands.ts";
 import { commandSet } from "./commands.ts";
 import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
-import { Show } from "./common.tsx";
+import { Show, Skeleton } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
 import { usePrefs } from "./sites.tsx";
 import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
@@ -46,7 +46,7 @@ function App() {
     setAs(first.beings[0]?.id ?? "");
     watch(first.device);
   }, [devices, device]);
-  if (devices.state !== "ready" || device === "" || as === "") return <p class="loading">Loading…</p>;
+  if (devices.state !== "ready" || device === "" || as === "") return <Skeleton />;
   const state = browsers.get(device) ?? newBrowser();
   const switchDevice = (name: string) => {
     // The persona changes with the device in one step: no request goes out as someone the new device holds no key for.
