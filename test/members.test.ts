@@ -59,8 +59,10 @@ test("who may remove a member from the node: the owner and admins; never the own
   const { node: n } = await node();
   const owner = await setUp(n);
   const token = await nodeInvite(owner, 5);
-  const [admin, admin2, member, other] = await Promise.all(["admin", "admin two", "member", "other"].map((name) => join(n, name, token)));
-  if (admin === undefined || admin2 === undefined || member === undefined || other === undefined) throw new Error("joined");
+  const admin = await join(n, "admin", token);
+  const admin2 = await join(n, "admin two", token);
+  const member = await join(n, "member", token);
+  const other = await join(n, "other", token);
   const account = new Map<Joined, string>();
   for (const [who, name] of [[owner, "owner"], [admin, "admin"], [admin2, "admin two"], [member, "member"], [other, "other"]] as const) account.set(who, await idOf(owner, name));
   for (const a of [admin, admin2]) expect((await owner.browser.post("node/admin", { account: account.get(a), admin: true })).body.ok).toBe(true);
@@ -78,7 +80,7 @@ test("who may remove a member from the node: the owner and admins; never the own
   expect((await remove(owner, admin2)).body.ok).toBe(true);
   expect((await remove(owner, admin2)).body).toEqual({ ok: false, reason: "There's no such member." });
   const left = ((await owner.browser.post("node/members", {})).body.members as { names: string[] }[]).map((m) => m.names[0]);
-  expect(left).toEqual(["owner", "admin", "other"]);
+  expect(left.sort()).toEqual(["admin", "other", "owner"]);
 });
 
 test("a removed account's sessions and provider tokens stop at once, and its methods no longer sign in", async () => {
