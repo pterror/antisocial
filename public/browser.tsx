@@ -4,7 +4,8 @@
  */
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Devices, Session } from "./api.ts";
+import { FirstReadsContext, type Devices, type Session } from "./api.ts";
+import { navigation, type Navigation } from "./first-reads.ts";
 import { SitePage, setPref, usePrefs } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
@@ -13,13 +14,19 @@ import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
+import { SiteInfo } from "./site-info.tsx";
 import { shiftOf, slotOf, STILL, travel, type Extent, type Layout, type Travel } from "./tab-drag.ts";
 
 /**
- * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
- * browser/base/content/browser-sets.inc); Chromium's list wasn't read, and Ctrl+Tab is believed
- * reserved in both. Each command on one of those also has a default a page can receive. F5,
- * Ctrl+R, Ctrl+F5 and Ctrl+Shift+R aren't reserved there (gecko-dev master, read 2026-11-14).
+ * Keys a browser keeps from the page. Firefox: Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P
+ * (`reserved="true"` in browser/base/content/browser-sets.inc, gecko-dev master, read
+ * 2026-11-14); Ctrl+Tab is believed kept too. Chromium: the commands in `kReservedCommandIds`
+ * (chrome/browser/ui/accelerator_table.cc, checked by `BrowserCommandController::
+ * IsReservedCommandOrKey`, main at 0b21771a, read 2026-11-14): Ctrl+T, Ctrl+W, Ctrl+Shift+W,
+ * Ctrl+N, Ctrl+Shift+N, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp and Ctrl+PageDown,
+ * except in an installed app's window or full screen, where none of these are kept. Each command
+ * on a kept key also has a default a page can receive. F5, Ctrl+R, Shift+F5, Ctrl+F5,
+ * Ctrl+Shift+R, Ctrl+Shift+PageUp/PageDown and Ctrl+L are kept by neither.
  */
 export const browserCommands = [
   { id: "tab.new", label: "New tab", category: "Browser", keys: ["$mod+t", "alt+n"], typing: true },
@@ -163,7 +170,7 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number }) {
+function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; lock: ComponentChildren }) {
   const shown = props.url === NEW_TAB ? "" : props.url;
   const [text, setText] = useState(shown);
   const [editing, setEditing] = useState(false);
@@ -186,9 +193,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   };
   return (
     <div class="omnibox">
-      <span class="omni-lock" title={props.url === NEW_TAB ? "" : "Connection is secure"}>
-        {props.url === NEW_TAB ? "⌕" : "🔒"}
-      </span>
+      {props.lock ?? <span class="omni-lock">⌕</span>}
       <input
         ref={input}
         class="omni-input"
@@ -545,6 +550,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
+  const site = siteOf(route);
   const pageKey = `${props.session.device}:${props.session.as}:${url}:${String(active ? (reloads[active.id] ?? 0) : 0)}`;
 
   useLayoutEffect(() => {
@@ -568,6 +574,15 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     put();
     return stop;
   }, [pageKey]);
+
+  /** The navigation whose first reads have all answered or been stopped; the page is loading until it is the current one. */
+  const [settled, setSettled] = useState<Navigation | null>(null);
+  const nav = useMemo(() => {
+    const n: Navigation = navigation(() => { setSettled(n); });
+    return n;
+  }, [pageKey]);
+  useEffect(() => () => { nav.stop(); }, [nav]);
+  const loading = settled !== nav;
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
   const navigate = useCallback(
@@ -687,10 +702,23 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
         →
       </button>
-      <button class="nav-btn" title="Reload (F5)" onClick={(e) => { void reloadPage(e.shiftKey); }}>
-        ↻
-      </button>
-      <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} />
+      {loading ? (
+        <button class="nav-btn" title="Stop loading this page" data-nav="stop" onClick={() => { nav.stop(); }}>
+          ✕
+        </button>
+      ) : (
+        <button class="nav-btn" title="Reload (F5)" data-nav="reload" onClick={(e) => { void reloadPage(e.shiftKey); }}>
+          ↻
+        </button>
+      )}
+      <AddressBar
+        url={url}
+        state={state}
+        go={(to) => { navigate(to); }}
+        switchTo={select}
+        focusKey={focusKey}
+        lock={site === null ? null : <SiteInfo key={site.host} site={site} s={props.session} devices={props.devices} commands={props.commands} open={(to) => { navigate(to); }} />}
+      />
       <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
@@ -712,9 +740,11 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
           {vertical && toolbar}
           <div class="browser-page">
             <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={pageKey}>
-              <TitleContext.Provider value={setTitle}>
-                <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
-              </TitleContext.Provider>
+              <FirstReadsContext.Provider value={nav.reads}>
+                <TitleContext.Provider value={setTitle}>
+                  <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
+                </TitleContext.Provider>
+              </FirstReadsContext.Provider>
             </div>
             {inspect && props.inspector(scope)}
           </div>

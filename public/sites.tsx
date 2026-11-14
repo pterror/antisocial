@@ -17,7 +17,7 @@ import { Frame, setTheme } from "./space/frame.tsx";
 import { MODULES } from "./space/modules.tsx";
 import { peopleIn } from "./space/people.ts";
 import { useTitle } from "./title.ts";
-import { href, toUrl, type Route } from "./urls.ts";
+import { href, siteOf, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
@@ -78,7 +78,16 @@ function meOf(t: Thing | null, id: string): Me {
 }
 
 /** The viewer's prefs thing: their theme and patches, kept in the core, read only by them. */
-export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; patches: Record<string, Patch> } {
+export interface Prefs {
+  ready: boolean;
+  id: string | null;
+  theme: string;
+  patches: Record<string, Patch>;
+  /** The hosts of the sites where the viewer turned the owners' styles off. */
+  plain: readonly string[];
+}
+
+export function usePrefs(s: Session): Prefs {
   const me = useThing(s, s.as, 0);
   const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
   const prefs = useThing(s, id, 0);
@@ -87,11 +96,11 @@ export function usePrefs(s: Session): { ready: boolean; id: string | null; theme
   for (const [space, p] of Object.entries(typed?.patches ?? {})) patches[space] = p.value;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", patches };
+  return { ready, id, theme: typed?.theme ?? "", patches, plain: typed?.plain ?? [] };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches", value: import("../src/actions.ts").Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches" | "plain", value: import("../src/actions.ts").Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -102,12 +111,19 @@ export async function setPref(s: Session, prefs: string | null, prop: "theme" | 
   return (await act(s, { do: "set", scope: id, prop, value })).ok;
 }
 
+/** Turns the owners' styles on every space of the site at `host` on or off for the viewer. */
+export function setOwnerStyle(s: Session, prefs: Prefs, host: string, on: boolean): Promise<boolean> {
+  const rest = prefs.plain.filter((h) => h !== host);
+  return setPref(s, prefs.id, "plain", on ? rest : [...rest, host]);
+}
+
 export function SitePage(props: { s: Session; commands: Commands; route: SiteRoute }) {
   const { s } = props;
   const p = plan(props.route);
   const meThing = useThing(s, s.as, 0);
   const me = meOf(meThing.state === "ready" ? meThing.value : null, s.as);
   const prefs = usePrefs(s);
+  const host = siteOf(props.route)?.host ?? "";
   const first = useProjection(s, "held", "first" in p.where ? { kind: p.where.first } : null, 0);
   const id = "id" in p.where ? p.where.id : "first" in p.where ? (first.state === "ready" ? (first.value.ids[0] ?? null) : null) : p.where.mine === "self" ? s.as : p.where.mine === "follows" ? me.follows : me.notes;
   const space = useThing(s, id, 2);
@@ -115,15 +131,15 @@ export function SitePage(props: { s: Session; commands: Commands; route: SiteRou
   if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
   return (
     <Show load={space}>
-      {(t) => (t.held ? <Hosted s={s} commands={props.commands} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
+      {(t) => (t.held ? <Hosted s={s} commands={props.commands} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} plain={prefs.plain.includes(host)} setPlain={(off) => void setOwnerStyle(s, prefs, host, !off)} /> : <Closed what="space" />)}
     </Show>
   );
 }
 
-function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
+function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string; plain: boolean; setPlain: (off: boolean) => void }) {
   const { s, plan: p, space } = props;
   useTitle(p.title(space, s.as));
-  const [plain, setPlain] = useState(false);
+  const { plain, setPlain } = props;
   const [editing, setEditing] = useState<"look" | "theme" | "parts" | null>(null);
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const [preview, setPreview] = useState<string | null>(null);

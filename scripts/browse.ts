@@ -515,6 +515,30 @@ async function main(): Promise<void> {
   await Bun.sleep(400);
   await check("without her style, the base look", (await page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; })) !== wrenBg);
   await page.click(".space-bar-plain");
+  await Bun.sleep(400);
+
+  // The lock's site information: owners' styles per site, kept in Tomek's prefs, for every space on the site.
+  const spaceBg = () => page.evaluate(() => { const s = deepAll(".space")[0]; return s ? getComputedStyle(s).backgroundColor : ""; });
+  const wrenProfile = await activeUrl(page);
+  await page.click("[data-site-info]");
+  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  await check("the site information names the site and the node it's reached through", (await page.$eval(".site-info", (e) => e.textContent)).includes("murmur.social") && (await page.$eval(".site-info [data-row=connection]", (e) => e.textContent)).startsWith("Connection: this node"));
+  await shot(page, "26b-site-info");
+  await page.click(".site-info [data-row=owner-style] input");
+  await Bun.sleep(600);
+  await check("owners' styles off for murmur from the lock: Wren's profile has the base look", (await spaceBg()) !== wrenBg);
+  await page.keyboard.press("Escape");
+  await address(page, "murmur.social");
+  await address(page, wrenProfile);
+  await waitDeep(page, `.profile-name`);
+  await Bun.sleep(600);
+  await check("and it's kept for the site, across navigations", (await spaceBg()) !== wrenBg && (await page.$eval(".space-bar-plain", (e) => e.getAttribute("aria-pressed"))) === "true");
+  await page.click("[data-site-info]");
+  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  await page.click(".site-info [data-row=owner-style] input");
+  await Bun.sleep(600);
+  await page.keyboard.press("Escape");
+  await check("on again from the lock, her style is back", (await spaceBg()) === wrenBg);
 
   // An escape attempt: Dae writes a stylesheet meant to cover the browser, fetch a beacon and put words in the page.
   await asDevice(page, "dae's tablet");
@@ -635,7 +659,8 @@ async function main(): Promise<void> {
     expected.updateRequired = true;
     cdp.on("Fetch.requestPaused", (e) => {
       if (refused++ === 0) void cdp.send("Fetch.fulfillRequest", { requestId: e.requestId, responseCode: 426, body: btoa(JSON.stringify({ error: "update required", api: { speaks: 0, oldest: 0 } })) });
-      else void cdp.send("Fetch.continueRequest", { requestId: e.requestId });
+      // A read the page has since stopped (it went to another tab) can't be continued.
+      else void cdp.send("Fetch.continueRequest", { requestId: e.requestId }).catch(() => undefined);
     });
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/view*" }, { urlPattern: "*/api/project*" }] });
     const reloaded = page.waitForNavigation({ timeout: 8000 }).then(() => true, () => false);

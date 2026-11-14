@@ -88,6 +88,18 @@ button { cursor: pointer; }
 .omni-item[aria-selected="true"] { background: var(--surface-2); }
 .omni-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .omni-url { color: var(--text-quiet); font-size: 12px; }
+button.omni-lock { display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-inline-start: -6px; padding: 0; border: 0; border-radius: 50%; background: transparent; font-size: 12px; cursor: pointer; }
+button.omni-lock:hover, button.omni-lock[aria-expanded="true"] { background: var(--surface-2); }
+.site-info { inline-size: 300px; margin-block-start: 6px; padding: 6px 0; border: 0; border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.site-info:focus { outline: none; }
+.site-info-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 14px 10px; border-block-end: 1px solid var(--line); }
+.site-info-name { font-weight: 600; }
+.site-info-host { color: var(--text-quiet); font-size: 12px; }
+.site-info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; font-size: 13px; }
+label.site-info-row { justify-content: start; cursor: pointer; }
+label.site-info-row:hover, a.site-info-row:hover { background: var(--surface-2); }
+a.site-info-row { color: inherit; text-decoration: none; }
+.site-info-slot { border-block-start: 1px solid var(--line); }
 
 .menu-anchor { position: relative; }
 .profile-btn { border: 0; background: transparent; padding: 2px; border-radius: 50%; }

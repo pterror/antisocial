@@ -22,6 +22,8 @@ export interface Site {
   glyph: string;
   hue: number;
   home: string;
+  /** The site's own settings page, if it has one. */
+  settings?: string;
 }
 
 export const SITES: Site[] = [

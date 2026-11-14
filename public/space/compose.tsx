@@ -4,9 +4,9 @@
  * or each other; only the wiring in the table does.
  */
 import type { JSX } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useContext, useMemo, useState } from "preact/hooks";
 import { patched, PRESETS, type Composition, type Entry, type Patch, type PresetName } from "../../src/composition.ts";
-import { useThing, world, type Session, type World } from "../api.ts";
+import { FirstReadsContext, useThing, world, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
 import { editorKeys } from "../keys.ts";
 import type { EditorCommands } from "../text/editor.tsx";
@@ -150,7 +150,8 @@ export function Composed(props: ComposedProps) {
   const { space, composition } = props;
   const [order, setOrder] = useState<Order | undefined>(undefined);
   const [panel, setPanel] = useState<string | null>(null);
-  const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
+  const reads = useContext(FirstReadsContext);
+  const data = useMemo(() => world(props.s, reads), [props.s.device, props.s.as, reads]);
   const editor = useMemo(() => editorKeys(props.commands), [props.commands]);
   const { loaded, of } = load(props.table, composition);
   const at: At = { space, sub: props.sub };

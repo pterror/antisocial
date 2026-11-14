@@ -311,3 +311,129 @@ test("Shift+reload and Ctrl+Shift+R fetch the page's images again past the HTTP 
   expect(errors).toEqual([]);
   await page.close();
 }, 60_000);
+
+/** Holds the page's reads of the world (not its event stream) until let go. */
+async function holding(page: Page): Promise<{ held: () => number; hold: (on: boolean) => void; failed: string[] }> {
+  let on = false;
+  const held: { continue: () => Promise<void> }[] = [];
+  const failed: string[] = [];
+  await page.setRequestInterception(true);
+  page.on("request", (r) => {
+    const reads = /\/api\/(view|project|things)\?/.test(r.url());
+    if (on && reads) held.push(r);
+    else void r.continue();
+  });
+  page.on("requestfailed", (r) => failed.push(r.failure()?.errorText ?? ""));
+  return {
+    held: () => held.length,
+    hold: (v) => {
+      on = v;
+      if (!v) for (const r of held.splice(0)) void r.continue().catch(() => undefined);
+    },
+    failed,
+  };
+}
+
+const button = (page: Page) => page.$eval(".toolbar [data-nav]", (b) => b.getAttribute("data-nav"));
+
+test("a tab is loading until its page's first reads have all answered", async () => {
+  const { page, errors } = await open(false);
+  const net = await holding(page);
+  await Bun.sleep(500);
+  expect(await button(page)).toBe("reload");
+  net.hold(true);
+  await page.click(".omni-input");
+  await page.keyboard.type("thicket.forum");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "stop");
+  await Bun.sleep(300);
+  expect(net.held()).toBeGreaterThan(0);
+  expect(await button(page)).toBe("stop");
+  net.hold(false);
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "reload", { timeout: 5000 });
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+test("reads after the first ones, such as those a change to the world asks again, don't make the tab loading", async () => {
+  const { page, errors } = await open(false);
+  const net = await holding(page);
+  await page.click("[role=tablist] > [data-tab]:nth-child(1)");
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "reload", { timeout: 5000 });
+  await page.click("[data-site-info]");
+  await page.waitForSelector(".site-info [data-row=owner-style] input");
+  net.hold(true);
+  // Writing a pref changes the world, and every read on the page asks again.
+  await page.click(".site-info [data-row=owner-style] input");
+  await page.waitForFunction(() => document.querySelectorAll(".viewport").length > 0);
+  for (let i = 0; i < 20 && net.held() === 0; i++) await Bun.sleep(50);
+  expect(net.held()).toBeGreaterThan(0);
+  await Bun.sleep(400);
+  expect(await button(page)).toBe("reload");
+  net.hold(false);
+  const checked = (v: boolean) => page.waitForFunction((want) => document.querySelector<HTMLInputElement>(".site-info [data-row=owner-style] input")?.checked === want, { timeout: 5000 }, v);
+  await checked(false);
+  await page.click(".site-info [data-row=owner-style] input");
+  await checked(true);
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+test("stop cuts off the first reads still out, keeps what is drawn, and the button is reload again", async () => {
+  const { page, errors } = await open(false);
+  const net = await holding(page);
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "reload", { timeout: 5000 });
+  net.hold(true);
+  await page.click(".omni-input");
+  await page.keyboard.type("thicket.forum");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "stop");
+  await Bun.sleep(300);
+  const drawn = await page.$eval(".viewport", (v) => v.innerHTML);
+  const out = net.held();
+  expect(out).toBeGreaterThan(0);
+  await page.click(".toolbar [data-nav=stop]");
+  await page.waitForFunction(() => document.querySelector(".toolbar [data-nav]")?.getAttribute("data-nav") === "reload", { timeout: 2000 });
+  await Bun.sleep(300);
+  // The shell's own reads (its prefs, the devices) may be among those held; they aren't the page's to stop.
+  expect(net.failed.filter((e) => e === "net::ERR_ABORTED").length).toBeGreaterThan(0);
+  net.hold(false);
+  await Bun.sleep(500);
+  expect(await page.$eval(".viewport", (v) => v.innerHTML)).toBe(drawn);
+  expect(await page.$$eval(".viewport .problem", (els) => els.length)).toBe(0);
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+test("the lock opens the site's information, by click or Ctrl+I, and Escape closes it", async () => {
+  const { page, errors } = await open(false);
+  await page.click("[role=tablist] > [data-tab]:nth-child(1)");
+  const version = ((await (await fetch(`${base}/version`)).json()) as { version: string }).version;
+  const isOpen = () => page.$eval(".site-info", (el) => el.matches(":popover-open"));
+  expect(await isOpen()).toBe(false);
+  await page.click("[data-site-info]");
+  await page.waitForFunction(() => document.querySelector(".site-info [data-row=connection]")?.textContent.includes("version") === true);
+  expect(await isOpen()).toBe(true);
+  expect(await page.$eval(".site-info-head", (el) => el.textContent)).toContain("murmur.social");
+  expect(await page.$eval(".site-info [data-row=connection]", (el) => el.textContent)).toBe(`Connection: this node · version ${version}`);
+  // The demo's viewer isn't signed in to an account on this node, and no site has a settings page.
+  expect(await page.$(".site-info [data-row=account]")).toBeNull();
+  expect(await page.$(".site-info [data-row=settings]")).toBeNull();
+  expect(await page.$eval(".site-info [data-row=owner-style] input", (el) => el.checked)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".site-info")?.matches(":popover-open"));
+  await page.click(".viewport");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("i");
+  await page.keyboard.up("Control");
+  await page.waitForFunction(() => document.querySelector(".site-info")?.matches(":popover-open") === true);
+  await page.screenshot({ path: `${out}/site-info.png` });
+  await page.mouse.click(700, 600);
+  await page.waitForFunction(() => !document.querySelector(".site-info")?.matches(":popover-open"));
+  // A page that isn't a site has nothing to tell.
+  await page.click(".btab-new");
+  await page.waitForSelector(".omnibox span.omni-lock");
+  expect(await page.$("[data-site-info]")).toBeNull();
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);

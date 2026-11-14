@@ -3,7 +3,8 @@
  * the server's generic endpoints. Every app reads projections and sends generic actions; none has
  * an endpoint of its own.
  */
-import { useEffect, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import type { Action, Outcome } from "../src/actions.ts";
 import type { Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing } from "../src/views.ts";
@@ -74,8 +75,8 @@ function answer(res: Response): Response {
   return res;
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path).then(answer);
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { signal }).then(answer);
   const body = (await res.json()) as T | { error: string };
   if (!res.ok) throw new Error((body as { error: string }).error);
   return body as T;
@@ -87,16 +88,31 @@ const q = (s: Session, extra: Record<string, string | number>): string => {
   return p.toString();
 };
 
+/**
+ * A navigation's first reads, as the page side declares them to the shell. Every read a page makes
+ * goes through `read`, which counts the reads made while the page first draws and hands each the
+ * signal that stops it. A stopped read never answers, so what is drawn stays as it is.
+ */
+export interface FirstReads {
+  read: <T>(start: (signal?: AbortSignal) => Promise<T>) => Promise<T>;
+}
+
+/** The first reads of the navigation a page is drawn for; none outside a page. */
+export const FirstReadsContext = createContext<FirstReads | null>(null);
+
+const readJson = <T>(reads: FirstReads | null, path: string): Promise<T> => (reads === null ? getJson<T>(path) : reads.read((signal) => getJson<T>(path, signal)));
+
 export type Loaded<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 
 /** Load `path` whenever it or the world changes. */
 export function useLoad<T>(path: string | null): Loaded<T> {
   const v = useVersion();
+  const reads = useContext(FirstReadsContext);
   const [out, setOut] = useState<Loaded<T>>({ state: "loading" });
   useEffect(() => {
     if (path === null) return;
     let live = true;
-    getJson<T>(path).then(
+    readJson<T>(reads, path).then(
       (value) => {
         if (live) setOut({ state: "ready", value });
       },
@@ -107,7 +123,7 @@ export function useLoad<T>(path: string | null): Loaded<T> {
     return () => {
       live = false;
     };
-  }, [path, v]);
+  }, [path, v, reads]);
   return out;
 }
 
@@ -164,13 +180,13 @@ export function watchWorld(listener: () => void): () => void {
  * What a session can read and do, as plain functions over the endpoints. Every answer comes later;
  * `changes` says when an answer given may be out of date.
  */
-export function world(s: Session) {
-  const project = (fn: string, args: Record<string, string | number>, depth: number) => getJson<Projection>(paths.project(s, fn, args, depth));
+export function world(s: Session, reads: FirstReads | null = null) {
+  const project = (fn: string, args: Record<string, string | number>, depth: number) => readJson<Projection>(reads, paths.project(s, fn, args, depth));
   return {
     me: () => s.as,
     changes: watchWorld,
-    thing: (id: string, depth: number) => getJson<Thing>(paths.view(s, id, depth)),
-    things: (ids: readonly string[], depth: number) => getJson<Thing[]>(`/api/things?${q(s, { depth, ids: ids.join(",") })}`),
+    thing: (id: string, depth: number) => readJson<Thing>(reads, paths.view(s, id, depth)),
+    things: (ids: readonly string[], depth: number) => readJson<Thing[]>(reads, `/api/things?${q(s, { depth, ids: ids.join(",") })}`),
     held: async (kind: string, depth: number) => (await project("held", { kind }, depth)).things,
     items: async (scope: string, depth: number) => (await project("items", { scope }, depth)).things,
     followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
