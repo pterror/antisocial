@@ -6,7 +6,10 @@
  * Spaces are drawn in shadow roots: selectors reach into them with puppeteer's `>>>`, and text is
  * read across every root.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 import { FONT_FILES } from "../src/fonts.ts";
 
@@ -23,9 +26,72 @@ function freePort(): number {
 const port = process.env.BROWSE_PORT === undefined ? freePort() : Number(process.env.BROWSE_PORT);
 const base = `http://localhost:${String(port)}`;
 
+/** A PNG of a sky over a pond, `w`×`h`, made here: the link previews' fixture page shows it. */
+function pondPng(w: number, h: number): Uint8Array {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Uint8Array) => {
+    let c = 0xffffffff;
+    for (const x of b) c = (crcTable[(c ^ x) & 0xff] ?? 0) ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, data.length);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    v.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  const hv = new DataView(head.buffer);
+  hv.setUint32(0, w);
+  hv.setUint32(4, h);
+  head.set([8, 2, 0, 0, 0], 8);
+  const raw = new Uint8Array(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) {
+    const water = y > h * 0.62;
+    for (let x = 0; x < w; x++) {
+      const i = y * (1 + w * 3) + 1 + x * 3;
+      const t = y / h;
+      raw.set(water ? [30 + 20 * t, 90 + 40 * Math.sin(x / 9) * 0.2, 80 + 30 * t] : [250 - 90 * t, 190 - 40 * t, 120 + 60 * t], i);
+    }
+  }
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())];
+  const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of parts) {
+    all.set(x, at);
+    at += x.length;
+  }
+  return all;
+}
+
+/** A page a link can point at, on this machine: link previews read its tags through the node, which is let reach private addresses for it. */
+const fixture = Bun.serve({
+  port: 0,
+  fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/pond.png") return new Response(new Blob([new Uint8Array(pondPng(600, 314))]), { headers: { "content-type": "image/png" } });
+    return new Response(`<!doctype html><title>Ponds</title><meta property="og:site_name" content="Pond Weekly"><meta property="og:title" content="The great frog count of 2026"><meta property="og:description" content="Volunteers counted 1,204 frogs across forty ponds this spring, the most since the survey began."><meta property="og:image" content="/pond.png">`, { headers: { "content-type": "text/html; charset=utf-8" } });
+  },
+});
+const pondLink = `http://127.0.0.1:${String(fixture.port)}/frog-count`;
+
+/** Files to attach, as a person would pick them from their disk. */
+const files = await mkdtemp(join(tmpdir(), "antisocial-browse-files-"));
+const frogSvg = join(files, "frog sketch.svg");
+const surveyTxt = join(files, "pond survey.txt");
+await writeFile(frogSvg, `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#cfe8d4"/><ellipse cx="240" cy="210" rx="150" ry="80" fill="#4f9d5a"/><circle cx="180" cy="130" r="42" fill="#4f9d5a"/><circle cx="300" cy="130" r="42" fill="#4f9d5a"/><circle cx="180" cy="125" r="18" fill="#fff"/><circle cx="300" cy="125" r="18" fill="#fff"/><circle cx="184" cy="128" r="8"/><circle cx="296" cy="128" r="8"/><path d="M170 230 Q240 270 310 230" stroke="#24502b" stroke-width="8" fill="none"/></svg>`);
+await writeFile(surveyTxt, "pond, frogs\nretail park, 11\nreservoir, 4\n");
+
 // The node starts with no mail server, so the click-through can set one up from its settings page.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["SMTP", "SMTP_TLS", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"].includes(k)));
-const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...env, PORT: String(port), ADMIN_SOCKET: `${env.XDG_RUNTIME_DIR ?? "/tmp"}/antisocial-browse-${String(port)}.sock` }, stdout: "pipe", stderr: "inherit" });
+const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...env, PORT: String(port), PREVIEW_PRIVATE: "1", PREVIEW_HOSTS: "127.0.0.1", ADMIN_SOCKET: `${env.XDG_RUNTIME_DIR ?? "/tmp"}/antisocial-browse-${String(port)}.sock` }, stdout: "pipe", stderr: "inherit" });
 const mailSmtp = freePort();
 const mailWebPort = freePort();
 const mailWeb = `http://127.0.0.1:${String(mailWebPort)}`;
@@ -205,7 +271,7 @@ async function typeSource(page: Page, css: string): Promise<void> {
 }
 
 const stopped: { page: Page | null } = { page: null };
-const expected = { updateRequired: false, mailRefused: false, notAnswering: false };
+const expected = { updateRequired: false, mailRefused: false, notAnswering: false, uploadRefused: false };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
@@ -220,7 +286,7 @@ async function main(): Promise<void> {
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
     // The 426 and 503 that steps answer on purpose are logged by the browser itself.
-    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503")) && !(expected.notAnswering && m.text().includes("ERR_CONNECTION_REFUSED"))) problems.push(`console: ${m.text()}`);
+    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503")) && !(expected.notAnswering && m.text().includes("ERR_CONNECTION_REFUSED")) && !(expected.uploadRefused && m.text().includes("status of 503"))) problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
   await waitDeep(page, `.item`);
@@ -309,6 +375,48 @@ async function main(): Promise<void> {
   await check("trends say what people are writing about lately", await page.evaluate(() => deepAll(".trends .trend-term").length > 0));
   await shot(page, "02b-post-dialog-trends");
 
+  // A post with a link gets the linked page's card, read by the node; a post with pictures gets them in a grid, each with its description.
+  await clickDeep(page, `.space-lead .composer .cm-content`);
+  await page.keyboard.type(`frog count is in ${pondLink}`);
+  await clickDeep(page, `.space-lead .composer-submit`);
+  await page.waitForFunction(() => deepAll('.link-preview[data-layout="large"] .link-preview-title').some((e) => e.textContent === "The great frog count of 2026"), { timeout: 8000 }).then(() => check("a link in a post gets its page's card, read at the node's edge", true), () => check("a link in a post gets its page's card, read at the node's edge", false));
+  await check("the card's picture comes through the node, not from the linked site", !requests.some((r) => r.startsWith(`http://127.0.0.1:${String(fixture.port)}`)) && requests.some((r) => r.includes("/api/preview/image")));
+  {
+    const picker = await page.$(">>> .space-lead input.attach-input");
+    await picker?.uploadFile(frogSvg);
+    await waitDeep(page, ".space-lead .attach-alt");
+    await clickDeep(page, ".space-lead .attach-alt");
+    await page.keyboard.type("a frog drawn badly, smiling");
+    await page.keyboard.press("Tab");
+    await clickDeep(page, `.space-lead .composer .cm-content`);
+    await page.keyboard.type("day 318: frog");
+    await shot(page, "45-quipline-attach-tray");
+    await clickDeep(page, `.space-lead .composer-submit`);
+    await page.waitForFunction(() => deepAll(".attachments .attachment-image").some((e) => e.getAttribute("alt") === "a frog drawn badly, smiling" && (e as HTMLImageElement).naturalWidth > 0), { timeout: 8000 }).then(() => check("a picture posted with a description is drawn with it", true), () => check("a picture posted with a description is drawn with it", false));
+    await check("the composer's tray empties once the upload is done", await page.waitForFunction(() => deepAll(".space-lead .attach-file").length === 0, { timeout: 8000 }).then(() => true, () => false));
+    await check("a described picture carries an ALT mark", (await deepCount(page, ".attachment-alt summary")) > 0);
+    await shot(page, "45b-quipline-media-and-card");
+  }
+  // Editing one's own post: within the hour, from the post's header; the post then says when it was last edited and shows its versions.
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("day 318: frog"))?.scrollIntoView({ block: "center" }); });
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("day 318: frog"))?.querySelector<HTMLButtonElement>(".edit-open")?.click(); });
+  await waitDeep(page, ".edit-form .cm-content");
+  await clickDeep(page, ".edit-form .cm-content");
+  await chord(page, "a");
+  await page.keyboard.type("day 318: frog (a good one this time)");
+  await clickDeep(page, ".edit-form .composer-submit");
+  await expectText(page, "day 318: frog (a good one this time)", "an edited post shows its new words");
+  await clickDeep(page, 'button.edited[data-marker="last-edited"]');
+  await waitDeep(page, ".edit-history .edit-version");
+  await check("the edit history lists the post's versions, newest first", await page.evaluate(() => deepAll(".edit-history .edit-version .text").map((e) => e.textContent).join("|") === "day 318: frog (a good one this time)|day 318: frog"));
+  await shot(page, "46-quipline-edit-history");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => deepAll(".edit-history").length === 0, { timeout: 4000 }).then(() => check("Escape closes the edit history", true), () => check("Escape closes the edit history", false));
+  {
+    const tools = await page.evaluate(() => deepAll("article.item").map((a) => ({ by: [...a.querySelectorAll(".byline-name")].find((e) => e.closest("article") === a)?.textContent ?? "", edit: [...a.querySelectorAll(".edit-open")].some((e) => e.closest("article") === a) })));
+    await check(`only one's own posts offer an edit (${tools.filter((t) => t.edit && t.by !== "priya ✿").map((t) => t.by).join(", ")})`, tools.some((t) => t.edit) && tools.every((t) => !t.edit || t.by === "priya ✿"));
+  }
+
   // The second tab is the chat site: a server, a channel, a message, a thread.
   const tabs = await page.$$("[data-tab]");
   await tabs[1]?.click();
@@ -378,6 +486,60 @@ async function main(): Promise<void> {
     await page.keyboard.press("Backspace");
   }
   await shot(page, "03-chat");
+
+  // Files with a message: the composer's +, a picture and a text file sent together, their progress in the tray, then drawn in the message.
+  {
+    const picker = await page.$(">>> .space-trail input.attach-input");
+    await picker?.uploadFile(frogSvg, surveyTxt);
+    await waitDeep(page, '.space-trail .attach-file[data-state="chosen"]');
+    await check("chosen files are listed beside the composer before sending", (await deepCount(page, '.space-trail .attach-file[data-state="chosen"]')) === 2);
+    await clickDeep(page, ".space-trail .composer .cm-content");
+    await page.keyboard.type("survey results + a sketch");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => deepAll(".items-scroll .attachment-file .attachment-name").some((e) => e.textContent === "pond survey.txt") && deepAll(".items-scroll .attachment-image").some((e) => (e as HTMLImageElement).naturalWidth > 0), { timeout: 8000 }).then(() => check("a message carries its picture in place and its file as a card", true), () => check("a message carries its picture in place and its file as a card", false));
+    const download = await page.evaluate(() => deepAll(".items-scroll a.attachment-download")[0]?.getAttribute("href") ?? "");
+    const served = await page.evaluate(async (u) => { const r = await fetch(u); return { type: r.headers.get("content-type"), disposition: r.headers.get("content-disposition"), text: await r.text() }; }, download);
+    await check(`a file is served as itself, to save under its name (${String(served.type)}, ${String(served.disposition)})`, served.type === "text/plain" && served.disposition === "attachment; filename*=UTF-8''pond%20survey.txt" && served.text.startsWith("pond, frogs"));
+    await shot(page, "42-roomful-attachments");
+
+    // An upload that fails is said where it was made, with a way to try again that works.
+    const cdp = await page.createCDPSession();
+    cdp.on("Fetch.requestPaused", (e) => void cdp.send("Fetch.fulfillRequest", { requestId: e.requestId, responseCode: 503, responseHeaders: [{ name: "content-type", value: "application/json" }], body: btoa(JSON.stringify({ ok: false, reason: "the relay isn't taking blobs right now" })) }));
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/attach*", requestStage: "Request" }] });
+    expected.uploadRefused = true;
+    await (await page.$(">>> .space-trail input.attach-input"))?.uploadFile(surveyTxt);
+    await clickDeep(page, ".space-trail .composer .cm-content");
+    await page.keyboard.type("one more file");
+    await page.keyboard.press("Enter");
+    const failed = await page.waitForFunction(() => deepAll('.space-trail .attach-file[data-state="failed"] .problem').some((e) => e.textContent === "The relay isn't taking blobs right now."), { timeout: 8000 }).then(() => true, () => false);
+    await check("a failed upload is said in the composer's tray, in plain words", failed);
+    await check("…and its message says the file isn't here yet", await page.waitForFunction(() => deepAll('.items-scroll .attachment-file[data-state="missing"]').length > 0, { timeout: 5000 }).then(() => true, () => false));
+    await shot(page, "42b-roomful-upload-failed");
+    await cdp.send("Fetch.disable");
+    await cdp.detach();
+    expected.uploadRefused = false;
+    await clickDeep(page, ".space-trail .attach-retry");
+    await page.waitForFunction(() => deepAll(".space-trail .attach-file").length === 0 && deepAll('.items-scroll .attachment-file[data-state="missing"]').length === 0, { timeout: 8000 }).then(() => check("trying again uploads it, and the message has its file", true), () => check("trying again uploads it, and the message has its file", false));
+  }
+
+  // Editing one's own message from its hover tools, as Discord: the field in place of the words, Enter saves, "(edited)" after.
+  await page.evaluate(() => { const a = deepAll("article.item").find((x) => x.textContent.includes("and a second one straight after")); a?.scrollIntoView({ block: "center" }); a?.querySelector<HTMLButtonElement>(".item-tools .edit-open")?.click(); });
+  await waitDeep(page, ".items-scroll .edit-form .cm-content");
+  await check("editing draws the field in place of the message's words", await page.evaluate(() => { const a = deepAll("article.item").find((x) => x.querySelector(".edit-form") !== null); const t = a?.querySelector(".item-body > .text"); return t !== null && t !== undefined && getComputedStyle(t).display === "none"; }));
+  await clickDeep(page, ".items-scroll .edit-form .cm-content");
+  await chord(page, "a");
+  await page.keyboard.type("and a second one, edited");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => deepAll("article.item").some((a) => a.textContent.includes("and a second one, edited") && a.querySelector('.edited[data-marker="edited"]')?.textContent === "(edited)"), { timeout: 8000 }).then(() => check("an edited message says (edited)", true), () => check("an edited message says (edited)", false));
+  await check("someone else's message has no edit tool", await page.evaluate(() => deepAll("article.item").filter((a) => a.textContent.includes("it's beautiful. i'm crying")).every((a) => a.querySelector(".edit-open") === null)));
+  await shot(page, "43-roomful-edited");
+
+  // A link in a message gets an embed beside it, as Discord's.
+  await clickDeep(page, ".space-trail .composer .cm-content");
+  await page.keyboard.type(`look what the survey found ${pondLink}`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => deepAll('.items-scroll .link-preview[data-layout="card"] .link-preview-title').some((e) => e.textContent === "The great frog count of 2026"), { timeout: 8000 }).then(() => check("a link in a message gets its page's embed", true), () => check("a link in a message gets its page's embed", false));
+  await shot(page, "44-roomful-link-preview");
   await clickDeep(page, `button.thread-link:not([data-count="0"])`);
   await waitDeep(page, `.thread-panel .composer .cm-content`);
   await clickDeep(page, `.thread-panel .composer .cm-content`);
@@ -575,6 +737,15 @@ async function main(): Promise<void> {
     await page.evaluate(() => deepAll(".item .text").some((e) => e.querySelector("strong") !== null && e.querySelector("code") !== null && e.querySelector("a[href='https://jotter.notes/']") !== null && e.querySelector("blockquote") !== null && !e.textContent.includes("**"))),
   );
   await shot(page, "08-forum-post");
+  // Editing a comment one wrote, from under it; the comment then says when it was edited, as a forum does.
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.querySelector(":scope > .item-content > .item-body > .text")?.textContent.includes("commenting from the") === true)?.querySelector<HTMLButtonElement>(":scope > .item-content > .item-head > .edit-open")?.click(); });
+  await waitDeep(page, ".edit-form .cm-content");
+  await clickDeep(page, ".edit-form .cm-content");
+  await chord(page, "a");
+  await page.keyboard.type("commenting from the browser (fixed a typo)");
+  await chord(page, "Enter");
+  await page.waitForFunction(() => deepAll("article.item").some((a) => a.textContent.includes("commenting from the browser (fixed a typo)") && (a.querySelector('.edited[data-marker="edited-ago"]')?.textContent ?? "").startsWith("Edited ")), { timeout: 8000 }).then(() => check("an edited comment says when it was edited", true), () => check("an edited comment says when it was edited", false));
+  await shot(page, "08b-forum-edited");
 
   // The palette: open it with its key, filter, pick with Enter.
   await chord(page, "k");
@@ -1242,6 +1413,7 @@ try {
 } finally {
   server.kill();
   mailpit.kill();
+  void fixture.stop(true);
 }
 // Every frame across a server switch, a channel switch and a post: never "Loading", never a navigation of another width.
 const frames = Bun.spawn(["bun", "run", "scripts/frames.ts"], { env: { ...process.env, OUT: out }, stdout: "inherit", stderr: "inherit" });

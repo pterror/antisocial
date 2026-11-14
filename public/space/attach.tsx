@@ -4,7 +4,7 @@
  * the files are attached to an item that exists; each upload's progress, and its failure with a way
  * to try again, is said in the tray beside the composer that sent it.
  */
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import type { Json, Outcome } from "../../src/actions.ts";
 
 /** Which files a composer takes: none, images and video, or any file. */
@@ -19,6 +19,8 @@ interface Chosen {
   key: number;
   file: File;
   alt: string;
+  /** A local address showing a chosen image before it's sent; let go once it's no longer chosen. */
+  thumb: string | null;
 }
 
 interface Sending {
@@ -73,9 +75,15 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     const room = Math.max(0, o.max - chosen().length);
     if (fits.length < list.length) setRefused(list.some((f) => f.size > largest) ? `Files here can be up to ${formatSize(largest)}.` : "Only images and videos can go here.");
     else if (fits.length > room) setRefused(`Up to ${String(o.max)} ${o.max === 1 ? "file" : "files"} can go with one post.`);
-    setChosen([...chosen(), ...fits.slice(0, room).map((file) => ({ key: ++keys, file, alt: "" }))]);
+    setChosen([...chosen(), ...fits.slice(0, room).map((file) => ({ key: ++keys, file, alt: "", thumb: file.type.startsWith("image/") ? URL.createObjectURL(file) : null }))]);
     if (input) input.value = "";
   };
+
+  const unchoose = (keep: (c: Chosen) => boolean) => {
+    for (const c of chosen()) if (!keep(c) && c.thumb !== null) URL.revokeObjectURL(c.thumb);
+    setChosen(chosen().filter(keep));
+  };
+  onCleanup(() => { unchoose(() => false); });
 
   const start = (s: Sending) => {
     const update = (patch: Partial<Sending>) => {
@@ -93,13 +101,13 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     any: () => chosen().length > 0,
     sendInto: (scope) => {
       const now = chosen().map((c, i): Sending => ({ key: c.key, file: c.file, scope, prop: `file:${String(i)}`, sent: 0, failed: null }));
-      setChosen([]);
+      unchoose(() => false);
       setSending([...sending(), ...now]);
       for (const s of now) start(s);
     },
     Choose: () => (
       <label class="attach-choose" data-full={chosen().length >= o.max ? "" : undefined}>
-        {n.icon("attach", o.accepts === "media" ? "Add photos or video" : "Upload a file")}
+        {o.accepts === "media" ? n.icon("image", "Add photos or video") : n.icon("add", "Upload a file")}
         <input ref={input} type="file" class="attach-input" multiple={o.max > 1} accept={ACCEPT[o.accepts]} disabled={chosen().length >= o.max} onChange={(e) => { pick(e.currentTarget.files); }} />
       </label>
     ),
@@ -110,6 +118,7 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
             <For each={chosen()}>
               {(c) => (
                 <li class="attach-file" data-state="chosen">
+                  <Show when={c.thumb}>{(src) => <img class="attach-thumb" src={src()} alt="" />}</Show>
                   <span class="attach-name">{c.file.name}</span> <span class="attach-size">{formatSize(c.file.size)}</span>
                   <Show when={o.alt && visual(c.file)}>
                     <input
@@ -123,7 +132,7 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
                       }}
                     />
                   </Show>
-                  <button type="button" class="attach-remove" onClick={() => { setChosen(chosen().filter((x) => x.key !== c.key)); }}>
+                  <button type="button" class="attach-remove" onClick={() => { unchoose((x) => x.key !== c.key); }}>
                     {n.icon("close", `Remove ${c.file.name}`)}
                   </button>
                 </li>

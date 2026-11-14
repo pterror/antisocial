@@ -73,6 +73,12 @@ test("a node on the internet won't reach private addresses, through a redirect o
   for (const a of ["93.184.216.34", "2606:2800:220:1::1"]) expect(isPublic(a)).toBe(true);
 });
 
+test("a node limited to some sites refuses the rest before resolving anything", async () => {
+  const p = makePreviews({ allowPrivate: true, hosts: ["127.0.0.1"] });
+  expect((await p.page(at("/og"))).ok).toBe(true);
+  expect(await p.page("https://jotter.notes/")).toEqual({ ok: false, reason: "this node doesn't preview that site" });
+});
+
 test("images come through the node, raster only, and answers are kept", async () => {
   const p = makePreviews({ allowPrivate: true });
   const img = await p.image(at("/frog.png"));

@@ -7,6 +7,7 @@
  * Safety: only http(s) on their usual ports; every hop (redirects included, at most `MAX_HOPS`) is
  * resolved and refused if any address it resolves to is loopback, private, link-local or otherwise
  * not public, unless the node allows private addresses (`allowPrivate`, for a local test server).
+ * A node may preview only some hosts (`hosts`), refusing every other before anything is resolved.
  * A page is read up to `MAX_PAGE` bytes and an image up to `MAX_IMAGE`, within `TIMEOUT_MS` each.
  * Answers (failures included) are kept for `KEEP_MS`, at most `KEPT` of them.
  */
@@ -123,7 +124,7 @@ export function previewOf(html: string, url: string): Preview {
   };
 }
 
-export function makePreviews(o: { allowPrivate: boolean; fetch?: typeof fetch; now?: () => number }): Previews {
+export function makePreviews(o: { allowPrivate: boolean; hosts?: readonly string[]; fetch?: typeof fetch; now?: () => number }): Previews {
   const get = o.fetch ?? fetch;
   const now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; answer: Promise<Previewed | Pictured> }>();
@@ -137,6 +138,7 @@ export function makePreviews(o: { allowPrivate: boolean; fetch?: typeof fetch; n
     }
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new Refused("only web addresses are previewed");
     if (u.username !== "" || u.password !== "") throw new Refused("addresses with a name and password aren't previewed");
+    if (o.hosts !== undefined && !o.hosts.includes(u.hostname)) throw new Refused("this node doesn't preview that site");
     if (o.allowPrivate) return u;
     if (u.port !== "" && u.port !== "80" && u.port !== "443") throw new Refused("only the usual web ports are previewed");
     const host = u.hostname.replace(/^\[|\]$/g, "");

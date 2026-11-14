@@ -52,8 +52,9 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
   const env = o.env ?? process.env;
   const ui = uiRoutes(o.ui, VERSION);
   const node = await hosted({ relay: scenario.relay.url, ...(o.data === undefined ? {} : { data: join(o.data, "accounts") }), origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, shell: ui.shell, version: VERSION, env, others: [...scenario.devices.values()] });
-  // PREVIEWS=off: no link previews (the only outbound calls the node makes); PREVIEW_PRIVATE=1 lets them reach private addresses, for a local test server.
-  const previews = env.PREVIEWS === "off" ? {} : { previews: makePreviews({ allowPrivate: env.PREVIEW_PRIVATE === "1" }) };
+  // PREVIEWS=off: no link previews (the only outbound calls the node makes). PREVIEW_PRIVATE=1 lets them reach private addresses and PREVIEW_HOSTS (comma-separated) limits them to those hosts, for a local test server.
+  const previewHosts = env.PREVIEW_HOSTS?.split(",").map((h) => h.trim()).filter((h) => h !== "");
+  const previews = env.PREVIEWS === "off" ? {} : { previews: makePreviews({ allowPrivate: env.PREVIEW_PRIVATE === "1", ...(previewHosts === undefined ? {} : { hosts: previewHosts }) }) };
   const answer = api({ ...scenario, ...previews, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const server = Bun.serve({
     port: o.port,
