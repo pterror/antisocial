@@ -25,6 +25,7 @@ import { LayoutEditor } from "./layout/editor.tsx";
 import { useTitle } from "./title.ts";
 import { useSettled } from "./space/read.ts";
 import { href, toUrl, type Route } from "./urls.ts";
+import type { MotionSetting } from "./motion/motion.ts";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" }>;
 
@@ -119,12 +120,13 @@ export interface Prefs {
   theme: string;
   /** The icon sets the viewer chose, in fallback order; null for the default. */
   icons: readonly string[] | null;
+  motion: MotionSetting;
   /** The viewer's own composition of each space they keep one for, undecoded. */
   patches: Readonly<Record<string, Json>>;
   settings: Readonly<Record<string, Json>>;
 }
 
-/** The viewer's prefs thing: their theme, their own compositions and their settings, kept in the core, read only by them. */
+/** The viewer's prefs thing: their theme, icons, motion, their own compositions and their settings, kept in the core, read only by them. */
 export function usePrefs(s: Session): Prefs {
   const me = useThing(s, s.as, 0);
   const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
@@ -132,11 +134,11 @@ export function usePrefs(s: Session): Prefs {
   const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, patches: typed?.patches ?? {}, settings: typed?.settings ?? {} };
+  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, motion: typed?.motion ?? "system", patches: typed?.patches ?? {}, settings: typed?.settings ?? {} };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "patches" | "settings", value: Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings", value: Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });

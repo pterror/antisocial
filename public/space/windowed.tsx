@@ -71,6 +71,28 @@ function listeners<L>() {
   };
 }
 
+/** Motion for the rows, as facets and a mount for interact list's `render`. */
+export interface WindowedMotion {
+  enter: <K>(ranks: Ranks<K>, from: "below" | "above") => Facet<K>;
+  move: <K>(ranks: Ranks<K>, scroller: Element) => Facet<K>;
+  exit: <K>(inner: Mount<K>, list: HTMLElement, scroller: Element) => Mount<K>;
+}
+
+interface Ranks<K> {
+  rank: (key: K) => number | undefined;
+  watchRanks: (listener: () => void) => () => void;
+}
+
+interface Facet<K> {
+  apply: (key: K, element: Element) => void;
+  watch: (listener: (keys?: readonly K[]) => void) => () => void;
+}
+
+interface Mount<K> {
+  put: (key: K, element: Element, before: Element | undefined) => void;
+  remove: (element: Element) => void;
+}
+
 export interface WindowedProps {
   /** Tells when answers already given may be out of date. */
   changes: (listener: () => void) => () => void;
@@ -89,6 +111,7 @@ export interface WindowedProps {
   like: ((item: Thing) => void) | null;
   linkTo: (item: string) => string;
   drawItem: (item: Thing, depth: number) => JSX.Element;
+  motion: WindowedMotion;
 }
 
 interface Live {
@@ -99,7 +122,7 @@ interface Live {
 }
 
 export function Windowed(props: WindowedProps) {
-  const { container, fromEnd, group, page, things: readThings } = props;
+  const { container, fromEnd, group, page, things: readThings, motion } = props;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const latest = useRef(props);
@@ -197,10 +220,12 @@ export function Windowed(props: WindowedProps) {
       drawn: windowed,
       create: () => document.createElement("li"),
       drop: (_key, element) => { draw(null, element); },
-      mount: flowMount(list),
+      mount: motion.exit(flowMount(list), list, scroller),
       facets: [
         content({ show: (key: string, element: Element) => { draw(row(key), element); }, changes }),
         place({ rank: windowed, layout: fromEnd ? fromTop(layout, source.count) : layout }),
+        motion.move(windowed, scroller),
+        motion.enter(windowed, fromEnd ? "below" : "above"),
         measure({ rank: windowed, measure: layout.measure }),
         posInSet({ position: windowed, count: setSize }),
         mark({ test: { has: (k: string) => selected.has(k), watch: (listener) => selected.watch((keys) => { listener(keys); }) }, attribute: "data-state", on: "selected" }),
@@ -239,7 +264,7 @@ export function Windowed(props: WindowedProps) {
       shown.stop();
       list.replaceChildren();
     };
-  }, [container, fromEnd, group, page, readThings]);
+  }, [container, fromEnd, group, page, readThings, motion]);
 
   useEffect(() => {
     live.current?.refresh();

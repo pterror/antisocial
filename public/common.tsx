@@ -12,7 +12,7 @@ export function hueOf(id: string): number {
 /** A being's initial on its colour. Size and colour reach the stylesheet as `--avatar-size` and `--avatar-hue`. */
 export function Avatar(props: { id: string; name: string; size?: number }) {
   return (
-    <span class="avatar" style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
+    <span class="avatar" data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
       {(props.name.trim()[0] ?? "?").toUpperCase()}
     </span>
   );

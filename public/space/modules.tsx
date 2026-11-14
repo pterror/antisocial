@@ -161,6 +161,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     up: app.links.up,
     only: app.tab.get,
     drawItem: app.drawItem,
+    motion: app.motion,
   });
 } });
 

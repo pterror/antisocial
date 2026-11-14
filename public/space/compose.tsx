@@ -17,6 +17,7 @@ import { go } from "../urls.ts";
 import { Closed } from "../common.tsx";
 import { Bad, type Obj } from "./options.ts";
 import { ItemView, Regions, type ItemTree, type Made } from "./space.tsx";
+import { motion, type AppMotion } from "../motion/index.ts";
 
 export interface Me {
   id: string;
@@ -109,6 +110,7 @@ export interface App {
   /** Brings an item drawn in the space into view and marks it; false when it isn't drawn. */
   reveal: (item: string) => boolean;
   drawItem: (item: Thing, depth: number) => JSX.Element;
+  motion: AppMotion;
 }
 
 /** Where the space is, before any module has chosen what it shows. */
@@ -290,6 +292,7 @@ export function Composed(props: ComposedProps) {
     page: props.page,
     tab: { get: () => tab, set: setTab },
     reveal,
+    motion,
     drawItem: (item, depth) => <ItemView tree={tree} item={item} depth={depth} focused={props.focus === item.id} />,
   };
   for (const l of loaded) made.set(l.entry, l.make(app, of));

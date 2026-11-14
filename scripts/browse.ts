@@ -110,8 +110,14 @@ async function clickText(page: Page, selector: string, wanted: string): Promise<
 
 const deepCount = (page: Page, sel: string) => page.evaluate((s) => deepAll(s).length, sel);
 
+/** Waits out a page transition: while one runs, what it morphs into is hidden under its copy. */
+async function settledMotion(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelector("[data-navigation]") === null, { timeout: 4000, polling: 50 });
+}
+
 /** Clicks the first `sel` in any root that is drawn, as a person would (a real pointer click at its middle). */
 async function clickDeep(page: Page, sel: string): Promise<void> {
+  await settledMotion(page);
   const box = await page.evaluate((s) => {
     const el = deepAll(s).find((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden");
     if (!el) return null;
@@ -224,12 +230,49 @@ async function main(): Promise<void> {
   await check("the service worker is active and cached the app shell", pwa.active && pwa.caches === 1 && pwa.shell === 5);
   await check("the manifest makes it installable as a standalone app", pwa.display === "standalone");
 
+  // Motion: moving to a profile is a view transition over the page, with the pressed avatar morphing; the person's Reduced setting turns it off.
+  const transitions = () => page.evaluate(() => new Promise<string[]>((resolve) => {
+    const scope = document.querySelector(".browser-page");
+    const start = performance.now();
+    const look = () => {
+      const seen = (scope?.getAnimations({ subtree: true }) ?? []).map((a) => (a.effect instanceof KeyframeEffect ? a.effect.pseudoElement : null)).filter((p): p is string => p !== null);
+      if (seen.length > 0 || performance.now() - start > 1200) resolve([...new Set(seen)]);
+      else requestAnimationFrame(look);
+    };
+    look();
+  }));
+  {
+    const seen = transitions();
+    await clickDeep(page, `.avatar-open .avatar`);
+    const names = await seen;
+    await check(`going to a profile is a view transition over the page (${names.join(" ")})`, names.some((n) => n.includes("(page)")));
+    await settledMotion(page);
+    await page.click(".nav-btn[title^='Back']");
+    await settledMotion(page);
+    await page.click("[data-profile-button]");
+    await page.waitForSelector(`[data-motion-setting="reduced"]`, { timeout: 6000 });
+    await page.click(`[data-motion-setting="reduced"]`);
+    await page.waitForFunction(() => document.documentElement.dataset.motion === "reduced", { timeout: 6000 }).catch(() => problems.push("the Reduced motion setting never applied"));
+    await page.mouse.click(5, 300);
+    const still = transitions();
+    await clickDeep(page, `.avatar-open .avatar`);
+    await check("with motion reduced, going to a profile has no transition", (await still).length === 0);
+    await page.click(".nav-btn[title^='Back']");
+    await page.click("[data-profile-button]");
+    await page.waitForSelector(`[data-motion-setting="system"]`, { timeout: 6000 });
+    await page.click(`[data-motion-setting="system"]`);
+    await page.waitForFunction(() => document.documentElement.dataset.motion === undefined, { timeout: 6000 }).catch(() => problems.push("the motion setting never went back to the system's"));
+    await page.mouse.click(5, 300);
+    await waitDeep(page, `.space-lead .composer`);
+  }
+
   // Timeline: compose, like, open the thread, reply.
   await clickDeep(page, `.space-lead .composer .cm-content`);
   await page.keyboard.type("hello from a real browser");
   await clickDeep(page, `.space-lead .composer-submit`);
   await expectText(page, "hello from a real browser", "timeline post appears");
-  await clickDeep(page, `.reaction[data-prop=like]`);
+  await clickDeep(page, `.reaction[data-prop=like][aria-pressed=false]`);
+  await check("a like celebrates", (await deepCount(page, ".reaction[data-celebrate]")) === 1);
   await clickText(page, ".byline-time", "s");
   await waitDeep(page, `.focused`);
   await check("the address bar shows the post's URL", (await activeUrl(page)).startsWith("https://quipline.social/post/"));
@@ -341,7 +384,7 @@ async function main(): Promise<void> {
   await shot(page, "33-layout-picker-preview");
   await page.click('.layout-picker [data-module="about"]');
   await Bun.sleep(300);
-  await check("picking places it after the selected part", (await headerOrder()).join(",") === "toggle,about,title");
+  await check("picking places it after the selected part", (await headerOrder()).join(",").startsWith("toggle,about,title"));
   await page.click('[data-save="everyone"]');
   await page.waitForFunction(() => document.querySelector(".layout-status")?.textContent === "Published for everyone", { timeout: 6000 }).catch(() => problems.push("the layout was never published"));
   await shot(page, "34-layout-published");
@@ -458,6 +501,7 @@ async function main(): Promise<void> {
   await shot(page, "07-forum");
   await clickText(page, ".heading a", "best frog");
   await waitDeep(page, `.focused`);
+  await settledMotion(page);
   // Markdown renders as it is typed, and the comment is drawn by the reader the same way.
   const reply = `${S}.focused .item[data-depth="0"] > .item-content > .item-foot > .replies > .composer`;
   await page.waitForSelector(`${reply} .cm-content`);

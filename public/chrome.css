@@ -315,3 +315,81 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); bord
 .layout-save button:disabled { opacity: .45; }
 .hosted[data-editing="layout"] .space-frame, .hosted:has(.layout-editor) .space-frame { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .layout-box { transition: none; } }
+/* --- Motion ------------------------------------------------------------------------------------
+ * Tokens for every transition and animation, in the page and (inherited through each host) in every
+ * space. Restyle motion by replacing these. The springs are a damped spring's step response sampled
+ * into linear() (stiffness/damping, mass 1): gentle 170/26, snappy 380/30, bouncy 300/14; each
+ * spring's duration is its settling time to within 0.1%. A person's own setting (`data-motion` on
+ * the root: `reduced` or `full`) wins over the system's; `system` follows prefers-reduced-motion.
+ * Only transform and opacity are animated, so motion never makes layout or paint work.
+ */
+:root {
+  --motion-instant: 90ms;
+  --motion-quick: 150ms;
+  --motion-base: 220ms;
+  --motion-slow: 320ms;
+  --motion-page: 260ms;
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
+  --motion-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --motion-ease-exit: cubic-bezier(.3, 0, .8, .15);
+  --motion-spring-gentle: linear(0, .022, .078, .151, .233, .317, .399, .476, .546, .61, .667, .717, .76, .798, .83, .858, .881, .901, .917, .932, .943, .953, .961, .968, .974, .978, .982, .985, .988, .99, .992, .994, .995, .996, .996, .997, .998, .998, .998, .999, 1);
+  --motion-spring-gentle-duration: 700ms;
+  --motion-spring: linear(0, .019, .068, .137, .218, .305, .394, .48, .562, .637, .705, .765, .818, .862, .9, .931, .956, .976, .991, 1.003, 1.011, 1.017, 1.02, 1.022, 1.023, 1.022, 1.021, 1.02, 1.018, 1.016, 1.014, 1.012, 1.01, 1.008, 1.007, 1.005, 1.004, 1.003, 1.002, 1.002, 1);
+  --motion-spring-duration: 420ms;
+  --motion-spring-bouncy: linear(0, .066, .232, .449, .678, .886, 1.053, 1.169, 1.232, 1.249, 1.231, 1.188, 1.134, 1.077, 1.025, .984, .956, .941, .938, .943, .954, .968, .982, .994, 1.004, 1.011, 1.015, 1.015, 1.014, 1.011, 1.008, 1.004, 1.001, .999, .997, .996, .996, .997, .997, .998, 1);
+  --motion-spring-bouncy-duration: 880ms;
+  /* How far things travel: a surface's starting scale, an entering row's rise, a page's slide. */
+  --motion-scale-from: .94;
+  --motion-rise: 10px;
+  --motion-slide: 24px;
+  --motion-press: .96;
+}
+:root[data-motion="reduced"] {
+  --motion-instant: 0s; --motion-quick: 0s; --motion-base: 0s; --motion-slow: 0s; --motion-page: 0s;
+  --motion-spring-gentle-duration: 0s; --motion-spring-duration: 0s; --motion-spring-bouncy-duration: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --motion-instant: 0s; --motion-quick: 0s; --motion-base: 0s; --motion-slow: 0s; --motion-page: 0s;
+    --motion-spring-gentle-duration: 0s; --motion-spring-duration: 0s; --motion-spring-bouncy-duration: 0s;
+  }
+}
+
+/* Moving between pages, as a transition scoped to `.browser-page` (public/motion/navigate.ts). */
+.viewport { view-transition-name: page; }
+.browser-page::view-transition { pointer-events: none; }
+.browser-page::view-transition-group(root), .browser-page::view-transition-old(root), .browser-page::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation-duration: var(--motion-page); }
+/* Fade through: the old page is gone before the new one comes in, so the two never show at once. */
+::view-transition-old(page) { animation: var(--motion-instant) var(--motion-ease-exit) both motion-fade-out; }
+::view-transition-new(page) { animation: var(--motion-spring-duration) var(--motion-spring) var(--motion-instant) both motion-page-in, var(--motion-base) var(--motion-ease) var(--motion-instant) both motion-fade-in; }
+[data-navigation="back"]::view-transition-new(page) { animation-name: motion-page-in-back, motion-fade-in; }
+[data-navigation="site"]::view-transition-new(page) { animation-name: motion-page-in-site, motion-fade-in; }
+::view-transition-group(morph) { animation-duration: var(--motion-spring-duration); animation-timing-function: var(--motion-spring); }
+/* The copy it was fades out faster than the copy it becomes fades in, so the two are rarely seen at once. */
+::view-transition-old(morph) { animation-duration: var(--motion-quick); }
+::view-transition-new(morph) { animation-duration: var(--motion-base); }
+@keyframes motion-fade-out { to { opacity: 0; } }
+@keyframes motion-page-in { from { transform: translateX(var(--motion-slide)); } }
+@keyframes motion-page-in-back { from { transform: translateX(calc(var(--motion-slide) * -1)); } }
+@keyframes motion-page-in-site { from { transform: scale(.98); } }
+.browser-page { position: relative; }
+.morph-proxy { position: absolute; inset: auto; z-index: 60; margin: 0; pointer-events: none; view-transition-name: morph; contain: layout paint; }
+
+
+/* The shell's own surfaces and controls. */
+.browser-menu, .omni-list { transform-origin: top right; animation: motion-surface-in var(--motion-spring-duration) var(--motion-spring) both, motion-fade-in var(--motion-quick) var(--motion-ease) both; }
+.omni-list { transform-origin: top center; }
+.palette[open] { animation: motion-surface-in var(--motion-spring-duration) var(--motion-spring) both, motion-fade-in var(--motion-quick) var(--motion-ease) both; }
+.toast { animation: motion-toast-in var(--motion-spring-duration) var(--motion-spring) both; }
+.nav-btn, .btab-new, .profile-btn, .menu-row, .newtab-start, .tool-panel-foot button { transition: transform var(--motion-instant) var(--motion-ease); }
+.nav-btn:active:not(:disabled), .btab-new:active, .profile-btn:active, .menu-row:active, .tool-panel-foot button:active:not(:disabled) { transform: scale(var(--motion-press)); }
+.dial-icon { transition: transform var(--motion-spring-duration) var(--motion-spring); }
+.dial-item:hover .dial-icon { transform: translateY(-3px) scale(1.04); }
+.dial-item:active .dial-icon { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
+.tool-panel { animation: motion-panel-in var(--motion-spring-duration) var(--motion-spring) both; }
+@keyframes motion-surface-in { from { transform: scale(var(--motion-scale-from)); } }
+@keyframes motion-fade-in { from { opacity: 0; } }
+@keyframes motion-toast-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+@keyframes motion-panel-in { from { opacity: 0; transform: translateX(16px); } }
+

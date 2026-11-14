@@ -1,6 +1,6 @@
 /** One prop marked by many people: likes, emoji reactions, votes. */
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
@@ -61,16 +61,22 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
   const [picking, setPicking] = useState(false);
   const counts = marked(item, o.prop);
   const my = mine(item, o.prop);
-  const { toggle } = reacting(o, n);
+  const [celebrating, setCelebrating] = useState<string | number | null>(null);
+  const reacted = reacting(o, n);
+  const toggle = (it: Thing, v: string | number) => {
+    if (my !== v) setCelebrating(v);
+    reacted.toggle(it, v);
+  };
+  const celebrate = (v: string | number) => (celebrating === v ? { "data-celebrate": "", onAnimationEnd: (e: AnimationEvent) => { if (CELEBRATIONS.has(e.animationName)) setCelebrating(null); } } : {});
   if (o.show === "score") {
     return (
       <div class="reactions" data-show="score" role="group" aria-label="Votes">
         {o.values.map((v) => (
-          <button key={v} type="button" class="reaction" data-value={v} aria-pressed={my === v} onClick={() => { toggle(item, v); }}>
+          <button key={v} type="button" class="reaction" data-value={v} aria-pressed={my === v} {...celebrate(v)} onClick={() => { toggle(item, v); }}>
             {Number(v) > 0 ? n.icon("upvote", "Upvote") : n.icon("downvote", "Downvote")}
           </button>
         ))}
-        <output class="reactions-score" data-value={counts.sum}>{counts.sum}</output>
+        <Count class="reactions-score" as="output" value={counts.sum} />
       </div>
     );
   }
@@ -80,9 +86,9 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
     const pressed = my === single;
     return (
       <div class="reactions" data-show="count">
-        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed} aria-label={o.prop} onClick={() => { toggle(item, single); }}>
+        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed} aria-label={o.prop} {...celebrate(single)} onClick={() => { toggle(item, single); }}>
           {pressed ? n.icon("liked") : n.icon("like")}
-          <span class="reaction-count" data-value={k}>{k > 0 ? k : ""}</span>
+          <Count class="reaction-count" value={k} hideZero />
         </button>
       </div>
     );
@@ -98,6 +104,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
           class="reaction"
           data-value={v}
           aria-pressed={my === v}
+          {...celebrate(v)}
           onClick={() => { toggle(item, o.values.find((x) => String(x) === v) ?? v); }}
           onContextMenu={(e) => {
             if (n.who === null) return;
@@ -105,7 +112,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
             n.who(item, o.prop, fromEvent(e));
           }}
         >
-          <span class="reaction-value">{v}</span> <span class="reaction-count" data-value={k}>{k}</span>
+          <span class="reaction-value">{v}</span> <Count class="reaction-count" value={k} />
         </button>
       ))}
       {o.open && (
@@ -122,5 +129,24 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
         </button>
       )}
     </div>
+  );
+}
+
+/** The animations a press celebrates with (space.css); when one ends, the celebration is over. */
+const CELEBRATIONS = new Set(["motion-like", "motion-vote", "motion-vote-down"]);
+
+/** A count that rolls up or down to a new value; the first value it's drawn with just shows. */
+function Count(props: { class: string; value: number; hideZero?: boolean; as?: "span" | "output" }) {
+  const last = useRef(props.value);
+  const dir = useRef<"up" | "down" | undefined>(undefined);
+  if (props.value !== last.current) {
+    dir.current = props.value > last.current ? "up" : "down";
+    last.current = props.value;
+  }
+  const Tag = props.as ?? "span";
+  return (
+    <Tag key={props.value} class={props.class} data-changed={dir.current} data-value={props.value}>
+      {props.hideZero === true && props.value === 0 ? "" : props.value}
+    </Tag>
   );
 }

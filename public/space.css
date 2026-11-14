@@ -601,3 +601,109 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 .layout-entry { display: contents; }
 .layout-missing { display: inline-block; padding: 2px 8px; border: 1px dashed var(--bad); border-radius: 4px; color: var(--bad); font: 12px ui-monospace, monospace; }
 .space[data-marks] [data-path]:empty { min-inline-size: 40px; min-block-size: 32px; }
+/* --- Motion --------------------------------------------------------------------------------------
+ * Durations and curves are the `--motion-*` tokens (chrome.css), inherited through the host; only
+ * transform and opacity animate. Lists: public/motion/list.ts sets `data-enter` on an arriving row
+ * (`--motion-enter-from` is its rise) and draws a `.motion-ghost` where a removed one was.
+ */
+/*
+ * Surfaces: popouts, menus, modals, panels, tooltips. Put `data-surface` (popout, menu, modal,
+ * panel, tooltip) on the surface and keep it mounted, switching `data-state` between `open` and
+ * `closed`; a transition reversed half way continues from where it is. A surface mounted already
+ * open grows in by itself (@starting-style). `--surface-origin` is where it grows from (the
+ * trigger, set by motion's `origin`); `data-side` (start, end, top, bottom) is where a panel slides
+ * in from. A `dialog` or `[popover]` surface animates its own opening and closing.
+ */
+[data-surface] {
+  transform-origin: var(--surface-origin, top center);
+  transition: opacity var(--motion-quick) var(--motion-ease), transform var(--motion-spring-duration) var(--motion-spring), visibility 0s linear 0s, overlay var(--motion-quick) allow-discrete, display var(--motion-quick) allow-discrete;
+}
+[data-surface][data-state="closed"], dialog[data-surface]:not([open]), [popover][data-surface]:not(:popover-open) {
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity var(--motion-quick) var(--motion-ease-exit), transform var(--motion-quick) var(--motion-ease-exit), visibility 0s linear var(--motion-quick), overlay var(--motion-quick) allow-discrete, display var(--motion-quick) allow-discrete;
+}
+[data-surface="popout"][data-state="closed"], [data-surface="menu"][data-state="closed"], [data-surface="modal"][data-state="closed"], dialog[data-surface]:not([open]), [popover][data-surface]:not(:popover-open) { transform: scale(var(--motion-scale-from)); }
+[data-surface="menu"][data-state="closed"] { transform: scale(.98, var(--motion-scale-from)) translateY(-4px); }
+[data-surface="tooltip"][data-state="closed"] { transform: translateY(4px); }
+[data-surface="panel"][data-state="closed"] { transform: translateX(100%); }
+[data-surface="panel"][data-side="start"][data-state="closed"] { transform: translateX(-100%); }
+[data-surface="panel"][data-side="top"][data-state="closed"] { transform: translateY(-100%); }
+[data-surface="panel"][data-side="bottom"][data-state="closed"] { transform: translateY(100%); }
+@starting-style {
+  [data-surface]:not([data-state="closed"]), dialog[data-surface][open], [popover][data-surface]:popover-open { opacity: 0; transform: scale(var(--motion-scale-from)); }
+  [data-surface="panel"]:not([data-state="closed"]) { transform: translateX(100%); }
+  [data-surface="panel"][data-side="start"]:not([data-state="closed"]) { transform: translateX(-100%); }
+  [data-surface="tooltip"]:not([data-state="closed"]) { transform: translateY(4px); }
+}
+dialog[data-surface="modal"]::backdrop { background: rgb(0 0 0 / .45); transition: opacity var(--motion-base) var(--motion-ease), overlay var(--motion-base) allow-discrete, display var(--motion-base) allow-discrete; }
+dialog[data-surface="modal"]:not([open])::backdrop { opacity: 0; }
+@starting-style { dialog[data-surface="modal"][open]::backdrop { opacity: 0; } }
+
+ol.items { position: relative; }
+.items > li[data-enter] { animation: motion-row-in var(--motion-spring-gentle-duration) var(--motion-spring-gentle) both, motion-fade-in var(--motion-base) var(--motion-ease) both; }
+.motion-ghost { pointer-events: none; z-index: 0; }
+@keyframes motion-row-in { from { transform: translateY(var(--motion-enter-from, var(--motion-rise))) scale(.985); } }
+@keyframes motion-fade-in { from { opacity: 0; } }
+@keyframes motion-surface-in { from { transform: scale(var(--motion-scale-from)); } }
+@keyframes motion-panel-in { from { opacity: 0; transform: translateX(24px); } }
+
+/* Selection: a bar that grows from the middle, in place of the inset shadow. */
+li[data-state="selected"] > .item { box-shadow: none; }
+.item::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: var(--accent); transform: scaleY(0); transition: transform var(--motion-quick) var(--motion-ease-exit); pointer-events: none; }
+li[data-state="selected"] > .item::after { transform: scaleY(1); transition: transform var(--motion-spring-duration) var(--motion-spring); }
+
+/* Pressing and hovering. */
+.composer-submit, .profile-follow, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .tree-toggle, .page-actions button, .embed-actions button, .cell, .reaction-picker button, .repost-menu button, .channel, .story, .close, .up {
+  transition: transform var(--motion-spring-duration) var(--motion-spring), opacity var(--motion-quick) var(--motion-ease);
+}
+:is(.composer-submit, .profile-follow, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .page-actions button, .embed-actions button, .cell, .repost-menu button, .channel, .close, .up):active:not(:disabled) { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
+.reaction:hover { transform: translateY(-1px); }
+.reaction-picker button:hover { transform: scale(1.25); }
+.reaction-picker button:active { transform: scale(1.05); transition-duration: var(--motion-instant); }
+.story .avatar { transition: transform var(--motion-spring-duration) var(--motion-spring); }
+.story:hover .avatar { transform: scale(1.05); }
+.story:active .avatar { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
+.cell:hover:not(:disabled) { transform: scale(1.04); }
+.reaction-open, button.thread-link { transition: opacity var(--motion-quick) var(--motion-ease), transform var(--motion-spring-duration) var(--motion-spring); }
+
+/* The server rail: a pill beside each space, short on hover, full for the one shown. */
+.spaces-item { position: relative; }
+.spaces-item::before { content: ""; position: absolute; inset-inline-start: -8px; inset-block: 0; margin-block: auto; inline-size: 4px; block-size: 40px; border-radius: 0 4px 4px 0; background: var(--text); transform: scale(0, 0); transform-origin: left center; transition: transform var(--motion-spring-duration) var(--motion-spring); }
+.spaces-item:hover::before { transform: scale(1, .5); }
+.spaces-item[aria-current="page"]::before { transform: scale(1, 1); }
+.spaces-item .avatar, .spaces-glyph { transition: transform var(--motion-spring-duration) var(--motion-spring); }
+.spaces-item:hover .avatar, .spaces-item:hover .spaces-glyph { transform: translateY(-1px); }
+.spaces-item:active .avatar, .spaces-item:active .spaces-glyph { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
+
+/* Counts roll to their new value; a like celebrates. */
+.reaction-count, .reactions-score { display: inline-block; }
+.reaction-count[data-changed="up"], .reactions-score[data-changed="up"] { animation: motion-count-up var(--motion-spring-duration) var(--motion-spring) both; }
+.reaction-count[data-changed="down"], .reactions-score[data-changed="down"] { animation: motion-count-down var(--motion-spring-duration) var(--motion-spring) both; }
+@keyframes motion-count-up { from { opacity: 0; transform: translateY(70%); } }
+@keyframes motion-count-down { from { opacity: 0; transform: translateY(-70%); } }
+.reaction { position: relative; }
+.reaction[data-celebrate]::before, .reaction[data-celebrate] > .icon { display: inline-block; animation: motion-like var(--motion-spring-bouncy-duration) var(--motion-spring-bouncy) both; }
+.reaction[data-celebrate][data-prop="like"]::after { content: ""; position: absolute; inset-block-start: 50%; inset-inline-start: .55em; inline-size: 1.6em; block-size: 1.6em; margin: -.8em; border-radius: 50%; border: 2px solid var(--bad); pointer-events: none; animation: motion-burst var(--motion-slow) var(--motion-ease) both; }
+.reactions[data-show="score"] .reaction[data-celebrate]::before { animation-name: motion-vote; }
+.reactions[data-show="score"] .reaction[data-celebrate][data-value="-1"]::before { animation-name: motion-vote-down; }
+@keyframes motion-like { 0% { transform: scale(1); } 15% { transform: scale(.7); } 100% { transform: scale(1); } }
+@keyframes motion-burst { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes motion-vote { 0% { transform: translateY(0); } 25% { transform: translateY(-4px) scale(1.2); } 100% { transform: none; } }
+@keyframes motion-vote-down { 0% { transform: translateY(0); } 25% { transform: translateY(4px) scale(1.2); } 100% { transform: none; } }
+
+/* The surfaces drawn in spaces today. */
+.reaction-picker { transform-origin: bottom left; }
+.repost-menu { transform-origin: top left; }
+dialog.story-viewer[open] .story-card { animation: motion-surface-in var(--motion-spring-duration) var(--motion-spring) both, motion-fade-in var(--motion-quick) var(--motion-ease) both; }
+dialog.story-viewer[open] { animation: motion-fade-in var(--motion-base) var(--motion-ease) both; }
+.thread-panel { animation: motion-panel-in var(--motion-spring-duration) var(--motion-spring) both, motion-fade-in var(--motion-quick) var(--motion-ease) both; }
+.story-text { animation: motion-row-in var(--motion-spring-gentle-duration) var(--motion-spring-gentle) both; }
+
+/* Typing and presence, for the modules that will draw them (none does yet). */
+@keyframes motion-typing { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes motion-presence { 0% { transform: scale(.6); opacity: .55; } 100% { transform: scale(2.2); opacity: 0; } }
+.typing-dots { display: inline-flex; gap: 3px; }
+.typing-dots > * { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; animation: motion-typing calc(var(--motion-slow) * 4) var(--motion-ease) infinite; }
+.typing-dots > :nth-child(2) { animation-delay: calc(var(--motion-slow) * .5); }
+.typing-dots > :nth-child(3) { animation-delay: var(--motion-slow); }
+[data-presence="online"]::after { animation: motion-presence calc(var(--motion-slow) * 6) var(--motion-ease-exit) infinite; }

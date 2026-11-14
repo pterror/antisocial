@@ -12,6 +12,8 @@ import { Show, Skeleton } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
 import { usePrefs } from "./sites.tsx";
 import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
+import { applyMotion } from "./motion/motion.ts";
+import { watchPresses } from "./motion/navigate.ts";
 
 const commands = commandSet(APP_COMMANDS);
 
@@ -80,15 +82,19 @@ function App() {
   );
 }
 
-/** Applies the viewer's client theme, kept in their prefs, to the page and every space. */
+/** Applies the viewer's client theme and motion setting, kept in their prefs, to the page and every space. */
 function ThemeOf(props: { s: Session }) {
   const prefs = usePrefs(props.s);
   useEffect(() => {
     if (prefs.ready) setTheme(prefs.theme);
   }, [prefs.ready, prefs.theme]);
+  useEffect(() => {
+    if (prefs.ready) applyMotion(prefs.motion);
+  }, [prefs.ready, prefs.motion]);
   return null;
 }
 
+watchPresses();
 await loadSpaceSheet();
 const root = document.getElementById("app");
 if (root) render(<App />, root);

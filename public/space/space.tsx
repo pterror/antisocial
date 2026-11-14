@@ -104,7 +104,7 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
       return marks ? <Marked key={`m:${n.module}:${String(i)}`} at={at} name={n.module} loaded={tree.made.has(n)}>{slot}</Marked> : slot;
     });
   return (
-    <article class="item" data-kind={item.kind} data-id={item.id} data-depth={depth} data-state={props.focused ? "focused" : undefined} data-region={tree.root.region} data-dir={tree.root.dir} data-path={marks ? "item" : undefined}>
+    <article class="item" data-kind={item.kind} data-id={item.id} data-morph={`item:${item.id}`} data-depth={depth} data-state={props.focused ? "focused" : undefined} data-region={tree.root.region} data-dir={tree.root.dir} data-path={marks ? "item" : undefined}>
       {inside(tree.root, "item")}
     </article>
   );
