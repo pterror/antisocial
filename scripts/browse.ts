@@ -544,14 +544,77 @@ async function main(): Promise<void> {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => deepAll('.items-scroll .link-preview[data-layout="card"] .link-preview-title').some((e) => e.textContent === "The great frog count of 2026"), { timeout: 8000 }).then(() => check("a link in a message gets its page's embed", true), () => check("a link in a message gets its page's embed", false));
   await shot(page, "44-roomful-link-preview");
-  await clickDeep(page, `button.thread-link:not([data-count="0"])`);
-  await waitDeep(page, `.thread-panel .composer .cm-content`);
-  await clickDeep(page, `.thread-panel .composer .cm-content`);
-  await page.keyboard.type("thread reply from the browser");
-  await page.keyboard.press("Enter");
-  await expectText(page, "thread reply from the browser", "thread reply appears");
-  await shot(page, "04-chat-thread");
-  await page.keyboard.press("Escape");
+  // Discord's threads (Round 20): one started from a message's hover tools, named, opened beside the channel; its box under the starter; the channel list's threads; the header's threads list; archiving.
+  {
+    await page.evaluate(() => { const a = deepAll("article.item").find((x) => x.textContent.includes("typing in #general from the browser")); a?.scrollIntoView({ block: "center" }); a?.querySelector<HTMLButtonElement>('.item-tool[data-tool="thread"]')?.click(); });
+    await waitDeep(page, ".thread-start-name input");
+    await check("Create Thread opens beside the channel with the message it starts from", await page.evaluate(() => deepAll(".thread-start-starter").some((s) => s.textContent.includes("typing in #general from the browser"))));
+    await clickDeep(page, ".thread-start-name input");
+    await page.keyboard.type("browser thread");
+    await clickDeep(page, ".thread-start .composer .cm-content");
+    await page.keyboard.type("first words in the thread");
+    await page.keyboard.press("Enter");
+    await waitDeep(page, ".thread-view-name");
+    await check("the new thread opens beside the channel", (await page.evaluate(() => deepAll(".thread-view-name")[0]?.textContent)) === "browser thread");
+    await expectText(page, "first words in the thread", "the thread's first message");
+    await clickDeep(page, ".thread-view .composer .cm-content");
+    await page.keyboard.type("a second message in it");
+    await page.keyboard.press("Enter");
+    const counted = await page.waitForFunction(() => deepAll(".item-threads .thread-summary").some((s) => s.textContent.includes("browser thread") && s.querySelector(".thread-summary-count")?.textContent === "2 Messages"), { timeout: 8000 }).then(() => true, () => false);
+    await check("the starter shows the thread's name, \"2 Messages\" and its latest message", counted && (await page.evaluate(() => deepAll(".item-threads .thread-summary").some((s) => s.textContent.includes("a second message in it")))));
+    await page.evaluate(() => { deepAll(".item-threads .thread-summary").find((s) => s.textContent.includes("browser thread"))?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "77-roomful-thread-from-message");
+    await check("the thread is under its channel in the channel list", await page.evaluate(() => deepAll(".channel-threads .channel-thread-name").some((e) => e.textContent === "browser thread")));
+    await check("a thread from a message has its members: the one who started it", (await page.evaluate(() => deepAll(".space-thread .thread-members-count")[0]?.textContent)) === "1");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => deepAll(".thread-view").length === 0, { timeout: 4000 }).then(() => check("Escape closes the thread", true), () => check("Escape closes the thread", false));
+    await shot(page, "78-roomful-channel-threads");
+    await clickDeep(page, ".threads-browser-open");
+    await waitDeep(page, ".threads-browser-row");
+    await check("the threads list says joined threads and other active ones", await page.evaluate(() => { const h = deepAll(".threads-browser-section h3").map((e) => e.textContent); return h.includes("2 joined threads") && h.includes("1 other active thread"); }));
+    await shot(page, "79-roomful-threads-browser");
+    await clickDeep(page, '.threads-browser-tabs [role="tab"]:last-child');
+    await check("archived threads are listed apart: one quiet longer than it was made to stay open", await page.evaluate(() => deepAll(".threads-browser-row .threads-browser-name").map((e) => e.textContent).join(",") === "pond cleanup day"));
+    await shot(page, "79b-roomful-threads-archived");
+    await clickDeep(page, '.threads-browser-tabs [role="tab"]:first-child');
+    await page.evaluate(() => { deepAll(".threads-browser-row").find((r) => r.textContent.includes("browser thread"))?.click(); });
+    await waitDeep(page, ".space-thread .thread-archive-toggle");
+    await clickDeep(page, ".space-thread .thread-archive-toggle");
+    await page.waitForFunction(() => deepAll(".thread-view-archived").length > 0, { timeout: 8000 }).then(() => check("archiving by hand marks the thread archived", true), () => check("archiving by hand marks the thread archived", false));
+    await check("…and takes it out of the channel list", await page.evaluate(() => !deepAll(".channel-threads .channel-thread-name").some((e) => e.textContent === "browser thread")));
+    await clickDeep(page, ".space-thread .thread-archive-toggle");
+    await page.waitForFunction(() => deepAll(".thread-view-archived").length === 0 && deepAll(".channel-threads .channel-thread-name").some((e) => e.textContent === "browser thread"), { timeout: 8000 }).then(() => check("unarchiving brings it back", true), () => check("unarchiving brings it back", false));
+    await page.keyboard.press("Escape");
+
+    // A forum channel: the channel's own composition in the server's frame, posts as threads with tags; list and gallery; a new post with tags; filtering by tag.
+    await clickText(page, ".channel", "pond-log");
+    await waitDeep(page, ".space-forum-bar .thread-start-open");
+    await check("a forum channel draws its posts in place of the conversation, without the chat's composer", (await deepCount(page, ".space-conversation .thread-summary-name")) === 3 && (await deepCount(page, ".space-trail .composer")) === 0);
+    await check("posts carry their tags with the channel's emoji", await page.evaluate(() => deepAll(".space-conversation .labels .label-pill").some((p) => p.textContent === "🐸sighting")));
+    await check("the most recently active post is first", (await page.evaluate(() => deepAll(".space-conversation .thread-summary-name")[0]?.textContent)) === "heron or leaf? be honest");
+    await shot(page, "80-roomful-forum-list");
+    await clickDeep(page, '.choice-option[data-value="gallery"]');
+    await page.waitForFunction(() => deepAll(".space")[0]?.getAttribute("data-set-roomful-forum-layout") === "gallery", { timeout: 6000 }).then(() => check("the gallery layout is the viewer's setting", true), () => check("the gallery layout is the viewer's setting", false));
+    await shot(page, "80b-roomful-forum-gallery");
+    await clickDeep(page, '.choice-option[data-value="list"]');
+    await clickDeep(page, ".thread-start-open");
+    await clickDeep(page, ".space-forum-bar .thread-start-name input");
+    await page.keyboard.type("frogspawn at the reservoir!");
+    await page.evaluate(() => { deepAll(".space-forum-bar .label-choice").filter((b) => ["sighting", "question"].some((t) => b.textContent.includes(t))).forEach((b) => { b.click(); }); });
+    await clickDeep(page, ".space-forum-bar .thread-start .composer .cm-content");
+    await page.keyboard.type("loads of it by the reeds. is it early this year?");
+    await shot(page, "80c-roomful-forum-new-post");
+    await clickDeep(page, ".space-forum-bar .thread-start .composer-submit");
+    await page.waitForFunction(() => deepAll(".thread-view-name")[0]?.textContent === "frogspawn at the reservoir!", { timeout: 8000 }).then(() => check("a new post opens beside the forum", true), () => check("a new post opens beside the forum", false));
+    await check("…and is listed first with its two tags", await page.evaluate(() => { const first = deepAll(".space-conversation article.item")[0]; return first?.querySelector(".thread-summary-name")?.textContent === "frogspawn at the reservoir!" && first.querySelectorAll(".label-pill").length === 2; }));
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => { deepAll(".label-filter-choice").find((b) => b.textContent.includes("art"))?.click(); });
+    await page.waitForFunction(() => deepAll(".space-conversation .thread-summary-name").map((e) => e.textContent).join(",") === "heron or leaf? be honest", { timeout: 6000 }).then(() => check("filtering by a tag lists only posts carrying it", true), () => check("filtering by a tag lists only posts carrying it", false));
+    await clickDeep(page, ".label-filter-clear");
+    await clickText(page, ".channel", "general");
+    await expectText(page, "typing in #general from the browser", "back in #general after the forum");
+  }
   await clickText(page, ".channel", "games-n-stuff");
   await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
@@ -1598,8 +1661,7 @@ async function main(): Promise<void> {
   await address(page, "roomful.chat");
   await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("drawing club") === true), { timeout: 8000 });
   await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("drawing club") === true)?.click(); });
-  await waitDeep(page, ".channel");
-  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("pond-news"))?.click(); });
+  await clickText(page, ".channel", "pond-news");
   await page.waitForFunction(() => deepAll(".byline-tag").length >= 2, { timeout: 8000 }).then(() => check("published messages arrive in the following channel by the program's being, tagged", true), () => check("published messages arrive in the following channel by the program's being, tagged", false));
   await check("the copy is named for its source", await page.evaluate(() => deepAll(".byline-name").some((e) => e.textContent.includes("#announcements"))));
   await settledMotion(page);
@@ -1638,8 +1700,8 @@ async function main(): Promise<void> {
 
   // Threadhouse: post flair and a member's flair.
   await address(page, "threadhouse.forum");
-  await waitDeep(page, ".post-flair-pill");
-  await check("posts carry their flair", (await page.evaluate(() => deepAll(".post-flair-pill").map((e) => e.textContent))).includes("PSA"));
+  await waitDeep(page, ".label-pill");
+  await check("posts carry their flair", (await page.evaluate(() => deepAll(".label-pill").map((e) => e.textContent))).includes("PSA"));
   await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
   await settledMotion(page);
   await shot(page, "62-threadhouse-flair");
@@ -1695,6 +1757,9 @@ async function main(): Promise<void> {
       const devices = (await (await fetch(`${base}/api/devices`)).json()) as { devices: { beings: { name: string; avatar?: { scope: string } }[] }[] };
       const own = devices.devices.flatMap((d) => d.beings).find((b) => b.name === "tomek")?.avatar?.scope ?? "?";
       const [listed] = await src('.members .member[data-member="tomek"] .avatar');
+      // A chat opens at its newest message; the one looked at is among its oldest.
+      await page.evaluate(() => { const s = deepAll(".items-scroll")[0]; if (s) s.scrollTop = 0; });
+      await page.waitForFunction(() => deepAll("article.item").some((a) => a.textContent.includes("it's beautiful")), { timeout: 6000 }).catch(() => undefined);
       const byline = await page.evaluate(() => deepAll("article.item").find((a) => a.textContent.includes("it's beautiful"))?.querySelector(".avatar img")?.getAttribute("src") ?? null);
       await check("tomek's avatar for this server shows here in place of his own, in messages and the member list alike", typeof listed === "string" && listed === byline && !listed.includes(own));
     }
@@ -1788,22 +1853,22 @@ async function main(): Promise<void> {
   await address(page, "threadhouse.forum");
   await clickDeep(page, ".community-mod");
   await clickText(page, '[data-section="more"]', "Post flair");
-  await waitDeep(page, '.post-flair-row[data-flair="PSA"]');
-  await clickDeep(page, '.post-flair-row[data-flair="PSA"] .post-flair-swatch[aria-label="#c2255c"]');
-  await waitDeep(page, '.post-flair-row[data-flair="PSA"] .post-flair-pill[data-coloured]');
+  await waitDeep(page, '.labels-row[data-label="PSA"]');
+  await clickDeep(page, '.labels-row[data-label="PSA"] .label-swatch[aria-label="#c2255c"]');
+  await waitDeep(page, '.labels-row[data-label="PSA"] .label-pill[data-coloured]');
   await check("a moderator gives a flair its colours", true);
   await shot(page, "66a-threadhouse-flair-editor");
   await page.keyboard.press("Escape");
   await Bun.sleep(300);
-  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("pond etiquette"))?.querySelector<HTMLElement>(".post-flair-open")?.click(); });
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("pond etiquette"))?.querySelector<HTMLElement>(".labels-open")?.click(); });
   await Bun.sleep(300);
-  await clickText(page, '.post-flair-menu [role="menuitemradio"]', "PSA");
+  await clickText(page, '.labels-menu [role="menuitemradio"]', "PSA");
   await clickDeep(page, ".space-profile-open");
-  await waitDeep(page, '.space-profile .post-flair-swatch[aria-label="#099268"]');
-  await clickDeep(page, '.space-profile .post-flair-swatch[aria-label="#099268"]');
+  await waitDeep(page, '.space-profile .label-swatch[aria-label="#099268"]');
+  await clickDeep(page, '.space-profile .label-swatch[aria-label="#099268"]');
   await waitDeep(page, ".space-profile-flair-preview[data-coloured]");
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => deepAll(".post-flair-pill[data-coloured]").some((p) => p.textContent === "PSA") && deepAll(".byline-flair[data-coloured]").length > 0, { timeout: 8000 }).then(() => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", true), () => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", false));
+  await page.waitForFunction(() => deepAll(".label-pill[data-coloured]").some((p) => p.textContent === "PSA") && deepAll(".byline-flair[data-coloured]").length > 0, { timeout: 8000 }).then(() => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", true), () => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", false));
   await settledMotion(page);
   await shot(page, "66-threadhouse-flair-colours");
 

@@ -7,12 +7,12 @@
  * things carry `published`, the time their author says they wrote them, which is what an imported
  * post carries too. Views show it where it's present.
  */
-import { perform, type Action, type Relation } from "./actions.ts";
+import { perform, type Action, type Json, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
-import { encodeComposition, mapEntries, PRESETS } from "./composition.ts";
-import { make, mark, presentProfile, profile, say } from "./inputs.ts";
+import { encodeComposition, INNER, mapEntries, PRESETS } from "./composition.ts";
+import { make, mark, presentProfile, profile, say, thread as startThread } from "./inputs.ts";
 import { ART, base64Of } from "./artwork.ts";
-import { stylePropOf } from "./kinds.ts";
+import { labelsJson, stylePropOf, type Label } from "./kinds.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
   const out = await perform(device, as, action);
@@ -190,14 +190,13 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await attachArt(b.tomek, tomekHere, "avatar", ART.tomekServerAvatar);
   const chat = (being: string, ch: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
     by(being, say(ch, text, { openTo: server, relations, props: at(minutesAgo) }));
+  const cleanupDay = await chat(b.priya, general, 5 * D, "pond cleanup day this weekend. who's coming");
   await chat(b.priya, general, 2 * D, "welcome to the pond 🐸");
   await chat(b.tomek, general, 2 * D - 3, "it's beautiful. i'm crying");
   const plans = await chat(b.tomek, general, 5 * H, "who's free saturday? thinking the reservoir walk");
   await chat(b.dae, general, 5 * H - 12, "me if it doesn't rain");
   await chat(b.priya, general, 4 * H, "it's going to rain");
   await chat(b.priya, general, 4 * H - 1, "we can stay in and draw herons badly");
-  await by(b.dae, say(plans, "saturday works!!", { openTo: server, props: at(5 * H - 10) }));
-  await by(b.priya, say(plans, "sat yes. i'll bring the thermos", { openTo: server, props: at(4 * H - 30) }));
   for (const [being, value] of [[b.priya, "👍"], [b.dae, "👍"], [b.tomek, "🐸"]] as const) await by(being, mark(plans, "react", value));
   await chat(b.priya, games, 6 * H, "rematch. now. i've been practising", [{ rel: "contains", to: game }]);
   await chat(b.dae, music, 3 * D, "made us a roadtrip playlist, add stuff", [{ rel: "contains", to: playlist }]);
@@ -211,6 +210,53 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const drawing = picture(30, "drop");
   const heron = await by(b.dae, say(general, "drew a heron. be nice", { openTo: server, props: { ...at(2 * H), attachments: [{ prop: "file:0", name: "heron.svg", type: "image/svg+xml", size: Math.floor((drawing.length * 3) / 4), alt: "a heron, drawn badly" }] } }));
   await run(b.dae, { do: "attach", scope: heron, prop: "file:0", base64: drawing, type: "image/svg+xml" });
+
+  // --- Threads and a forum channel in the server (Round 20) ---
+  // Discord's threads: one started from a message, one from nothing, and one quiet past the inactivity it was made with, which its readers see as archived.
+  const threadIn = (being: string, ch: string, starter: string | null, name: string, archiveAfter: number, props: Record<string, Json> = {}) => by(being, startThread(ch, starter, name, server, { archiveAfter, ...props }));
+  const inThread = (being: string, th: string, minutesAgo: number, text: string) => by(being, say(th, text, { openTo: server, props: at(minutesAgo) }));
+  const walk = await threadIn(b.tomek, general, plans, "saturday walk", 3 * D);
+  await fetch(b.dae, walk);
+  await inThread(b.dae, walk, 5 * H - 10, "saturday works!!");
+  await fetch(b.priya, walk);
+  await inThread(b.priya, walk, 4 * H - 30, "sat yes. i'll bring the thermos");
+  const herons = await threadIn(b.dae, general, null, "heron drawing club", 7 * D);
+  for (const being of [b.priya, b.tomek]) await fetch(being, herons);
+  await inThread(b.dae, herons, 3 * H - 20, "one heron a day until they look like herons. who's in");
+  await inThread(b.tomek, herons, 3 * H - 15, "in. mine will be frogs though");
+  const cleanup = await threadIn(b.priya, general, cleanupDay, "pond cleanup day", D);
+  for (const being of [b.tomek, b.dae]) await fetch(being, cleanup);
+  await inThread(b.priya, cleanup, 5 * D - 10, "bring gloves. the reeds bite");
+  await inThread(b.tomek, cleanup, 5 * D - 30, "found a shopping trolley. and a newt!");
+
+  // A forum channel: a channel carrying its own composition, posts as threads with tags from the channel's list.
+  const pondLog = await by(b.priya, make("place.channel", {
+    in: server,
+    name: "pond-log",
+    props: {
+      topic: "one post per pond visit. tag what you saw. photos welcome",
+      composition: encodeComposition(INNER["forum-channel"]),
+      tagsOffered: labelsJson(POND_TAGS),
+    },
+    readers: [`read@${server}`],
+    writers: [`write@${server}`],
+    admins: [`mod@${server}`],
+  }));
+  for (const being of [b.tomek, b.dae]) await fetch(being, pondLog);
+  const forumPost = async (being: string, minutesAgo: number, title: string, text: string, tags: string[], pic: [number, "circle" | "drop" | "leaf"] | null) => {
+    // A post keeps its tags as the channel offered them when it was made.
+    const p = await threadIn(being, pondLog, null, title, 3 * D, { tags: labelsJson(POND_TAGS.filter((t) => tags.includes(t.text))) });
+    const first = await inThread(being, p, minutesAgo, text);
+    if (pic !== null) await run(being, { do: "attach", scope: first, prop: "image", base64: picture(pic[0], pic[1]), type: "image/svg+xml" });
+    for (const other of friends) if (other !== being) await fetch(other, p);
+    return p;
+  };
+  const eleven = await forumPost(b.tomek, 2 * D, "eleven frogs behind the retail park", "counted at dusk. two of them were sitting on a crisp packet like it was a lily pad", ["sighting"], [140, "drop"]);
+  await inThread(b.priya, eleven, 2 * D - 40, "ELEVEN. framing this");
+  await inThread(b.dae, eleven, 2 * D - 30, "the crisp packet ones are my favourite already");
+  const heronOrLeaf = await forumPost(b.dae, 9 * H, "heron or leaf? be honest", "i've stared at it so long i can't tell anymore", ["art", "question"], [200, "leaf"]);
+  await inThread(b.tomek, heronOrLeaf, 8 * H, "leaf. a very confident leaf");
+  await forumPost(b.priya, 30 * H, "best waterproof notebook?", "mine turned to porridge at the reservoir. recommendations please", ["gear", "question"], null);
 
   // --- DMs ---
   const dm = await by(b.priya, make("place.chat", { readers: [b.tomek], writers: [b.priya, b.tomek] }));
@@ -312,6 +358,9 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     { key: "vault", id: vault, name: "priya's notes", knownTo: [d.phone] },
   ];
 }
+
+/** The tags the seed's forum channel offers. */
+const POND_TAGS: Label[] = [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }, { text: "art", emoji: "🎨", colours: null }, { text: "gear", emoji: "🎒", colours: null }];
 
 /** Wren's profile stylesheet: a lighthouse at night. Tokens first, then a few hooks. */
 const WREN_STYLE = `:host {

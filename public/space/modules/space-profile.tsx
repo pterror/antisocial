@@ -142,15 +142,15 @@ function SpaceProfile(props: { o: SpaceProfileOptions; n: SpaceProfileNeeds }) {
             <span class="space-profile-flair-preview byline-flair" data-coloured={colours() === null ? undefined : ""} style={colours() === null ? undefined : { "--flair-bg": colours()?.background, "--flair-ink": colours()?.color }}>
               {held("flair")}
             </span>
-            <span class="post-flair-colours" role="radiogroup" aria-label="Flair background">
-              <button type="button" role="radio" class="post-flair-swatch" data-none="" aria-checked={colours() === null} aria-label="No colour" onClick={() => { recolour(null); }} />
+            <span class="label-colours" role="radiogroup" aria-label="Flair background">
+              <button type="button" role="radio" class="label-swatch" data-none="" aria-checked={colours() === null} aria-label="No colour" onClick={() => { recolour(null); }} />
               <For each={o.colours}>
-                {(c) => <button type="button" role="radio" class="post-flair-swatch" style={{ "--swatch": c }} aria-checked={colours()?.background === c} aria-label={c} onClick={() => { recolour({ background: c, color: colours()?.color ?? o.light }); }} />}
+                {(c) => <button type="button" role="radio" class="label-swatch" style={{ "--swatch": c }} aria-checked={colours()?.background === c} aria-label={c} onClick={() => { recolour({ background: c, color: colours()?.color ?? o.light }); }} />}
               </For>
             </span>
             <Show when={colours()}>
               {(c) => (
-                <span class="post-flair-ink" role="radiogroup" aria-label="Flair text">
+                <span class="label-ink" role="radiogroup" aria-label="Flair text">
                   <button type="button" role="radio" aria-checked={c().color === o.light} onClick={() => { recolour({ background: c().background, color: o.light }); }}>
                     Light text
                   </button>

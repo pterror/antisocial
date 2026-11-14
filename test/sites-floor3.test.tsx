@@ -19,7 +19,7 @@ const { createSignal } = await import("solid-js");
 const { decodeComposition, encodeComposition, PRESETS, regionNamed, isRegion } = await import("../src/composition.ts");
 const { Regions, ItemView } = await import("../public/space/space.tsx");
 const { communityHeader, decodeCommunityHeader } = await import("../public/space/modules/community-header.tsx");
-const { postFlair, decodePostFlair } = await import("../public/space/modules/post-flair.tsx");
+const { labels, decodeLabels } = await import("../public/space/modules/labels.tsx");
 const { byline, decodeByline } = await import("../public/space/modules/byline.tsx");
 const { thread, decodeThread } = await import("../public/space/modules/thread.tsx");
 const { notifications, decodeNotifications, sectioned } = await import("../public/space/modules/notifications.tsx");
@@ -130,27 +130,27 @@ test("flair is stored as its text, or with colours as `#rrggbb`; anything else i
   expect(profileFields({ flair: { text: "tree frog enthusiast", background: "#099268", color: "#ffffff" } })).toMatchObject({ flair: "tree frog enthusiast", flairColours: { background: "#099268", color: "#ffffff" } });
 });
 
-test("post flair: the pill in its colours; choosing one keeps the colours it has; the list's editor sets a label's background and text", async () => {
-  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, flairs: ["art", "PSA"], flairColours: { art: { background: "#ffe066", color: "#1a1a1a" } } } };
+test("post flair (labels): the pill in its colours; choosing one keeps the colours it has; the list's editor sets a label's background and text", async () => {
+  const space: Thing = { id: "c", held: true, typed: decode("community", { name: "c", flairs: [{ text: "art", background: "#ffe066", color: "#1a1a1a" }, "PSA"] }) };
   const acts: Action[] = [];
-  const n = { me: () => "dae", space: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: true as const }); }, isOpen: () => true, close: () => undefined, icon };
-  const o = decodePostFlair({ colours: ["#099268"] });
-  const coloured = draw(() => postFlair(o, n).item(message("p", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, flair: "art", flairColours: { background: "#ffe066", color: "#1a1a1a" } } }), 0));
-  const pill = coloured.querySelector<HTMLElement>(".post-flair-pill");
+  const n = { me: () => "dae", place: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: true as const }); }, isOpen: () => true, close: () => undefined, icon };
+  const o = decodeLabels({ colours: ["#099268"] });
+  const coloured = draw(() => labels(o, n).item(message("p", { typed: decode("message", { text: "", title: "t", flair: { text: "art", background: "#ffe066", color: "#1a1a1a" } }) }), 0));
+  const pill = coloured.querySelector<HTMLElement>(".label-pill");
   expect(pill?.hasAttribute("data-coloured")).toBe(true);
   expect(pill?.style.getPropertyValue("--flair-bg")).toBe("#ffe066");
-  coloured.querySelector<HTMLButtonElement>(".post-flair-open")?.click();
+  coloured.querySelector<HTMLButtonElement>(".labels-open")?.click();
   await settled();
   coloured.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.click();
   await settled();
   expect(acts.pop()).toEqual({ do: "set", scope: "p", prop: "flair", value: { text: "art", background: "#ffe066", color: "#1a1a1a" } });
-  const settings = draw(() => postFlair(o, n).draw());
+  const settings = draw(() => labels(o, n).draw());
   await settled();
-  const psa = settings.querySelector('[data-flair="PSA"]');
-  psa?.querySelector<HTMLButtonElement>('.post-flair-swatch[aria-label="#099268"]')?.click();
+  const psa = settings.querySelector('.labels-row[data-label="PSA"]');
+  psa?.querySelector<HTMLButtonElement>('.label-swatch[aria-label="#099268"]')?.click();
   await settled();
   expect(acts.pop()).toEqual({ do: "set", scope: "c", prop: "flairs", value: [{ text: "art", background: "#ffe066", color: "#1a1a1a" }, { text: "PSA", background: "#099268", color: "#ffffff" }] });
-  settings.querySelector('[data-flair="art"]')?.querySelectorAll<HTMLButtonElement>(".post-flair-ink button")[0]?.click();
+  settings.querySelector('.labels-row[data-label="art"]')?.querySelectorAll<HTMLButtonElement>(".label-ink button")[0]?.click();
   await settled();
   expect(acts.pop()).toEqual({ do: "set", scope: "c", prop: "flairs", value: [{ text: "art", background: "#ffe066", color: "#ffffff" }, "PSA"] });
 });

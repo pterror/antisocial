@@ -38,6 +38,8 @@ export interface Region {
   toggle: string | null;
   /** Whether a region with a toggle starts hidden, until the person shows it (an inbox, a panel). */
   hidden?: boolean;
+  /** The inside of every item drawn by what's placed in this region, where it isn't the composition's own (a forum channel's posts inside a server). */
+  item?: Region;
   /** What the region is called where people choose it: the tab of a `tabs` region's child. */
   label?: string;
   /**
@@ -94,6 +96,7 @@ function region(v: Obj, where: string, problems: string[]): Region {
     const n = node(c, `${where}.${name}[${String(i)}]`, problems);
     if (n !== null) children.push(n);
   });
+  const item = isObj(v.item) && typeof v.item.region === "string" ? { item: region(v.item, `${where}.${name}.item`, problems) } : {};
   const label = typeof v.label === "string" && v.label !== "" ? v.label : null;
   let when: Record<string, boolean> | null = null;
   if (v.when !== undefined) {
@@ -102,7 +105,7 @@ function region(v: Obj, where: string, problems: string[]): Region {
     if (states !== null && held.length === states.length) when = Object.fromEntries(held);
     else problems.push(`${where} region ${name}: when must map item states to true or false`);
   }
-  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(when === null ? {} : { when }), children };
+  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(when === null ? {} : { when }), ...item, children };
 }
 
 /**
@@ -181,6 +184,7 @@ function encodeNode(n: Node): Json {
   if (n.size !== null) out.size = n.size;
   if (n.toggle !== null) out.toggle = n.toggle;
   if (n.hidden === true) out.hidden = true;
+  if (n.item !== undefined) out.item = encodeNode(n.item);
   if (n.label !== undefined) out.label = n.label;
   if (n.when !== undefined) out.when = { ...n.when };
   return out;
@@ -190,7 +194,7 @@ export function encodeComposition(c: Composition): Json {
   return { preset: c.preset, layout: encodeNode(c.layout), item: encodeNode(c.item) };
 }
 
-/** Every entry in a composition, layout first, in tree order. */
+/** Every entry in a composition, layout first, in tree order; a region's own item tree after the region. */
 export function entriesOf(c: Composition): Entry[] {
   const out: Entry[] = [];
   const walk = (r: Region) => {
@@ -198,6 +202,7 @@ export function entriesOf(c: Composition): Entry[] {
       if (isRegion(n)) walk(n);
       else out.push(n);
     }
+    if (r.item !== undefined) walk(r.item);
   };
   walk(c.layout);
   walk(c.item);
@@ -206,8 +211,20 @@ export function entriesOf(c: Composition): Entry[] {
 
 /** The same tree with every entry passed through `fn`. */
 export function mapEntries(c: Composition, fn: (e: Entry) => Entry): Composition {
-  const map = (r: Region): Region => ({ ...r, children: r.children.map((n) => (isRegion(n) ? map(n) : fn(n))) });
+  const map = (r: Region): Region => ({ ...r, ...(r.item === undefined ? {} : { item: map(r.item) }), children: r.children.map((n) => (isRegion(n) ? map(n) : fn(n))) });
   return { preset: c.preset, layout: map(c.layout), item: map(c.item) };
+}
+
+/**
+ * `outer` with the region `inner`'s layout is named after replaced by that layout, carrying
+ * `inner`'s item tree for what's placed in it: a space shown inside another drawn by its own
+ * composition (a forum channel inside a server). `outer` as it is when it has no such region.
+ */
+export function withInner(outer: Composition, inner: Composition): Composition {
+  const target = regionNamed(outer.layout, inner.layout.region);
+  if (target === null) return outer;
+  const map = (r: Region): Region => (r === target ? { ...inner.layout, item: inner.item } : { ...r, children: r.children.map((n) => (isRegion(n) ? map(n) : n)) });
+  return { ...outer, layout: map(outer.layout) };
 }
 
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
@@ -233,8 +250,8 @@ const postItem = (actions: Node[]) =>
     ]),
   ]);
 
-/** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
-const messageItem = r("item", "column", [
+/** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, its threads, tools on hover. */
+const chatItem = (threads: Node[]) => r("item", "column", [
   r("divider", "row", [m("day-divider")]),
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
@@ -243,12 +260,56 @@ const messageItem = r("item", "column", [
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins", { mark: "" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("attachments"), m("link-preview", { max: 5 }), m("embeds"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
-      r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
+      r("threads", "row", threads),
     ]),
   ]),
   r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" }), m("person-actions", { label: "More", actions: [{ label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet"] }] })], { size: 0 }),
 ]);
 
+/**
+ * Discord's threads: a thread is a place of its own, started from a message (born in it) or from
+ * nothing (born in the channel), relating to its channel by `parent`; under its starter, its name,
+ * count and latest message; opened in a panel beside the conversation, with its own archive and
+ * members. Archived after the inactivity it was made with (Discord's default, 3 days), as readers
+ * see it.
+ */
+const THREAD_ARCHIVE = 3 * 24 * 60;
+const DISCORD_THREADS: Node[] = [m("thread-summary", { parts: ["started"] }), m("thread-summary", { parts: ["name", "count", "latest"] })];
+const THREAD_SIDE = r("thread", "column", [
+  r("thread-tools", "row", [m("thread-join"), m("thread-archive")]),
+  m("thread-start", { title: "New Thread", name: "Thread Name", message: "Enter a message to start the conversation!", archiveAfter: THREAD_ARCHIVE }),
+  m("thread-view", { label: "Message {name}" }),
+], { size: 420 });
+
+/**
+ * A Discord forum channel, drawn in place of the server's conversation: a post is a thread born in
+ * the channel with a title, its first message inside it and tags from the channel's own; the list
+ * sorts by latest activity or by when posts were made, and lays out as a list or a gallery as the
+ * viewer chooses. A channel carries it as its own composition.
+ */
+const FORUM_TAGS = { set: "tagsOffered", on: "tags", max: 5 };
+const forumChannel = {
+  preset: "forum-channel",
+  layout: r("conversation", "column", [
+    r("forum-bar", "row", [
+      m("thread-start", { collapsed: "New Post", title: "New Post", nameLabel: "Post title", name: "Give your post a title", message: "Type something…", submit: "Post", labels: FORUM_TAGS, archiveAfter: THREAD_ARCHIVE }),
+      m("sort", { choices: ["active", "newest"], names: { newest: "Date posted" }, label: "Sort by" }),
+      m("choice", { setting: "roomful.forum-layout", label: "View as", choices: [{ value: "list", label: "List", icon: "list" }, { value: "gallery", label: "Gallery", icon: "grid" }] }),
+      m("labels", { ...FORUM_TAGS, title: "Forum tags", label: "Tag", in: "shown" }),
+    ]),
+    r("forum-tags", "row", [m("label-filter", FORUM_TAGS)]),
+    r("items", "column", [m("feed", { source: "items", kinds: ["place.thread"], order: "active", windowed: false, empty: "No posts yet. Start one with New Post." })]),
+  ]),
+  item: r("item", "row", [
+    r("card", "column", [
+      r("title", "row", [m("thread-summary", { parts: ["name"] })]),
+      r("tags", "row", [m("labels", { ...FORUM_TAGS, in: "shown", choose: false })]),
+      r("first", "row", [m("thread-summary", { parts: ["first"] })]),
+      r("foot", "row", [m("thread-summary", { parts: ["count", "activity"], uncounted: 1 })]),
+    ]),
+    r("picture", "column", [m("thread-summary", { parts: ["picture"] })]),
+  ]),
+};
 /** Discord's notification levels, as its bell words them. */
 const ROOMFUL_LEVELS: Obj[] = [
   { label: "All Messages", causes: ["in", "mention", "born", "rel"] },
@@ -285,13 +346,15 @@ const ROOMFUL_AUDIT: Obj[] = [
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
 const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
 
-const chatMain = (header: Node[], members: "space" | "shown"): Region =>
+/** A chat's main column: the header, the conversation, search results, `beside` it, and the side column with `aside` over the member list. */
+const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], aside: Node[], kinds: string[]): Region =>
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds: ["message", "notice"], order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
+      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
-      r("aside", "column", [m("thread-panel"), m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
+      ...beside,
+      r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
     ]),
   ]);
 
@@ -454,11 +517,11 @@ export const PRESETS = {
     preset: "server",
     layout: r("space", "row", [
       rail,
-      r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce" })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title"), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space"),
+      r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
+      chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
       chatOverlay,
     ]),
-    item: messageItem,
+    item: chatItem(DISCORD_THREADS),
   },
   /** Direct and group messages (roomful.chat/dm). */
   dms: {
@@ -466,10 +529,10 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown"),
+      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown", [], [m("thread-panel")], ["message", "notice"]),
       chatOverlay,
     ]),
-    item: messageItem,
+    item: chatItem([m("thread", { show: "panel", depth: 1 })]),
   },
   /** A forum community (threadhouse.forum). */
   forum: {
@@ -528,6 +591,9 @@ export const PRESETS = {
 } satisfies Record<string, Composition>;
 
 export type PresetName = keyof typeof PRESETS;
+
+/** Compositions a space inside another carries as its own (`composition`), drawn inside the outer one's frame (`withInner`). */
+export const INNER = { "forum-channel": forumChannel } satisfies Record<string, Composition>;
 
 /**
  * A person's change to a space, before Round 13: module names taken out, then entries that replace

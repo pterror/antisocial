@@ -22,7 +22,7 @@ const { notifySettings, decodeNotifySettings } = await import("../public/space/m
 const { saved, decodeSaved, savedIn } = await import("../public/space/modules/saved.tsx");
 const { gallery, decodeGallery } = await import("../public/space/modules/gallery.tsx");
 const { postModal } = await import("../public/space/modules/post-modal.tsx");
-const { postFlair, decodePostFlair } = await import("../public/space/modules/post-flair.tsx");
+const { labels, decodeLabels } = await import("../public/space/modules/labels.tsx");
 const { muted, decodeMuted } = await import("../public/space/modules/muted.tsx");
 const { provenance, decodeProvenance } = await import("../public/space/modules/provenance.tsx");
 const { Presenters } = await import("../public/space/identity.tsx");
@@ -151,15 +151,15 @@ test("the picture grid draws each post's picture and counts, and opens one; the 
   expect(open()).toBe("a");
 });
 
-test("post flair: a pill for everyone, the choice for the post's author from the place's list, refused said in place", async () => {
-  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, flairs: ["art", "PSA"] } };
+test("post flair is labels by default: a pill for everyone, the choice for the post's author from the place's list, refused said in place", async () => {
+  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, labelSets: { flairs: [{ text: "art", emoji: "", colours: null }, { text: "PSA", emoji: "", colours: null }] } } };
   const acts: Action[] = [];
-  const n = { me: () => "dae", space: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: false as const, reason: "You aren't allowed to do that here." }); }, isOpen: () => false, close: () => undefined, icon };
-  const theirs = draw(() => postFlair(decodePostFlair({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, flair: "art" } }), 0));
-  expect(theirs.querySelector(".post-flair-pill")?.textContent).toBe("art");
-  expect(theirs.querySelector(".post-flair-open")).toBeNull();
-  const mine = draw(() => postFlair(decodePostFlair({}), n).item(message("p", ""), 0));
-  mine.querySelector<HTMLButtonElement>(".post-flair-open")?.click();
+  const n = { me: () => "dae", place: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: false as const, reason: "You aren't allowed to do that here." }); }, isOpen: () => false, close: () => undefined, icon };
+  const theirs = draw(() => labels(decodeLabels({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, labels: { flair: [{ text: "art", emoji: "", colours: null }] } } }), 0));
+  expect(theirs.querySelector(".label-pill")?.textContent).toBe("art");
+  expect(theirs.querySelector(".labels-open")).toBeNull();
+  const mine = draw(() => labels(decodeLabels({}), n).item(message("p", ""), 0));
+  mine.querySelector<HTMLButtonElement>(".labels-open")?.click();
   await settled();
   mine.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.click();
   await settled();

@@ -156,7 +156,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
       case "items":
         return things(items(device, reader, param(url, "scope")));
       case "page": {
-        const p = await page(device, reader, param(url, "scope"), url.searchParams.get("after") ?? undefined, n);
+        const kinds = url.searchParams.get("kinds");
+        const p = await page(device, reader, param(url, "scope"), url.searchParams.get("after") ?? undefined, n, kinds === null || kinds === "" ? null : kinds.split(","));
         return { ...things(p.ids), next: p.next };
       }
       case "feed":

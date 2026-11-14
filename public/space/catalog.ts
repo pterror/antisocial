@@ -53,7 +53,15 @@ import { publishOptions } from "./modules/publish.tsx";
 import { followOptions } from "./modules/follow.tsx";
 import { exportDataOptions } from "./modules/export-data.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
-import { postFlairOptions } from "./modules/post-flair.tsx";
+import { labelsOptions } from "./modules/labels.tsx";
+import { labelFilterOptions } from "./modules/label-filter.tsx";
+import { choiceOptions } from "./modules/choice.tsx";
+import { threadSummaryOptions } from "./modules/thread-summary.tsx";
+import { threadStartOptions } from "./modules/thread-start.tsx";
+import { threadViewOptions } from "./modules/thread-view.tsx";
+import { threadsBrowserOptions } from "./modules/threads-browser.tsx";
+import { threadJoinOptions } from "./modules/thread-join.tsx";
+import { threadArchiveOptions } from "./modules/thread-archive.tsx";
 import { galleryOptions } from "./modules/gallery.tsx";
 import { savedOptions } from "./modules/saved.tsx";
 import { personActionsOptions } from "./modules/person-actions.tsx";
@@ -90,7 +98,17 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   saved: d("Bookmarks", "Saving items for later in a place of the viewer's own no one else reads: inside items the button, in the layout the list.", "either", savedOptions.fields),
   gallery: d("Picture grid", "What's shown as a grid of pictures with their like and comment counts on hover, each opening over the page.", "layout", galleryOptions.fields),
   "post-modal": d("Opened post", "One item opened over the page, drawn whole, with the ones before and after it.", "layout"),
-  "post-flair": d("Post flair", "A label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", postFlairOptions.fields),
+  "post-flair": d("Post flair", "Labels, by the name Reddit's flair had here first: a label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", labelsOptions.fields),
+  labels: d("Labels", "Labels from a place's list carried by its items, one or several (flair, a forum's tags with emoji): pills, and the author's choice; in the layout, the list to edit.", "either", labelsOptions.fields),
+  "label-filter": d("Label filter", "The place's labels as pills that narrow the list to items carrying any chosen one.", "layout", labelFilterOptions.fields),
+  choice: d("Choice", "One of a few values of a setting the viewer keeps, which stylesheets follow (a list or a gallery).", "layout", choiceOptions.fields),
+  "thread-summary": d("Thread summary", "A thread under the message it was started from, or where it's listed: the parts the options name (its name, count, latest or first message, picture, last activity), opening it.", "item", threadSummaryOptions.fields),
+  "thread-start": d("Start a thread", "Starting a thread from a message or from nothing, or a forum post: a name, labels, a first message.", "layout", threadStartOptions.fields),
+  "thread-view": d("Thread", "The thread open beside the list: its starter, messages and writing in it, opened in full or closed.", "layout", threadViewOptions.fields),
+  "thread-join": d("Thread members", "A thread's members, and joining or leaving it: the one open beside the list, or the one shown.", "layout", threadJoinOptions.fields),
+  "thread-archive": d("Archive thread", "Archiving a thread by hand, or taking it out of the archive: the one open beside the list, or the one shown.", "layout", threadArchiveOptions.fields),
+  "threads-browser": d("Threads", "A button opening the channel's threads: joined, other active and archived, found by name, with a way to start one.", "layout", threadsBrowserOptions.fields),
+  "channel-threads": d("Threads in the channel list", "Each channel's active threads the viewer joined, under it in the channel list.", "layout"),
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; the space's settings draw its emoji page.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),

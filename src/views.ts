@@ -285,12 +285,14 @@ export function backlinks(device: Device, id: string, rel?: string): string[] {
 /**
  * A page of the items born in `container` that `reader` may read, newest first, after the cursor
  * `after`, less what the container `hides`. Things placed in it (`contains`) and its `order` aren't
- * paged; `items` has them.
+ * paged; `items` has them. With `kinds`, only items of those kinds are listed; the cursor is still
+ * the last item paged, so a page may hold fewer than `n` and the next goes on from where it ended.
  */
-export async function page(device: Device, reader: Identity, container: string, after: string | undefined, n: number): Promise<Page> {
+export async function page(device: Device, reader: Identity, container: string, after: string | undefined, n: number, kinds: readonly string[] | null = null): Promise<Page> {
   const got = await device.page(container, reader, after, n);
   const shown = shownIn(device, reader, container);
-  return { ...got, ids: got.ids.filter((i) => shown(i) && readable(device, reader, i)) };
+  const ofKind = (i: string) => kinds === null || kinds.includes(device.world.state(i)?.kind ?? "");
+  return { ...got, ids: got.ids.filter((i) => shown(i) && readable(device, reader, i) && ofKind(i)) };
 }
 
 /** Most things a view lists in `contains`. */

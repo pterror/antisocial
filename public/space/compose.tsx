@@ -7,7 +7,7 @@ import { createMemo, createSignal, Show, untrack, useContext, type Accessor, typ
 import type { Json } from "../../src/actions.ts";
 import type { Answered } from "../failure.tsx";
 import type { SearchFilters } from "../../src/search.ts";
-import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
+import { decodeComposition, entriesOf, isRegion, PRESETS, withFlatPatch, withInner, type Composition, type Decoded, type Entry, type Place, type PresetName, type Region } from "../../src/composition.ts";
 import { createThing, FirstReadsContext, world, type Loaded as Answer, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
 import { editorKeys } from "../keys.ts";
@@ -41,7 +41,7 @@ export interface Links {
   named: (name: string) => string | null;
 }
 
-type Order = "newest" | "oldest" | "hot" | "top";
+type Order = "newest" | "oldest" | "hot" | "top" | "active";
 
 /** A surface opened over the space: what it shows, about which thing, and the box it opened from (viewport px). */
 export interface Opened {
@@ -99,6 +99,8 @@ export interface App {
   editing: Cell<string | null>;
   /** What the viewer searched for in this view, if anything. */
   query: Cell<{ text: string; filters: SearchFilters } | null>;
+  /** The labels the viewer narrowed what's listed to (a forum's tags), by the prop holding them; null when nothing is narrowed. */
+  filter: Cell<{ prop: string; values: readonly string[] } | null>;
   /** The viewer's own setting by key, kept in their prefs. */
   setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
   here: Here;
@@ -248,6 +250,35 @@ export function createShown(table: Table, s: Accessor<Session>, space: Accessor<
   };
 }
 
+/**
+ * `composition` with the region that what's shown carries its own composition for drawn by that
+ * one: a forum channel's own tree in its server's frame. As it is when what's shown is the space
+ * itself, carries none, or names no region the outer one has.
+ */
+export function withShown(composition: Composition, space: Thing, shown: Thing | null): Composition {
+  if (shown === null || shown.id === space.id || shown.typed?.kind !== "place") return composition;
+  const inner = decodeComposition(shown.typed.look.composition ?? undefined);
+  return inner === null ? composition : withInner(composition, inner.value);
+}
+
+/** For each entry, the item tree the items it draws are drawn with: its nearest region's own, else the composition's. */
+function itemRoots(c: Composition): Map<Entry, Region> {
+  const out = new Map<Entry, Region>();
+  const walk = (r: Region, root: Region) => {
+    const here = r.item ?? root;
+    for (const n of r.children) {
+      if (isRegion(n)) walk(n, here);
+      else out.set(n, here);
+    }
+    if (r.item !== undefined) walk(r.item, r.item);
+  };
+  walk(c.layout, c.item);
+  walk(c.item, c.item);
+  return out;
+}
+
+const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 export interface ComposedProps {
   table: Table;
   s: Session;
@@ -285,6 +316,7 @@ export function Composed(props: ComposedProps) {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [tab, setTab] = createSignal<string | null>(null);
   const [query, setQuery] = createSignal<{ text: string; filters: SearchFilters } | null>(null);
+  const [filter, setFilter] = createSignal<{ prop: string; values: readonly string[] } | null>(null);
   const reads = useContext(FirstReadsContext);
   const data = createMemo(() => world({ device: props.s.device, as: props.s.as }, reads));
   const editor = createMemo(() => editorKeys(props.commands, props.iconElement));
@@ -293,26 +325,37 @@ export function Composed(props: ComposedProps) {
   const setPanel = (item: string | null) => {
     setPanelState({ in: untrack(() => props.shown?.id ?? null), item });
   };
-  const loaded = createMemo(() => load(props.table, props.composition));
+  const composition = createMemo(() => withShown(props.composition, props.space, props.shown), undefined, { equals: sameJson });
+  const loaded = createMemo(() => load(props.table, composition()));
 
   const made = createMemo(() => {
     const { loaded: entries, of } = loaded();
-    const composition = props.composition;
+    const c = composition();
+    const roots = itemRoots(c);
     return untrack(() => {
       const byEntry = new Map<Entry, Made>();
-      const tree: ItemTree = {
-        root: composition.item,
-        made: byEntry,
-        get me() {
-          return props.me.id;
-        },
-        get overlays() {
-          return [...byEntry.values()].flatMap((m) => (m.text === undefined ? [] : [m.text]));
-        },
-        get marks() {
-          return props.marks === true;
-        },
+      const trees = new Map<Region, ItemTree>();
+      const tree = (root: Region): ItemTree => {
+        let t = trees.get(root);
+        if (t === undefined) {
+          t = {
+            root,
+            made: byEntry,
+            get me() {
+              return props.me.id;
+            },
+            get overlays() {
+              return [...byEntry.values()].flatMap((m) => (m.text === undefined ? [] : [m.text]));
+            },
+            get marks() {
+              return props.marks === true;
+            },
+          };
+          trees.set(root, t);
+        }
+        return t;
       };
+      const drawWith = (root: Region) => (item: Thing, depth: number, opened = false) => <Drawn tree={tree(root)} item={item} depth={depth} opened={opened} focus={() => props.focus} read={(id) => data().thing(id, 2)} changes={(l) => data().changes(l)} />;
       const app: App = {
         get world() {
           return data();
@@ -348,6 +391,7 @@ export function Composed(props: ComposedProps) {
         replying: { get: replying, set: setReplying },
         editing: { get: editing, set: setEditing },
         query: { get: query, set: setQuery },
+        filter: { get: filter, set: setFilter },
         setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
         get here() {
           return props.here;
@@ -367,16 +411,26 @@ export function Composed(props: ComposedProps) {
         tab: { get: tab, set: setTab },
         reveal,
         motion,
-        drawItem: (item, depth, opened = false) => <Drawn tree={tree} item={item} depth={depth} opened={opened} focus={() => props.focus} read={(id) => data().thing(id, 2)} changes={(l) => data().changes(l)} />,
+        drawItem: drawWith(c.item),
       };
-      for (const l of entries) byEntry.set(l.entry, l.make(app, of));
+      const apps = new Map<Region, App>([[c.item, app]]);
+      const appOf = (root: Region | undefined): App => {
+        if (root === undefined) return app;
+        let a = apps.get(root);
+        if (a === undefined) {
+          a = Object.create(app, { drawItem: { value: drawWith(root) } }) as App;
+          apps.set(root, a);
+        }
+        return a;
+      };
+      for (const l of entries) byEntry.set(l.entry, l.make(appOf(roots.get(l.entry)), of));
       return byEntry;
     });
   });
   const flags = () => Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"));
   return (
     <Show when={props.shown === null || props.shown.held} fallback={<Closed what="space" />}>
-      <Regions layout={props.composition.layout} made={made()} shown={(key, hidden) => (props.settings[key] ?? !hidden) !== false} flags={flags()} preset={props.composition.preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
+      <Regions layout={composition().layout} made={made()} shown={(key, hidden) => (props.settings[key] ?? !hidden) !== false} flags={flags()} preset={composition().preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
     </Show>
   );
 }
