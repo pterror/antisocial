@@ -3010,7 +3010,9 @@ async function main(): Promise<void> {
     await pond();
     await channel("general");
     await page.waitForFunction(() => deepAll(".byline-name[data-coloured]").length > 0, { timeout: 8000 }).then(() => check("names take the colour of their highest coloured role", true), () => check("names take the colour of their highest coloured role", false));
-    await check("the member list groups by the role shown apart", await page.evaluate(() => deepAll(".members-group .members-label").some((e) => e.textContent.startsWith("Moderators"))));
+    // Discord lists offline members under Offline whatever their roles, so Dae, the moderator, comes online first.
+    await post("/api/signal", dae, { scope: dae.as, payload: { presence: "online" } });
+    await page.waitForFunction(() => deepAll(".members-group .members-label").some((e) => e.textContent.startsWith("Moderators")), { timeout: 8000 }).then(() => check("the member list groups by the role shown apart", true), () => check("the member list groups by the role shown apart", false));
     await settledMotion(page);
     await page.waitForFunction(() => deepAll("article.item .byline-name[data-coloured]").length > 0, { timeout: 8000 });
     await page.evaluate(() => { deepAll("article.item .byline-name[data-coloured]").at(-1)?.closest("article")?.scrollIntoView({ block: "center" }); });

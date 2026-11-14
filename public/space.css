@@ -355,7 +355,6 @@ button.thread-link { color: var(--accent-ink); font-weight: 600; font-size: .9em
 /* The ghost is the block where it was taken, moved with the pointer and seen through, under the drop line */
 .block-drop { position: absolute; z-index: 31; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
 .block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; border-radius: calc(var(--radius) * 1); background: color-mix(in srgb, var(--accent) 6%, transparent); opacity: .45; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
-.document-body .cm-line.block-dragged { opacity: .4; }
 .document-frame:has(.block-ghost) { cursor: grabbing; }
 /* The block menu: a search over its actions, beside the handle */
 .block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 265px; }
@@ -371,16 +370,7 @@ button.thread-link { color: var(--accent-ink); font-weight: 600; font-size: .9em
 .block-menu[data-surface="menu"] button[role="menuitem"]:is(:hover, :focus-visible, [aria-expanded="true"]) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); outline: none; }
 .block-menu[data-surface="menu"] button[aria-current="true"]::after { content: "✓"; margin-inline-start: auto; color: var(--text-quiet); }
 .block-menu li[role="separator"] { block-size: 1px; margin: 4px 6px; background: var(--line); }
-.document-body .mark { color: var(--text-quiet); opacity: .6; font-weight: 400; }
-.block-drop { position: absolute; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
-.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; padding: 2px 6px; translate: 12px -50%; border-radius: calc(var(--radius) * 1); background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .15); opacity: .7; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
 .document-body .cm-line.block-dragged { color: var(--text-quiet); }
-.document-frame:has(.block-ghost) { cursor: grabbing; }
-.block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 240px; }
-.block-menu:popover-open { display: grid; }
-.block-menu[role="menu"][data-surface="menu"] button { justify-content: flex-start; color: var(--text); }
-.block-menu[role="menu"][data-surface="menu"] button:hover, .block-menu[role="menu"][data-surface="menu"] button[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.block-menu > li[role="separator"] { block-size: 1px; margin: 4px 6px; background: var(--line); }
 .document-body .mark { color: var(--text-quiet); font-weight: 400; }
 .block-menu [data-menu="turn-into"] > .icon:last-child { margin-inline-start: auto; color: var(--text-quiet); }
 .block-menu[data-surface="menu"] [data-menu="delete"]:hover { color: var(--bad); }
@@ -1793,7 +1783,7 @@ button.site-nav-item[aria-expanded="true"] { font-weight: 700; }
 /* Photoloop's follow: a square-cornered button in the accent, grey once following or requested; in Suggested for you, a word in the accent. */
 :where(.space[data-composition|="photo"], .space[data-composition="photos"]) .following-button { padding: 7px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
 :where(.space[data-composition|="photo"], .space[data-composition="photos"]) .following-button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
-:where(.space[data-composition="photos"]) .who-to-follow .following-button { padding: 0; background: none; color: var(--accent); font-size: .8em; }
+:where(.space[data-composition="photos"]) .who-to-follow .following-button { padding: 0; background: none; color: var(--accent-ink); font-size: .8em; }
 :where(.space[data-composition="photos"]) .who-to-follow .following-button[aria-pressed="true"] { background: none; color: var(--text-quiet); }
 
 /* Follow requests: a line naming who asked, opening the list with Confirm and Delete. */
@@ -2016,7 +2006,7 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .lists-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .lists-link, .lists-pick { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: inherit; text-decoration: none; }
 .lists-link:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.lists-icon { display: grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: 12px; background: var(--surface-2); color: var(--accent); }
+.lists-icon { display: grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: 12px; background: var(--surface-2); color: var(--accent-ink); }
 .lists-name { font-weight: 700; }
 .lists-count { margin-inline-start: auto; color: var(--text-quiet); font-size: .9em; }
 .lists-pick .lists-count { margin-inline-start: 0; }
@@ -2025,7 +2015,7 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .lists-make-form, .lists-dialog-body { display: grid; gap: 14px; padding: 20px 24px; inline-size: min(560px, 92vw); }
 .lists-make-form h2, .lists-dialog-head h2 { margin: 0; font-size: 1.25em; }
 .lists-dialog-head { display: flex; align-items: center; justify-content: space-between; }
-.lists-dialog-new { justify-self: start; color: var(--accent); }
+.lists-dialog-new { justify-self: start; color: var(--accent-ink); }
 .lists-field { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text-quiet); font-size: .85em; }
 .lists-field :is(input, textarea) { border: 0; background: none; color: var(--text); font: inherit; font-size: 1.15em; resize: vertical; }
 .lists-private-row { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
@@ -2088,10 +2078,11 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .friends-add-said { margin: 0; color: var(--bad); font-size: .85em; }
 .friends-add-said[data-ok] { color: var(--good); }
 /* Roles: names in their role's colour, and the space's Roles page. */
-.byline-name[data-coloured], .member[data-coloured] .member-name { color: var(--role-colour); }
+/* A role's colour is whoever made the role's choice, so names are drawn in it moved in lightness until they read against the page. */
+.byline-name[data-coloured], .member[data-coloured] .member-name { color: light-dark(oklch(from var(--role-colour) min(l, 0.45) c h), oklch(from var(--role-colour) max(l, 0.75) c h)); }
 .mention[data-label] { font-size: 0; }
 .mention[data-label]::before { content: attr(data-label); font-size: 1rem; }
-.mention[data-label][style] { color: var(--role-colour); background: color-mix(in oklch, var(--role-colour) 18%, transparent); }
+.mention[data-label][style] { color: light-dark(oklch(from var(--role-colour) min(l, 0.45) c h), oklch(from var(--role-colour) max(l, 0.75) c h)); background: color-mix(in oklch, var(--role-colour) 18%, transparent); }
 .roles-settings { display: grid; gap: 14px; }
 .roles-bar { display: flex; gap: 12px; align-items: center; }
 .roles-search { flex: 1; }

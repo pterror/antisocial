@@ -572,7 +572,7 @@ export const PRESETS = {
   /** The viewer's lists, and a list's timeline (quipline.social/i/lists[/<list>]). */
   lists: {
     preset: "lists",
-    layout: quipline(r("main", "column", [r("header", "column", [m("lists", { ...QUIPLINE_LISTS, part: "index" }), m("lists", { ...QUIPLINE_LISTS, part: "header" })]), r("items", "column", [m("feed", { source: "list", order: "newest", empty: "Posts from the people on this List show up here." })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("header", "column", [m("lists", { ...QUIPLINE_LISTS, part: "index" }), m("lists", { ...QUIPLINE_LISTS, part: "header" })]), r("items", "column", [m("feed", { source: "list", order: "newest", empty: "Posts from the people on this List show up here." })])], { size: 600, landmark: "main" })),
     item: QUIP,
   },
   /**
@@ -585,7 +585,7 @@ export const PRESETS = {
       r("header", "column", [m("title", { text: "Settings" })]),
       r("audience", "column", [m("following", { ...QUIPLINE_FOLLOWS, part: "privacy" }), m("following", { ...QUIPLINE_FOLLOWS, part: "requests" })]),
       r("filters", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Notifications from", cause: "*", choices: [{ label: "Everyone", from: "everyone" }, { label: "Only people you follow", from: "follows" }] }] })]),
-    ], { size: 600 })),
+    ], { size: 600, landmark: "main" })),
     item: QUIP,
   },
   /** The viewer's saved posts (quipline.social/i/bookmarks). */

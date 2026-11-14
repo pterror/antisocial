@@ -225,7 +225,7 @@ export function FollowButton(props: { o: FollowingOptions; n: FollowingNeeds; wh
           <button type="button" class="following-button" data-state={s()} aria-pressed={s() === "following" || s() === "requested"} onClick={() => void changing.attempt(press())}>
             <span class="following-label">{label(s())}</span>
             <Show when={s() === "following" && o.unfollow !== ""}>
-              <span class="following-unfollow" aria-hidden="true">{o.unfollow}</span>
+              <span class="following-unfollow">{o.unfollow}</span>
             </Show>
           </button>
           <Failed reason={changing.failed()} />
@@ -420,7 +420,7 @@ function Friends(props: { o: FollowingOptions; n: FollowingNeeds }) {
         </div>
       </header>
       <Show when={tab() === "all"}>
-        <h3 class="friends-heading">{o.allHeading.replaceAll("{n}", String(friends().length))}</h3>
+        <h2 class="friends-heading">{o.allHeading.replaceAll("{n}", String(friends().length))}</h2>
         <ul class="friends-list">
           <For each={friends()}>
             {(f) => (
@@ -433,7 +433,7 @@ function Friends(props: { o: FollowingOptions; n: FollowingNeeds }) {
         </ul>
       </Show>
       <Show when={tab() === "pending"}>
-        <h3 class="friends-heading">{o.pendingHeading.replaceAll("{n}", String(incoming().length + asked().length))}</h3>
+        <h2 class="friends-heading">{o.pendingHeading.replaceAll("{n}", String(incoming().length + asked().length))}</h2>
         <ul class="friends-list">
           <For each={incoming()}>
             {(f) => (
@@ -475,7 +475,7 @@ function AddFriend(props: { o: FollowingOptions; n: FollowingNeeds }) {
   };
   return (
     <form class="friends-add" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <h3 class="friends-heading">{o.add}</h3>
+      <h2 class="friends-heading">{o.add}</h2>
       <p class="friends-add-note">{o.addNote}</p>
       <div class="friends-add-row" data-state={said() === null ? undefined : said()?.ok === true ? "ok" : "bad"}>
         <input type="text" aria-label={o.addNote} placeholder={o.addNote} value={text()} onInput={(e) => { setText(e.currentTarget.value); setSaid(null); }} />

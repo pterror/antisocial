@@ -299,9 +299,10 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const ownKey = () => patchKey(props.space.id, props.plan.preset);
   const composition = () => draft() ?? props.composition;
   const site = () => siteOf(props.route);
-  // What the owner's look editor edits: the page, unless they choose the site or the whole space.
-  const [attach, setAttach] = createSignal<Attach>({ to: "page", preset: props.plan.preset });
   const attachments = () => sheetAttachments(site()?.host ?? null, props.plan.preset);
+  // What the owner's look editor edits, by what it's attached to, of the page shown now: the page, unless they choose the site or the whole space.
+  const [attachTo, setAttachTo] = createSignal<Attach["to"]>("page");
+  const attach = (): Attach => attachments().find((a) => a.to === attachTo()) ?? { to: "page", preset: props.plan.preset };
   const styles = () => {
     const l = look();
     const editing = stylePropOf(attach());
@@ -385,7 +386,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
                   draftKey={`space:${props.space.id}#${prop}`}
                   preview={setPreview}
                   title={`${titleOf(props.space)}'s look`}
-                  attach={{ value: prop, options: attachments().map((a) => ({ key: stylePropOf(a), label: attachLabel(a) })), onChange: (k) => { const a = attachments().find((x) => stylePropOf(x) === k); if (a !== undefined) setAttach(a); } }}
+                  attach={{ value: prop, options: attachments().map((a) => ({ key: stylePropOf(a), label: attachLabel(a) })), onChange: (k) => { const a = attachments().find((x) => stylePropOf(x) === k); if (a !== undefined) setAttachTo(a.to); } }}
                   publish={(css) => act(s(), { do: "set", scope: props.space.id, prop, value: css })}
                   onClose={() => { setEditing(null); }}
                 />

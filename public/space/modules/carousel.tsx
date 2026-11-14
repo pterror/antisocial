@@ -83,6 +83,7 @@ function Carousel(props: { o: CarouselOptions; n: CarouselNeeds; slides: readonl
       <div
         ref={track}
         class="carousel-track"
+        tabIndex={0}
         onScroll={() => {
           if (track.clientWidth > 0) setAt(Math.round(track.scrollLeft / track.clientWidth));
         }}
