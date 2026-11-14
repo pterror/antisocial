@@ -143,11 +143,11 @@ test("the picture grid draws each post's picture and counts, and opens one; the 
   grid.querySelector<HTMLButtonElement>('[data-id="a"] .gallery-open')?.click();
   expect(opened).toEqual(["a"]);
   const [open, setOpen] = createSignal<string | null>("b");
-  draw(() => postModal(undefined, { changes: none, thing: (id) => Promise.resolve(message(id, id)), open, among: () => ["b", "a"], go: (id) => setOpen(id), close: () => setOpen(null), drawItem: (t) => <article data-drawn={t.id} />, icon }).draw());
+  const modal = draw(() => postModal(undefined, { changes: none, thing: (id) => Promise.resolve(message(id, id)), open, among: () => ["b", "a"], go: (id) => setOpen(id), close: () => setOpen(null), drawItem: (t) => <article data-drawn={t.id} />, icon }).draw());
   await settled();
-  expect(document.querySelector('[data-drawn="b"]')).not.toBeNull();
-  expect(document.querySelector('[data-step="previous"]')).toBeNull();
-  document.querySelector<HTMLButtonElement>('[data-step="next"]')?.click();
+  expect(modal.querySelector('[data-drawn="b"]')).not.toBeNull();
+  expect(modal.querySelector('[data-step="previous"]')).toBeNull();
+  modal.querySelector<HTMLButtonElement>('[data-step="next"]')?.click();
   await settled();
   expect(open()).toBe("a");
 });
