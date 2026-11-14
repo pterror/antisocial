@@ -158,6 +158,27 @@ async function expectText(page: Page, needle: string, what: string): Promise<voi
   else log.push(`ok ${what}`);
 }
 
+/**
+ * Like `expectText` for a conversation's item: a chat opens at its newest message and draws only
+ * what's near the view, so an older item is reached by scrolling back until it's drawn.
+ */
+async function expectItem(page: Page, needle: string, what: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    const drawn = await page.evaluate((n) => {
+      const a = deepAll("article.item").find((x) => x.textContent.includes(n));
+      a?.scrollIntoView({ block: "center" });
+      return a !== undefined;
+    }, needle);
+    if (drawn) {
+      log.push(`ok ${what}`);
+      return;
+    }
+    await page.evaluate(() => { const s = deepAll(".items-scroll")[0]; if (s) s.scrollTop = Math.max(0, s.scrollTop - s.clientHeight * 0.8); });
+    await Bun.sleep(300);
+  }
+  problems.push(`${what}: "${needle}" never appeared`);
+}
+
 async function check(what: string, ok: boolean): Promise<void> {
   if (ok) log.push(`ok ${what}`);
   else problems.push(what);
@@ -2210,7 +2231,7 @@ async function main(): Promise<void> {
     if (box !== null) await page.mouse.move(box.x, box.y);
   };
   await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("general"))?.click(); });
-  await expectText(page, "drew a heron", "the heron's picture is in #general");
+  await expectItem(page, "drew a heron", "the heron's picture is in #general");
   const heron = await itemWith("drew a heron");
   await page.evaluate((i) => { deepAll(`article.item[data-id="${i}"] [data-tool="share"]`)[0]?.click(); }, heron);
   await waitDeep(page, ".share-to-place");

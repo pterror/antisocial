@@ -191,3 +191,27 @@ Checked against the real platforms from the screenshots of each new surface (`sc
 - Open: no slash commands, block types or drag.
 
 **Every site** has an original illustration for its empty states.
+
+## After Round 20
+
+Checked against the real platforms from the screenshots of each new surface (`screenshots/63-*` to `92-*`).
+
+**Quipline**
+- *Fixed:* Explore has X's tabs (For You, Trending, News, Sports, Entertainment); X's poll in the composer; uploaded avatars and banners with Edit profile's pickers and crop.
+- Open: the tabs' content is the stand-ins' (no ranking, news source or topics); the poll composer's placeholder stays "What's happening?"; no settings page, so no data export.
+
+**Roomful**
+- *Fixed:* unread pills and mention counts on servers, channels and the DMs button; the NEW line, the "N new messages" bar, Mark As Read, the inbox's Unreads; typing; presence in the member list, the user panel and the card; "Use Server Default" and timed mutes on the bell; Forward with search, several places, a note and attachments; pins and the Pinned Messages popout; Server Settings → Emoji, Invites and Audit Log; threads from messages and from nothing, under their channel, in the side panel and the Threads popout, archived; a forum channel with tags, list and gallery; polls; events; announcement channels with Publish and Follow, copies by the source's being; Download your data; server icons, avatars and a per-server avatar.
+- Open: no mark unread; the NEW line and day divider are two lines; 1:1 DM avatars carry no status; no UI makes announcement or forum channels; copies don't carry the source server's icon or attachments; thread boxes name people by their own name, not their server nickname; no forum guidelines or post search; the Forward dialog's places show letters, not icons.
+
+**Threadhouse**
+- *Fixed:* the bell beside Join in the header row; Follow post only on a post's own page; post and user flair in colours, edited in Mod tools; Reddit's Poll post type; the Mod log; the community's icon and banner.
+- Open: Join still can't be used (rights per prop); no user pages or karma; the expanded composer squeezes the sort bar.
+
+**Photoloop**
+- *Fixed:* the notifications panel out of the nav, by age, with post pictures; the home feed's "View all N comments" and comment button open the post modal; bare usernames; stories posted from the tray, seen rings, replies into DMs; highlights on the profile; profile pictures. The red, "scrolled" profile was another page's owner stylesheet (Round 20 decisions); owner styles are now per page.
+- Open: Follow back doesn't show (no Photoloop follow of its own); the post modal's comment field sits above the like bar; no Reels or Tagged content; no story viewers list (views aren't ops); stories don't expire (CF12).
+
+**Jotter**
+- *Fixed:* Notion's "/" menu with block types and inserts; `[[` page links; handles to add, drag and turn blocks; an open page follows a reorder from another device.
+- Open: to-dos aren't checkboxes; the block menu opens below the handle without search; links in the editor can't be followed.

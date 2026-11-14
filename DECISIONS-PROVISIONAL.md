@@ -1082,3 +1082,126 @@ Numbered after the `gaps` run's 19.
 3. Whether muting hides or folds by default (each site says now), and whether a block should also stop DMs, which needs INBOX request handling.
 4. The token design: lifetimes, whether a token may have node rights at all, and in-world keys per program once the core allows them.
 5. Whether shared copies should copy attachments, and who may read a Forward's provenance by default.
+
+## Round 20 — floor
+
+The user asked for the floor to go on: the defects Round 19 left open (Quipline's Explore tabs; Roomful's unread pills and markers, the bell's "Use server default", Forward's search, note and attachments; Threadhouse's bell placement, Follow post only on the post's page, flair colours; Photoloop's notifications panel, the home feed opening the modal, the cause of the red, scrolled profile screenshot; Jotter's slash commands and drag handles through interact's drag modules; avatars and banners as uploaded pictures), then the next modules of FEATURES' build order that unlock most and need no core change. Eight agents built it on branches of their own (`live`, `server`, `threads`, `content`, `programs`, `sites`, `jotter`, `images`), merged into `floor3`; every choice below marked *provisional* is theirs or mine, for the user to confirm.
+
+### The user's rules, as relayed this round
+
+Every feature is a floor module available to every site, and a platform is a preset composition, module options and a skin (adding one touches no module). No bandaiding. Composable primitives with platforms as bundles, never "a or b" and never an enum of behaviours. No difference between a bot and a person, or a UI and a bot: programs are beings acting with capabilities, and the UI has no privileged path. Inclusion is built from parts (items, relations, props, provenance), each with its own visibility. Profiles are things presented by beings, many-to-many. Missing pieces go into interact (`list-gaps`) as new modules. Imitate the real platforms closely; skins are original.
+
+### The release build
+
+`nix build .#release` didn't rebuild `node_modules` when `bun.lock` changed: a fixed-output derivation's store path depends only on its name and `outputHash`, so a changed lock evaluated to the same path, and the old `node_modules` was used unbuilt and unchecked (shown by changing the lock: same path). Its name now carries a hash of `bun.lock` and `package.json` (`nix/release.nix`), so a changed lock is a new path that is built and checked against `outputHash`: removing a dependency fails with "hash mismatch … specified … got", and the unchanged lock builds and matches.
+
+### Floor modules built
+
+Each is a file in `public/space/modules/`, a line in the table, with narrow Needs, and tests against fakes.
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `unreads` | Read positions and what's unread: the "N new messages since …" bar with Mark As Read, the red NEW line, opening at the first unread, Escape and Shift+Escape to mark read (keys from memory: Discord's help refused fetches), the inbox's Unreads tab (`unreadsList`); channels' and servers' pills and mention badges, the DMs button's count | `server`, `dms`; `messages` (positions only) |
+| `typing` | "tomek is typing…" up to "Several people are typing…", sent by the composer at most every 8 s and stopped when the field empties or sends | `server`, `dms`, `messages` (dots only) |
+| `presence` | Online, idle (10 min without input), do not disturb, invisible: a heartbeat signal on the viewer's own being every 20 s; dots on avatars, the member list grouped Online — N / Offline — N, the user panel's status menu | `server`, `dms` |
+| `pins` (rewritten) | Pin and unpin from the More menu (a `pins` relation from the place), Discord's "X pinned a message" line (a `notice` item the pinner writes), the Pinned Messages popout | `server`, `dms` |
+| `audit-log` | A view over the core's own history of a space and everything in it, worded by rules that are data, merged within a window, filtered by who and action | `server` (Audit Log), `forum` (Mod log) |
+| `space-invites` | A space's invites: inviter, uses, time left, revoke, Pause Invites | `server` |
+| `emoji` (finished) | Server Settings → Emoji: upload (named from the file), rename, uploader, remove, slots | `server` |
+| `thread-summary`, `thread-start`, `thread-view`, `thread-join`, `thread-archive`, `threads-browser`, `channel-threads` | Discord's threads as places of their own (`place.thread`, born in their starter message or channel, `parent` and `starter` relations): the "N Messages ›" box, Create Thread, the side panel, join and leave, archive, the Threads popout (active and archived), threads under their channel | `server` |
+| `labels`, `label-filter` | Post flair and forum tags as one module (`post-flair` loads it): a label set offered by the place, chosen per item up to `max`, with colours and emoji as data; filtering a feed by labels | `forum` (flair), `server`'s forum channel (tags) |
+| `choice` | A viewer setting picked from listed values (the forum's List / Gallery), which stylesheets follow | forum channel |
+| `poll` | Polls on any item carrying a `poll` prop; votes are marks of the chosen keys; results as of the end; vote, change, peek, end, voters as options; made through the composer's `parts` | `server`, `dms` (Discord), timeline and Quipline's pages (X), `forum` (Reddit) |
+| `events` | Discord's scheduled events: "N Events", cards, Interested (a mark) with who, state from times, a three-step Create Event | `server` |
+| `stories` (rewritten), `highlights` | Instagram's tray (Your story +, unseen first, seen rings), the viewer (bars, tap, hold, reply into a DM), highlights as inclusions of stories | `photos`, `photo-profile` |
+| `publish`, `follow` | Discord's announcement channels: Publish (a `publishes` relation from the channel), Follow into a channel you manage, follower count | `server` |
+| `export-data` | Download your data: a zip of JSON and files with a readme, by the same reads a program uses | `server`'s User Settings; the account page |
+| `slash-commands`, `page-links` | Notion's "/" menu (block types and inserts, items as data) and `[[` links to pages | `notes` |
+| `search-results` (now placeable) | Results under a standing query, on any page | Quipline Explore's tabs |
+
+Options added, each data: `notify-settings` `default` (per target: Discord's "Use Server Default"), `fallback`, `mute`/`unmute`, `durations` (a timed mute is the viewer's own setting, honoured by whatever reads it); `share-to` `heading`, `within`, `note`, `many`, `search`, `send`, and attachments copied by their bytes; `community-header` `parts`; `site-nav` `panels`; `thread` `icon`, `label`, `one` and an `open` Need (the post modal); `notifications` `sections`, `follow`, `pictures`, tab `list`; `byline` `name: "handle"` and a profile's `tag` (SERVER); `profile` `at`; `channels` `followed`, `icons`, `under`; `sort` `active`, `names`; `feed` `windowed` and `keep`; `composer` `parts`, `menu`, `kinds`; `document` `handles`; `profile-editor`, `user-settings`, `space-settings`, `space-profile` `pictures`, `removable`, `crop`; `space-settings` `noun` and `sections`; `user-settings` `more`.
+
+Floor capabilities that aren't modules:
+
+- **Tabs are a region layout** (`dir: "tabs"`, children named by `label`), showing one child region at a time; Explore's For You, Trending, News, Sports, Entertainment. *Provisional:* the tab is per page shown, not in the URL as X's is.
+- **Item regions drawn in some states** (`when: { focused | mine | muted }`), so Threadhouse's Follow post is on the post's own page only; the post modal counts as focused.
+- **A region may carry its own item tree**, and a channel's own composition replaces the server region of the same name (`withInner`, `INNER["forum-channel"]`): Discord's forum channel is a composition the seed's `pond-log` carries; no site or module knows "forum".
+- **Pictures** (`Picture` in `src/kinds.ts`): a profile's `avatar` and `bannerImage`, a place's `icon` and `bannerImage`, as blobs on the thing, resolved by `profileOf` like every other field (a server profile's avatar overrides the general one); served pinned to their hash (`/api/blob?blob=`, cached as immutable); drawn everywhere an initial was, with each site's default when there's none, without layout shift; changed where each platform changes them, with an X-like crop. The seed's pictures are original SVGs drawn in code (`src/artwork.ts`). SVG and every blob are served with `default-src 'none'; sandbox` and `nosniff`.
+- **Signals over the relay** (protocol 3, `signal` and `signals`; UI API 2, `/api/signal`, `/api/signals`, `event: signal`), so typing and presence reach readers on other devices and programs.
+- **Read positions** (`src/unreads.ts`): a `reads` thing only its being reads, one prop per place `{item, at}`, set once when the viewer reaches the newest item. *Provisional.*
+- **The announcement program** (`src/programs/announcer.ts`): a being whose key a program holds, acting only over HTTP with a bearer token, as any outside bot would. It joins by an invite granting `read` and `broadcast` on the channel, names itself after the source ("pond people 🐸 #announcements", tag SERVER), reads follow records, and makes copies with the same parts as Forward (`src/share.ts`). It runs in the demo node's process (`ANNOUNCER=off`) or alone.
+- **Jotter's handles and moves** use interact's `drag` with two new interact modules (below); the page's order is a Loro movable list, and an open page follows a reorder from another device.
+
+### interact
+
+Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; the flake input follows): `segments.move` (a segment moved before or after another in one transaction, keeping its key, text and cursor), `segmentGaps` (where a segment dragged to a point would land, a Gap for list's `drag` over one editor's segments), suggestions keeping their source's order on ties with `section` and `icon`, a test that read the file system's order, and design.md entries for each.
+
+### Defects fixed, with causes
+
+- **The red, "scrolled" Photoloop profile.** It was never scrolled. Click-through steps 27–28 publish an escape-test stylesheet on dae's Quipline profile; it was stored as `style` on her being, and every page drawn over that being adopted it (`public/sites.tsx`, `public/space/frame.tsx`, one `style` per space in `src/kinds.ts`), so Photoloop's profile got a sheet that sets `.space { position: fixed; inset: -400px -400px 0 -400px; background: red }`, moving the page 400 px up and left inside its frame with `scrollTop` 0. Wren's seeded style leaked the same way. An owner's stylesheet is now kept per page preset (`style:<preset>`), as compositions are. *Provisional:* a plain `style` stored before is no longer drawn.
+- **Modals off-centre on long pages.** A space's frame is the containing block of its fixed layers (that is what keeps an owner's sheet inside it) and is as tall as the page, so a modal centred on the whole page. `.viewport` is a size container and every modal's stage is sticky at the top of it, `100cqb` tall.
+- **Roomful's chat grew the page and opened at its oldest message.** `.space { block-size: 100% }` (a class) beat Roomful's `:where(…)` height, and was a percentage of an indefinite height; the windowed list set its scroll once before rows were measured. Sizing is `:where(.space)`, the chat is the viewport's height, and the list keeps its distance from the end as rows arrive.
+- **`/api/blob` served a scope's bytes to any being on the device**, not only its readers; it checks `canRead` first.
+- **Who-reacted kept people who had taken their reaction back** (take-backs dropped before choosing each person's latest).
+- **Ops forwarded from a stranger couldn't be judged or shown** (the device didn't fetch what a forwarded op depends on); `pullPinned` fetches the author's being and profiles.
+- **Jotter's open page didn't follow a reorder** (it listened to an array the store keeps through a reorder, and had no order step), and leaving a page could write its order over the next page's.
+- **Threadhouse's bell on its own line** (the header was one indivisible module); **Follow post on every post** (an item part couldn't depend on which item is opened); **the bell's "Default"** (fixed wording); **Forward words only** (attachments now copied as bytes the forwarder may read).
+- Found on the way: settings sections that didn't switch (an unkeyed `Match`), items of different kinds grouped as one author's run, a page error from a cleanup reading a reactive accessor, two items in one millisecond treated as read, suggestions in a monospace font with underlined matches (CodeMirror's scoped theme outranked the site's), a poll answer field that kept one character (rows rebuilt per keystroke), two profile makes racing on the first save, and click-through steps that clicked before what they clicked was listed.
+
+### Provisional choices, by area
+
+- **Kinds (AG-1).** `poll` is a part of a message, and `event` and `highlight` are decoded by their own modules from a thing's props, with no case in `src/kinds.ts`; `notice`, `place.thread` and `reads` did get entries there. AG-1 is half-answered: modules can decode their own kinds, at the cost of reading raw props, which `Thing.props` once reserved for the inspector.
+- **Read state.** Above. Counting stops at the position, at most "100+", over what the device holds; a server sums its channels.
+- **Presence.** The chosen status is a setting; the live one a signal on one's own being, so it's said once whatever spaces show it, and is visible to everyone who reads the being.
+- **Forward.** The note is a separate message after each copy; at most five places (both from memory).
+- **Pins.** The "pinned a message" line is an item the pinner writes, so a program that pins writes it too; unpinning leaves none.
+- **Invites.** Pausing is the space's `invitesPaused` prop (an end time) that the node enforces; the invites endpoints sit beside `/api/invite`; there are no codes, since the node keeps only a digest of each link.
+- **Audit log.** Entries no rule words aren't shown; long values are left out.
+- **Threads.** Placement and relations as above; membership as `member` marks plus those who started or wrote; archive by inactivity read by viewers (`archiveAfter`, 3 days by default) or by hand (`set archived`, by any writer); tags edited from Server settings while the forum is shown; the forum's layout a per-viewer setting; threads can't be renamed; DMs keep the Slack-style thread, as Discord has no threads there.
+- **Labels.** One label is its text or `{text, emoji, background, color}`; several are a list; an item keeps a label as it was when chosen (colours and emoji), matched to the place's list by text, since labels aren't identity. User flair colours are the member's.
+- **Polls.** One mark holds the chosen keys; "N votes" counts voters; Discord's poll has its own question and empty text, X's and Reddit's use the post's words.
+- **Events.** "Where" is a text channel or somewhere else (there are no voice channels); "starting soon" is the hour before; sharing gives the server's link.
+- **Stories.** Seen is the viewer's setting; replies go into a 1:1 conversation with `replyTo`; highlights are by reference, so once expiry works an expired story leaves its highlights too.
+- **Announcements.** One being per announcement channel (only a being can carry the source's name, since a byline shows a being, not a per-item profile: CORE-FINDINGS 21); follow records in a container anyone may write, readable by the channel's readers (Discord shows followers to managers only); the program can read the follower channel (a write-only grant can't be judged); only items published after the follow are sent; edits reach copies; unfollowing leaves past copies.
+- **Export.** An uncompressed zip of JSON, the files and a readme, of what the being made.
+- **Jotter.** A block's type is markdown in its text (one source the reader, search and the markdown adapter already read); dividers are `***`; Toggle and Callout are left out; Page and Database make the thing inside and link to it.
+- **Pictures.** Prop names, crop shapes (1:1, 3:1, 4:1) and sizes; community pictures in Mod tools' Overview; each site's default avatar drawn in CSS.
+- **Explore.** For You is trends and the posts this device's likes rank highest, News is posts sharing links, Sports and Entertainment are posts using those words (no edge source, no ranking, no topics: CF3, CF14).
+- **Photoloop's notifications panel** stays open until its nav entry closes it.
+
+### CORE-FINDINGS, continued
+
+25. **A blob can't be attached by reference.** A blob is opened through the scope it was attached to, and `attach` takes bytes, so a Forward with pictures, a crosspost or an export re-downloads and re-uploads every file. The change: attach an existing blob by hash, allowed to an actor who may read a scope holding it.
+26. **A movable list moves by index.** A move in a Loro movable list is sent as a position, so a reorder on another device just before it moves the wrong block, or is refused and the node answers 500. The change: a move by element id, or "before X".
+27. **A `change` on a prop holding a plain value throws** rather than being refused (the node answered 500), as finding 23. Jotter sets the order to null first, two acts where one should do.
+28. **Claimed times bound nothing.** A poll's results leave out marks whose op claims a time after its end, but the time is the voter's own clock; nothing in the core limits what an op may claim relative to its arrival.
+
+### Blocked on the core, and not worked around
+
+- **Rights per prop** (PPR, AG-2): only moderators pin, pause invites, manage emoji, edit the flair list, archive or lock others' threads; only the author ends a poll or edits an event (the UI offers it to them alone, the core lets any writer).
+- **Expiry at create** (CF12): stories pass `until` and stay readable; nothing view-side imitates it.
+- **Narrower delegated keys** (CF9, CF10): the announcement program has no key of its own in the world; the node holds its being's key and the program a token, so history shows the being, not "being via program", and whoever runs the node can act as it.
+- **The search index and trusted counts** (CF14, CF3): unread and mention counts, poll and interest counts, Explore's ranking and thread listings read what the device holds.
+- **Views** (VIEW): who saw a story.
+- **Something acting on its own** (RUN, PUSH): event reminders and state changes.
+- **Deletion** (AG-5): emoji "removal" hides; no unpublish; nothing deletes in an export.
+- **Private threads**: delivery to someone added later, and Manage Threads seeing all (OVR).
+- **Where an item was born** (finding 20): a source's server name is data on its followers container; whether a message sits in a thread is guessed by CSS in the thread view.
+- **The new op format** and **a deny of `*`'s read**: nothing this round needed them.
+
+### Remaining defects, by looking at each surface against its platform
+
+- **Roomful:** the Forward dialog's places show a letter, not the server's icon; the audit log names beings the device doesn't hold "(not here)"; muted channels aren't greyed; 1:1 DM avatars have no status dot; the NEW line and a day divider are two lines, not Discord's one; opening at the first unread can take seconds to settle; no mark unread; the inbox's Unreads doesn't name a channel's server from DMs; no UI makes an announcement channel or a forum channel; the header shows "#" for an announcement channel; copies show an initial, not the source server's icon, and don't carry attachments; the program re-reads a whole follower channel per change; the thread box's latest line uses the person's own name, not their server nickname; a gallery card without a picture has no placeholder; no forum guidelines, default reaction or "Search or create a post"; no "See all threads" from the started-a-thread line; the click-through's layout-editor steps leave "About this community" in pond people's header for every later screenshot.
+- **Quipline:** the X poll composer's placeholder doesn't become "Ask a question"; Explore's tabs aren't in the URL; Quipline has no settings page, so no data export.
+- **Threadhouse:** the expanded composer squeezes the sort bar; a poll's own question isn't searchable or in reply previews.
+- **Photoloop:** Follow back never shows (a follow relates to Quipline's posts place, and Photoloop has no follow of its own); the panel names people by display name and doesn't close on Escape; the post modal's comment field sits above the like bar; the story viewer doesn't show neighbouring people's stories; profile tabs stretch to half widths.
+- **Jotter:** to-dos are `- [ ]` text, not checkboxes, and numbered items show their numbers; a heading block has less space above it; the drag ghost covers the line under it; the block menu opens below the handle, without search or Move to; links in the editor can't be followed.
+
+### Left for the user
+
+1. Whether a module may decode its own kinds from raw props (how AG-1 was half-answered here), or kinds become data in the core.
+2. Where read positions live, and whether presence should be per space or per audience rather than on the being.
+3. Whether a block's type is markdown in its text or a prop.
+4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
+5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
+6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.

@@ -74,7 +74,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 
 ## Layout
 
-- `src/protocol.ts`: the relay wire protocol. Ops travel in the core's wire form.
+- `src/protocol.ts`: the relay wire protocol. Ops travel in the core's wire form; signals (typing, presence) since version 3.
 - `src/relay.ts`: the relay
 - `src/device.ts`: a device. Keys, fetching as a given being, sending every write to the relay.
 - `src/actions.ts`: what anyone can do to anything, written once
@@ -90,11 +90,12 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), the node's settings (`settings.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the account page and the node's settings, drawn in a tab (`page.tsx`, `node.tsx`), over the account API (`api.ts`), this browser's key (`device-key.ts`) and passkeys (`passkey.ts`)
 - The UI is Solid (`solid-js`), compiled by `babel-preset-solid` through `src/solid-jsx.ts` (for the bundle, and for `bun test` through `test/preload.ts`), and reaches interact's list through its Solid bridge (`@pterror/interact-solid`)
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
-- `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
+- `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module. A region may lay out its children as tabs, carry its own item tree (`INNER`: compositions a space shown inside another carries, as a forum channel), and an item region may be drawn only in some states (`when`)
+- `src/share.ts`: sharing as parts (copy, relations, provenance), the actions a page or a program makes; `src/unreads.ts`: read positions and what's unread; `src/export.ts`: download your data, a zip any program can make through the API; `src/programs/announcer.ts`: the announcement program, a being whose key a program holds, acting over HTTP with a token; `src/artwork.ts`: the seed's pictures, drawn in code
 - `src/notifications.ts`: what concerns a being (a stand-in, as `src/search.ts` is); `src/preview.ts`: link previews fetched at the node's edge
 - `public/emoji/`: every Unicode emoji, generated from emojibase-data by `scripts/emoji.ts`; `public/illustrations.ts`: each site's own illustration for its empty states
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
-- `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules, its rows Solid components made by the bridge's `componentItems`), `read.ts` (reads whose answers are stores reconciled by id), `frame.tsx` (the shadow root and the frame around it)
+- `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules, its rows Solid components made by the bridge's `componentItems`), `read.ts` (reads whose answers are stores reconciled by id), `frame.tsx` (the shadow root and the frame around it), `picture.tsx` (changing a picture where it's drawn, with its upload and crop), `threads.ts` (what readers make of a thread: activity, archive, members), `story-viewer.tsx` (the viewer stories and highlights share), `block-handle.tsx` (the handle beside a document's blocks: add, drag, the block menu)
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, their named pages and marks (`public/logos.tsx`), and the tools beside a space
 - `public/style/`: the look editor, entered through `index.ts` (`LookEditor`). It holds the editor itself (`editor.tsx`), its theme and element levels (`theme-panel.tsx`, `element-panel.tsx`) and what it draws over the page (`canvas.tsx`). It also holds the colour picker (`picker.tsx`, with the maths in `colour.ts`), the headless controls (`controls/`: slider, area, scrubber, choice), the kept undo history (`history.ts`), the theme settings and presets (`theme.ts`), the stylesheet model (`model.ts`), the token list, and the parts panel
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
@@ -157,7 +158,10 @@ Every spacing scales with `--density`, and every radius is a multiple of `--radi
 | composer | `form.composer[data-enter]`, `.composer-title`, `.editor[data-editor][data-language]`, `.composer-bar`, `.composer-count[data-state=near\|over]`, `.composer-submit` |
 | places | `.spaces`, `.spaces-item[aria-current]`, `.channels`, `.channel[data-kind][aria-current]`, `.title`, `.title-name`, `.title-topic`, `.profile`, `.profile-banner`, `.profile-name`, `.profile-handle`, `.profile-bio`, `.profile-follow[aria-pressed]`, `.members`, `.members-group[data-role]`, `.member`, `.about`, `.sort`, `.sort-choice[aria-checked]`, `.stories`, `.story`, `dialog.story-viewer`, `.story-progress li[data-state]` |
 | notes | `.tree`, `.tree-node[aria-expanded][data-kind]`, `.tree-row`, `.tree-link[aria-current]`, `.page`, `.page-title`, `.blocks`, `.block`, `.links`, `.link`, `.tags`, `.tag`, `.backlink`, `table.table`, `figure.graph`, `.graph-node[data-state=orphan]`, `.graph-edge` |
-| state | `.empty`, `.closed`, `.loading`, `.problem`, `.avatar` (`--avatar-hue`, `--avatar-size`) |
+| state | `.empty`, `.closed`, `.loading`, `.problem`, `.avatar[data-picture=none\|loading\|shown]` (`--avatar-hue`, `--avatar-size`), `.avatar-picture`, `.banner-picture` |
+| pictures | `.picture-chooser[data-prop][data-state]`, `.picture-choose`, `.picture-remove`, `.picture-progress`, `.picture-failed`, `.crop-dialog`, `.crop-frame[data-round]`, `.space-picture[data-field]` |
+| labels | `.label-pill[data-coloured]` (`--flair-bg`, `--flair-ink`), `.labels-row[data-label]`, `.label-swatch`, `.labels-open`, `.labels-menu`, `.byline-flair`, `.byline-tag` |
+| tabs | `[data-dir=tabs]`, `.tabs`, `.tab[aria-selected]`, `[role=tabpanel][data-shown]` |
 
 **Two kinds of custom CSS.** A viewer's **client theme** is how everything looks to them: one of the built-in ones (profile menu) or their own (**My theme**), kept in their prefs and applied to the page and inside every space. A space's **owner stylesheet** (its `style` prop) is how everyone sees that space. Each space is drawn in its own shadow root on a host inside a frame the page owns; the owner's sheet is adopted into that root only, the frame clips and contains it, and `src/owner-css.ts` removes anything that could fetch, add words to the page, or hide either by escaping. Inside a styled space the owner's sheet comes after the viewer's theme.
 
@@ -193,7 +197,7 @@ No control is a native colour picker, select or range input; each is a headless 
 
 ## Programs
 
-The page is one program among others: everything it does is the same HTTP API with the same credential, the session cookie or a bearer token (`Authorization: Bearer …`) an account makes on its account page or through `tokens/make`, limited to some of its beings and to node rights or not (DECISIONS-PROVISIONAL Round 19). `test/parity.test.ts` drives a node with plain `fetch`.
+The page is one program among others (and the announcement program, `src/programs/announcer.ts`, is another: a being whose key it holds, joining by an invite and acting with a token, as any outside bot would): everything it does is the same HTTP API with the same credential, the session cookie or a bearer token (`Authorization: Bearer …`) an account makes on its account page or through `tokens/make`, limited to some of its beings and to node rights or not (DECISIONS-PROVISIONAL Round 19). `test/parity.test.ts` drives a node with plain `fetch`.
 
 ## Accounts
 
