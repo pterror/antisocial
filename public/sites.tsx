@@ -6,7 +6,7 @@
 import { useState } from "preact/hooks";
 import type { Patch, PresetName } from "../src/composition.ts";
 import { encodeComposition, encodePatch } from "../src/composition.ts";
-import { act, useProjection, useThing, type Session } from "./api.ts";
+import { act, inviteTo, useProjection, useThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
 import { titleOf, type Thing } from "./things.ts";
@@ -132,6 +132,8 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
   const composition = compositionOf(space, p.preset, patch);
   const style = look?.style ?? "";
   const mine = space.owner?.id === s.as || space.id === s.as;
+  // The node checks again; this only keeps the button from those it would refuse (`holdsAdmin` in src/http.ts).
+  const mayInvite = space.typed?.kind !== "being" && (space.roles ?? []).some((r) => r.principal.id === s.as && r.roles.includes("admin"));
   const styledBy = space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
   const savePatch = (next: Patch | null) => {
     const all: Record<string, import("../src/actions.ts").Json> = {};
@@ -161,6 +163,7 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
         <button type="button" class="space-bar-theme" data-tool="theme" aria-pressed={editing === "theme"} onClick={() => { setEditing(editing === "theme" ? null : "theme"); }}>
           My theme
         </button>
+        {mayInvite && <InvitePeople s={s} space={space} name={titleOf(space) || peopleIn(space, s.as)} />}
         {mine && (
           <button type="button" class="space-bar-customise" data-tool="look" aria-pressed={editing === "look"} onClick={() => { setEditing(editing === "look" ? null : "look"); }}>
             Customise look
@@ -209,5 +212,49 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
         )}
       </div>
     </div>
+  );
+}
+
+/** "Invite people", as a server's or group's invite button is on chat platforms: a link to copy, with how long it lasts. */
+function InvitePeople(props: { s: Session; space: Thing; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [made, setMade] = useState<{ link: string; lasts: number } | { reason: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    setCopied(false);
+    if (next && made === null)
+      void inviteTo(props.s, props.space.id).then((r) => {
+        setMade(r.ok ? { link: r.link, lasts: r.lasts } : { reason: r.reason });
+      });
+  };
+  const days = made !== null && "lasts" in made ? Math.round(made.lasts / 86_400_000) : 0;
+  return (
+    <>
+      <button type="button" class="space-bar-invite" data-tool="invite" aria-expanded={open} onClick={toggle}>
+        Invite people
+      </button>
+      {open && (
+        <div class="space-invite" role="dialog" aria-label={`Invite people to ${props.name}`}>
+          <b>Invite people to {props.name}</b>
+          {made === null && <span class="loading">Making a link…</span>}
+          {made !== null && "reason" in made && <span class="problem">{made.reason}</span>}
+          {made !== null && "link" in made && (
+            <>
+              <span class="space-invite-row">
+                <input class="space-invite-link" readOnly value={made.link} onFocus={(e) => { e.currentTarget.select(); }} />
+                <button type="button" onClick={() => { void navigator.clipboard.writeText(made.link).then(() => { setCopied(true); }, () => undefined); }}>
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </span>
+              <p class="space-invite-note">
+                Works once and expires in {days} {days === 1 ? "day" : "days"}. Whoever opens it gets an account on this node if they need one, and joins {props.name}.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }

@@ -186,3 +186,11 @@ export function world(s: Session) {
 }
 
 export type World = ReturnType<typeof world>;
+
+/** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
+export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | { ok: false; reason: string }> {
+  const res = await fetch(`/api/invite?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope }) }).then(answer);
+  const body = (await res.json()) as { ok?: boolean; link?: string; lasts?: number; reason?: string; error?: string };
+  if (body.ok === true && typeof body.link === "string") return { ok: true, link: body.link, lasts: body.lasts ?? 0 };
+  return { ok: false, reason: body.reason ?? body.error ?? "couldn't make an invite" };
+}

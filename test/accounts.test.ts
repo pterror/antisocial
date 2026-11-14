@@ -95,9 +95,9 @@ test("invites: single and multi-use, expiry, use limit, revocation, and the role
   const { node, clock } = await start({ SIGNUPS: "invite" });
   expect((await withDeviceKey(new Browser(node), await deviceKey(), { signup: { name: "nobody" } })).body).toEqual({ ok: false, reason: "this node signs up by invite only" });
 
-  // The first account on an invite-only node needs an invite from someone; the node's operator makes one through the store.
+  // The first account on an invite-only node here comes by an invite put straight into the store.
   const { digest } = await import("../src/accounts/tokens.ts");
-  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: "", expires: clock.now() + DAY, uses: 0, maxUses: 1, grants: [], revoked: false });
+  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: clock.now() + DAY, uses: 0, maxUses: 1, grants: [], revoked: false });
   const priya = new Browser(node);
   const up = await withDeviceKey(priya, await deviceKey(), { signup: { name: "priya", invite: "seed" } });
   expect(up.body.ok).toBe(true);
@@ -133,7 +133,7 @@ test("invites: single and multi-use, expiry, use limit, revocation, and the role
 test("signing in with a key already linked uses no invite", async () => {
   const { node } = await start({ SIGNUPS: "invite" });
   const { digest } = await import("../src/accounts/tokens.ts");
-  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: "", expires: Date.now() + DAY, uses: 0, maxUses: 2, grants: [], revoked: false });
+  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: Date.now() + DAY, uses: 0, maxUses: 2, grants: [], revoked: false });
   const key = await deviceKey();
   expect((await withDeviceKey(new Browser(node), key, { signup: { name: "a", invite: "seed" } })).body.ok).toBe(true);
   const store = node.routes.accounts.store;
@@ -164,21 +164,22 @@ test("sessions end at their absolute and idle ends, on sign-out, and everywhere 
   for (const [k, v] of stolen) replay.cookies.set(k, v);
   expect((await replay.me()).signedIn).toBe(false);
 
+  // Left alone, a session lasts to its absolute end: at AAL1 there's no shorter inactivity timeout.
   const idle = new Browser(node);
   await withDeviceKey(idle, key);
-  clock.pass(LIFETIME.idle - 1000);
+  clock.pass(LIFETIME.session - 1000);
   expect((await idle.me()).signedIn).toBe(true);
-  clock.pass(LIFETIME.idle - 1000);
-  expect((await idle.me()).signedIn).toBe(true);
-  clock.pass(LIFETIME.idle + 1);
+  clock.pass(1000);
   expect((await idle.me()).signedIn).toBe(false);
 
+  // Used every day, it still ends at its absolute end.
   const kept = new Browser(node);
   await withDeviceKey(kept, key);
-  for (let t = 0; t < LIFETIME.session; t += LIFETIME.idle / 2) {
-    clock.pass(LIFETIME.idle / 2);
-    await kept.me();
+  for (let t = 0; t < LIFETIME.session - DAY; t += DAY) {
+    clock.pass(DAY);
+    expect((await kept.me()).signedIn).toBe(true);
   }
+  clock.pass(DAY);
   expect((await kept.me()).signedIn).toBe(false);
 
   const forged = new Browser(node);
@@ -234,7 +235,7 @@ test("the hosted device is used only as a being the session's account holds", as
   const being = String(up.body.being);
   const b = new Browser(node);
   const theirs = String((await withDeviceKey(b, await deviceKey(), { signup: { name: "theirs" } })).body.being);
-  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: node.device, mayActAs: node.routes.mayActAs } });
+  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const view = (who: Browser, as: string) =>
     answer(new Request(`http://node.test/api/view?device=${encodeURIComponent(node.device.name)}&as=${encodeURIComponent(as)}&scope=${encodeURIComponent(as)}`, { headers: { cookie: [...who.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } }));
   expect((await view(a, being)).status).toBe(200);

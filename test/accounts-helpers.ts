@@ -29,7 +29,9 @@ export interface TestNode {
 export async function testNode(env: Record<string, string | undefined> = {}, origin = ORIGIN, page = { html: "<p>sign in</p>", js: "", css: "" }): Promise<TestNode> {
   const relay = startRelay();
   const c = clock();
-  const node = await hosted({ relay: relay.url, origin, page, env: { ACCOUNTS_PEPPER: "test pepper", ...env }, now: c.now });
+  // Signups are open unless a test says otherwise, so each method can be tested on its own; the
+  // node's default (invite only) is tested by passing SIGNUPS: undefined.
+  const node = await hosted({ relay: relay.url, origin, page, env: { ACCOUNTS_PEPPER: "test pepper", SIGNUPS: "open", ...env }, now: c.now });
   return {
     relay,
     node,

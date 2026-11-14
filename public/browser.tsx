@@ -272,6 +272,9 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
               </button>
             ))}
           <div class="menu-label">Settings</div>
+          <a class="menu-row" href="/account" data-menu="account">
+            Account and sign-in
+          </a>
           <label class="menu-row">
             <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
           </label>

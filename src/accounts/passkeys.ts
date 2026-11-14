@@ -21,9 +21,10 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { secret } from "./tokens.ts";
+import { LIFETIME } from "./lifetimes.ts";
 import type { AccountStore, Claim, Method } from "./store.ts";
 
-export const CEREMONY_MS = 5 * 60 * 1000;
+export const CEREMONY_MS = LIFETIME.challenge;
 
 export interface PasskeyNeeds {
   rp: { id: string; name: string; origin: string };

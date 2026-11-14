@@ -28,6 +28,13 @@ const ready = async () => {
   throw new Error("the server didn't start");
 };
 
+/** What the node prints, for the setup link it prints at start. */
+let printed = "";
+void (async () => {
+  const decoder = new TextDecoder();
+  const reader = server.stdout.getReader();
+  for (let r = await reader.read(); !r.done; r = await reader.read()) printed += decoder.decode(r.value, { stream: true });
+})();
 const problems: string[] = [];
 const log: string[] = [];
 
@@ -630,6 +637,73 @@ async function main(): Promise<void> {
     await check("a page told its API is too old reloads into the server's build", ok && refused > 0);
   }
 
+
+  /** A page in a browser profile of its own: no cookies, no keys. */
+  const fresh = async (): Promise<Page> => {
+    const p = await (await browser.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1000, height: 800 });
+    await p.evaluateOnNewDocument(DEEP);
+    p.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
+    return p;
+  };
+  // Accounts. An invite from the server's bar, as a chat platform's "Invite people".
+  await page.waitForSelector("[data-profile-button]", { timeout: 15000 });
+  await page.setViewport({ width: 1400, height: 900 });
+  await page.click("[data-profile-button]");
+  const phone = await page.$(`[data-device="priya's phone"]`);
+  if (phone) await phone.click();
+  else await page.click("[data-profile-button]");
+  await Bun.sleep(800);
+  await asPersona(page, "priya ✿");
+  await address(page, "porch.chat");
+  await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await expectText(page, "welcome to the pond", "the server opens for an invite");
+  await page.waitForSelector(".space-bar-invite", { timeout: 8000 });
+  await page.click(".space-bar-invite");
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>(".space-invite-link")?.value.includes("#invite=") === true, { timeout: 8000 });
+  const inviteLink = await page.$eval(".space-invite-link", (i) => (i as HTMLInputElement).value);
+  await shot(page, "31-invite-people");
+
+  // The profile menu's account link goes to the sign-in page, which says the node is invite-only.
+  await page.click("[data-profile-button]");
+  await Promise.all([page.waitForNavigation(), page.click('[data-menu="account"]')]);
+  await check("the shell's account link opens /account", new URL(page.url()).pathname === "/account");
+  await page.waitForSelector(".invite-only:not([hidden])", { timeout: 8000 });
+  await shot(page, "32-account-signed-out");
+
+  // The setup link the node printed: a name, and the owner's account exists.
+  const setupLink = /Set up this node: open (\S+)/.exec(printed)?.[1];
+  await check("the node printed a setup link at start", setupLink !== undefined);
+  const owner = await fresh();
+  await owner.goto(setupLink ?? base);
+  await owner.waitForSelector(".join:not([hidden])", { timeout: 8000 });
+  await expectText(owner, "Set up this node", "the setup link opens the owner's signup");
+  await owner.type(".join-form input[name=name]", "the owner");
+  await owner.click(".join-form button");
+  await expectText(owner, "this node is yours", "the setup link makes the owner");
+  await expectText(owner, "This node holds your key", "the account page says the node holds the key");
+  await shot(owner, "33-owner-set-up");
+  await owner.close();
+  const reused = await fresh();
+  await reused.goto(setupLink ?? base);
+  await reused.waitForSelector(".join:not([hidden])", { timeout: 8000 });
+  await reused.type(".join-form input[name=name]", "too late");
+  await reused.click(".join-form button");
+  await expectText(reused, "no longer good", "a used setup link is refused");
+  await reused.close();
+
+  // The server's invite in a browser with nothing: a name, and they're in the server.
+  const friend = await fresh();
+  await friend.goto(inviteLink);
+  await expectText(friend, "You've been invited to pond people", "an invite says what it's to");
+  await shot(friend, "34-invited");
+  await friend.type(".join-form input[name=name]", "a friend");
+  await friend.click(".join-form button");
+  await expectText(friend, "welcome", "an invite link makes a working account with only a name");
+  await check("joining offers adding a passkey afterwards", (await friend.$('[data-link="passkey"]')) !== null && !(await friend.$eval(".mine", (s) => (s as HTMLElement).hidden)));
+  await shot(friend, "35-joined");
+  await friend.close();
   await browser.close();
 }
 

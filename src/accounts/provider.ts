@@ -16,10 +16,11 @@
  */
 import { exportJWK, generateKeyPair, SignJWT, calculateJwkThumbprint, type JWK } from "jose";
 import { digest, keyed, sameText, secret } from "./tokens.ts";
+import { LIFETIME } from "./lifetimes.ts";
 import type { AccountStore } from "./store.ts";
 
-export const CODE_MS = 60 * 1000;
-export const ACCESS_MS = 10 * 60 * 1000;
+export const CODE_MS = LIFETIME.providerCode;
+export const ACCESS_MS = LIFETIME.providerAccess;
 
 export interface Client {
   id: string;

@@ -16,7 +16,9 @@ interface Shown {
   backedUp?: boolean;
 }
 
-type Me = { signedIn: false; providers: { id: string; name: string }[] } | { signedIn: true; beings: string[]; methods: Shown[]; providers: { id: string; name: string }[]; session: { method: string } };
+type Me =
+  | { signedIn: false; providers: { id: string; name: string }[]; signups: "open" | "invite" }
+  | { signedIn: true; beings: string[]; methods: Shown[]; providers: { id: string; name: string }[]; signups: "open" | "invite"; owner: boolean; mayInvite: boolean; session: { method: string } };
 
 const $ = (sel: string): HTMLElement => {
   const el = document.querySelector<HTMLElement>(sel);
@@ -48,6 +50,13 @@ function outcome(r: Record<string, unknown>, done: string): boolean {
 
 const fragment = new URLSearchParams(location.hash.slice(1));
 const magicToken = location.pathname === "/account/magic" ? location.hash.slice(1) : null;
+/** An invite or the setup link this page was opened with, until it's used. */
+let entry: { invite: string } | { setup: string } | null = fragment.get("setup") !== null ? { setup: fragment.get("setup") ?? "" } : fragment.get("invite") !== null ? { invite: fragment.get("invite") ?? "" } : null;
+
+function entered(): void {
+  entry = null;
+  history.replaceState(null, "", "/account");
+}
 
 function signupFields(): { name: string; invite: string | null } | null {
   const form = $(".sign-up-form") as HTMLFormElement;
@@ -137,6 +146,12 @@ const handlers: Record<string, () => Promise<void>> = {
     const r = await api("magic/use", signup.value.trim() === "" ? { token: magicToken } : { token: magicToken, signup: { name: signup.value.trim(), invite: null } });
     history.replaceState(null, "", "/account");
     if (outcome(r, "signed in")) await afterSignIn();
+  },
+  accept: async () => {
+    if (entry === null || !("invite" in entry)) return;
+    const r = await api("invite/accept", { token: entry.invite });
+    entered();
+    if (outcome(r, "you're in")) await draw();
   },
   "sign-out": async () => {
     await api("sign-out", {});
@@ -263,9 +278,23 @@ function providerLinks(into: Element, providers: { id: string; name: string }[],
   );
 }
 
+/** Says what an invite or setup link is for on the page it opens, before it's used. */
+async function describeEntry(signedIn: boolean): Promise<void> {
+  if (entry === null) return;
+  if ("setup" in entry) {
+    $(".join-title").textContent = "Set up this node";
+    $(".join-form button").textContent = "Create your account";
+    return;
+  }
+  const about = (await api("invite/about", { token: entry.invite })) as { live?: boolean; to?: string | null };
+  const title = about.live !== true ? "This invite has expired or been used up" : typeof about.to === "string" ? `You've been invited to ${about.to}` : "You've been invited";
+  $(signedIn ? ".accept-title" : ".join-title").textContent = title;
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".join-form button, [data-do=accept]")) b.disabled = about.live !== true;
+}
+
 async function draw(): Promise<void> {
   const me = (await (await fetch("/account/api/me")).json()) as Me;
-  const state = magicToken !== null ? "link" : me.signedIn ? "in" : "out";
+  const state = magicToken !== null ? "link" : entry !== null && !me.signedIn ? "join" : entry !== null && "invite" in entry ? "accept" : me.signedIn ? "in" : "out";
   for (const s of document.querySelectorAll<HTMLElement>("[data-when]")) s.hidden = s.dataset.when !== state && !(state === "link" && s.dataset.when === "out" && s.classList.contains("sign-up"));
   providerLinks($(".providers"), me.providers, () => "", (n) => `Sign in with ${n}`, true);
   providerLinks(
@@ -278,7 +307,11 @@ async function draw(): Promise<void> {
     (n) => `Create with ${n}`,
     false,
   );
+  await describeEntry(me.signedIn);
+  $(".invite-only").hidden = me.signups !== "invite";
+  $(".sign-up-form").hidden = me.signups === "invite";
   if (!me.signedIn) return;
+  $(".invite-block").hidden = !me.mayInvite;
   providerLinks($(".link-providers"), me.providers, () => "?link=1", (n) => `Add ${n}`, false);
   $(".beings").textContent = `Signed in. ${String(me.beings.length)} ${me.beings.length === 1 ? "being" : "beings"} on this node.`;
   $(".methods").replaceChildren(
@@ -300,6 +333,26 @@ async function draw(): Promise<void> {
     }),
   );
 }
+
+on(
+  "form.join-form",
+  async (el) => {
+    if (entry === null) return;
+    const name = ((el as HTMLFormElement).elements.namedItem("name") as HTMLInputElement).value.trim();
+    if (name === "") return;
+    const used = entry;
+    const r = await withDeviceKey(true, { signup: { name, ...used } });
+    if (r === null) return;
+    if (r.ok === true) entered();
+    // This browser's key already had an account here: the invite is accepted by that account.
+    if (r.ok === true && r.existing === true && "invite" in used) {
+      if (outcome(await api("invite/accept", { token: used.invite }), "you were already signed up here, so the invite went to that account")) await draw();
+      return;
+    }
+    if (outcome(r, r.owner === true ? "this node is yours. Add a passkey or an email so you can sign in from other devices too." : "welcome. Add a passkey or an email so you can sign in from other devices too.")) await draw();
+  },
+  "submit",
+);
 
 const invite = fragment.get("invite");
 if (invite !== null) (($(".sign-up-form") as HTMLFormElement).elements.namedItem("invite") as HTMLInputElement).value = invite;

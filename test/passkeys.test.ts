@@ -73,9 +73,14 @@ test("make a passkey account with no email, sign out, and sign in with the passk
 test("a passkey assertion is refused when replayed or tampered with, and once its passkey is removed", async () => {
   const { page } = await withAuthenticator();
   await page.goto(`${base}/account`);
+  // The test before ends signed in, in the same browser.
+  await page.evaluate(() => fetch("/account/api/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".sign-in")?.hidden === false);
   await page.type(".sign-up-form input[name=name]", "dae");
   await page.click("button[data-signup=passkey]");
   await until(page, "account made");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".mine")?.hidden === false);
   await page.click("button[data-link=device-key]");
   await until(page, "this device's key was added");
   await page.click("button[data-do=sign-out]");

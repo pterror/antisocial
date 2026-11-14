@@ -10,6 +10,20 @@
 <main class="account">
   <p class="notice" role="status" hidden></p>
 
+  <section class="join" data-when="join" hidden>
+    <h1 class="join-title">You've been invited</h1>
+    <form class="join-form">
+      <label>What should people call you? <input name="name" maxlength="64" autocomplete="nickname" required></label>
+      <button class="primary">Join</button>
+    </form>
+    <p class="hint">This node will hold your key for you, so whoever runs it can act as you and read what's sealed to you. You can add a passkey, an email or another sign-in afterwards.</p>
+  </section>
+
+  <section class="accept" data-when="accept" hidden>
+    <h1 class="accept-title">You've been invited</h1>
+    <button type="button" class="primary" data-do="accept">Accept invite</button>
+  </section>
+
   <section class="sign-in" data-when="out">
     <h1>Sign in</h1>
     <button type="button" class="primary" data-do="passkey">Sign in with a passkey</button>
@@ -30,6 +44,7 @@
 
   <section class="sign-up" data-when="out">
     <h2>New here?</h2>
+    <p class="invite-only hint" hidden>This node is invite-only. Ask someone on it for an invite link.</p>
     <form class="sign-up-form">
       <label>Your name <input name="name" maxlength="64" required></label>
       <label>Invite <input name="invite" placeholder="optional"></label>
@@ -50,6 +65,7 @@
   <section class="mine" data-when="in" hidden>
     <h1>Your account</h1>
     <p class="beings"></p>
+    <p class="custody hint">This node holds your key. Whoever runs it can act as you and read anything sealed to you.</p>
     <h2>Ways to sign in</h2>
     <ul class="methods"></ul>
     <div class="add">
@@ -60,13 +76,15 @@
       <span class="link-providers"></span>
     </div>
     <ol class="codes" hidden></ol>
-    <h2>Invite someone</h2>
-    <form class="invite">
-      <label>Uses <input name="uses" type="number" min="1" value="1"></label>
-      <label>Days <input name="days" type="number" min="1" value="7"></label>
-      <button>Make invite</button>
-      <output class="invite-link"></output>
-    </form>
+    <div class="invite-block">
+      <h2>Invite someone</h2>
+      <form class="invite">
+        <label>Uses <input name="uses" type="number" min="1" value="1"></label>
+        <label>Days <input name="days" type="number" min="1" value="7"></label>
+        <button>Make invite</button>
+        <output class="invite-link"></output>
+      </form>
+    </div>
     <h2>Sessions</h2>
     <button type="button" data-do="sign-out">Sign out</button>
     <button type="button" data-do="sign-out-everywhere">Sign out everywhere</button>

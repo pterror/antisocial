@@ -10,12 +10,30 @@ import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
 import { backlinks, chain, feed, graph, here, items, mutual, page, view, type Projection } from "./views.ts";
 import type { Directory } from "./world.ts";
+import type { Hosted } from "./accounts/hosted.ts";
+import { LIFETIME } from "./accounts/lifetimes.ts";
 
 export interface Served {
   devices: Map<string, Device>;
   directory: Directory;
   /** The node's own device, holding accounts' beings: used only by a request whose session may act as the being it names. */
-  hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean> };
+  hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean>; inviteLink: Hosted["inviteLink"] };
+}
+
+/**
+ * The roles an invite to a space grants: what its members hold. *Provisional* (Round 12): read and
+ * write, as the demo's servers, chats, forums and vaults give their members.
+ */
+export const MEMBERSHIP = ["read", "write"] as const;
+
+/**
+ * Whether `being` holds `admin` on `scope`, the role the core requires to grant (so to invite).
+ * Only a direct grant counts: admin held through another role (`mod@server`) isn't seen, since the
+ * core offers no way to ask whether a being may do a verb (CORE-FINDINGS 13). The core judges the
+ * grants again when the invite is used.
+ */
+function holdsAdmin(device: Device, being: string, scope: string): boolean {
+  return device.world.state(scope)?.roles[being]?.includes("admin") === true;
 }
 
 class BadRequest extends Error {}
@@ -132,6 +150,25 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const as = param(url, "as");
         if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
         return json(await perform(device, as, parseAction(await req.json())));
+      }
+      case "/api/invite": {
+        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        if (served.hosted === undefined) return json({ error: "this node makes no invites" }, 404);
+        const device = deviceFrom(url);
+        const as = param(url, "as");
+        if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
+        const b = (await req.json()) as Record<string, unknown>;
+        if (typeof b.scope !== "string") throw new BadRequest("missing scope");
+        const scope = b.scope;
+        if (!holdsAdmin(device, as, scope)) return json({ ok: false, reason: "only an admin of this space can invite to it" }, 403);
+        const name = device.world.state(scope)?.props.name;
+        const link = await served.hosted.inviteLink(as, {
+          lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite,
+          maxUses: typeof b.maxUses === "number" ? b.maxUses : 1,
+          grants: MEMBERSHIP.map((role) => ({ scope, role, until: null })),
+          to: typeof name === "string" ? name : null,
+        });
+        return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
       }
       case "/api/meet": {
         if (req.method !== "POST") return json({ error: "POST only" }, 405);
