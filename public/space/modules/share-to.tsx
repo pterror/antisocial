@@ -18,9 +18,8 @@
  * Reddit crosspost is a titled post quoting the source; a reblog without words is a reference.
  */
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import type { Action, Outcome } from "../../../src/actions.ts";
-import { declared, shareActions } from "../../../src/share.ts";
-import { make } from "../../../src/inputs.ts";
+import type { Outcome } from "../../../src/actions.ts";
+import { share, type Sharing } from "../../../src/share.ts";
 import { textOf, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
 import { Modal } from "../surface.tsx";
@@ -51,14 +50,6 @@ export const shareToOptions = options({
 export type ShareToOptions = ReturnType<typeof shareToOptions.decode>;
 export const decodeShareTo = (o: Obj): ShareToOptions => shareToOptions.decode(o);
 
-/** What sharing does with, as a program would: act, read a blob as the sharer, attach bytes. */
-export interface Sharing {
-  act: (action: Action) => Promise<Outcome>;
-  /** The bytes of `prop` on `scope` as the sharer may read them; null when they may not, or they aren't there. */
-  bytes: (scope: string, prop: string) => Promise<Blob | null>;
-  attach: (scope: string, prop: string, bytes: Blob) => Promise<Outcome>;
-}
-
 export interface ShareToNeeds extends Sharing {
   changes: (listener: () => void) => () => void;
   held: (kind: string, depth: number) => Promise<Thing[]>;
@@ -71,8 +62,12 @@ export interface ShareToNeeds extends Sharing {
   here: () => Thing | null;
   /** Where a place lies, in words ("#general · pond people"). */
   placeName: (place: Thing) => string;
+  /** Where the picture a place is shown by is served (a server's icon, a conversation's), or null for its initial. */
+  pictureOf: (place: Thing) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
+
+export { share, shareActions, type Shared, type Sharing } from "../../../src/share.ts";
 
 export function shareTo(o: ShareToOptions, n: ShareToNeeds) {
   return {
@@ -86,48 +81,12 @@ export function shareTo(o: ShareToOptions, n: ShareToNeeds) {
   };
 }
 
-export { shareActions };
-
-export type Shared = { ok: true; made: string; left: string[] } | { ok: false; reason: string };
-
-/**
- * Shares `source` into `into` as the parts say, acting as a program would: each blob read as the
- * sharer and attached to the copy again; a file they may not read is left out of the copy (and of
- * its `attachments`) and named in `left`. Then the provenance record, then the note, if any.
- */
-export async function share(o: ShareToOptions, n: Sharing, source: Thing, from: { id: string; label: string } | null, into: string, title: string, note: string): Promise<Shared> {
-  const { item, provenance, bytes } = shareActions(o, source, from, into, title);
-  const read = await Promise.all(bytes.map(async (b) => ({ ...b, blob: await n.bytes(source.id, b.prop) })));
-  const left = read.filter((b) => b.blob === null);
-  const files = item.props.attachments;
-  const kept = left.length === 0 || !Array.isArray(files) ? item : { ...item, props: { ...item.props, attachments: declared(files).filter((a) => !left.some((l) => l.prop === a.prop)).map((a) => a.decl) } };
-  const made = await n.act(kept);
-  if (!made.ok) return made;
-  if (made.made === undefined) return { ok: false, reason: "The node made nothing." };
-  for (const b of read) {
-    if (b.blob === null) continue;
-    const ref = source.props?.[b.prop];
-    const type = typeof ref === "object" && ref !== null && !Array.isArray(ref) && typeof ref.type === "string" ? ref.type : b.blob.type;
-    const attached = await n.attach(made.made, b.prop, b.blob.type === type ? b.blob : new Blob([b.blob], { type }));
-    if (!attached.ok) return attached;
-  }
-  const record = provenance(made.made);
-  if (record !== null) {
-    const recorded = await n.act(record);
-    if (!recorded.ok) return recorded;
-  }
-  if (note.trim() !== "") {
-    const said = await n.act(make("message", { in: into, props: { text: note.trim() }, readers: [`read@${into}`] }));
-    if (!said.ok) return said;
-  }
-  return { ok: true, made: made.made, left: left.map((l) => l.name) };
-}
 
 interface Place {
   thing: Thing;
   name: string;
   /** The space it lies in, if any. */
-  within: { id: string; name: string } | null;
+  within: { thing: Thing; name: string } | null;
 }
 
 const filesOf = (t: Thing): string[] => (t.typed?.kind === "message" ? t.typed.attachments.map((a) => a.name) : []);
@@ -147,7 +106,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: string }) {
       .map((t) => {
         const space = spaces.find((s) => (s.contains ?? []).some((c) => c.id === t.id));
         const own = t.typed?.kind === "place" ? t.typed.name : "";
-        return { thing: t, name: space === undefined || own === "" ? n.placeName(t) : own, within: space === undefined ? null : { id: space.id, name: space.typed?.kind === "place" ? space.typed.name : (space.name ?? "") } };
+        return { thing: t, name: space === undefined || own === "" ? n.placeName(t) : own, within: space === undefined ? null : { thing: space, name: space.typed?.kind === "place" ? space.typed.name : (space.name ?? "") } };
       });
   });
   const [query, setQuery] = createSignal("");
@@ -207,7 +166,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: string }) {
               return (
                 <li class="share-to-place" data-chosen={on() ? "" : undefined}>
                   <label>
-                    <Show when={p.within} fallback={<Avatar id={p.thing.id} name={p.name} size={32} />}>{(w) => <Avatar id={w().id} name={w().name} size={32} />}</Show>
+                    <Show when={p.within} fallback={<Avatar id={p.thing.id} name={p.name} size={32} src={n.pictureOf(p.thing)} />}>{(w) => <Avatar id={w().thing.id} name={w().name} size={32} src={n.pictureOf(w().thing)} />}</Show>
                     <span class="share-to-place-words">
                       <span class="share-to-place-name">
                         <Show when={p.within !== null}>{n.icon("hash")}</Show>

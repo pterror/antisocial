@@ -5,8 +5,7 @@
  */
 import { For, Show, type JSX } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
-import { Avatar, pictureUrl, Ready } from "../../common.tsx";
-import type { Picture } from "../../../src/kinds.ts";
+import { Avatar, Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
 
@@ -40,8 +39,8 @@ export interface SpacesNeeds {
   logo: () => JSX.Element | null;
   /** What the viewer hasn't read in each of `scopes` and in held places of `kinds` (JSON lists), where the composition shows it. */
   unreads: ((scopes: string, kinds: string) => Promise<{ unreads: Readonly<Record<string, Count>> }>) | null;
-  /** Where a picture a view names is served. */
-  picture: (p: Picture) => string;
+  /** Where the picture a space is shown by is served, or null for its initial. */
+  pictureOf: (space: Thing) => string | null;
 }
 
 /** What the rail shows of what's unread. */
@@ -99,7 +98,7 @@ function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
               {(t) => (
                 <li>
                   <a class="spaces-item" href={n.linkTo(t.id)} aria-current={t.id === here() ? "page" : undefined} title={titleOf(t)} data-unread={countOf(t.id) === null ? undefined : ""}>
-                    <Avatar id={t.id} name={titleOf(t)} size={44} src={t.typed?.kind === "place" ? pictureUrl(n.picture, t.typed.icon) : null} />
+                    <Avatar id={t.id} name={titleOf(t)} size={44} src={n.pictureOf(t)} />
                     <span class="spaces-name">{titleOf(t)}</span>
                     <Show when={(countOf(t.id)?.mentions ?? 0) > 0}>
                       <span class="spaces-mentions" aria-label={`${String(countOf(t.id)?.mentions ?? 0)} mentions`}>{countOf(t.id)?.mentions}</span>

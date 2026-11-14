@@ -278,8 +278,7 @@ const postItem = (actions: Node[]) =>
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, its threads, tools on hover. */
 const chatItem = (threads: Node[]) => r("item", "column", [
-  r("divider", "row", [m("day-divider")]),
-  r("unread", "row", [m("unreads")]),
+  r("divider", "row", [m("day-divider"), m("unreads")]),
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
@@ -368,6 +367,19 @@ const ROOMFUL_AUDIT: Obj[] = [
   { action: "emoji-create", label: "Create Emoji", verb: "genesis", on: "thing", kind: "emoji", text: "{by} created the emoji :{name}:" },
   { action: "emoji-update", label: "Update Emoji", verb: "set", on: "thing", kind: "emoji", prop: "name", text: "{by} updated the emoji :{value}:", detail: "Changed the name from :{from}: to :{value}:" },
   { action: "emoji-delete", label: "Delete Emoji", verb: "relate", on: "space", rel: "hides", text: "{by} removed the emoji :{target}:" },
+];
+
+/**
+ * The channels Discord's Create Channel offers that something here builds, each as its parts (the
+ * wording from memory: Discord's help refuses automated fetches). An announcement channel is a text
+ * channel naming a followers container, written by the server's moderators; a forum channel carries
+ * its own composition. Voice, Stage and Media aren't offered: nothing here carries voice (AG-7), and
+ * no composition here is a media channel.
+ */
+const ROOMFUL_CHANNEL_TYPES: Obj[] = [
+  { label: "Text", description: "Send messages, images, GIFs, emoji, opinions, and puns", icon: "hash" },
+  { label: "Forum", description: "Create a space for organized discussions", icon: "forum", composition: "forum-channel" },
+  { label: "Announcement", description: "Important updates for people in and out of the server", icon: "announce", writers: ["mod@{space}"], followers: { name: "{space} #{name}", readers: ["read@{channel}"], writers: ["*"] } },
 ];
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
@@ -546,8 +558,8 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [m("space-menu"), m("events"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
-      chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
-      chatOverlay,
+      chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}", readers: ["admin@{source}"] }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
+      { ...chatOverlay, children: [...chatOverlay.children, m("create-channel", { types: ROOMFUL_CHANNEL_TYPES })] },
     ]),
     item: chatItem(DISCORD_THREADS),
   },

@@ -6,7 +6,7 @@
 import { identityOf } from "../identity.tsx";
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
-import { Avatar, handle, pictureUrl } from "../../common.tsx";
+import { Avatar, handle } from "../../common.tsx";
 import type { Picture } from "../../../src/kinds.ts";
 import { Bad, get, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
@@ -93,8 +93,8 @@ export interface SearchResultsNeeds {
   me: () => string;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
-  /** Where a picture a view names is served. */
-  picture: (p: Picture) => string;
+  /** Where the picture a place is shown by is served, or null for its initial. */
+  pictureOf: (place: Thing) => string | null;
 }
 
 export function searchResults(o: SearchResultsOptions, n: SearchResultsNeeds) {
@@ -230,7 +230,7 @@ function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: S
             {(h) => (
               <li class="search-place" data-kind={h.kind}>
                 <a href={n.hitUrl(h) ?? undefined}>
-                  <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} src={h.thing.typed?.kind === "place" ? pictureUrl(n.picture, h.thing.typed.icon) : null} />
+                  <Avatar id={h.id} name={nameIn(h.thing, n.me())} size={36} src={n.pictureOf(h.thing)} />
                   <span class="search-place-name">{nameIn(h.thing, n.me())}</span>
                   {h.thing.typed?.kind === "place" && h.thing.typed.topic !== "" && <span class="search-place-topic">{h.thing.typed.topic}</span>}
                 </a>

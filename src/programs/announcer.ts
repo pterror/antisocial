@@ -8,15 +8,17 @@
  * The parts it reads and makes, all ordinary items, relations and grants:
  *
  * - the channel names a container of follow records in its `followers` prop, whose `name` is how the
- *   channel is known to its followers ("pond people #announcements");
+ *   channel is known to its followers ("pond people #announcements") and whose `icon`, where it has
+ *   one, is the picture its copies are shown by (the source server's, which this being needn't read);
  * - an item is published when the channel relates to it by `publishes`, which only the channel's
  *   writers can do;
- * - a follow is a record in that container relating `into` a channel, made by whoever follows, and
+ * - a follow is a record in that container relating `into` a channel, made by whoever follows and
+ *   read by those its maker names (Roomful: the channel's managers) and the broadcasting role, and
  *   that channel's grant of read and write to this program's being (read, since a replica judges a
  *   write only from the grants it holds);
- * - a copy is made with the same parts as a Forward (`shareActions`: the text copied, a provenance
- *   record its readers read), for items published after the follow, and its text follows the
- *   source's edits.
+ * - a copy is made with the same parts as a Forward (`share`: the text and attachments copied, the
+ *   files attached again from the bytes this being may read, a provenance record its readers read),
+ *   for items published after the follow, and its text follows the source's edits.
  *
  * Its state is the world's: which copies exist is read from the followed channels each pass.
  *
@@ -25,9 +27,9 @@
  * the core can't import a program's own key or grant a narrower one (CORE-FINDINGS 9, 10).
  */
 import { signedText } from "../accounts/device-key.ts";
-import type { Action, Json, Outcome } from "../actions.ts";
+import type { Action, Outcome } from "../actions.ts";
 import { presentProfile, profile } from "../inputs.ts";
-import { shareActions, type ShareParts } from "../share.ts";
+import { declared, share, type ShareParts, type Sharing } from "../share.ts";
 import { UI_API } from "../ui-api.ts";
 import type { Projection, Thing } from "../views.ts";
 
@@ -56,8 +58,14 @@ export interface Announcer {
   stop: () => void;
 }
 
-/** A copy's parts: Discord's crosspost carries the words and says where they came from to the copy's readers. */
-const PARTS: ShareParts = { copy: ["text"], relate: [], provenance: ["read@{into}"], title: false };
+/**
+ * A copy's parts: Discord's crosspost carries the words and files and says where they came from to the
+ * copy's readers; the byline already names the source, so the record says no word of its own.
+ */
+const PARTS: ShareParts = { copy: ["text", "attachments"], relate: [], provenance: ["read@{into}"], title: false, verb: "" };
+
+/** How long a copy waits for its source's files to reach the node, in ms. */
+const PATIENCE = 30_000;
 
 /** The tag the being's profile shows by its name. */
 const TAG = "SERVER";
@@ -112,21 +120,46 @@ export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
     if (!out.ok) throw new AnnouncerError(`${action.do} refused: ${out.reason}`);
     return out.made;
   };
+  /** Reading and attaching bytes through the same endpoints any program uses. */
+  const sharing: Sharing = {
+    act,
+    bytes: async (scope, prop) => {
+      const r = await fetch(`${o.base}/api/blob?${query({ scope, prop })}`, { headers });
+      return r.ok ? await r.blob() : null;
+    },
+    attach: async (scope, prop, bytes) => {
+      const r = await fetch(`${o.base}/api/attach?${query({ scope, prop, type: bytes.type === "" ? "application/octet-stream" : bytes.type })}`, { method: "POST", headers, body: bytes });
+      return (await r.json()) as Outcome;
+    },
+  };
+  const blobOf = (t: Thing, prop: string): string | null => {
+    const v = t.props?.[prop];
+    return typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.blob === "string" ? v.blob : null;
+  };
 
   await must({ do: "fetch", scope: channel });
-  const followersOf = async (): Promise<{ id: string; name: string }> => {
+  const followersOf = async (): Promise<{ id: string; name: string; icon: string | null }> => {
     const c = await view(channel, 0);
     const id = c.props?.followers;
     if (typeof id !== "string") throw new AnnouncerError("the channel names no followers");
     await must({ do: "fetch", scope: id });
     const f = await view(id, 0);
-    return { id, name: f.name ?? c.name ?? "" };
+    return { id, name: f.name ?? c.name ?? "", icon: blobOf(f, "icon") };
   };
   const followers = await followersOf();
   const me = await view(being, 0);
+  let shown = me.profile?.id ?? null;
   if (me.profile?.name !== followers.name || me.profile.tag !== TAG) {
-    const shown = await must(profile(being, being, { name: followers.name, tag: TAG }));
-    if (shown !== undefined) await must(presentProfile(being, shown));
+    shown = (await must(profile(being, being, { name: followers.name, tag: TAG }))) ?? null;
+    if (shown !== null) await must(presentProfile(being, shown));
+  }
+  // The copies' picture is the source's, as Discord shows a followed channel's server icon on them.
+  if (shown !== null && followers.icon !== null && me.profile?.avatar?.blob !== followers.icon) {
+    const icon = await sharing.bytes(followers.id, "icon");
+    if (icon !== null) {
+      const set = await sharing.attach(shown, "avatar", icon);
+      if (!set.ok) refused(shown, set.reason);
+    }
   }
 
   /** Follow records whose places were fetched already: each new follow fetches its place once, after its grant. */
@@ -183,20 +216,36 @@ export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
     }
   };
 
-  /** Whether the copy was made. */
+  /**
+   * When a copy was first put off because a file of its source hadn't reached the node yet, by
+   * `item place` (ms). This being reads the channel, so a file it can't read is one still on its way;
+   * after `PATIENCE` the copy goes without it, and says so.
+   */
+  const waited = new Map<string, number>();
+  /** Whether the copy was made, or put off until a file arrives; false when the core refused it. */
   const post = async (original: Thing, into: string): Promise<boolean> => {
-    const { item, provenance } = shareActions(PARTS, original, { id: channel, label: followers.name }, into, "");
-    const made = await act(item);
-    if (!made.ok || made.made === undefined) {
-      refused(into, made.ok ? "nothing was made" : made.reason);
+    const read = new Map<string, Promise<Blob | null>>();
+    const once: Sharing = { ...sharing, bytes: (scope, prop) => {
+      const key = `${scope} ${prop}`;
+      const got = read.get(key) ?? sharing.bytes(scope, prop);
+      read.set(key, got);
+      return got;
+    } };
+    const key = `${original.id} ${into}`;
+    const missing = await Promise.all(declared(original.props?.attachments).map(async (a) => (await once.bytes(original.id, a.prop)) === null));
+    const first = waited.get(key) ?? Date.now();
+    if (missing.some(Boolean) && Date.now() - first < PATIENCE) {
+      waited.set(key, first);
+      await act({ do: "fetch", scope: original.id });
+      setTimeout(ask, 1000);
+      return true;
+    }
+    const out = await share(PARTS, once, original, { id: channel, label: followers.name }, into, "", "");
+    if (!out.ok) {
+      refused(into, out.reason);
       return false;
     }
-    const record = provenance(made.made);
-    if (record === null) return true;
-    // The byline already names the source, as a crosspost's does; the record says no word of its own.
-    const said: Record<string, Json> = { ...record.props, verb: "" };
-    const recorded = await act({ ...record, props: said });
-    if (!recorded.ok) refused(into, recorded.reason);
+    for (const name of out.left) refused(into, `${name} couldn't be read, so the copy went without it`);
     return true;
   };
 

@@ -1,5 +1,5 @@
 /** The shown space's name and topic, or a fixed heading. A conversation named by its people can be given a name. */
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, Show, Switch, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
@@ -24,6 +24,9 @@ export interface TitleNeeds {
   shown: () => Thing | null;
   me: () => string;
   act: (action: Action) => Promise<Outcome>;
+  /** The icon a place is marked by before its name, as the list it's chosen from marks it (a channel's "#", an announcement channel's megaphone); null for none. */
+  mark: (place: Thing) => string | null;
+  icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 export function title(o: TitleOptions, n: TitleNeeds) {
@@ -55,6 +58,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
         };
         return (
           <header class="title">
+            <Show when={n.mark(t())}>{(m) => <span class="title-mark" data-mark={m()}>{n.icon(m())}</span>}</Show>
             <Switch
               fallback={
                 <h1 class="title-name" data-kind={t().kind}>

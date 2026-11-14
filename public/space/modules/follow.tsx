@@ -3,9 +3,13 @@
  * names a container of follow records (its `followers`), and those it grants `role` post copies of
  * what it publishes (a program holding a being, `src/programs/announcer.ts`). Following is the
  * viewer's own acts: granting each of them read and write on the chosen place, and a record there
- * relating `into` it, read by the shown place's readers; unfollowing undoes both. The core decides
- * whether the viewer may grant on the place chosen; the dialog offers the places they manage.
- * Whoever manages the shown place sees how many follow it.
+ * relating `into` it; unfollowing undoes both. The core decides whether the viewer may grant on the
+ * place chosen; the dialog offers the places they manage.
+ *
+ * Who may see who follows is the readers of the records: the `readers` the composition names and
+ * whoever posts the copies (who must read them to deliver), not the followers container's readers,
+ * so anyone who may follow adds a record without seeing anyone else's. The count is shown to
+ * whoever those readers name.
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
@@ -28,6 +32,8 @@ export const followOptions = options({
   role: opt.text("broadcast"),
   /** What a follow record relates to the place it follows into by. */
   rel: opt.text("into"),
+  /** Principals reading each follow record besides its maker and the place's posters: who may see the place's followers. `{source}` is the place followed. */
+  readers: opt.texts(["read@{source}"]),
   /** `{n}` is how many places follow. */
   count: opt.text("Following: {n}"),
 });
@@ -44,6 +50,8 @@ export interface FollowNeeds {
   me: () => string;
   /** The place shown, viewed with its roles. */
   shown: () => Thing | null;
+  /** The space the place shown lies in, viewed with its roles, for roles held through it (`mod@space`). */
+  space: () => Thing | null;
   isOpen: () => boolean;
   open: () => void;
   close: () => void;
@@ -61,10 +69,24 @@ export function holdersOf(place: Thing, role: string): string[] {
   return (place.roles ?? []).filter((r) => r.roles.includes(role) && r.principal.id !== "*" && !r.principal.id.includes("@") && !r.principal.id.startsWith("key:")).map((r) => r.principal.id);
 }
 
-/** Whether `me` holds admin on `place`, directly or through a role it holds in `space` (`mod@space`). */
-export function manages(me: string, place: Thing, space: Thing | null): boolean {
+/** Whether `me` holds `role` on `place`, directly or through a role it holds in `space` (`mod@space`), as far as the views show. */
+export function holds(me: string, role: string, place: Thing, space: Thing | null): boolean {
   const mine = new Set((space?.roles ?? []).filter((r) => r.principal.id === me).flatMap((r) => r.roles));
-  return (place.roles ?? []).some((r) => r.roles.includes("admin") && (r.principal.id === me || (space !== null && [...mine].some((role) => r.principal.id === `${role}@${space.id}`))));
+  return (place.roles ?? []).some((r) => r.roles.includes(role) && (r.principal.id === me || (space !== null && [...mine].some((held) => r.principal.id === `${held}@${space.id}`))));
+}
+
+export const manages = (me: string, place: Thing, space: Thing | null): boolean => holds(me, "admin", place, space);
+
+/** The readers of a follow record of `source`: whoever the composition names, and its posters. */
+export const recordReaders = (o: Pick<FollowOptions, "readers" | "role">, source: string): string[] => [...new Set([...o.readers, `${o.role}@{source}`])].map((p) => p.replaceAll("{source}", source));
+
+/** Whether `me` is among `principals` of `place`: anyone, itself, or a holder of a role on it. A principal the views can't resolve counts as not. */
+export function among(me: string, principals: readonly string[], place: Thing, space: Thing | null): boolean {
+  return principals.some((p) => {
+    if (p === "*" || p === me) return true;
+    const at = p.indexOf("@");
+    return at > 0 && p.slice(at + 1) === place.id && holds(me, p.slice(0, at), place, space);
+  });
 }
 
 export function follow(o: FollowOptions, n: FollowNeeds) {
@@ -121,7 +143,7 @@ function Dialog(props: { o: FollowOptions; n: FollowNeeds; source: Thing }) {
     const f = followers();
     const to = place();
     if (f === null || to === "") return;
-    const out = await acting.attempt(all([...grants(to, "grant"), make("follow", { in: f, readers: [`read@${props.source.id}`], relations: [{ rel: o.rel, to }] })]));
+    const out = await acting.attempt(all([...grants(to, "grant"), make("follow", { in: f, readers: recordReaders(o, props.source.id), containerReads: false, relations: [{ rel: o.rel, to }] })]));
     if (out.ok) setDone((readyValue(inside()) ?? []).find((p) => p.id === to)?.name ?? "");
   };
   const stop = (record: string, to: string) => acting.attempt(all([{ do: "unrelate", scope: record, rel: o.rel, to }, ...grants(to, "revoke")]));
@@ -171,7 +193,7 @@ function Dialog(props: { o: FollowOptions; n: FollowNeeds; source: Thing }) {
             </ul>
           </section>
         </Show>
-        <Show when={manages(n.me(), props.source, null) || holders().includes(n.me())}>
+        <Show when={among(n.me(), recordReaders(o, props.source.id), props.source, n.space())}>
           <p class="follow-count">{o.count.replaceAll("{n}", String(following()))}</p>
         </Show>
         <Failed reason={acting.failed()} />

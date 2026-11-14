@@ -10,6 +10,7 @@ import { hitUrl } from "./search-links.ts";
 import { decodeSearchBox, searchBox } from "./space/modules/search-box.tsx";
 import { decodeSearchResults, searchResults, type SearchHit } from "./space/modules/search-results.tsx";
 import { Logo } from "./logos.tsx";
+import { placePicture } from "./space/people.ts";
 import { useTitle } from "./title.ts";
 import { go, toUrl } from "./urls.ts";
 
@@ -64,7 +65,7 @@ export function Rummage(props: { s: Session; q: string | null; tab: string | nul
           blob: (scope, prop) => data().blob(scope, prop),
           me: () => data().me(),
           avatarOf: (who) => (who.avatar === undefined ? null : data().picture(who.avatar)),
-          picture: (p) => data().picture(p),
+          pictureOf: (t) => placePicture(t, data().me(), { picture: (p) => data().picture(p), avatarOf: (who) => (who.avatar === undefined ? null : data().picture(who.avatar)) }),
         });
         return (
           <div class="rummage" data-page="results">

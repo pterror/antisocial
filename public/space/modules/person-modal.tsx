@@ -22,6 +22,8 @@ export interface PersonModalNeeds {
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   /** Where a picture a view names is served. */
   picture: (p: Picture) => string;
+  /** Where the picture a place is shown by is served, or null for its initial. */
+  pictureOf: (place: Thing) => string | null;
 }
 
 export function personModal(_o: unknown, n: PersonModalNeeds) {
@@ -95,7 +97,7 @@ function OpenFull(props: { n: PersonModalNeeds; id: string }) {
                           {(s) => (
                             <li>
                               <a class="person-list-item" href={n.linkToSpace(s.id)} onClick={() => { n.close(); }}>
-                                <Avatar id={s.id} name={titleOf(s)} size={40} src={s.typed?.kind === "place" ? pictureUrl(n.picture, s.typed.icon) : null} />
+                                <Avatar id={s.id} name={titleOf(s)} size={40} src={n.pictureOf(s)} />
                                 {titleOf(s)}
                               </a>
                             </li>

@@ -7,6 +7,7 @@ import { make, say } from "./inputs.ts";
 import { beingOf, Device, DeviceError } from "./device.ts";
 import { startRelay, type Relay, type RelayOptions } from "./relay.ts";
 import { ago, furnish, made, must } from "./furnish.ts";
+import { ART, base64Of } from "./artwork.ts";
 
 export interface DirectoryEntry {
   /** A stable name for code and tests to find the entry by; never shown. */
@@ -120,6 +121,8 @@ async function announcements(d: { phone: Device; laptop: Device; tablet: Device 
   const news = await made(d.phone, b.priya, make("place.channel", { in: server, name: "announcements", props: { topic: "news from the pond. only priya posts here" }, readers: [`read@${server}`], writers: [b.priya], admins: [`mod@${server}`] }));
   const followers = await made(d.phone, b.priya, make("followers", { name: "pond people 🐸 #announcements", readers: [`read@${news}`], writers: ["*"] }));
   await must(d.phone, b.priya, { do: "set", scope: news, prop: "followers", value: followers });
+  // The server's icon, which the copies are shown by, attached to the followers container as Create Channel does.
+  await must(d.phone, b.priya, { do: "attach", scope: followers, prop: "icon", base64: base64Of(ART.pondServerIcon), type: "image/svg+xml" });
   const opened = await made(d.phone, b.priya, say(news, "the pond is officially open for the season 🐸 be kind to the frogs", { openTo: server, props: { published: ago(60 * 30) } }));
   await must(d.phone, b.priya, { do: "relate", scope: news, rel: "publishes", to: opened });
   const club = await made(d.tablet, b.dae, make("place.server", { name: "dae's drawing club ✏️", readers: [b.tomek], writers: [b.dae, b.tomek] }));
@@ -160,7 +163,8 @@ export async function followAnnouncements(s: Scenario, broadcaster: string): Pro
   const followers = phone.world.state(news)?.props.followers;
   if (typeof followers !== "string") throw new DeviceError("the announcement channel names no followers");
   for (const role of ["read", "write"]) await must(tablet, dae, { do: "grant", scope: pondNews, principal: broadcaster, role, until: null });
-  await must(tablet, dae, make("follow", { in: followers, readers: [`read@${news}`], relations: [{ rel: "into", to: pondNews }] }));
+  // As Roomful's Follow makes it: read by the channel's managers and its posters only.
+  await must(tablet, dae, make("follow", { in: followers, readers: [`admin@${news}`, `broadcast@${news}`], containerReads: false, relations: [{ rel: "into", to: pondNews }] }));
   await new Promise((resolve) => setTimeout(resolve, 2));
   const walk = await made(phone, priya, say(news, "saturday: reservoir walk, 10am from the car park. bring a thermos ☕", { openTo: id("server") }));
   await must(phone, priya, { do: "relate", scope: news, rel: "publishes", to: walk });

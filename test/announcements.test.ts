@@ -79,12 +79,52 @@ test("a published announcement arrives in the following channel as the program's
   expect([id("priya"), id("dae"), id("tomek")]).not.toContain(copy?.owner?.id);
 }, 30_000);
 
+const viewOf = async (who: readonly [string, string], scope: string): Promise<Thing> => {
+  await act(who[0], id(who[1]), { do: "fetch", scope });
+  return (await (await fetch(`${base}/api/view?${q(who[0], id(who[1]), { scope, depth: "1" })}`)).json()) as Thing;
+};
+
+test("who follows is read by the channel's managers and the program, not by its other readers", async () => {
+  const channel = await viewOf(PRIYA, id("announcements"));
+  const container = channel.props?.followers;
+  if (typeof container !== "string") throw new Error("the announcement channel names no followers");
+  const record = (await itemsOf(DAE[0], id("dae"), container)).things.find((t) => t.kind === "follow" && t.owner?.id === id("dae"));
+  if (record === undefined) throw new Error("no follow record of dae's");
+  // Priya made the channel, so she manages it.
+  expect((await viewOf(PRIYA, record.id)).held).toBe(true);
+  // Tomek reads the channel and the followers container, and may add a record of his own, but sees no one else's.
+  expect((await viewOf(TOMEK, container)).held).toBe(true);
+  expect((await viewOf(TOMEK, record.id)).held).toBe(false);
+  expect((await itemsOf(TOMEK[0], id("tomek"), container)).things.filter((t) => t.kind === "follow" && t.held)).toEqual([]);
+  // The program reads it, since it delivers: the copy in the first test came from it.
+  expect((await copiesIn(DAE, id("pond-news"))).length).toBeGreaterThan(0);
+}, 30_000);
+
+test("a copy carries the source's attachments, attached again, and is shown by the source server's icon", async () => {
+  const words = "the new pond map, attached";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#4f9d5a"/></svg>`;
+  const posted = await act(PRIYA[0], id("priya"), { do: "make", kind: "message", in: id("announcements"), props: { text: words, attachments: [{ prop: "file:0", name: "map.svg", type: "image/svg+xml", size: svg.length, alt: "" }] }, readers: [`read@${id("announcements")}`] });
+  if (posted.made === undefined) throw new Error(`posting failed: ${String(posted.reason)}`);
+  const attached = (await (await fetch(`${base}/api/attach?${q(PRIYA[0], id("priya"), { scope: posted.made, prop: "file:0", type: "image/svg+xml" })}`, { method: "POST", body: svg })).json()) as { ok: boolean };
+  expect(attached.ok).toBe(true);
+  expect((await act(PRIYA[0], id("priya"), { do: "relate", scope: id("announcements"), rel: "publishes", to: posted.made })).ok).toBe(true);
+  const copies = await until(() => copiesIn(DAE, id("pond-news")), (c) => c.some((x) => textOf(x) === words && x.typed?.kind === "message" && x.typed.attachments.some((a) => a.ready)));
+  const copy = copies.find((x) => textOf(x) === words);
+  expect(copy?.typed?.kind === "message" ? copy.typed.attachments.map((a) => a.name) : []).toEqual(["map.svg"]);
+  if (copy === undefined) throw new Error("no copy");
+  // Dae reads the copy's file, though she can't read the source channel.
+  const bytes = await fetch(`${base}/api/blob?${q(DAE[0], id("dae"), { scope: copy.id, prop: "file:0" })}`);
+  expect(await bytes.text()).toBe(svg);
+  // The program's byline is shown by the picture of the server the copies come from.
+  expect(copy.owner?.avatar).toBeDefined();
+}, 30_000);
+
 test("publishing sends the item, and an edit to it reaches the copy", async () => {
   const draft = (await itemsOf(PRIYA[0], id("priya"), id("announcements"))).things.find((t) => textOf(t)?.startsWith("(drafting") === true);
   if (draft === undefined) throw new Error("no unpublished message in the seed");
   expect((await copiesIn(DAE, id("pond-news"))).map(textOf)).not.toContain(textOf(draft));
   expect((await act(PRIYA[0], id("priya"), { do: "relate", scope: id("announcements"), rel: "publishes", to: draft.id })).ok).toBe(true);
-  const sent = await until(() => copiesIn(DAE, id("pond-news")), (c) => c.length === 2);
+  const sent = await until(() => copiesIn(DAE, id("pond-news")), (c) => c.some((x) => textOf(x) === textOf(draft)));
   expect(sent.map(textOf)).toContain(textOf(draft));
   expect((await act(PRIYA[0], id("priya"), { do: "set", scope: draft.id, prop: "text", value: "next week: frog census. volunteers welcome" })).ok).toBe(true);
   const edited = await until(() => copiesIn(DAE, id("pond-news")), (c) => c.some((x) => textOf(x) === "next week: frog census. volunteers welcome"));

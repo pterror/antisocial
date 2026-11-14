@@ -297,7 +297,7 @@ for (const how of ["refuses", "down"] as const) {
   test(`renaming a conversation when the node ${how}`, async () => {
     node(how);
     const chat: Thing = { ...space, typed: { kind: "place", place: "chat", name: "Old", topic: "", columns: [], look } };
-    const host = await draw(() => title(decodeTitle({ rename: true }), { shown: () => chat, me: () => "me", act: w.act }).draw());
+    const host = await draw(() => title(decodeTitle({ rename: true }), { shown: () => chat, me: () => "me", act: w.act, mark: () => null, icon: () => document.createElement("i") }).draw());
     await click(host.querySelector("button.title-name"));
     const field = host.querySelector<HTMLInputElement>(".title-rename");
     if (field === null) throw new Error("no rename field");

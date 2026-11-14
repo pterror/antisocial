@@ -145,7 +145,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
   const counts = { general: { unread: 2, mentions: 1 }, quiet: { unread: 1, mentions: 0 }, here: { unread: 4, mentions: 4 } };
   const answer = (ids: string[]) => Promise.resolve({ unreads: Object.fromEntries(Object.entries(counts).filter(([k]) => ids.includes(k))) });
   const server = { ...place("srv", "place.server", "pond"), contains: [place("general", "place.channel", "general"), place("quiet", "place.channel", "quiet"), place("here", "place.channel", "here")] };
-  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
+  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, pictureOf: () => null, add: null, unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
   await settled();
   const row = (id: string) => list.querySelector<HTMLElement>(`a[href="/${id}"]`);
   expect(row("general")?.dataset.unread).toBe("");
@@ -161,7 +161,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
     me: () => "me",
     linkTo: (id) => `/${id}`,
     logo: () => null,
-    picture: () => "",
+    pictureOf: () => null,
     unreads: (scopes, kinds) => Promise.resolve({ unreads: { ...((JSON.parse(scopes) as string[]).includes("srv") ? { srv: { unread: 3, mentions: 2 } } : {}), ...(kinds.includes("place.chat") ? { dm1: { unread: 2, mentions: 0 }, dm2: { unread: 1, mentions: 0 } } : {}) } }),
   }).draw());
   await settled();

@@ -105,12 +105,15 @@ test("Forward searches places with their server's name, sends to several with a 
       close: () => undefined,
       here: () => general,
       placeName: (p) => (p.kind === "place.chat" ? "tomek" : `#${p.name ?? ""}`),
+      pictureOf: (p) => (p.id === "server" ? "/icon/pond" : p.kind === "place.chat" ? "/avatar/tomek" : null),
       icon,
     }).draw(),
   );
   await settled();
   const names = () => [...host.querySelectorAll(".share-to-place-words")].map((p) => p.textContent);
   expect(names()).toEqual(["generalpond", "petspond", "tomek"]);
+  // Each place by what it is shown by elsewhere: a channel by its server's icon, a conversation by the other person.
+  expect([...host.querySelectorAll(".share-to-place img")].map((i) => i.getAttribute("src"))).toEqual(["/icon/pond", "/icon/pond", "/avatar/tomek"]);
   type(host.querySelector<HTMLInputElement>(".share-to-search input"), "pe");
   await settled();
   expect(names()).toEqual(["petspond"]);

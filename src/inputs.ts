@@ -15,6 +15,7 @@ export interface MakeOptions {
   writers?: string[];
   admins?: string[];
   until?: number | null;
+  containerReads?: boolean;
 }
 
 export function make(kind: string, o: MakeOptions = {}): Make {
@@ -30,6 +31,7 @@ export function make(kind: string, o: MakeOptions = {}): Make {
     writers: o.writers ?? [],
     admins: o.admins ?? [],
     until: o.until ?? null,
+    ...(o.containerReads === false ? { containerReads: false } : {}),
   };
 }
 

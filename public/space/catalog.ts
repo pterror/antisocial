@@ -36,7 +36,7 @@ import { spaceProfileOptions } from "./modules/space-profile.tsx";
 import { profileEditorOptions } from "./modules/profile-editor.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
-import { spaceMenuOptions } from "./modules/space-menu.tsx";
+import { createChannelOptions } from "./modules/create-channel.tsx";
 import { spaceSettingsOptions } from "./modules/space-settings.tsx";
 import { spacesOptions } from "./modules/spaces.tsx";
 import { storiesOptions } from "./modules/stories.tsx";
@@ -93,7 +93,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   presence: d("Presence", "Says the viewer is here while the page is open, as a signal of their own being with the status they chose; member lists, cards and the user panel beside it show each person's.", "layout", presenceOptions.fields),
   spaces: d("Space list", "The other spaces of a kind the viewer is in, to move between: a server rail, a community list.", "layout", spacesOptions.fields),
   "create-space": d("New space button", "Makes a new space of a kind, owned by the viewer, with a first one inside it.", "layout", createSpaceOptions.fields),
-  "space-menu": d("Space menu", "The space's name, opening what can be done to it: settings, a new channel.", "layout", spaceMenuOptions.fields),
+  "space-menu": d("Space menu", "The space's name, opening what can be done to it: settings, invites, one's profile here, a new channel.", "layout"),
+  "create-channel": d("Create channel", "Making a channel in the space as one of the channel types it allows (a list of parts: kind, readers, a composition of its own, followers), named, optionally private, over the page; opened from the space menu and beside a channel list.", "layout", createChannelOptions.fields),
   channels: d("Channel list", "The spaces inside this one, or every conversation the viewer has; choosing one shows it.", "layout", channelsOptions.fields),
   "user-panel": d("User panel", "The viewer at the foot of a column: picture, names, and their settings.", "layout"),
   title: d("Title", "The shown space's name and topic, or a fixed heading.", "layout", titleOptions.fields),
