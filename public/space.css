@@ -61,7 +61,8 @@ button:where(.byline-name, .byline-avatar, .avatar-open, .member, .reply-preview
 @media (prefers-reduced-motion: reduce) { .loading { animation: skeleton-in 0s 250ms forwards; } }
 
 /* --- Regions: any tree of rows, columns and layers ---------------------------------------------- */
-:where(.space) { block-size: 100%; min-block-size: 100%; background: var(--backdrop); }
+:where(.space) { block-size: 100%; min-block-size: 100%; }
+.space { background: var(--backdrop); }
 [data-dir="row"] { display: flex; flex-direction: row; min-inline-size: 0; min-block-size: 0; }
 [data-dir="column"] { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 [data-dir="row"] > [data-region]:not([data-sized]) { flex: 1 1 0; }
@@ -534,7 +535,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header { align-items: center; gap: 8px; block-size: 48px; padding-inline: 16px; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header .title { flex: 1; display: flex; align-items: baseline; gap: 12px; padding: 0; border: 0; min-inline-size: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .title-topic { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-body { flex: 1 1 auto; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-body { flex: 1 1 auto; min-block-size: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-conversation { flex: 1 1 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-items { overflow: auto; display: flex; flex-direction: column-reverse; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-trail { padding: 0 16px 20px; }
@@ -1264,3 +1265,7 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-picture, :where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-picture img { inline-size: 100%; block-size: 100%; border-radius: 0; }
 :where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-first { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 :where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .item-card { padding-block-start: 12px; }
+
+/* A chat's height is its frame's: the header and the composer keep theirs, the messages take what's left and scroll. */
+:where(.space:is([data-composition="server"], [data-composition="dms"])) :is(.space-header, .space-trail) { flex: none; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-conversation > .space-items { flex: 1 1 0; }

@@ -3,8 +3,11 @@ import { marked, messages, when, type Thing } from "../things.ts";
 
 export type Order = "newest" | "oldest" | "hot" | "top" | "active";
 
-/** When anything was last said in an item, as far as its view holds: its newest message's time, else its own. */
-export const activity = (t: Thing): number => Math.max(when(t), ...messages(t).map(when));
+/** When anything was last said in an item, as far as its view holds: its newest message's time, as the message says it was written, else its own. */
+export const activity = (t: Thing): number => {
+  const m = messages(t);
+  return m.length === 0 ? when(t) : Math.max(...m.map(when));
+};
 
 const score = (t: Thing): number => marked(t, "vote").sum;
 

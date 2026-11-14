@@ -9,6 +9,7 @@
 import type { Action } from "../../src/actions.ts";
 import { mark, say, thread } from "../../src/inputs.ts";
 import { messages, when, type Thing } from "../things.ts";
+import { activity } from "./order.ts";
 
 export const THREAD = "place.thread";
 
@@ -33,10 +34,7 @@ export const nameOf = (t: Thing): string => (t.typed?.kind === "place" ? t.typed
 export const said = (t: Thing): Thing[] => [...messages(t)].sort((a, b) => when(a) - when(b));
 
 /** When anything last happened in it: its newest message, as the message says it was written, else when it was made. */
-export const lastActive = (t: Thing): number => {
-  const m = messages(t);
-  return m.length === 0 ? (t.at ?? 0) : Math.max(...m.map(when));
-};
+export const lastActive = activity;
 
 /**
  * Whether it reads as archived at `now` (ms): archived by hand and not written in since, or quiet

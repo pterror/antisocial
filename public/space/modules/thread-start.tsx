@@ -158,7 +158,17 @@ function Form(props: { o: ThreadStartOptions; n: ThreadStartNeeds; starter: stri
         {(choose) => (
           <div class="thread-start-labels" data-required={o.require ? "" : undefined}>
             <span>{o.require ? `${o.labelsLabel} (required)` : o.labelsLabel}</span>
-            {choose()({ offered: offered(), value: chosen(), max: o.labels?.max ?? 1, label: o.labelsLabel, onChange: setChosen })}
+            {choose()({
+              get offered() {
+                return offered();
+              },
+              get value() {
+                return chosen();
+              },
+              max: o.labels?.max ?? 1,
+              label: o.labelsLabel,
+              onChange: setChosen,
+            })}
           </div>
         )}
       </Show>
