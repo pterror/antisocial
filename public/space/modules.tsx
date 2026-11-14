@@ -13,6 +13,8 @@ import { avatar, decodeAvatar } from "./modules/avatar.tsx";
 import { blocks } from "./modules/blocks.tsx";
 import { decodeDocument, document } from "./modules/document.tsx";
 import { pageActions } from "./modules/page-actions.tsx";
+import { decodeSlashCommands, slashCommands, slashSuggest, turnings } from "./modules/slash-commands.tsx";
+import { decodePageLinks, pageLinks, pageLinkSuggest } from "./modules/page-links.tsx";
 import { byline, decodeByline } from "./modules/byline.tsx";
 import { channels, channelsCommands, channelTarget, decodeChannels } from "./modules/channels.tsx";
 import { communityHeader, decodeCommunityHeader } from "./modules/community-header.tsx";
@@ -165,10 +167,27 @@ const myRoles = (app: App) => (): string[] => [...new Set([app.space, ...(app.sh
 /** Role names held by anyone in the space drawn, for mentioning them. */
 const rolesHere = (app: App) => (): string[] => [...new Set(beingsIn(app.space).flatMap((b) => b.roles))].filter((r) => !(MEMBERSHIP as readonly string[]).includes(r) && r !== "admin");
 
-/** What writers in the space suggest: people and roles to mention, emoji by name, as the composition offers them. */
+/** An icon as an element, for what the editor draws outside Solid; a meaning no set has draws nothing. */
+const iconElementOf = (app: App) => (meaning: string): Element => app.editor.icon?.(meaning) ?? globalThis.document.createElement("span");
+
+/** The page shown, when a page is shown. */
+const shownPage = (app: App) => (): string | null => (app.shown?.typed?.kind === "page" ? app.shown.id : null);
+
+/** Pages the viewer holds whose title holds `text`, those starting with it first. */
+const pagesLike = (app: App) => async (text: string) => {
+  const want = text.toLowerCase();
+  const found = (await app.world.held("page", 0)).map((p) => ({ id: p.id, title: titleOf(p) })).filter((p) => p.title.toLowerCase().includes(want));
+  return found.sort((a, b) => Number(!a.title.toLowerCase().startsWith(want)) - Number(!b.title.toLowerCase().startsWith(want)));
+};
+
+/** What writers in the space suggest: blocks after "/", pages after "[[", people and roles to mention, emoji by name, as the composition offers them. */
 const suggestOf = (app: App, of: Of): Suggest[] => {
   const m = of(Mentions);
+  const slash = of(SlashCommands);
+  const linking = of(PageLinks);
   return [
+    ...(slash === undefined ? [] : [slashSuggest(slash, { act: app.world.act, into: shownPage(app), linkTo: (id) => app.links.sub(id), go: app.go, icon: iconElementOf(app) })]),
+    ...(linking === undefined ? [] : [pageLinkSuggest(linking, { pages: pagesLike(app), act: app.world.act, from: shownPage(app), linkTo: (id) => app.links.sub(id), icon: iconElementOf(app) })]),
     ...(m === undefined ? [] : [mentionSuggest(m, {
       people: async (prefix) => (await app.world.search({ text: prefix, filters: { kinds: ["being"] }, sort: "relevance", n: 6 })).hits.flatMap((h) => {
         const handle = h.thing.profile?.handle ?? "";
@@ -181,6 +200,10 @@ const suggestOf = (app: App, of: Of): Suggest[] => {
 };
 
 export const PostFlair = module({ decode: decodePostFlair, make: (o, app) => postFlair(o, { me: app.world.me, space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "post-flair") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+
+export const SlashCommands = module({ decode: decodeSlashCommands, make: () => slashCommands() });
+
+export const PageLinks = module({ decode: decodePageLinks, make: () => pageLinks() });
 
 export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
 
@@ -668,7 +691,12 @@ export const MODULES: Table = {
   "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app, of) => whoToFollow(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id), linkToSpace: (id) => app.links.space(id) }) }),
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
-  document: module({ decode: decodeDocument, make: (o, app) => document(o, { act: app.world.act, editor: app.editor, shown: () => app.shown }) }),
+  document: module({ decode: decodeDocument, make: (o, app, of) => {
+    const slash = of(SlashCommands);
+    return document(o, { act: app.world.act, editor: app.editor, shown: () => app.shown, suggest: suggestOf(app, of), turnings: () => (slash === undefined ? [] : turnings(slash)), icon: iconOf(app) });
+  } }),
+  "slash-commands": SlashCommands,
+  "page-links": PageLinks,
   "page-actions": module({ decode: none, make: (o, app) => pageActions(o, { act: app.world.act, shown: () => app.shown, space: () => app.space, go: app.go, linkTo: (id) => app.links.sub(id), icon: iconOf(app) }) }),
   table: module({ decode: none, make: (o, app) => table(o, { shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
   links: module({ decode: decodeLinks, make: (o, app) => links(o, { changes: app.world.changes, backlinks: app.world.backlinks, held: app.world.held, act: app.world.act, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),

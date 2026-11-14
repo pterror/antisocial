@@ -260,7 +260,7 @@ for (const how of ["refuses", "down"] as const) {
   test(`editing a page, its blocks, links and the tree when the node ${how}`, async () => {
     node(how);
     const block: Thing = { id: "b1", held: true, typed: { kind: "block", text: "saved" } };
-    const page: Thing = { id: "page", held: true, typed: { kind: "page", title: "Saved title", body: "", day: null }, contains: [block] };
+    const page: Thing = { id: "page", held: true, typed: { kind: "page", title: "Saved title", body: "", day: null, orderList: null }, contains: [block] };
     const host = await draw(() => blocks(null, { act: w.act, editor, go: () => undefined, space: () => space, shown: () => page, linkTo: (id) => `#${id}` }).draw());
     await answered();
     const titleField = host.querySelector<HTMLInputElement>(".page-title");
@@ -279,7 +279,7 @@ for (const how of ["refuses", "down"] as const) {
     expect(said(host.querySelector(".block"))).toBe(reason);
     undraw(host);
 
-    const other: Thing = { ...page, id: "other", typed: { kind: "page", title: "Other", body: "", day: null } };
+    const other: Thing = { ...page, id: "other", typed: { kind: "page", title: "Other", body: "", day: null, orderList: null } };
     const linksHost = await draw(() => links({ rel: "links" }, { changes: none, backlinks: () => Promise.resolve([]), held: () => Promise.resolve([page, other]), act: w.act, shown: () => page, linkTo: (id) => `#${id}` }).draw());
     await answered();
     await fire(linksHost.querySelector("select"), "change", "other");

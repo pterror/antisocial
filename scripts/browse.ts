@@ -1130,6 +1130,86 @@ async function main(): Promise<void> {
     await shot(page, "13-notes-menu");
     await page.keyboard.press("Escape");
   }
+  // Jotter's block menu ("/") and block handles: drag a block, the handle's menu.
+  {
+    const blocksNow = () => page.evaluate(() => deepAll(".document-body .cm-line[data-segment]").map((e) => e.textContent));
+    const lineBox = async (text: string) => {
+      const box = await page.evaluate((t) => {
+        const r = deepAll(".document-body .cm-line").find((e) => e.textContent.includes(t))?.getBoundingClientRect();
+        return r === undefined ? null : { x: r.left, y: r.top + r.height / 2, right: r.right, top: r.top, bottom: r.bottom };
+      }, text);
+      if (box === null) throw new Error(`no block reads ${text}`);
+      return box;
+    };
+    const center = async (sel: string) => {
+      const box = await page.evaluate((s) => {
+        const r = deepAll(s).find((e) => e.getClientRects().length > 0)?.getBoundingClientRect();
+        return r === undefined ? null : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }, sel);
+      if (box === null) throw new Error(`nothing drawn matches ${sel}`);
+      return box;
+    };
+    const hover = async (text: string) => {
+      const b = await lineBox(text);
+      await page.mouse.move(b.x + 40, b.y, { steps: 3 });
+      await waitDeep(page, '.block-handle[data-state="shown"]');
+      await Bun.sleep(150);
+    };
+    const first = await lineBox("every app is a view");
+    await page.mouse.click(first.right - 4, first.y);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/");
+    await waitDeep(page, ".cm-tooltip-autocomplete li");
+    const all = await page.evaluate(() => deepAll(".cm-tooltip-autocomplete completion-section").map((e) => e.textContent));
+    await page.keyboard.type("head");
+    await Bun.sleep(500);
+    const options = await page.evaluate(() => deepAll(".cm-tooltip-autocomplete li .cm-completionLabel").map((e) => e.textContent));
+    await check(`"/" opens the block menu in its sections (${all.join(", ")}), filtered as typed (${options.join(" | ")})`, all[0] === "Basic blocks" && options.join(",") === "Heading 1,Heading 2,Heading 3");
+    await shot(page, "87-jotter-slash-menu");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("What it is");
+    await Bun.sleep(300);
+    const typed = await blocksNow();
+    await check(`picking Heading 2 makes the block a heading (${typed.join(" | ")})`, typed[1] === "## What it is");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(1200);
+
+    await hover("a post is one op");
+    const grip = await center(".block-handle-grip");
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    const last = await lineBox("find out where");
+    await page.mouse.move(grip.x + 40, last.bottom - 3, { steps: 10 });
+    await Bun.sleep(250);
+    await check("a block dragged by its handle is lifted, with a line where it would land", (await deepCount(page, ".block-drop")) === 1 && (await deepCount(page, ".document-body .cm-line.block-dragged")) === 1 && (await deepCount(page, ".block-ghost")) === 1);
+    await shot(page, "88-jotter-block-drag");
+    await page.mouse.up();
+    await Bun.sleep(900);
+    const moved = await blocksNow();
+    await check(`the dropped block moves there (${moved.join(" | ")})`, moved.at(-1) === "a post is one op, born in its place" && (await deepCount(page, ".block-drop")) === 0);
+    await clickText(page, ".tree-link", "to read");
+    await Bun.sleep(600);
+    await clickText(page, ".tree-link", "the antisocial network");
+    await waitDeep(page, `.document-body .cm-line[data-segment]`);
+    await Bun.sleep(600);
+    const kept = await blocksNow();
+    await check(`the page's order keeps the move (${kept.join(" | ")})`, kept.join("\n") === moved.join("\n"));
+
+    await hover("every app is a view");
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    const turn = await center('.block-menu [data-menu="turn-into"]');
+    await page.mouse.move(turn.x, turn.y, { steps: 3 });
+    await waitDeep(page, ".block-turn-into:popover-open");
+    await shot(page, "88b-jotter-block-menu");
+    await clickDeep(page, '.block-turn-into [data-turn="To-do list"]');
+    await Bun.sleep(300);
+    const turned = await blocksNow();
+    await check(`Turn into makes the block a to-do (${turned[0] ?? ""})`, turned[0] === "- [ ] every app is a view over the same things" && (await deepCount(page, ".block-menu:popover-open")) === 0);
+    await page.keyboard.press("Escape");
+  }
   await expectText(page, "Linked references", "backlinks panel");
   await clickText(page, ".tree-home", "Graph view");
   await waitDeep(page, `.graph circle`);
