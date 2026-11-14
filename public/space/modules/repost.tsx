@@ -52,11 +52,11 @@ function Reposting(props: { o: RepostOptions; n: RepostNeeds; item: Thing; posts
   const count = () => (item.refs?.reposts ?? 0) + (item.refs?.includes ?? 0);
   return (
     <span class="repost">
-      <button ref={menu.button} type="button" class="repost-open" aria-haspopup="menu" aria-expanded={menu.open()} aria-label="Repost" onClick={() => { menu.toggle(); }}>
+      <button ref={menu.button} type="button" class="repost-open" aria-haspopup="menu" aria-expanded={menu.open()} aria-label={count() === 0 ? "Repost" : `${String(count())} ${count() === 1 ? "repost" : "reposts"}. Repost`} onClick={() => { menu.toggle(); }}>
         {n.icon("repost")}
         <span class="repost-count">{count() > 0 ? count() : ""}</span>
       </button>
-      <span ref={menu.panel} class="repost-menu" popover="manual" role="menu" tabIndex={-1}>
+      <span ref={menu.panel} class="repost-menu" popover="manual" role="menu" aria-label="Repost" tabIndex={-1}>
         <Show when={menu.open()}>
           <button type="button" role="menuitem" onClick={() => void send(null)}>
             Repost

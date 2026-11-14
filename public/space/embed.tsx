@@ -24,8 +24,8 @@ function Game(props: { n: EmbedNeeds; t: Thing; g: GameOf }) {
     return g.winner === "draw" ? "It's a draw." : g.winner !== null ? `${g.winner.toUpperCase()} wins.` : g.x === null || g.o === null ? "Waiting for players." : g.turn === side() ? "Your turn." : `${(g.turn ?? "?").toUpperCase()} to play.`;
   };
   return (
-    <section class="embed" data-embed="game" aria-label={titleOf(props.t)}>
-      <h4 class="embed-title">{titleOf(props.t)} · noughts and crosses</h4>
+    <div role="group" class="embed" data-embed="game" aria-label={titleOf(props.t)}>
+      <p class="embed-title">{titleOf(props.t)} · noughts and crosses</p>
       <div class="board" role="group" aria-label="Board">
         <Index each={props.g.board}>
           {(cell, i) => (
@@ -47,7 +47,7 @@ function Game(props: { n: EmbedNeeds; t: Thing; g: GameOf }) {
           </Show>
         </div>
       </Show>
-    </section>
+    </div>
   );
 }
 
@@ -56,8 +56,8 @@ function List(props: { n: EmbedNeeds; t: Thing; l: ListOf }) {
   let input: HTMLInputElement | undefined;
   const adding = useFailure();
   return (
-    <section class="embed" data-embed="list" aria-label={props.l.name}>
-      <h4 class="embed-title">{props.l.name}</h4>
+    <div role="group" class="embed" data-embed="list" aria-label={props.l.name}>
+      <p class="embed-title">{props.l.name}</p>
       <ol>
         <For each={props.l.entries}>
           {(e) => (
@@ -81,7 +81,7 @@ function List(props: { n: EmbedNeeds; t: Thing; l: ListOf }) {
         <input ref={input} aria-label="Add a song" placeholder="Add a song" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); }} />
         <Failed reason={adding.failed()} />
       </form>
-    </section>
+    </div>
   );
 }
 

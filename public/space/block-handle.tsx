@@ -169,14 +169,14 @@ export function BlockHandle(props: BlockHandleProps) {
       </div>
       <menu ref={menu.panel} popover="manual" class="block-menu" role="menu" aria-label="Block" data-surface="menu" data-state={menu.open() ? "open" : "closed"}>
         <Show when={props.turnings.length > 0}>
-          <li>
+          <li role="none">
             <button ref={turnMenu.button} type="button" role="menuitem" data-menu="turn-into" aria-haspopup="menu" aria-expanded={turnMenu.open()} onClick={() => { turnMenu.toggle(); }} onPointerEnter={() => { turnMenu.set(true); }}>
               {props.icon("turn-into")} Turn into {props.icon("chevron-right")}
             </button>
             <menu ref={turnMenu.panel} popover="manual" class="block-menu block-turn-into" role="menu" aria-label="Turn into" data-surface="menu" data-state={turnMenu.open() ? "open" : "closed"}>
               <For each={props.turnings}>
                 {(t) => (
-                  <li>
+                  <li role="none">
                     <button type="button" role="menuitem" data-turn={t.label} onClick={acting((key) => { props.turn(key, t); })}>
                       {props.icon(t.icon)} {t.label}
                     </button>
@@ -187,12 +187,12 @@ export function BlockHandle(props: BlockHandleProps) {
           </li>
           <li role="separator" />
         </Show>
-        <li>
+        <li role="none">
           <button type="button" role="menuitem" data-menu="duplicate" onClick={acting(props.duplicate)}>
             {props.icon("duplicate")} Duplicate
           </button>
         </li>
-        <li>
+        <li role="none">
           <button type="button" role="menuitem" data-menu="delete" onClick={acting(props.remove)}>
             {props.icon("trash")} Delete
           </button>

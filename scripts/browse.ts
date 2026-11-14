@@ -147,6 +147,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await Bun.sleep(400);
   await page.screenshot({ path: `${out}/${name}.png` });
   log.push(`shot ${name}`);
+  await audit(page, name);
 }
 
 async function expectText(page: Page, needle: string, what: string): Promise<void> {
@@ -183,6 +184,80 @@ async function check(what: string, ok: boolean): Promise<void> {
   if (ok) log.push(`ok ${what}`);
   else problems.push(what);
   await Promise.resolve();
+}
+
+const AXE = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir)).text();
+declare global {
+  var axe: typeof import("axe-core") | undefined;
+}
+/** Each violation once, by rule and element, with every surface it was seen on. */
+const violations = new Map<string, { line: string; seen: string[] }>();
+
+/**
+ * Runs axe over the whole page as it is drawn now, every open shadow root included (axe walks
+ * them itself), once what's moving has settled, and fails the run on any violation. `what` names
+ * the surface in the report.
+ */
+async function audit(page: Page, what: string): Promise<void> {
+  await settledMotion(page).catch(() => undefined);
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  if (await page.evaluate(() => globalThis.axe === undefined)) await page.evaluate(AXE);
+  const found = await page.evaluate(async () => {
+    const a = globalThis.axe;
+    if (a === undefined) throw new Error("axe didn't load");
+    // An owner's stylesheet sets its space's colours (the look editor shows their contrast as they're chosen); the app can't change them without overriding the owner, so contrast inside a styled space is the owner's.
+    const styled = [...document.querySelectorAll(".space-frame[data-styled] > .space-host")];
+    const r = await a.run(document, { resultTypes: ["violations"], rules: { "color-contrast": { enabled: false } } });
+    const contrast = await a.run({ include: [document], exclude: styled }, { resultTypes: ["violations"], runOnly: ["color-contrast"] });
+    return [...r.violations, ...contrast.violations].map((v) => ({ id: v.id, impact: v.impact ?? "", help: v.help, nodes: v.nodes.map((n) => ({ target: JSON.stringify(n.target), why: n.failureSummary ?? "" })) }));
+  });
+  for (const v of found)
+    for (const n of v.nodes) {
+      const key = `${v.id} ${n.target}`;
+      const known = violations.get(key);
+      if (known === undefined) violations.set(key, { line: `${v.id} (${v.impact}) ${v.help}: ${n.target} ${n.why.replace(/\s+/g, " ")}`, seen: [what] });
+      else if (!known.seen.includes(what)) known.seen.push(what);
+    }
+  log.push(`${found.length === 0 ? "ok" : "axe found violations on"} ${what}`);
+}
+
+/**
+ * Presses Tab `times` from where focus is, as a person reaching every control without a pointer,
+ * and checks each element that takes focus inside a space shows it: an outline, a ring or a change
+ * of colour that isn't there once it loses focus (a text field's caret counts). Returns what was
+ * reached, as `tag.class` and whether it's in a space, so a step can check a control is among them.
+ */
+async function tabThrough(page: Page, what: string, times: number): Promise<{ name: string; inSpace: boolean }[]> {
+  const reached: { name: string; inSpace: boolean }[] = [];
+  const unseen = new Set<string>();
+  for (let i = 0; i < times; i++) {
+    await page.keyboard.press("Tab");
+    await Bun.sleep(60);
+    const r = await page.evaluate(() => {
+      let at = document.activeElement;
+      while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+      if (!(at instanceof HTMLElement)) return null;
+      const name = `${at.tagName.toLowerCase()}${at.classList.length > 0 ? `.${[...at.classList].join(".")}` : ""}`;
+      if (!(at.getRootNode() instanceof ShadowRoot)) return { name, inSpace: false, shown: true };
+      if (at.matches('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="checkbox"], [type="radio"], [type="submit"], [type="reset"], [type="file"])')) return { name, inSpace: true, shown: true };
+      const look = (el: Element) => {
+        const s = getComputedStyle(el);
+        return [s.outlineStyle === "none" || parseFloat(s.outlineWidth) === 0 ? "" : `${s.outlineStyle} ${s.outlineColor}`, s.boxShadow, s.backgroundColor, s.borderColor, s.color].join("|");
+      };
+      const chain = [at, at.parentElement, at.parentElement?.parentElement].filter((e): e is HTMLElement => e instanceof HTMLElement);
+      const focused = chain.map(look);
+      const el = at;
+      el.blur();
+      const blurred = chain.map(look);
+      el.focus();
+      return { name, inSpace: true, shown: focused.some((f, j) => f !== blurred[j]) };
+    });
+    if (r === null) continue;
+    reached.push({ name: r.name, inSpace: r.inSpace });
+    if (r.inSpace && !r.shown) unseen.add(r.name);
+  }
+  await check(`${what}: every control reached by Tab shows its focus${unseen.size === 0 ? "" : ` (not: ${[...unseen].join(", ")})`}`, unseen.size === 0);
+  return reached;
 }
 
 /** Click the first `selector` (in any root) whose text includes `wanted`, found at click time so live re-renders can't leave a stale handle. */
@@ -310,13 +385,14 @@ async function main(): Promise<void> {
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
     // The 426 and 503 that steps answer on purpose are logged by the browser itself.
+    if (m.type() === "error" && m.text().includes("Failed to load resource")) log.push(`loading failed: ${m.location().url ?? ""}`);
     if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503")) && !(expected.notAnswering && m.text().includes("ERR_CONNECTION_REFUSED")) && !(expected.uploadRefused && m.text().includes("status of 503"))) problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
   await waitDeep(page, `.item`);
   await shot(page, "01-browser-timeline");
   await check("tab is titled by the page", (await page.$eval(".btab[aria-selected=true] .btab-title", (e) => e.textContent)).includes("Quipline"));
-  await check("items are articles in a feed list, with times as <time datetime>", (await deepCount(page, "ol.items[role=feed] > li > article.item time[datetime]")) > 2);
+  await check("items are articles in a list, with times as <time datetime>", (await deepCount(page, "ol.items > li > article.item time[datetime]")) > 2);
 
   // Installable and offline-capable: the manifest is linked, the service worker controls the page and cached the shell.
   const pwa = (await page.evaluate(`(async () => {
@@ -365,6 +441,53 @@ async function main(): Promise<void> {
     await page.waitForFunction(() => document.documentElement.dataset.motion === undefined, { timeout: 6000 }).catch(() => problems.push("the motion setting never went back to the system's"));
     await page.mouse.click(5, 300);
     await waitDeep(page, `.space-lead .composer`);
+  }
+
+  // Reduced motion reaches every animation, in the shell and inside spaces: the system's setting, the person's over it either way.
+  {
+    const moving = () => page.evaluate(() => {
+      const all = new Set(document.getAnimations());
+      for (const h of deepAll(".space-host")) for (const a of h.shadowRoot?.getAnimations() ?? []) all.add(a);
+      return [...all].filter((a) => a.playState === "running" && Number(a.effect?.getComputedTiming().duration ?? 0) > 0).map((a) => {
+        const target = a.effect instanceof KeyframeEffect ? a.effect.target : null;
+        const what = a instanceof CSSAnimation ? a.animationName : a instanceof CSSTransition ? a.transitionProperty : "script";
+        return `${target?.className ?? "?"} ${what}`;
+      });
+    });
+    const surfaces = async (): Promise<string[]> => {
+      const seen: string[] = [];
+      await page.click("[data-profile-button]");
+      seen.push(...(await moving()));
+      await page.keyboard.press("Escape");
+      await Bun.sleep(300);
+      await clickDeep(page, ".site-nav-action");
+      seen.push(...(await moving()));
+      await waitDeep(page, ".composer-dialog .cm-content");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => deepAll(".composer-dialog").length === 0, { timeout: 5000 });
+      await Bun.sleep(300);
+      return seen;
+    };
+    const setMotion = async (to: "system" | "reduced" | "full") => {
+      await page.click("[data-profile-button]");
+      await page.waitForSelector(`[data-motion-setting="${to}"]`, { timeout: 6000 });
+      await page.$eval(`[data-motion-setting="${to}"]`, (e) => { e.scrollIntoView({ block: "nearest" }); });
+      await page.click(`[data-motion-setting="${to}"]`);
+      await page.waitForFunction((t) => (document.documentElement.dataset.motion ?? "system") === t, { timeout: 6000 }, to);
+      await page.keyboard.press("Escape");
+      await Bun.sleep(300);
+    };
+    await check("with motion as the system's and the system's full, opening surfaces moves", (await surfaces()).length > 0);
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    const system = await surfaces();
+    await check(`with the system's motion reduced, nothing moves (${system.join(", ")})`, system.length === 0);
+    await setMotion("full");
+    await check("the person's Full wins over the system's reduced", (await surfaces()).length > 0);
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
+    await setMotion("reduced");
+    const person = await surfaces();
+    await check(`with the person's motion reduced, nothing moves (${person.join(", ")})`, person.length === 0);
+    await setMotion("system");
   }
 
   // Timeline: compose, like, open the thread, reply.
@@ -1388,6 +1511,7 @@ async function main(): Promise<void> {
     await open();
     await Bun.sleep(300);
     await check(`${what} opens on a press`, await isOpen(panel));
+    await audit(page, what);
     await page.mouse.move(700, 880);
     await page.mouse.move(2, 600);
     await Bun.sleep(500);
@@ -2022,7 +2146,7 @@ async function main(): Promise<void> {
   await shot(page, "64-threadhouse-header");
   await check("a post in the list has no Follow post", (await deepCount(page, "article.item")) >= 3 && (await deepCount(page, ".item-foot .notify-settings")) === 0);
   await shot(page, "65a-threadhouse-list-without-follow");
-  await clickText(page, "h3.heading a", "pond etiquette");
+  await clickText(page, "h2.heading a", "pond etiquette");
   await waitDeep(page, 'article.item[data-state="focused"] .item-follow .notify-settings');
   await check("the post's own page has Follow post, its comments don't", (await deepCount(page, ".item-follow .notify-settings")) === 1);
   await settledMotion(page);
@@ -2040,7 +2164,7 @@ async function main(): Promise<void> {
   await Bun.sleep(300);
   await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("pond etiquette"))?.querySelector<HTMLElement>(".labels-open")?.click(); });
   await Bun.sleep(300);
-  await clickText(page, '.labels-menu [role="menuitemradio"]', "PSA");
+  await clickText(page, '.labels-menu [role="radio"]', "PSA");
   await clickDeep(page, ".space-profile-open");
   await waitDeep(page, '.space-profile .label-swatch[aria-label="#099268"]');
   await clickDeep(page, '.space-profile .label-swatch[aria-label="#099268"]');
@@ -2336,6 +2460,134 @@ async function main(): Promise<void> {
   await settledMotion(page);
   await shot(page, "76b-roomful-emoji");
   await page.keyboard.press("Escape");
+
+  // --- Accessibility (r21-a11y): every site by keyboard alone, landmarks and names as a screen reader gets them, what arrives said. ---
+  {
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    const active = () => page.evaluate(() => {
+      let at = document.activeElement;
+      while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+      return at instanceof HTMLElement ? { cls: at.className, region: at.dataset.region ?? null, role: at.getAttribute("role"), text: at.textContent.trim().slice(0, 60), inSpace: at.getRootNode() instanceof ShadowRoot } : null;
+    });
+    const focusDeep = (sel: string) => page.evaluate((x) => { const el = deepAll(x).find((e) => e.getClientRects().length > 0); el?.focus(); return el !== undefined; }, sel);
+    const sites = [
+      { host: "quipline.social", name: "quipline", ready: ".item", skip: "Skip to main content" },
+      { host: "roomful.chat", name: "roomful", ready: ".channel", skip: "Skip to content" },
+      { host: "threadhouse.forum", name: "threadhouse", ready: ".item", skip: "Skip to main content" },
+      { host: "photoloop.pics", name: "photoloop", ready: ".item", skip: null },
+      { host: "jotter.notes", name: "jotter", ready: ".tree-link", skip: null },
+    ];
+    for (const [i, site] of sites.entries()) {
+      await address(page, site.host);
+      await waitDeep(page, site.ready);
+      await settledMotion(page);
+      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+      const reached = await tabThrough(page, `${site.name} by Tab`, 40);
+      const first = reached.find((r) => r.inSpace);
+      if (site.skip !== null) {
+        await check(`${site.name}: the first thing Tab reaches in the page is its skip link (${first?.name ?? "nothing"})`, first?.name === "button.skip-link");
+        await focusDeep(".skip-link");
+        await check(`${site.name}: the skip link shows once it has focus`, await page.evaluate(() => (deepAll(".skip-link")[0]?.getBoundingClientRect().width ?? 0) > 20));
+        if (i === 0) await shot(page, "r21-a11y-01-quipline-skip-link");
+        await page.keyboard.press("Enter");
+        await Bun.sleep(200);
+        await check(`${site.name}: the skip link moves focus to the main region`, (await active())?.region === "main");
+      } else await check(`${site.name}: Tab reaches the page`, first !== undefined);
+      await shot(page, `r21-a11y-1${String(i)}-${site.name}-focus`);
+      const cdp = await page.createCDPSession();
+      const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as { nodes: { role?: { value?: string }; name?: { value?: string }; ignored?: boolean }[] };
+      await cdp.detach();
+      const roles = nodes.filter((nd) => nd.ignored !== true).map((nd) => ({ role: nd.role?.value ?? "", name: nd.name?.value ?? "" }));
+      await check(`${site.name}: the accessibility tree has one main landmark`, roles.filter((r) => r.role === "main").length === 1);
+      const navs = roles.filter((r) => r.role === "navigation");
+      await check(`${site.name}: every navigation landmark has a name (${navs.map((r) => r.name).join(", ")})`, navs.length > 0 && navs.every((r) => r.name !== ""));
+      await check(`${site.name}: buttons and links all have names`, roles.filter((r) => ["button", "link"].includes(r.role) && r.name.trim() === "").length === 0);
+    }
+
+    // The browser's tabs, as a tab list: arrows move and select, Delete closes.
+    await page.keyboard.down(mod);
+    await page.keyboard.press("t");
+    await page.keyboard.up(mod);
+    await Bun.sleep(600);
+    await page.keyboard.press("Escape");
+    const tabs = await tabCount(page);
+    await page.focus(".btab[aria-selected=true]");
+    await page.keyboard.press("ArrowLeft");
+    await Bun.sleep(300);
+    const moved = await page.evaluate(() => [...document.querySelectorAll(".btab")].findIndex((t) => t.getAttribute("aria-selected") === "true" && t === document.activeElement));
+    await check(`the browser's tabs: ArrowLeft selects the tab before and focuses it (${String(moved)} of ${String(tabs)})`, moved === tabs - 2);
+    await page.keyboard.press("ArrowRight");
+    await Bun.sleep(300);
+    await page.keyboard.press("Delete");
+    await Bun.sleep(600);
+    await check("the browser's tabs: Delete closes the focused tab", (await tabCount(page)) === tabs - 1);
+
+    // Roomful's server menu by keyboard: Enter opens it on its first item, arrows move, Escape closes it and gives focus back.
+    await address(page, "roomful.chat");
+    await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+    await waitDeep(page, ".space-menu-open");
+    await focusDeep(".space-menu-open");
+    await page.keyboard.press("Enter");
+    await Bun.sleep(300);
+    const firstItem = await active();
+    await check(`the server menu opens on its first item (${firstItem?.text ?? ""})`, firstItem?.role === "menuitem");
+    await page.keyboard.press("ArrowDown");
+    await Bun.sleep(100);
+    const second = await active();
+    await check("ArrowDown moves to the next item", second?.role === "menuitem" && second.text !== firstItem?.text);
+    await shot(page, "r21-a11y-02-roomful-menu-keyboard");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Home");
+    await check("Home goes back to the first item", (await active())?.text === firstItem?.text);
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await check("Escape closes the server menu and gives focus back to its button", (await deepCount(page, ".space-menu-list")) === 0 && (await active())?.cls.includes("space-menu-open") === true);
+
+    // A person's card from a byline, by keyboard; Escape closes it and focus goes back.
+    await waitDeep(page, ".byline-name");
+    await focusDeep(".byline-name");
+    await page.keyboard.press("Enter");
+    await waitDeep(page, ".person-card");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await check("Escape closes a person's card and gives focus back to the name", (await deepCount(page, ".person-card")) === 0 && (await active())?.cls.includes("byline-name") === true);
+
+    // The reaction picker by keyboard: Enter opens it, Tab reaches the reactions, arrows move among them, Escape closes it.
+    await page.evaluate(() => { const el = deepAll("article.item").at(-1); el?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+    const opener = await page.evaluate(() => { const b = deepAll(".reaction-open, .item-tools [aria-haspopup=dialog]").find((e) => e.getClientRects().length > 0); b?.focus(); return b !== undefined; });
+    if (opener) {
+      await page.keyboard.press("Enter");
+      await waitDeep(page, ".reaction-picker-search");
+      await Bun.sleep(200);
+      await check("the reaction picker opens on its search", (await active())?.cls.includes("reaction-picker-search") === true);
+      await page.keyboard.press("Tab");
+      const option = await active();
+      await page.keyboard.press("ArrowRight");
+      const next = await active();
+      await check(`the reaction picker: Tab reaches its reactions and arrows move among them (${option?.text ?? ""} → ${next?.text ?? ""})`, option?.role === "option" && next?.role === "option" && next.text !== option.text);
+      await shot(page, "r21-a11y-03-reaction-picker-keyboard");
+      await page.keyboard.press("Escape");
+      await Bun.sleep(300);
+      await check("Escape closes the reaction picker", !(await page.evaluate(() => deepAll(".reaction-picker").some((e) => e.matches(":popover-open")))));
+    } else await check("a message offers a way to react by keyboard", false);
+
+    // What arrives is said: another being's message in the open channel, through the same API any program uses.
+    const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+    const dae = devices.devices.flatMap((d) => d.beings.filter((b) => b.name.startsWith("dae")).map((b) => ({ device: d.device, as: b.id })))[0];
+    const channel = await page.evaluate(() => /\/channels\/[^/]+\/([^/?#]+)/.exec(deepAll(".channel[aria-current]")[0]?.getAttribute("href") ?? "")?.[1]);
+    if (dae !== undefined && channel !== undefined) {
+      const words = "a heron by the far bank, said aloud";
+      const q = new URLSearchParams({ device: dae.device, as: dae.as, api: String(UI_API.speaks) }).toString();
+      await fetch(`${base}/api/act?${q}`, { method: "POST", body: JSON.stringify({ do: "make", kind: "message", in: channel, props: { text: words }, relations: [], readers: [`read@${channel}`], writers: [], admins: [], until: null }) });
+      await page.waitForFunction((w) => document.querySelector("[data-live=polite]")?.textContent.includes(w) === true, { timeout: 8000 }, words).then(
+        () => check("a message from someone else is said as it arrives, with who wrote it", true),
+        () => check("a message from someone else is said as it arrives, with who wrote it", false),
+      );
+    } else await check(`the open channel and dae are found (${channel ?? "no channel"})`, false);
+    await check("who's typing is a live region", (await page.evaluate(() => deepAll(".typing").every((e) => e.getAttribute("aria-live") === "polite"))) && (await deepCount(page, ".typing")) > 0);
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
+  }
   await browser.close();
 }
 
@@ -2353,6 +2605,7 @@ try {
 const frames = Bun.spawn(["bun", "run", "scripts/frames.ts"], { env: { ...process.env, OUT: out }, stdout: "inherit", stderr: "inherit" });
 if ((await frames.exited) !== 0) problems.push("a frame across a switch or a post was neither the old view nor the new one (scripts/frames.ts)");
 else log.push("ok every frame across a switch and a post was the old view or the new one");
+for (const { line, seen } of violations.values()) problems.push(`axe: ${line} [on ${seen.join(", ")}]`);
 for (const l of log) console.log(l);
 for (const p of problems) console.error(`PROBLEM ${p}`);
 process.exit(problems.length > 0 ? 1 : 0);

@@ -675,11 +675,11 @@ function Picker(props: { catalog: Readonly<Record<string, Described>>; tree: Tre
           {props.icon("close")}
         </button>
       </header>
-      <ul role="listbox" onMouseLeave={() => { props.onPreview(null); }}>
+      <ul aria-label="Parts" onMouseLeave={() => { props.onPreview(null); }}>
         <For each={list()}>
           {([name, d]) => (
             <li>
-              <button type="button" role="option" aria-selected={false} data-module={name} onMouseEnter={() => { props.onPreview(name); }} onFocus={() => { props.onPreview(name); }} onClick={() => { props.onPick(name); }}>
+              <button type="button" data-module={name} onMouseEnter={() => { props.onPreview(name); }} onFocus={() => { props.onPreview(name); }} onClick={() => { props.onPick(name); }}>
                 <b>{d.label}</b>
                 <span>{d.description}</span>
               </button>

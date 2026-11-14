@@ -22,6 +22,8 @@ export interface FeedOptions {
   empty: string;
   /** Draw a container's items in time order as a windowed list; otherwise always whole (a grid a stylesheet lays out). */
   windowed: boolean;
+  /** Say each item that arrives from someone else to assistive technology as it comes, as a chat does (windowed lists only). */
+  announce: boolean;
 }
 
 export const feedOptions = options({
@@ -32,6 +34,7 @@ export const feedOptions = options({
   keys: opt.bool(false),
   empty: opt.text("Nothing here yet."),
   windowed: opt.bool(true),
+  announce: opt.bool(false),
 });
 
 export const decodeFeed = (o: Obj): FeedOptions => feedOptions.decode(o);
@@ -79,6 +82,8 @@ export interface FeedNeeds {
   reached: ((container: string, to: { item: string; at: number }) => void) | null;
   /** The item a container's list starts at (the first the viewer hasn't read), where the composition keeps read state. */
   startAt: ((container: string) => Promise<string | null>) | null;
+  /** Says an item that has just arrived to assistive technology. */
+  say: (item: Thing) => void;
 }
 
 export function feed(o: FeedOptions, n: FeedNeeds) {
@@ -105,7 +110,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
       <Match when={windowed()} keyed>
         {(w) => {
           const [container = "", order] = w.split(" ");
-          return <Windowed changes={n.changes} page={(c, after, size) => n.page(c, after, size, o.kinds)} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} reached={n.reached} startAt={n.startAt} own={(t) => t.owner?.id === n.mine().id} />;
+          return <Windowed changes={n.changes} page={(c, after, size) => n.page(c, after, size, o.kinds)} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} reached={n.reached} startAt={n.startAt} own={(t) => t.owner?.id === n.mine().id} arrived={o.announce ? n.say : null} />;
         }}
       </Match>
     </Switch>
@@ -164,7 +169,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
   return (
     <Show when={n.shown() !== null}>
       <Show when={list().length > 0} fallback={<Empty>{o.empty}</Empty>}>
-        <ol ref={listEl} class="items" role="feed" aria-label="Items" data-order={order()} data-from={order() === "oldest" ? "end" : undefined}>
+        <ol ref={listEl} class="items" aria-label="Items" data-order={order()} data-from={order() === "oldest" ? "end" : undefined}>
           <For each={list()}>
             {(t, i) => {
               const prev = () => list()[i() - 1];

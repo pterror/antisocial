@@ -116,7 +116,8 @@ function Figure(props: { n: GraphNeeds; v: Drawn }) {
   });
   return (
     <figure class="graph">
-      <svg viewBox={`0 0 ${String(W)} ${String(HT)}`} data-nodes={props.v.ids.length} role="img" aria-label={`Link graph of ${String(props.v.ids.length)} pages`}>
+      <h1 class="graph-title">Graph view</h1>
+      <svg viewBox={`0 0 ${String(W)} ${String(HT)}`} data-nodes={props.v.ids.length} role="group" aria-label={`Link graph of ${String(props.v.ids.length)} pages`}>
         <For each={edges()}>
           {(e) => {
             const a = () => pos().get(e.from);

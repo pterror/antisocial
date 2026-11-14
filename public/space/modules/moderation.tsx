@@ -15,7 +15,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Json } from "../../../src/actions.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { Modal } from "../surface.tsx";
-import { Failed, useFailure } from "../../failure.tsx";
+import { Failed, Said, useFailure } from "../../failure.tsx";
 import { Bad, opt, options, type Obj } from "../options.ts";
 import type { Question } from "../../confirm.tsx";
 
@@ -154,13 +154,13 @@ function Moderating(props: { o: ModerationOptions; n: ModerationNeeds }) {
             )}
           </For>
         </ul>
-        <Show when={said()}>
-          {(s) => (
-            <p class="remove-people-note" role="status" data-said-for={s().who}>
-              {s().text}
+        <Said text={said()?.text ?? null}>
+          {(t) => (
+            <p class="remove-people-note" data-said-for={said()?.who}>
+              {t}
             </p>
           )}
-        </Show>
+        </Said>
         <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
           {n.icon("close")}
         </button>

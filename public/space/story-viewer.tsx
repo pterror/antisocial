@@ -10,7 +10,7 @@ import { textOf, when, type Thing } from "../things.ts";
 import { Avatar, Time } from "../common.tsx";
 import type { Picture } from "../../src/kinds.ts";
 import { useCommand, type Provide } from "../use-command.ts";
-import { Failed, useFailure } from "../failure.tsx";
+import { Failed, Said, useFailure } from "../failure.tsx";
 import { dismissed } from "./surface.tsx";
 
 /** How long one story shows, in ms. */
@@ -194,11 +194,7 @@ function Reply(props: { story: Thing; name: string; label: string; reply: (story
           {props.icon("send", "Send")}
         </button>
       </Show>
-      <Show when={sent()}>
-        <span class="story-reply-sent" role="status">
-          Message sent
-        </span>
-      </Show>
+      <Said text={sent() ? "Message sent" : null}>{(t) => <span class="story-reply-sent">{t}</span>}</Said>
       <Failed reason={sending.failed()} />
     </form>
   );

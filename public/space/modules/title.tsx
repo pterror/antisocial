@@ -11,11 +11,14 @@ export interface TitleOptions {
   text: string | null;
   /** Whoever can write the space can rename it here. */
   rename: boolean;
+  /** The heading while nothing is shown (a chat's home before a conversation is chosen), or none. */
+  empty: string | null;
 }
 
 export const titleOptions = options({
   text: opt.textOrNone(),
   rename: opt.bool(false),
+  empty: opt.textOrNone(),
 });
 
 export const decodeTitle = (o: Obj): TitleOptions => titleOptions.decode(o);
@@ -42,7 +45,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
     );
   }
   return (
-    <Show when={n.shown()}>
+    <Show when={n.shown()} fallback={o.empty === null ? null : <header class="title"><h1 class="title-name">{o.empty}</h1></header>}>
       {(t) => {
         const topic = () => {
           const typed = t().typed;
@@ -81,9 +84,11 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
                 />
               </Match>
               <Match when={o.rename}>
-                <button type="button" class="title-name" data-kind={t().kind} title="Rename" onClick={() => { setEditing(true); }}>
-                  {name()}
-                </button>
+                <h1 class="title-heading">
+                  <button type="button" class="title-name" data-kind={t().kind} title="Rename" onClick={() => { setEditing(true); }}>
+                    {name()}
+                  </button>
+                </h1>
               </Match>
             </Switch>
             <Show when={topic() !== ""}>

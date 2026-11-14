@@ -39,7 +39,7 @@ function Space() {
           </div>
         </header>
         <div class="space-items">
-          <ol class="items" role="feed">
+          <ol class="items">
             <For each={items}>
               {(i) => (
               <li>

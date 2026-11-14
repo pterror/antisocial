@@ -13,7 +13,7 @@ import { For, Show, type JSX } from "solid-js";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { Avatar } from "../../common.tsx";
 import { clock } from "../../things.ts";
-import { Failed, useFailure } from "../../failure.tsx";
+import { Failed, Said, useFailure } from "../../failure.tsx";
 import { createMenu } from "../../menu.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
@@ -138,7 +138,7 @@ function Invites(props: { o: SpaceInvitesOptions; n: SpaceInvitesNeeds }) {
           </div>
         </Show>
       </header>
-      <Show when={paused()}>{(until) => <p class="space-invites-paused" role="status">{o.paused.replace("{time}", clock(until()))}</p>}</Show>
+      <Said text={(() => { const until = paused(); return until === null ? null : o.paused.replace("{time}", clock(until)); })()}>{(t) => <p class="space-invites-paused">{t}</p>}</Said>
       <p class="settings-note">{o.intro}</p>
       <Failed reason={doing.failed()} />
       <Show when={answer() !== null} fallback={<span class="loading" />}>

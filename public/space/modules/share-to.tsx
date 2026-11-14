@@ -200,7 +200,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: string }) {
           {n.icon("search")}
           <input type="search" placeholder={o.search} aria-label={o.search} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
         </label>
-        <ul class="share-to-places" aria-label="Where to" aria-multiselectable={o.many > 1 ? "true" : undefined}>
+        <ul class="share-to-places" aria-label="Where to">
           <For each={shown()} fallback={<li class="share-to-none">No places match.</li>}>
             {(p) => {
               const on = () => chosen().includes(p.thing.id);

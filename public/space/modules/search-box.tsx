@@ -55,7 +55,14 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
     return asking() && p.state === "ready" ? p.hits : [];
   };
   return (
-    <div class="search-box">
+    <div
+      class="search-box"
+      onFocusOut={(e) => {
+        const to = e.relatedTarget;
+        if (to instanceof Node && e.currentTarget.contains(to)) return;
+        setTimeout(() => { setOpen(false); }, 150);
+      }}
+    >
       <form
         role="search"
         onSubmit={(e) => {
@@ -72,24 +79,21 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
           placeholder={o.label}
           value={text()}
           autocomplete="off"
-          aria-expanded={suggestions().length > 0}
           onInput={(e) => {
             setText(e.currentTarget.value);
             setOpen(true);
           }}
           onFocus={() => { setOpen(true); }}
-          onBlur={() => {
-            setTimeout(() => { setOpen(false); }, 150);
-          }}
+          onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
         />
       </form>
       <Show when={suggestions().length > 0}>
-        <ul class="search-box-suggestions" role="listbox" aria-label="People">
+        <ul class="search-box-suggestions" aria-label="Suggestions">
           <For each={suggestions()}>
             {(h) => {
               const b = () => identityOf(h.thing);
               return (
-                <li role="option" aria-selected={false}>
+                <li>
                   <a class="search-box-person" href={n.person(h.id)}>
                     <Avatar id={h.id} name={b()?.name ?? ""} size={32} src={n.avatarOf(b() ?? { id: h.id })} />
                     <span class="search-box-person-name">{b()?.name}</span>
@@ -99,7 +103,7 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
               );
             }}
           </For>
-          <li role="option" aria-selected={false}>
+          <li>
             <a class="search-box-all" href={n.linkTo(text().trim())}>
               Search for “{text().trim()}”
             </a>

@@ -49,15 +49,15 @@ function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: numb
       {(node) => {
         const kids = () => (node.contains ?? []).filter((c) => props.o.kinds.includes(c.kind ?? ""));
         return (
-          <li class="tree-node" aria-expanded={kids().length === 0 ? undefined : expanded()} data-kind={node.kind}>
+          <li class="tree-node" data-expanded={kids().length === 0 ? undefined : String(expanded())} data-kind={node.kind}>
             <span class="tree-row" style={{ "--depth": String(props.depth) }}>
-              <button type="button" class="tree-toggle" aria-label={expanded() ? "Collapse" : "Expand"} disabled={kids().length === 0} onClick={() => { setExpanded(!expanded()); }} />
+              <button type="button" class="tree-toggle" aria-label={`Pages in ${titleOf(node)}`} aria-expanded={kids().length === 0 ? undefined : expanded()} disabled={kids().length === 0} onClick={() => { setExpanded(!expanded()); }} />
               <a class="tree-link" href={n.linkTo(node.id)} aria-current={node.id === n.shown()?.id ? "page" : undefined}>
                 {titleOf(node)}
               </a>
             </span>
             <Show when={expanded() && kids().length > 0}>
-              <ul role="group">
+              <ul>
                 <For each={kids()}>{(k) => <TreeNode n={n} o={props.o} id={k.id} depth={props.depth + 1} />}</For>
               </ul>
             </Show>
@@ -76,7 +76,7 @@ function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
       <a class="tree-home" href={n.linkToSpace(n.space().id)} aria-current={n.shown() === null ? "page" : undefined}>
         Graph view
       </a>
-      <ul role="tree">
+      <ul>
         <For each={(n.space().contains ?? []).filter((c) => props.o.kinds.includes(c.kind ?? ""))}>{(c) => <TreeNode n={n} o={props.o} id={c.id} depth={0} />}</For>
       </ul>
       <button

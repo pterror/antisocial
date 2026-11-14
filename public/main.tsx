@@ -4,6 +4,7 @@
  */
 import { batch, createEffect, createMemo, createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { speak } from "./live.ts";
 import { announce, createLoad, createThing, onNotice, onUpdateRequired, watch, type Devices, type Session } from "./api.ts";
 import { APP_COMMANDS } from "./app-commands.ts";
 import { commandSet } from "./commands.ts";
@@ -36,6 +37,7 @@ function App() {
   const [notice, setNotice] = createSignal<string | null>(null);
   onNotice((m) => {
     setNotice(m);
+    speak(m);
     setTimeout(() => {
       setNotice(null);
     }, 4000);
@@ -96,7 +98,7 @@ function App() {
           <KeyOverlays commands={commands} />
           <Show when={notice()}>
             {(n) => (
-              <div class="toast" role="status">
+              <div class="toast">
                 {n()}
               </div>
             )}

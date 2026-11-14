@@ -211,7 +211,7 @@ export function Presenters(props: { me: Identity; n: PresentersNeeds }) {
   };
   return (
     <section class="presenters">
-      <h3>Presented by</h3>
+      <h2>Presented by</h2>
       <p class="settings-note">Others you add can show themselves by this profile too, once they choose to.</p>
       <ul class="presenters-list">
         <li class="presenter" data-you="">You</li>
@@ -233,7 +233,7 @@ export function Presenters(props: { me: Identity; n: PresentersNeeds }) {
         </button>
       </form>
       <Show when={shared().length > 0}>
-        <h3>Shared with you</h3>
+        <h2>Shared with you</h2>
         <ul class="presenters-shared">
           <For each={shared()}>
             {(p) => (

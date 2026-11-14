@@ -199,7 +199,7 @@ function Crop(props: { file: File; aspect: number; round: boolean; icon: Picture
   };
   return (
     <Modal label="Edit media" class="crop-dialog" onClose={() => { props.done(null); }}>
-      <header class="crop-bar">
+      <div class="crop-bar">
         <button type="button" class="close" aria-label="Back" onClick={() => { props.done(null); }}>
           {props.icon("back")}
         </button>
@@ -207,7 +207,7 @@ function Crop(props: { file: File; aspect: number; round: boolean; icon: Picture
         <button type="button" class="primary crop-apply" disabled={size() === null} onClick={apply}>
           Apply
         </button>
-      </header>
+      </div>
       <div class="crop-stage">
         <div class="crop-frame" data-round={props.round ? "" : undefined} style={{ "inline-size": `${String(fw)}px`, "block-size": `${String(fh)}px` }} onPointerDown={drag}>
           <img

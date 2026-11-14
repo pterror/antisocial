@@ -99,7 +99,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, their named pages and marks (`public/logos.tsx`), and the tools beside a space
 - `public/style/`: the look editor, entered through `index.ts` (`LookEditor`). It holds the editor itself (`editor.tsx`), its theme and element levels (`theme-panel.tsx`, `element-panel.tsx`) and what it draws over the page (`canvas.tsx`). It also holds the colour picker (`picker.tsx`, with the maths in `colour.ts`), the headless controls (`controls/`: slider, area, scrubber, choice), the kept undo history (`history.ts`), the theme settings and presets (`theme.ts`), the stylesheet model (`model.ts`), the token list, and the parts panel
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
-- `public/real-history.ts`: the real browser's history as a record of the tabs; `public/menu.ts`: how every menu and popover opens and closes
+- `public/real-history.ts`: the real browser's history as a record of the tabs; `public/menu.ts`: how every menu and popover opens and closes; `public/roving.ts`: the arrow keys and one Tab stop of every composite widget (menus, tab lists, toolbars, radio groups, listboxes); `public/live.ts`: what's said to assistive technology (what arrives, what an action came to)
 - `public/`: the rest of the UI (browser shell, keys, palette)
 
 See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave open. None of them are decisions for the real project.
@@ -110,7 +110,7 @@ Every composer is interact's markdown editor (interact, from the flake input in 
 
 ## Platforms are compositions
 
-A platform is a composition (`src/composition.ts`), nothing more: a tree of regions (rows, columns, layers over the space; sizes; regions a person can show or hide) with modules placed in it, and a tree for the inside of each item. Roomful's server is a row of the rail (`spaces`, `create-space`), a side column (`space-menu`, `channels`, `user-panel`), the main column (a header with `title`, a member-list `toggle` and `message-search`; the conversation with `feed` and `composer`; `search-panel`; `thread-panel` and `members` in a column the toggle shows), and a layer of surfaces (`person-card`, `person-modal`, `space-settings`, `user-settings`, `who-reacted`); its items are `avatar` beside `reply-preview`, `byline`, `pins`, the text, `embeds`, `reactions`, `thread`, with `item-tools` on hover. And so on for the timeline, profile, DMs, forum, photos and notes. None of the six has code of its own: a site (`public/sites.tsx`) only says which preset and which space a URL shows.
+A platform is a composition (`src/composition.ts`), nothing more: a tree of regions (rows, columns, layers over the space; sizes; regions a person can show or hide; landmarks, drawn as `main`, `nav`, `aside` and the like) with modules placed in it, and a tree for the inside of each item. Roomful's server is a row of the rail (`spaces`, `create-space`), a side column (`space-menu`, `channels`, `user-panel`), the main column (a header with `title`, a member-list `toggle` and `message-search`; the conversation with `feed` and `composer`; `search-panel`; `thread-panel` and `members` in a column the toggle shows), and a layer of surfaces (`person-card`, `person-modal`, `space-settings`, `user-settings`, `who-reacted`); its items are `avatar` beside `reply-preview`, `byline`, `pins`, the text, `embeds`, `reactions`, `thread`, with `item-tools` on hover. And so on for the timeline, profile, DMs, forum, photos and notes. None of the six has code of its own: a site (`public/sites.tsx`) only says which preset and which space a URL shows.
 
 - **Modules** are behaviour and data drawn as one semantic part each, wherever the composition places it: in the layout (drawn once) or inside items (drawn in each). A module may also give a `target` (which container the space shows: a chosen channel, a page). Each module declares the shapes it needs (`ShoutNeeds` and the like: functions and small records of functions) and is handed them by the app in `public/space/modules.tsx`; modules never import one another or see the table. A new module is a file of its own and one entry in that table (`test/composition-modules.test.tsx` adds one from outside every existing file).
 - **A space's composition** is its `composition` prop, set like any prop (so the core decides who may); without one, the site's preset. **A person's own composition** of a space replaces it for them alone, kept in their own `prefs` thing in the core; both are edited in the layout editor. Flat compositions and patches stored before Round 13 are placed into the tree.
@@ -135,10 +135,10 @@ Every other token is derived from them:
 
 - `--bg`, `--surface`, `--surface-2`
 - `--text`, `--text-quiet`
-- `--accent-text`
+- `--accent-text` (black or white, whichever has more contrast), `--accent-ink` (the accent as text, 4.5:1 or more on the surfaces)
 - `--line`, `--good`, `--bad`
 - `--chrome`, `--chrome-2`
-- `--gap`, `--duration`
+- `--gap`, `--duration`, and the `--motion-*` durations, every one scaled by `--motion-allowed` (0 under reduced motion, the person's setting over the system's)
 - `--shadow-ink`
 
 Every spacing scales with `--density`, and every radius is a multiple of `--radius`. A theme sets the inputs, or any derived token directly, or anything else.
@@ -150,14 +150,14 @@ Every spacing scales with `--density`, and every radius is a multiple of `--radi
 | Where | Hooks |
 | --- | --- |
 | space | `.space[data-composition][data-kind][data-modules]`, `.space-nav`, `.space-main`, `.space-header`, `.space-lead`, `.space-items`, `.space-trail`, `.space-aside` |
-| items | `ol.items[role=feed]`, `li[data-state=selected][data-grouped]`, `article.item[data-kind][data-depth][data-state=focused]`, `.item-head`, `.item-side`, `.item-body`, `.item-foot`, `.text` (the markdown), `.focused`, `.up` |
+| items | `ol.items`, `li[data-state=selected][data-grouped]`, `article.item[data-kind][data-depth][data-state=focused]`, `.item-head`, `.item-side`, `.item-body`, `.item-foot`, `.text` (the markdown), `.focused`, `.up` |
 | byline, heading | `.byline`, `.byline-avatar`, `.byline-name`, `.byline-handle`, `.byline-time` (a `time[datetime]`), `.pin`, `.heading` |
 | reactions | `.reactions[data-show=count\|score]`, `.reaction[data-value][data-prop][aria-pressed]`, `.reaction-count`, `.reactions-score`, `.reaction-add`, `.reaction-open[aria-expanded]`, `.reaction-picker` |
 | thread, repost | `.thread-link[data-count]`, `.thread-count`, `.replies`, `.replies-toggle[aria-expanded]`, `.reply-open`, `.thread-panel`, `.repost`, `.repost-open`, `.repost-menu`, `.quoted[data-bare]`, `.reposted-by` |
 | media, embeds | `.media-image`, `.embeds`, `.embed[data-embed=game\|list]`, `.board`, `.cell[data-mark]` |
 | composer | `form.composer[data-enter]`, `.composer-title`, `.editor[data-editor][data-language]`, `.composer-bar`, `.composer-count[data-state=near\|over]`, `.composer-submit` |
 | places | `.spaces`, `.spaces-item[aria-current]`, `.channels`, `.channel[data-kind][aria-current]`, `.title`, `.title-name`, `.title-topic`, `.profile`, `.profile-banner`, `.profile-name`, `.profile-handle`, `.profile-bio`, `.profile-follow[aria-pressed]`, `.members`, `.members-group[data-role]`, `.member`, `.about`, `.sort`, `.sort-choice[aria-checked]`, `.stories`, `.story`, `dialog.story-viewer`, `.story-progress li[data-state]` |
-| notes | `.tree`, `.tree-node[aria-expanded][data-kind]`, `.tree-row`, `.tree-link[aria-current]`, `.page`, `.page-title`, `.blocks`, `.block`, `.links`, `.link`, `.tags`, `.tag`, `.backlink`, `table.table`, `figure.graph`, `.graph-node[data-state=orphan]`, `.graph-edge` |
+| notes | `.tree`, `.tree-node[data-expanded][data-kind]`, `.tree-toggle[aria-expanded]`, `.tree-row`, `.tree-link[aria-current]`, `.page`, `.page-title`, `.blocks`, `.block`, `.links`, `.link`, `.tags`, `.tag`, `.backlink`, `table.table`, `figure.graph`, `.graph-node[data-state=orphan]`, `.graph-edge` |
 | state | `.empty`, `.closed`, `.loading`, `.problem`, `.avatar[data-picture=none\|loading\|shown]` (`--avatar-hue`, `--avatar-size`), `.avatar-picture`, `.banner-picture` |
 | pictures | `.picture-chooser[data-prop][data-state]`, `.picture-choose`, `.picture-remove`, `.picture-progress`, `.picture-failed`, `.crop-dialog`, `.crop-frame[data-round]`, `.space-picture[data-field]` |
 | labels | `.label-pill[data-coloured]` (`--flair-bg`, `--flair-ink`), `.labels-row[data-label]`, `.label-swatch`, `.labels-open`, `.labels-menu`, `.byline-flair`, `.byline-tag` |

@@ -43,6 +43,7 @@ import { storiesOptions } from "./modules/stories.tsx";
 import { threadOptions } from "./modules/thread.tsx";
 import { titleOptions } from "./modules/title.tsx";
 import { toggleOptions } from "./modules/toggle.tsx";
+import { skipLinkOptions } from "./modules/skip-link.tsx";
 import { treeOptions } from "./modules/tree.tsx";
 import { userSettingsOptions } from "./modules/user-settings.tsx";
 import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
@@ -97,6 +98,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   channels: d("Channel list", "The spaces inside this one, or every conversation the viewer has; choosing one shows it.", "layout", channelsOptions.fields),
   "user-panel": d("User panel", "The viewer at the foot of a column: picture, names, and their settings.", "layout"),
   title: d("Title", "The shown space's name and topic, or a fixed heading.", "layout", titleOptions.fields),
+  "skip-link": d("Skip link", "A button, out of sight until it has focus, that moves focus to a region of the layout, as a site's \"Skip to main content\".", "layout", skipLinkOptions.fields),
   toggle: d("Show/hide button", "A button that shows or hides a region with the same toggle, remembered per person.", "layout", toggleOptions.fields),
   profile: d("Profile header", "A person's banner, picture, names, bio, counts and tabs, over the place of theirs the options name.", "layout", profileOptions.fields),
   "profile-editor": d("Profile editor", "Editing one's own profile and its pictures, over the page.", "layout", profileEditorOptions.fields),

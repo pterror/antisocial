@@ -141,7 +141,7 @@ test("post flair (labels): the pill in its colours; choosing one keeps the colou
   expect(pill?.style.getPropertyValue("--flair-bg")).toBe("#ffe066");
   coloured.querySelector<HTMLButtonElement>(".labels-open")?.click();
   await settled();
-  coloured.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.click();
+  coloured.querySelector<HTMLButtonElement>('.label-chooser [role="radio"]')?.click();
   await settled();
   expect(acts.pop()).toEqual({ do: "set", scope: "p", prop: "flair", value: { text: "art", background: "#ffe066", color: "#1a1a1a" } });
   const settings = draw(() => labels(o, n).draw());

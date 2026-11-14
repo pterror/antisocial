@@ -5,6 +5,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import { titleOf, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { Failed, useFailure } from "../../failure.tsx";
+import { menuInPlace } from "../../menu.ts";
 
 export interface SpaceMenuOptions {
   /** The kind of space "Create channel" makes inside this one. */
@@ -41,6 +42,7 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
   const { o, n } = props;
   const [open, setOpen] = createSignal(false);
   const [naming, setNaming] = createSignal(false);
+  let button: HTMLButtonElement | undefined;
   const creating = useFailure();
   const create = (name: string) => {
     const space = n.space();
@@ -50,14 +52,14 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
   };
   return (
     <header class="space-menu">
-      <button type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
+      <button ref={button} type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
         <span class="space-menu-name">{titleOf(n.space())}</span>
         {open() ? n.icon("close") : n.icon("chevron-down")}
       </button>
       <Show when={open()}>
-        <menu class="space-menu-list" role="menu" data-surface="menu" data-state="open">
+        <menu ref={(el) => { menuInPlace(el, button, () => setOpen(false)); }} class="space-menu-list" role="menu" aria-label={titleOf(n.space())} data-surface="menu" data-state="open">
           <Show when={n.owns()}>
-            <li>
+            <li role="none">
               <button type="button" role="menuitem" data-menu="settings" onClick={() => { setOpen(false); n.settings(); }}>
                 Server settings {n.icon("settings")}
               </button>
@@ -65,7 +67,7 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
           </Show>
           <Show when={n.invite()}>
             {(invite) => (
-              <li>
+              <li role="none">
                 <button type="button" role="menuitem" data-menu="invite" onClick={() => { setOpen(false); invite()(); }}>
                   Invite people {n.icon("user-plus")}
                 </button>
@@ -74,7 +76,7 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
           </Show>
           <Show when={n.removePeople()}>
             {(remove) => (
-              <li>
+              <li role="none">
                 <button type="button" role="menuitem" data-menu="remove-people" onClick={() => { setOpen(false); remove()(); }}>
                   Remove people {n.icon("members")}
                 </button>
@@ -83,14 +85,14 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
           </Show>
           <Show when={n.profile()}>
             {(edit) => (
-              <li>
+              <li role="none">
                 <button type="button" role="menuitem" data-menu="profile" onClick={() => { setOpen(false); edit()(); }}>
                   Edit your profile here {n.icon("settings")}
                 </button>
               </li>
             )}
           </Show>
-          <li>
+          <li role="none">
             <button type="button" role="menuitem" data-menu="create-channel" onClick={() => { setOpen(false); setNaming(true); }}>
               Create channel {n.icon("add")}
             </button>

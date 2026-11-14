@@ -1,8 +1,9 @@
 /**
  * Surfaces opened over a space: a popout beside what opened it, and a modal over everything. Both
- * close on Escape and on a press outside (interact's `dismiss`), and give focus back to what opened
- * them. They carry `data-surface` and the box they opened from (`--from-x`, `--from-y`, viewport
- * px) for the stylesheet to animate from; nothing here animates.
+ * close on Escape and on a press outside (interact's `dismiss`), take focus as they open and give it
+ * back to what opened them; a modal keeps Tab inside it. They carry `data-surface` and the box they
+ * opened from (`--from-x`, `--from-y`, viewport px) for the stylesheet to animate from; nothing here
+ * animates.
  */
 import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { dismiss } from "@pterror/interact-list";
@@ -26,21 +27,30 @@ export function fromEvent(e: Event): From | null {
 const open: HTMLElement[] = [];
 
 /**
- * Closes on Escape or a press outside `box`, and gives focus back to what had it when it goes. Only
- * the surface opened last closes so: a press on a surface over it (a question it asked) leaves it open.
+ * Closes on Escape or a press outside `box` and `inside` (the button that opened it, say), and gives
+ * focus back to what had it when it goes. Only the surface opened last closes so: a press on a
+ * surface over it (a question it asked) leaves it open.
  */
 /** The element with focus, inside whichever shadow roots hold it: the document's own names only their host. */
-function focused(): Element | null {
+export function focused(): Element | null {
   let at = document.activeElement;
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   return at;
 }
 
-export function dismissed(box: HTMLElement, onClose: () => void): void {
+export function dismissed(box: HTMLElement, onClose: () => void, inside: readonly HTMLElement[] = []): void {
   const back = focused();
   open.push(box);
+  // keybinds' overlay rule: the page's bindings (Escape to mark read, j and k) don't hear keys pressed in it.
+  box.dataset.keybindsModal = "";
+  box.setAttribute("open", "");
+  // Focus moves into what opened, unless something in it took focus as it was drawn (a field that focuses itself).
+  requestAnimationFrame(() => {
+    const at = focused();
+    if (!(at instanceof Node && box.contains(at))) box.focus({ preventScroll: true });
+  });
   const stop = dismiss({
-    elements: [box],
+    elements: [box, ...inside],
     to: (v) => {
       if (!v && open.at(-1) === box) onClose();
     },
@@ -50,6 +60,26 @@ export function dismissed(box: HTMLElement, onClose: () => void): void {
     open.splice(open.indexOf(box), 1);
     if (back instanceof HTMLElement) back.focus();
   });
+}
+
+const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+
+/** Keeps Tab inside a modal surface: from its last control to its first, and back. */
+function trap(e: KeyboardEvent): void {
+  if (e.key !== "Tab" || !(e.currentTarget instanceof HTMLElement)) return;
+  const box = e.currentTarget;
+  const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0 && el.closest("[inert]") === null);
+  const first = all[0];
+  const last = all.at(-1);
+  if (first === undefined || last === undefined) return;
+  const at = focused();
+  if (e.shiftKey && (at === first || at === box)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && at === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 /** Where a popout of this size goes beside `from`: to its right, else its left, kept inside the window. */
@@ -86,8 +116,8 @@ export function Popout(props: { from: From | null; label: string; class: string;
     };
   };
   return (
-    <div ref={box} class={`popout ${props.class}`} role="dialog" aria-label={props.label} data-surface="popout" data-state="open" style={style()}>
-      {props.children}
+    <div ref={box} class={`popout ${props.class}`} role="dialog" aria-label={props.label} tabIndex={-1} data-surface="popout" data-state="open" style={style()}>
+      <section class="surface-content">{props.children}</section>
     </div>
   );
 }
@@ -102,8 +132,8 @@ export function Modal(props: { label: string; class: string; onClose: () => void
   return (
     <div class="modal-backdrop" data-surface="backdrop" data-state="open">
       <div class="modal-stage">
-        <div ref={box} class={`modal ${props.class}`} role="dialog" aria-modal="true" aria-label={props.label} data-surface="modal" data-state="open">
-          {props.children}
+        <div ref={box} class={`modal ${props.class}`} role="dialog" aria-modal="true" aria-label={props.label} tabIndex={-1} onKeyDown={trap} data-surface="modal" data-state="open">
+          <section class="surface-content">{props.children}</section>
         </div>
       </div>
     </div>

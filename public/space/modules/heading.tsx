@@ -19,12 +19,12 @@ function Heading(props: { n: HeadingNeeds; item: Thing; depth: number }) {
         <Show
           when={props.n.focus() === props.item.id}
           fallback={
-            <h3 class="heading">
+            <h2 class="heading">
               <a href={props.n.linkTo(props.item.id)}>{title()}</a>
-            </h3>
+            </h2>
           }
         >
-          <h2 class="heading">{title()}</h2>
+          <h2 class="heading" data-focused="">{title()}</h2>
         </Show>
       )}
     </Show>

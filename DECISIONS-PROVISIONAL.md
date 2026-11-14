@@ -1205,3 +1205,69 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
 5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
 6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.
+
+## Round 21 — floor
+
+### Accessibility (floor4-a11y)
+
+The click-through runs axe-core (4.14.0, a pinned dev dependency) over every surface it reaches, inside every space's shadow root, and fails on any violation; every site was driven by the keyboard alone, its accessibility tree read through CDP, and reduced motion checked from both the person's setting and the system's. The fixes are at the root: the tokens, the renderer, the shared surfaces and menus, and the modules that draw the markup, so surfaces other helpers add inherit them.
+
+**The audit.** `audit(page, what)` in `scripts/browse.ts` injects axe once per document, waits for finite animations to finish, runs it over the document (axe walks open shadow roots itself), and records each violation once by rule and element with every surface it was seen on; the run fails at its end if any were. Every `shot()` audits what it photographs, and steps can audit surfaces they don't photograph (`audit(page, "the profile menu")`), so a step another helper adds is audited as soon as it takes a screenshot. All of axe's default rules run (WCAG 2.0–2.2 A and AA, and best practices). One rule is narrowed, with its reason: `color-contrast` doesn't look inside a space drawn with an owner's stylesheet (`.space-frame[data-styled]`), since those colours are the owner's (the look editor shows their contrast as they're chosen) and the app can't change them without overriding the owner. The first run found 4,225 element-level violations of 19 rules; the last found none.
+
+`tabThrough(page, what, n)` presses Tab `n` times and checks that every control that takes focus inside a space shows it (an outline, ring or colour that goes when it loses focus; a text field's caret counts), on each site's own skin.
+
+**What was built**
+
+| Module or piece | What | Presets using it |
+| --- | --- | --- |
+| `landmark` on a region (`src/composition.ts`), drawn as its element by `public/space/space.tsx` | A region may be a landmark (`main`, `navigation`, `complementary`, `region`, `search`, `banner`, `contentinfo`), named by its `label`; it is drawn as `main`, `nav`, `aside`, `section`, `header` or `footer` (not a role on a `div`: a module's `header` or `footer` is a page banner unless it is inside one of those elements) | every preset: one `main` per page; Roomful's server rail ("Servers sidebar"), channel column, channel header and thread sidebar; X's left column as its banner and its sidebar; Reddit's community header, sidebar and about column; Notion's sidebar |
+| `skip-link` (`public/space/modules/skip-link.tsx`) | Out of sight until focused, the first stop in the space; moves focus to a layout region by name. A button, since a space is in a shadow root a page's `#fragment` never reaches (and axe looks for a fragment's target in the document only) | Quipline ("Skip to main content", "Skip to trending"), Roomful ("Skip to content"), Threadhouse ("Skip to main content") |
+| `public/roving.ts` | The WAI-ARIA composite keys: one Tab stop (a roving tabindex), arrows, Home and End, radio groups checking as they move, nested widgets and fields keeping their own keys | every `createMenu` menu with role `menu`, in-place menus, the browser's tab strip, the reaction picker, who-reacted's tabs, the message toolbar (`item-tools`), polls' and labels' radio groups, region tabs |
+| `menuInPlace` (`public/menu.ts`) | A menu drawn in place (Roomful's server menu, the account menu) closes on Escape and outside presses, gives focus back, opens on its first item | `space-menu`, `account` |
+| `public/live.ts` (`speak`) and `Said` (`public/failure.tsx`) | Two live regions made once in the document; words go into them after they're there. `Said` draws an outcome and says each new one | outcomes of person actions, moderation, follow, invites, story replies; the shell's toasts |
+| `feed` option `announce` | A windowed list says each item someone else wrote as it arrives ("dae: …") | `server`, `dms`, `messages` |
+| `title` option `empty` | The heading while nothing is shown | `dms` ("Direct Messages") |
+| `byline` option `heading` | The byline is the item's heading (`h2`), as Discord's message headers are, so a screen reader moves message by message | `server`, `dms`, `messages` |
+| interact `toolbarKeys` (`list-gaps-a11y`, de566b1) | The WAI-ARIA toolbar keys composed onto a toolbar's buttons; `toolbar` gave `role=toolbar` and nothing gave its keys | the composer's formatting toolbar |
+
+**Defects fixed, with causes**
+
+- **Text on the accent failed contrast on Roomful and Quipline** (white on mint 2.6:1, white on tangerine 3.7:1). `--accent-text` chose black or white by OKLCH lightness at 0.7, which isn't where the two contrasts cross. It now chooses by relative luminance (the `y` of the accent in XYZ) at 0.1791, where black and white have equal contrast, so text on any accent is at least 4.58:1.
+- **The accent as text failed contrast** (links, mentions, Photoloop's Switch, the poll's add-answer, search tabs; 3.0–4.3:1). A new derived token, `--accent-ink`, is the accent scaled in luminance (keeping its hue) to at most 0.12 on light surfaces and at least 0.45 on dark ones; every `color: var(--accent)` in both stylesheets uses it.
+- **`--bad` and `--good` failed as text on light surfaces** (4.47:1, 3.9:1): darkened to `#a8322b` and `#267a43`. The CSS view's string colour likewise. Opacity used to quieten text (offline members, the layout editor's region names, a dragged block, Jotter's markdown marks) is now `--text-quiet`.
+- **Lists that weren't** (1,998 `listitem`, 1,941 `aria-required-parent`): `ol.items` had `role=feed`, which `ol` can't take and whose children must be articles; it is a list again (`aria-setsize`/`aria-posinset` stay on its items). Menus held bare `li`s; they are `role=none`. The reaction picker was a listbox per group of `li > button[role=option]`; it is one listbox of groups, with arrow keys. The layout editor's part picker, Rummage's suggestions and the search box's suggestions were listboxes of links or plain buttons; they are lists. Jotter's page tree claimed `role=tree` with no tree keys and links and buttons inside each item; it is nested lists with disclosure buttons (`aria-expanded` on the toggle; the hook is now `.tree-node[data-expanded]`).
+- **The shell's profile menu was `role=menu`** holding checkboxes, radio groups and an ordering list; it is a dialog. The browser's tab list held its New tab button and each tab a focusable close button: the button is beside the list, the close is a pointer-only mark (Delete closes the focused tab, as the Practices' tabs allow).
+- **No landmarks** (`region` on nearly every surface, no `main`, duplicate banners and contentinfos from module `header`s and `footer`s): regions are landmarks, above; modal and popout surfaces are `section`s, so their footers are theirs.
+- **Names**: the omnibox is a combobox with its suggestions' active option; the reaction and repost buttons' names include their counts (label in name); Photoloop's nav kept its labels from assistive technology while the notifications panel collapsed it (`display: none`, now visually hidden); the invite link field, the graph (a group of links, not an image whose links vanished), Rummage's and the new tab page's headings.
+- **Headings out of order, and pages without one**: an item's title is `h2` (was `h3` under the page's `h1`); chat bylines are `h2`; a poll's question and an embed's title are no longer headings (their groups are named by them; in a windowed chat a grouped message's poll could follow the page's `h1` directly); settings' and the thread members' sub-headings are `h2`. Pages without an `h1`: each site's logo in `site-nav` is one (X's is), Jotter's page title is inside one, the graph page has "Graph view", Roomful's DM home says "Direct Messages" (`title` option `empty`), a DM's renamable title is a button inside one, the new tab page and Rummage's results have one. Item-level `section`s with names (replies, polls, embeds) were region landmarks repeated per item; they are groups.
+- **Menus drawn in place had no Escape**: `space-menu` and `account` now close on Escape and an outside press and give focus back; every `createMenu` menu gives focus back to its button when it closes with focus inside.
+- **Popouts and modals didn't take focus** (a keyboard user stayed behind them): they take it as they open unless something in them did, and a modal keeps Tab inside it. They also mark themselves keybinds' overlays (`data-keybinds-modal`, `open`), so the page's bindings (Escape to mark read, j and k) don't hear keys pressed in them, and hold what modules draw in a `section` (no box of its own), so a module's `header` or `footer` there is the surface's, not the page's banner or contentinfo.
+- **An in-place menu never closed on Escape**: `dismiss` listens on its elements' document, and an element from a Solid template is in another document until it's inserted; `menuInPlace` sets it up once mounted.
+- **The search box's suggestions closed when Tab moved into them** (it closed on the field's blur): it closes when focus leaves the whole box, and on Escape.
+- **Reduced motion missed the person's setting in several places**: `--duration` (every hover and state transition) and `--tab-anim` were zeroed only by the system's media query; the tab strip's script checked only the system's; the skeleton shimmer, the look editor's motion preview and the layout editor's outlines had their own media queries or literal durations; Roomful's server icons a literal `.15s`; a revealed search hit scrolled smoothly by the system's setting only. One switch, `--motion-allowed` (0 under the person's Reduced, or the system's unless the person chose Full), now scales every duration token, and every animation and transition takes its duration from a token (`test/motion-tokens.test.ts` holds both stylesheets to it).
+
+**Provisional choices**
+
+- *Provisional:* `landmark` is a field of a region in the composition, named by the region's `label`, rather than a module's or a convention on region names. Which regions are landmarks in each preset is mine, from what I recall of each platform (Discord's "Servers sidebar" and channel header, X's banner column); the labels are from memory, not checked.
+- *Provisional:* skip links where I recall the platforms having them (X's "Skip to home timeline"/"Skip to trending" written as "Skip to main content"/"Skip to trending", Reddit's "Skip to main content", Discord's "Skip to content"); none on Photoloop or Jotter. From memory.
+- *Provisional:* chat bylines as headings (Discord's message headers are headings, from memory); new messages said politely as "name: words"; outcomes said politely.
+- *Provisional:* the reaction picker's arrows move one emoji at a time, not by rows.
+- *Provisional:* the story bar keeps filling under reduced motion: it is how long the story has left, timed by the viewer, not decoration (`test/motion-tokens.test.ts` names it as the one exception).
+- *Provisional:* the browser tab's close mark is pointer-only; the keyboard closes with Delete or Ctrl+W.
+- *Provisional:* each site's logo heads its pages (`h1` in `site-nav`), as X's does.
+
+**interact**: `toolbarKeys` on `list-gaps-a11y` (de566b1, from list-gaps 289a802): one module, its own shapes, tests, a design.md entry and a `.changes` file. It needs merging into `list-gaps`; the prototype uses it in the composer's toolbar, and until the flake input moves its check needs `--override-input interact git+file:///home/me/git/interact-a11y?ref=list-gaps-a11y`.
+
+**The release.** axe-core is a dev dependency and the release installs with `--production`, so the `node_modules` output is unchanged: `nix build .#release` built a new fixed-output derivation (its name carries the lock's hash) that matched the existing `outputHash`, which stays.
+
+**Remaining defects, by looking at each surface**
+
+- Jotter: the block handle and its menu are pointer-only (`tabIndex=-1`; the "/" menu is the keyboard's way to turn a block, but duplicate, delete and move have no keys).
+- Every site: a list of items has j and k but not the Practices' feed keys (Page Up, Page Down), and is labelled "Items" everywhere, not "Messages in #general" as Discord's is.
+- The reaction picker's arrows move one emoji at a time; Discord's move by rows.
+- Contrast inside a space drawn with an owner's stylesheet isn't audited (above), and placeholders (Jotter's "Untitled") aren't checked by axe.
+- The focus check covers the first 40 Tab stops of each site's first page, not every page; each site's skin showed its ring there (`r21-a11y-1*-*-focus`).
+- Landmark labels, skip-link wording and chat bylines as headings are from memory of each platform, not checked against them this round.
+- Roomful's buttons on the accent are black on mint and Quipline's black on tangerine, where Discord and X put white on theirs: the contrast rule decides, and an owner or a theme with a darker accent gets white.
+
+**Screenshots**: `r21-a11y-01-quipline-skip-link`, `r21-a11y-02-roomful-menu-keyboard`, `r21-a11y-03-reaction-picker-keyboard`, `r21-a11y-10-quipline-focus` to `r21-a11y-14-jotter-focus`.

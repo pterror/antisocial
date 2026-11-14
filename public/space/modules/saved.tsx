@@ -82,7 +82,7 @@ function List(props: { o: SavedOptions; n: SavedNeeds }) {
         <h2 class="saved-title">{props.o.title}</h2>
       </header>
       <Show when={ids().length > 0} fallback={<p class="empty saved-empty">{props.o.empty}</p>}>
-        <ol class="items" role="feed">
+        <ol class="items" aria-label={props.o.title}>
           <For each={(readyValue(items()) ?? []).filter((t) => t.held)}>{(t) => <li>{props.n.drawItem(t, 0)}</li>}</For>
         </ol>
       </Show>

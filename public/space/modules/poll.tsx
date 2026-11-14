@@ -19,6 +19,7 @@ import { createRead, readyValue } from "../read.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import { Modal } from "../surface.tsx";
 import { createMenu } from "../../menu.ts";
+import { roving } from "../../roving.ts";
 import { ReactionPicker } from "../picker.tsx";
 
 /** One select of a poll's length; the poll runs the sum of what each select chose. */
@@ -210,22 +211,22 @@ function PollView(props: { o: PollOptions; n: PollNeeds; item: Thing; poll: Poll
   const end = () => void voting.attempt(n.act({ do: "set", scope: props.item.id, prop: o.prop, value: { ...(props.item.props?.[o.prop] as Obj), ends: Date.now() } }));
   const hint = () => (props.poll.max === 1 ? o.one : o.many);
   return (
-    <section class="poll" data-state={ended() ? "ended" : showing() ? "results" : "open"} data-max={props.poll.max} aria-label={props.poll.question !== "" ? props.poll.question : textOf(props.item) || "Poll"}>
+    <div role="group" class="poll" data-state={ended() ? "ended" : showing() ? "results" : "open"} data-max={props.poll.max} aria-label={props.poll.question !== "" ? props.poll.question : textOf(props.item) || "Poll"}>
       <Show when={props.poll.question !== "" || hint() !== null}>
         <header class="poll-head">
           <Show when={props.poll.question !== ""}>
-            <h3 class="poll-question">{props.poll.question}</h3>
+            <p class="poll-question">{props.poll.question}</p>
           </Show>
           <Show when={hint()}>{(h) => <p class="poll-hint">{h()}</p>}</Show>
         </header>
       </Show>
-      <ul class="poll-answers" role={showing() ? undefined : props.poll.max === 1 ? "radiogroup" : "group"}>
+      <ul class="poll-answers" role={showing() ? undefined : props.poll.max === 1 ? "radiogroup" : "group"} aria-label={showing() ? undefined : "Answers"} ref={(el) => { onCleanup(roving(el, { items: '[role="radio"]', orientation: "vertical", select: true })); }}>
         <For each={props.poll.answers}>
           {(a) => {
             const r = () => tally().find((x) => x.key === a.key) ?? { key: a.key, voters: [], share: 0 };
             const leads = () => tally().every((x) => x.voters.length <= r().voters.length) && r().voters.length > 0;
             return (
-              <li class="poll-answer" data-key={a.key} data-mine={mine().includes(a.key) ? "" : undefined} data-leads={showing() && leads() ? "" : undefined} style={{ "--share": `${String(r().share)}%` }}>
+              <li role={showing() ? undefined : "none"} class="poll-answer" data-key={a.key} data-mine={mine().includes(a.key) ? "" : undefined} data-leads={showing() && leads() ? "" : undefined} style={{ "--share": `${String(r().share)}%` }}>
                 <Show
                   when={showing()}
                   fallback={
@@ -318,7 +319,7 @@ function PollView(props: { o: PollOptions; n: PollNeeds; item: Thing; poll: Poll
           </Modal>
         )}
       </Show>
-    </section>
+    </div>
   );
 }
 

@@ -11,7 +11,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { make } from "../../../src/inputs.ts";
 import type { Thing } from "../../things.ts";
-import { Failed, useFailure } from "../../failure.tsx";
+import { Failed, Said, useFailure } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
 import { Modal } from "../surface.tsx";
@@ -146,7 +146,7 @@ function Dialog(props: { o: FollowOptions; n: FollowNeeds; source: Thing }) {
             </select>
           </label>
         </Show>
-        <Show when={done()}>{(d) => <p class="follow-done" role="status">Following in #{d()}. What this {o.place} publishes shows up there.</p>}</Show>
+        <Said text={done() === null ? null : `Following in #${done() ?? ""}. What this ${o.place} publishes shows up there.`}>{(t) => <p class="follow-done">{t}</p>}</Said>
         <Show when={mine().length > 0}>
           <section class="follow-mine" aria-label="Following in">
             <h3>Following in</h3>
