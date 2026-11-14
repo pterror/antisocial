@@ -18,7 +18,8 @@ export interface PostModalNeeds {
   among: () => readonly string[];
   go: (item: string) => void;
   close: () => void;
-  drawItem: (item: Thing, depth: number) => JSX.Element;
+  /** `opened`: drawn as the one item opened on its own. */
+  drawItem: (item: Thing, depth: number, opened: boolean) => JSX.Element;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -37,7 +38,7 @@ function Opened(props: { n: PostModalNeeds; id: string }) {
   return (
     <Modal label="Post" class="post-modal" onClose={n.close}>
       <div class="post-modal-body" onKeyDown={(e) => { if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); }}>
-        <Ready load={item()}>{(t) => n.drawItem(t, 0)}</Ready>
+        <Ready load={item()}>{(t) => n.drawItem(t, 0, true)}</Ready>
       </div>
       <Show when={at() > 0}>
         <button type="button" class="post-modal-step" data-step="previous" aria-label="Previous post" onClick={() => { step(-1); }}>

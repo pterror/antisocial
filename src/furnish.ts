@@ -11,6 +11,7 @@ import { perform, type Action, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { encodeComposition, mapEntries, PRESETS } from "./composition.ts";
 import { make, mark, presentProfile, profile, say } from "./inputs.ts";
+import { stylePropOf } from "./kinds.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
   const out = await perform(device, as, action);
@@ -128,8 +129,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     const shown = await by(being, profile(being, being, { name: names.get(being) ?? "", handle: p.handle, bio: p.bio }));
     await run(being, presentProfile(being, shown));
   }
-  // Wren styles her own profile, as a page of her own; everyone who visits sees it that way.
-  await run(b.wren, { do: "set", scope: b.wren, prop: "style", value: WREN_STYLE });
+  // Wren styles her own profile on the microblog, as a page of her own; everyone who visits it sees it that way.
+  await run(b.wren, { do: "set", scope: b.wren, prop: stylePropOf("profile"), value: WREN_STYLE });
   const followGraph: [string, string[]][] = [
     [b.priya, [b.tomek, b.dae]],
     [b.tomek, [b.priya, b.dae, b.wren]],
@@ -215,9 +216,11 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const f2 = await thread(b.dae, 9 * H, "frog drawing thread 🖍️", "post your frog drawings. any skill level. mine are bad");
   const f3 = await thread(b.priya, 3 * D, "PSA: pond etiquette", "don't move the frogs. they live there. thank you");
   for (const being of [b.priya, b.dae]) await fetch(being, forum);
-  // Post flair the community offers, chosen by each post's author, and a member's own flair there.
-  await run(b.priya, { do: "set", scope: forum, prop: "flairs", value: ["discussion", "art", "PSA"] });
-  for (const [being, p, flair] of [[b.tomek, f1, "discussion"], [b.dae, f2, "art"], [b.priya, f3, "PSA"]] as const) await run(being, { do: "set", scope: p, prop: "flair", value: flair });
+  // Post flair the community offers, some in colours, chosen by each post's author (who keeps the colours it had), and a member's own flair there.
+  const discussion = { text: "discussion", background: "#1971c2", color: "#ffffff" };
+  const art = { text: "art", background: "#ffe066", color: "#1a1a1a" };
+  await run(b.priya, { do: "set", scope: forum, prop: "flairs", value: [discussion, art, "PSA"] });
+  for (const [being, p, flair] of [[b.tomek, f1, discussion], [b.dae, f2, art], [b.priya, f3, "PSA"]] as const) await run(being, { do: "set", scope: p, prop: "flair", value: flair });
   const flaired = await by(b.priya, profile(b.priya, forum, { flair: "tree frog enthusiast" }, forum));
   await run(b.priya, presentProfile(b.priya, flaired));
   const c11 = await comment(b.priya, f1, 2 * D - 40, "tree frogs. it isn't close");

@@ -1,8 +1,24 @@
-/** A community's banner, icon, name, and what a member does there: join, post, and, for its owner, its mod tools. */
-import { Show, type JSX } from "solid-js";
+/**
+ * A community's banner, icon, name, and what a member does there: join, and, for its owner, its mod
+ * tools. Each is a part the composition names (`parts`), drawn in its order, so the parts can be
+ * placed apart (the actions in a row with the parts of other modules, as a bell).
+ */
+import { For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { beingsIn, titleOf, type Thing } from "../../things.ts";
 import { Avatar, hueOf } from "../../common.tsx";
+import { opt, options, type Obj } from "../options.ts";
+
+const PARTS = ["banner", "name", "mod", "join"] as const;
+type Part = (typeof PARTS)[number];
+
+export const communityHeaderOptions = options({
+  /** Which parts it draws, in order: the banner, the icon with the name, the mod tools button, Join. */
+  parts: opt.choices(PARTS, [...PARTS]),
+});
+
+export type CommunityHeaderOptions = ReturnType<typeof communityHeaderOptions.decode>;
+export const decodeCommunityHeader = (o: Obj): CommunityHeaderOptions => communityHeaderOptions.decode(o);
 
 export interface CommunityHeaderNeeds {
   space: () => Thing;
@@ -14,34 +30,43 @@ export interface CommunityHeaderNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
-export function communityHeader(_o: unknown, n: CommunityHeaderNeeds) {
-  return { draw: () => <Header n={n} /> };
+export function communityHeader(o: CommunityHeaderOptions, n: CommunityHeaderNeeds) {
+  return { draw: () => <Header o={o} n={n} /> };
 }
 
-function Header(props: { n: CommunityHeaderNeeds }) {
-  const { n } = props;
+function Header(props: { o: CommunityHeaderOptions; n: CommunityHeaderNeeds }) {
+  const { o, n } = props;
   const c = () => n.space();
   const name = () => titleOf(c());
   const joined = () => beingsIn(c()).some((b) => b.id === n.me());
-  return (
-    <header class="community-header">
-      <div class="community-banner" style={{ "--banner": `hsl(${String(hueOf(c().id))} 50% 45%)` }} />
-      <div class="community-row">
+  const part = (p: Part) => (
+    <Switch>
+      <Match when={p === "banner"}>
+        <div class="community-banner" style={{ "--banner": `hsl(${String(hueOf(c().id))} 50% 45%)` }} />
+      </Match>
+      <Match when={p === "name"}>
         <span class="community-icon">
           <Avatar id={c().id} name={name()} size={80} />
         </span>
         <h1 class="community-name">t/{name()}</h1>
-        <span class="community-actions">
-          <Show when={n.owns()}>
-            <button type="button" class="community-mod" data-open="mod-tools" onClick={() => { n.settings(); }}>
-              {n.icon("shield")} Mod tools
-            </button>
-          </Show>
-          <button type="button" class="community-join" aria-pressed={joined()} disabled title={joined() ? "You're a member" : "Joining needs an invite from a moderator"}>
-            {joined() ? "Joined" : "Join"}
-          </button>
-        </span>
-      </div>
-    </header>
+      </Match>
+      <Match when={p === "mod" && n.owns()}>
+        <button type="button" class="community-mod" data-open="mod-tools" onClick={() => { n.settings(); }}>
+          {n.icon("shield")} Mod tools
+        </button>
+      </Match>
+      <Match when={p === "join"}>
+        <button type="button" class="community-join" aria-pressed={joined()} disabled title={joined() ? "You're a member" : "Joining needs an invite from a moderator"}>
+          {joined() ? "Joined" : "Join"}
+        </button>
+      </Match>
+    </Switch>
+  );
+  return (
+    <Show when={o.parts.length > 0}>
+      <header class="community-header" data-parts={o.parts.join(" ")}>
+        <For each={o.parts}>{part}</For>
+      </header>
+    </Show>
   );
 }

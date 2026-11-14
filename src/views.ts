@@ -131,7 +131,8 @@ export function profileOf(device: Device, reader: Identity, being: string, space
   const fields = profileFields({});
   const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
   for (const f of PROFILE_FIELDS) fields[f] = said(own?.fields[f]) ?? said(general?.fields[f]) ?? "";
-  return { ...fields, id: own?.id ?? general?.id ?? null, here: own !== undefined };
+  const flairColours = (said(own?.fields.flair) === null ? general : own)?.fields.flairColours;
+  return { ...fields, ...(flairColours === undefined ? {} : { flairColours }), id: own?.id ?? general?.id ?? null, here: own !== undefined };
 }
 
 /** How each being that presents a profile of `space` is shown there, by being: a server's nicknames, a community's flair. */

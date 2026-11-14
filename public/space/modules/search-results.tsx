@@ -15,7 +15,7 @@ type SearchSort = "relevance" | "newest" | "oldest" | "top";
 
 export interface SearchQuery {
   text: string;
-  filters: { from?: string[]; in?: string[]; has?: ("link" | "image" | "embed")[]; mentions?: string[]; kinds?: string[]; before?: number; after?: number };
+  filters: { from?: string[]; in?: string[]; has?: ("link" | "image" | "embed")[]; mentions?: string[]; kinds?: string[]; places?: string[]; before?: number; after?: number };
   sort: SearchSort;
   n: number;
   cursor?: string;
@@ -46,6 +46,8 @@ export interface SearchTab {
   show: (typeof SHOWS)[number];
   /** Only inside the space shown (this community, this vault). */
   scoped: boolean;
+  /** Only items directly in places of these kinds (posts, not the replies under them); null for any. */
+  places: string[] | null;
 }
 
 export interface SearchResultsOptions {
@@ -54,6 +56,8 @@ export interface SearchResultsOptions {
   sorts: SearchSort[];
   n: number;
   empty: string;
+  /** Words it always asks, drawn without a route's question (a page's standing list); null to ask the route's. */
+  text: string | null;
 }
 
 function decodeTab(v: unknown, i: number): SearchTab {
@@ -62,13 +66,14 @@ function decodeTab(v: unknown, i: number): SearchTab {
   const id = get.str(o, "id", "");
   if (id === "") throw new Bad(`tab ${String(i)} needs an id`);
   const kinds = o.kinds === undefined ? null : get.strs(o, "kinds", []);
-  return { id, label: get.str(o, "label", id), kinds, has: get.someOf(o, "has", HAS, []), sort: get.oneOf(o, "sort", SORTS, "relevance"), show: get.oneOf(o, "show", SHOWS, "items"), scoped: get.bool(o, "scoped", false) };
+  const places = o.places === undefined ? null : get.strs(o, "places", []);
+  return { id, label: get.str(o, "label", id), kinds, places, has: get.someOf(o, "has", HAS, []), sort: get.oneOf(o, "sort", SORTS, "relevance"), show: get.oneOf(o, "show", SHOWS, "items"), scoped: get.bool(o, "scoped", false) };
 }
 
 export const decodeSearchResults = (o: Obj): SearchResultsOptions => {
   const raw = o.tabs ?? [{ id: "top", label: "Top" }];
   if (!Array.isArray(raw) || raw.length === 0) throw new Bad("tabs must be a non-empty list");
-  return { tabs: raw.map(decodeTab), sorts: get.someOf(o, "sorts", SORTS, []), n: get.int(o, "n", 20), empty: get.str(o, "empty", "No results.") };
+  return { tabs: raw.map(decodeTab), sorts: get.someOf(o, "sorts", SORTS, []), n: get.int(o, "n", 20), empty: get.str(o, "empty", "No results."), text: get.strOrNull(o, "text") };
 };
 
 export interface SearchResultsNeeds {
@@ -95,7 +100,7 @@ function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }
   const { o, n } = props;
   const [sort, setSort] = createSignal<SearchSort | null>(null);
   const at = () => {
-    const asked = n.query();
+    const asked = o.text === null ? n.query() : { text: o.text, tab: null };
     const tab = o.tabs.find((t) => t.id === asked?.tab) ?? o.tabs[0];
     return asked === null || tab === undefined ? null : { asked, tab };
   };
@@ -108,7 +113,7 @@ function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }
       text: asked.text,
       sort: sort() ?? tab.sort,
       n: o.n,
-      filters: { ...(tab.kinds === null ? {} : { kinds: tab.kinds }), ...(tab.has.length === 0 ? {} : { has: tab.has }), ...(tab.scoped && scope !== null ? { in: [scope] } : {}) },
+      filters: { ...(tab.kinds === null ? {} : { kinds: tab.kinds }), ...(tab.places === null ? {} : { places: tab.places }), ...(tab.has.length === 0 ? {} : { has: tab.has }), ...(tab.scoped && scope !== null ? { in: [scope] } : {}) },
     };
   };
   const pages = createPages(n.search, q);
@@ -120,6 +125,7 @@ function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }
     <Show when={at()}>
       {(a) => (
         <section class="search-results" aria-label="Search results" data-show={a().tab.show}>
+          <Show when={o.tabs.length > 1 || o.sorts.length > 0}>
           <nav class="search-tabs" aria-label="Kinds of result">
             <ul role="tablist">
               <For each={o.tabs}>
@@ -141,6 +147,7 @@ function SearchResults(props: { o: SearchResultsOptions; n: SearchResultsNeeds }
               </label>
             </Show>
           </nav>
+          </Show>
           <Switch>
             <Match when={pages().state === "loading"}>
               <p class="loading" role="status">

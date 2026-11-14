@@ -3,7 +3,7 @@
  * with what each placed module made; and each item with the inside tree. Which modules there are and
  * what they draw is the app's; nothing here knows any module.
  */
-import { For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { isRegion, type Entry, type Node, type Region } from "../../src/composition.ts";
 import { textOf, type Thing } from "../things.ts";
 import { Markdown, type Overlay } from "../text/reader.tsx";
@@ -39,7 +39,9 @@ export function Regions(props: RegionsProps) {
   const flags = () => Object.fromEntries(Object.entries(props.flags).map(([k, v]) => [`data-set-${k.replace(/[^a-z0-9]+/gi, "-")}`, v]));
   return (
     <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={props.layout.region} data-dir={props.layout.dir} data-path={props.marks === true ? "layout" : undefined} data-marks={props.marks === true ? "" : undefined} {...flags()}>
-      <Children r={props.layout} p={props} at="layout" />
+      <Show when={props.layout.dir === "tabs"} fallback={<Children r={props.layout} p={props} at="layout" />}>
+        <Tabs r={props.layout} p={props} at="layout" />
+      </Show>
     </div>
   );
 }
@@ -81,12 +83,83 @@ function Placed(props: { n: Entry; at: string; made: ReadonlyMap<Entry, Made>; m
   );
 }
 
-function RegionView(props: { r: Region; p: RegionsProps; at: string }) {
-  const hidden = () => props.r.toggle !== null && !props.p.shown(props.r.toggle, props.r.hidden === true);
+/** A child region of a `tabs` region: the id of its tab and whether it's the one shown. */
+interface Panel {
+  tab: string;
+  id: string;
+  shown: boolean;
+}
+
+function RegionView(props: { r: Region; p: RegionsProps; at: string; panel?: Panel }) {
+  const hidden = () => (props.r.toggle !== null && !props.p.shown(props.r.toggle, props.r.hidden === true)) || props.panel?.shown === false;
   return (
-    <div class={`space-${props.r.region}`} data-region={props.r.region} data-dir={props.r.dir} data-sized={props.r.size === null ? undefined : ""} data-shown={props.r.toggle === null ? undefined : String(!hidden())} style={sizeOf(props.r)} inert={hidden()} data-path={props.p.marks === true ? props.at : undefined}>
-      <Children r={props.r} p={props.p} at={props.at} />
+    <div
+      class={`space-${props.r.region}`}
+      data-region={props.r.region}
+      data-dir={props.r.dir}
+      data-sized={props.r.size === null ? undefined : ""}
+      data-shown={props.r.toggle === null && props.panel === undefined ? undefined : String(!hidden())}
+      style={sizeOf(props.r)}
+      inert={hidden()}
+      data-path={props.p.marks === true ? props.at : undefined}
+      id={props.panel?.id}
+      role={props.panel === undefined ? undefined : "tabpanel"}
+      aria-labelledby={props.panel?.tab}
+    >
+      <Show when={props.r.dir === "tabs"} fallback={<Children r={props.r} p={props.p} at={props.at} />}>
+        <Tabs r={props.r} p={props.p} at={props.at} />
+      </Show>
     </div>
+  );
+}
+
+/**
+ * A `tabs` region: a list of tabs, one for each child region by its label, over the child regions,
+ * of which only the chosen one is shown (the others stay made, hidden, so what they hold is kept).
+ * Entries placed in it directly are drawn under the tabs whichever is chosen. The choice lasts while
+ * the space is drawn; the first is chosen at the start.
+ */
+function Tabs(props: { r: Region; p: RegionsProps; at: string }) {
+  const [chosen, setChosen] = createSignal(0);
+  const regions = () => props.r.children.flatMap((n, i) => (isRegion(n) ? [{ n, i }] : []));
+  const key = (i: number) => `${props.at}/${String(i)}`.replace(/[^a-z0-9]+/gi, "-");
+  const buttons: HTMLButtonElement[] = [];
+  const move = (by: number) => {
+    const count = regions().length;
+    if (count === 0) return;
+    const next = (chosen() + by + count) % count;
+    setChosen(next);
+    buttons[next]?.focus();
+  };
+  return (
+    <>
+      <div
+        class="tabs"
+        role="tablist"
+        onKeyDown={(e) => {
+          const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (by === 0) return;
+          e.preventDefault();
+          move(by);
+        }}
+      >
+        <For each={regions()}>
+          {(c, k) => (
+            <button ref={(el) => (buttons[k()] = el)} type="button" role="tab" class="tab" id={`tab${key(c.i)}`} aria-controls={`panel${key(c.i)}`} aria-selected={chosen() === k()} tabIndex={chosen() === k() ? 0 : -1} onClick={() => setChosen(k())}>
+              {c.n.label ?? c.n.region}
+            </button>
+          )}
+        </For>
+      </div>
+      <For each={props.r.children}>
+        {(n, i) => {
+          const at = `${props.at}/${String(i())}`;
+          if (!isRegion(n)) return <Placed n={n} at={at} made={props.p.made} marks={props.p.marks === true} draw={(m) => m.draw?.()} />;
+          const k = () => regions().findIndex((c) => c.n === n);
+          return <RegionView r={n} p={props.p} at={at} panel={{ tab: `tab${key(i())}`, id: `panel${key(i())}`, shown: chosen() === k() }} />;
+        }}
+      </For>
+    </>
   );
 }
 
@@ -104,16 +177,20 @@ export interface ItemTree {
 /** One item, drawn from the inside tree with what each module placed there made. */
 export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; focused: boolean; via: Thing | null }) {
   const marks = () => props.tree.marks === true;
+  const states = (): Readonly<Record<string, boolean>> => ({ focused: props.focused, mine: props.item.owner?.id === props.tree.me, muted: props.item.muted === true });
+  const drawn = (r: Region) => Object.entries(r.when ?? {}).every(([state, wanted]) => (states()[state] ?? false) === wanted);
   const inside = (r: Region, path: string): JSX.Element => (
     <For each={r.children}>
       {(n: Node, i) => {
         const at = `${path}/${String(i())}`;
         if (isRegion(n)) {
           return (
+            <Show when={drawn(n)}>
             <div class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)} data-path={marks() ? at : undefined}>
               {n.region === "body" && <Body item={props.item} overlays={props.tree.overlays} />}
               {inside(n, at)}
             </div>
+            </Show>
           );
         }
         return <Placed n={n} at={at} made={props.tree.made} marks={marks()} draw={(m) => m.item?.(props.item, props.depth, props.via)} />;

@@ -59,7 +59,7 @@ export function mark(target: string, prop: string, value: Json): Make {
  * that space alone (`for`). It names its presenter; the presenter's own `presents` relation to it is
  * the other half (`presentProfile`).
  */
-export function profile(presenter: string, into: string, fields: Record<string, string>, forSpace: string | null = null): Make {
+export function profile(presenter: string, into: string, fields: Record<string, Json>, forSpace: string | null = null): Make {
   return make("profile", { in: into, props: forSpace === null ? fields : { ...fields, for: forSpace }, relations: [{ rel: "presenter", to: presenter }], readers: [`read@${into}`] });
 }
 

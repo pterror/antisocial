@@ -499,11 +499,13 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 
 /* A community's header. */
 .community-banner { block-size: 128px; background: var(--banner); border-radius: 0 0 0 0; }
-.community-row { display: flex; align-items: end; gap: 16px; padding: 0 24px 16px; margin-block-start: -32px; }
+.space-community { align-items: end; gap: 16px; padding: 0 24px 16px; margin-block-start: -32px; }
+.community-header[data-parts="name"] { display: flex; flex: 1; align-items: end; gap: 16px; min-inline-size: 0; }
 .community-icon .avatar { border: 4px solid var(--bg); box-sizing: content-box; }
 .community-name { flex: 1; font-size: 1.9em; }
-.community-actions { display: flex; gap: 8px; }
-.community-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 700; }
+.space-community > .space-actions[data-region] { flex: 0 0 auto; align-items: center; gap: 8px; }
+:is(.community-mod, .community-join) { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 700; }
+.space-actions .notify-settings-open { padding: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
 .community-join[aria-pressed="false"] { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 
 /* --- Sites: the look each platform has, keyed on its composition --------------------------------- */
@@ -1106,3 +1108,68 @@ button.edited:hover { text-decoration: underline; }
 /* A site's own illustration over a page that has nothing yet (--empty-art, from the site's frame). */
 :is(.space-items, .space-main, .space-inbox) :is(.empty, .notifications-empty, .gallery-empty, .saved-empty):not(.closed)::before { content: ""; display: block; inline-size: min(220px, 60%); aspect-ratio: 4 / 3; margin: 8px auto 16px; background: var(--empty-art, none) center / contain no-repeat; }
 :is(.notifications-empty, .gallery-empty, .saved-empty, .space-items > .empty) { text-align: center; }
+
+/* Tabs: a region showing one of its child regions at a time (`dir: "tabs"`). */
+[data-dir="tabs"] { display: flex; flex-direction: column; min-inline-size: 0; }
+[role="tabpanel"][data-shown="false"] { display: none; }
+.tabs { display: flex; border-block-end: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; flex: 1 0 auto; padding: 14px 16px; border: 0; background: transparent; color: var(--text-quiet); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.tab:hover { background: var(--surface-2); }
+.tab[aria-selected="true"] { color: var(--text); font-weight: 700; }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; inset-inline: calc(50% - 28px); inset-block-end: 0; block-size: 4px; border-radius: 99px; background: var(--accent); }
+[role="tabpanel"] > .trends.card { margin: 0; border: 0; border-block-end: 1px solid var(--line); border-radius: 0; background: transparent; }
+[role="tabpanel"] > .search-results > .empty { padding: 32px 16px; text-align: center; }
+
+/* Flair in its own colours (--flair-bg, --flair-ink, set on the pill from the flair). */
+:is(.post-flair-pill, .byline-flair)[data-coloured] { background: var(--flair-bg); color: var(--flair-ink); }
+.post-flair-body { inline-size: min(560px, 92vw); }
+.post-flair-row { flex-wrap: wrap; justify-content: start; gap: 8px; padding-block: 8px; border-block-end: 1px solid var(--line); }
+.post-flair-row > .post-flair-pill { min-inline-size: 96px; text-align: center; }
+.post-flair-colours { display: flex; flex-wrap: wrap; gap: 4px; }
+.post-flair-swatch { inline-size: 20px; block-size: 20px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--swatch, transparent); cursor: pointer; }
+.post-flair-swatch[data-none] { background: linear-gradient(135deg, transparent 45%, var(--bad) 45% 55%, transparent 55%), var(--surface); }
+.post-flair-swatch[aria-checked="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.post-flair-ink { display: inline-flex; gap: 4px; }
+.post-flair-ink button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .8em; cursor: pointer; }
+.post-flair-ink button[aria-checked="true"] { border-color: var(--text); color: var(--text); }
+.post-flair-remove { margin-inline-start: auto; }
+.space-profile-flair { display: grid; gap: 8px; justify-items: start; }
+
+/* A nav entry that opens a panel is a button drawn as the entries that are links. */
+button.site-nav-item { border: 0; background: transparent; color: inherit; font: inherit; font-size: 1.25em; text-align: start; cursor: pointer; }
+button.site-nav-item[aria-expanded="true"] { font-weight: 700; }
+
+/* Photoloop's notifications panel: out from the navigation, which folds to its icons while it's open. */
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) > .space-nav { position: sticky; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) > .space-nav:has(> .space-notices[data-shown="true"]) { z-index: 7; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) > .space-nav:has(> .space-notices[data-shown="true"]) > .site-nav { inline-size: 72px; padding-inline: 10px; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) > .space-nav:has(> .space-notices[data-shown="true"]) :is(.site-nav-label, .site-nav-logo svg + *) { display: none; }
+.space-notices { position: absolute; inset-block: 0; inset-inline-start: 72px; z-index: 6; inline-size: 397px; overflow-y: auto; border-radius: 0 16px 16px 0; border-inline-end: 1px solid var(--line); background: var(--surface); box-shadow: 4px 0 24px rgb(0 0 0 / .15); transition: transform var(--motion-quick, .2s) var(--motion-ease, ease), visibility 0s; }
+.space-notices[data-shown="false"] { inline-size: 397px; transform: translateX(-24px); visibility: hidden; overflow: hidden; }
+.space-notices .notifications-head { position: static; background: transparent; backdrop-filter: none; border: 0; }
+.space-notices .notifications-title { padding: 24px 24px 12px; font-size: 1.5em; }
+.notifications-section { border-block-end: 1px solid var(--line); padding-block: 8px; }
+.notifications-section-title { margin: 0; padding: 8px 24px; font-size: 1em; }
+.space-notices .notification { display: flex; align-items: center; gap: 8px; padding-inline-end: 24px; border: 0; }
+.space-notices .notification-line { flex: 1; display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 24px; }
+.space-notices :is(.notification-icon, .notification-about) { display: none; }
+.space-notices .notification-avatars > :not(:first-child) { display: none; }
+.space-notices .notification-avatars .avatar { --avatar-size: 44px; inline-size: 44px; block-size: 44px; }
+.space-notices .notification-text { flex: 1; font-size: .9em; line-height: 1.35; }
+.notification-picture { inline-size: 44px; block-size: 44px; object-fit: cover; border-radius: 4px; }
+.notification-follow { flex: 0 0 auto; padding: 7px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-text); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.notification-follow[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+
+/* Photoloop's post: the comment button beside the like, and "View all N comments" under the caption, both opening the post. */
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .thread-link { display: inline-grid; place-items: center; padding: 6px; color: var(--text); font-size: 1.15em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-more .thread-link { padding-block: 4px; color: var(--text-quiet); text-decoration: none; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .saved { margin-inline-start: auto; }
+
+/*
+ * A modal over the part of the page in view: the frame (the containing block of every fixed layer, so an
+ * owner's sheet stays inside it) spans the whole page, which scrolls outside it, so a backdrop fixed to it
+ * would centre its modal on the whole page. Sticky to the top of the page's viewport, as tall as it.
+ */
+[data-dir="stack"] .modal-backdrop { position: sticky; inset-block-start: 0; block-size: 100cqb; }
+:where(.space[data-composition="photo-profile"]) .profile-tabs button[aria-selected="true"] { box-shadow: none; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item .item :is(.item-foot .thread-link, .item-more) { display: none; }

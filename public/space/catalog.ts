@@ -26,6 +26,7 @@ import { linkPreviewOptions } from "./modules/link-preview.tsx";
 import { includedByOptions } from "./modules/included-by.tsx";
 import { moderationOptions } from "./modules/moderation.tsx";
 import { trendsOptions } from "./modules/trends.tsx";
+import { communityHeaderOptions } from "./modules/community-header.tsx";
 import { spaceProfileOptions } from "./modules/space-profile.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
@@ -116,7 +117,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "space-profile": d("Profile here", "A member's own nickname, pronouns or flair for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
   "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
   "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
-  "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),
+  "community-header": d("Community header", "A banner, icon and name, with join and mod tools, each a part placed where the composition says.", "layout", communityHeaderOptions.fields),
   moderators: d("Moderators card", "A side card naming who moderates the space.", "layout", moderatorsOptions.fields),
   about: d("About card", "A side card about the space.", "layout"),
   stories: d("Stories", "Ephemeral posts from people the viewer follows, one at a time.", "layout", storiesOptions.fields),
@@ -132,6 +133,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   graph: d("Graph", "The vault's pages and their links, drawn.", "layout", graphOptions.fields),
   "message-search": d("Message search", "Searching the messages here, with from:, in:, has:, mentions: and dates.", "layout"),
   "search-panel": d("Search results", "The messages a search found, beside the conversation.", "layout"),
+  "search-results": d("Search list", "Posts, people or places a standing search finds (posts with links, the most liked), drawn as the site draws them.", "layout"),
   "search-box": d("Search box", "Searching the site, suggesting people as you type.", "layout"),
   trends: d("Trending", "What many people are writing about lately, each leading to a search for it.", "layout", trendsOptions.fields),
   "note-search": d("Note search", "Searching every page's words in the vault.", "layout"),

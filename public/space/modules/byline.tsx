@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { when, type Thing } from "../../things.ts";
 import { Avatar, handle, owner, Time } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
+import type { FlairColours } from "../../../src/kinds.ts";
 import { fromEvent, type From } from "../surface.tsx";
 
 export interface BylineOptions {
@@ -10,8 +11,10 @@ export interface BylineOptions {
   time: "ago" | "clock" | "day";
   /** Draw the author's picture in the byline itself. */
   avatar: boolean;
-  /** Written before the name, as a site writes its people ("u/"). */
+  /** Written before the name, as a site writes its people ("u/"); the name is then the handle. */
   prefix: string;
+  /** What the person's name in it says: the name they go by, or their handle (Instagram's bare username). */
+  name: "name" | "handle";
 }
 
 export const bylineOptions = options({
@@ -19,6 +22,7 @@ export const bylineOptions = options({
   time: opt.choice(["ago", "clock", "day"] as const, "ago"),
   avatar: opt.bool(true),
   prefix: opt.text(""),
+  name: opt.choice(["name", "handle"] as const, "name"),
 });
 
 export const decodeByline = (o: Obj): BylineOptions => bylineOptions.decode(o);
@@ -30,7 +34,7 @@ export interface BylineNeeds {
   /** The name the space shows a person by: their own, or one they gave themselves there. */
   nameOf: (who: { id: string; name: string }) => string;
   /** The flair a person shows in this space, if any (their profile here). */
-  flairOf: (who: { id: string }) => string;
+  flairOf: (who: { id: string }) => { text: string; colours: FlairColours | null } | null;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -48,9 +52,18 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
         </button>
       </Show>
       <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
-        {o.prefix === "" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
+        {o.prefix === "" && o.name === "name" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
       </button>
-      <Show when={n.flairOf(who())}>{(f) => <span class="byline-flair">{f()}</span>}</Show>
+      <Show when={n.flairOf(who())}>
+        {(f) => {
+          const c = () => f().colours;
+          return (
+            <span class="byline-flair" data-coloured={c() === null ? undefined : ""} style={c() === null ? undefined : { "--flair-bg": c()?.background, "--flair-ink": c()?.color }}>
+              {f().text}
+            </span>
+          );
+        }}
+      </Show>
       <Show when={o.handle}>
         <span class="byline-handle">{handle(who())}</span>
       </Show>
