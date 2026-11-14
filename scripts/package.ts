@@ -15,7 +15,7 @@
  */
 import { cp, mkdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { bundleApp } from "../src/ui.ts";
+import { bundleApp, bundleWorker } from "../src/ui.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const out = `${root}dist/antisocial-network`;
@@ -23,12 +23,12 @@ const core = `${root}deps/antisocial/bindings`;
 await rm(`${root}dist`, { recursive: true, force: true });
 await mkdir(`${out}/ui`, { recursive: true });
 await Bun.write(`${out}/ui/app.js`, await bundleApp(true));
+await Bun.write(`${out}/ui/sw.js`, await bundleWorker(true));
 for (const [from, to] of [
   ["public/index.html", "index.html"],
   ["public/chrome.css", "chrome.css"],
   ["public/space.css", "space.css"],
   ["public/pwa/manifest.webmanifest", "manifest.webmanifest"],
-  ["public/pwa/sw.js", "sw.js"],
 ] as const) {
   await Bun.write(`${out}/ui/${to}`, Bun.file(`${root}${from}`));
 }

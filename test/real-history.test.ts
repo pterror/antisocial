@@ -40,9 +40,10 @@ test("arriving: a reload keeps the browser; a deep link in a fresh one is a sing
 
 test("a tab's address and its real URL map both ways", () => {
   const base = "http://localhost";
-  for (const a of ["https://murmur.social/", "https://murmur.social/@abc", "https://porch.chat/s/c?x=1#y", "about:keys", `${base}/account`, `${base}/account/node/email`, `${base}/account#invite=t`]) {
+  for (const a of ["https://murmur.social/", "https://murmur.social/@abc", "https://foo/x", "http://foo:8080/", "https://[::1]/", "https://porch.chat/s/c?x=1#y", "about:keys", `${base}/account`, `${base}/account/node/email`, `${base}/account#invite=t`]) {
     expect(addressOf(new URL(realPath(a), base))).toBe(a);
   }
-  expect(realPath("https://murmur.social/")).toBe("/murmur.social");
+  expect(realPath("https://murmur.social/")).toBe("/https/murmur.social");
+  expect(realPath(`${base}/account/node/email`)).toBe("/account/node/email");
   expect(addressOf(new URL("/", base))).toBeNull();
 });

@@ -3,6 +3,7 @@
  * binary passes the files it embedded instead (scripts/package.ts).
  */
 import type { BunPlugin } from "bun";
+import { isAccountPage, isShellPath } from "../public/real-paths.ts";
 
 export interface UiFiles {
   appJs: string;
@@ -35,6 +36,15 @@ export async function bundleApp(minify: boolean, entry = "public/main.tsx"): Pro
   return bundle.text();
 }
 
+/** The service worker, a classic script: its imports (the real-path rule it shares with the server) bundled in, its placeholders left for `uiRoutes`. */
+export async function bundleWorker(minify: boolean): Promise<string> {
+  const built = await Bun.build({ entrypoints: [`${root}public/pwa/sw.js`], target: "browser", format: "iife", minify });
+  if (!built.success) throw new AggregateError(built.logs, "building the service worker failed");
+  const [bundle] = built.outputs;
+  if (!bundle) throw new Error("building the service worker produced nothing");
+  return bundle.text();
+}
+
 export async function buildUi(): Promise<UiFiles> {
   const text = (p: string) => Bun.file(`${root}${p}`).text();
   return {
@@ -43,7 +53,7 @@ export async function buildUi(): Promise<UiFiles> {
     chromeCss: await text("public/chrome.css"),
     spaceCss: await text("public/space.css"),
     manifest: await text("public/pwa/manifest.webmanifest"),
-    serviceWorker: await text("public/pwa/sw.js"),
+    serviceWorker: await bundleWorker(false),
   };
 }
 
@@ -67,7 +77,8 @@ export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => 
   const immutable = "public, max-age=31536000, immutable";
   const page = () => typed(index, "text/html; charset=utf-8");
   const answer = (url: URL): Response | null => {
-    if (isShellPath(url.pathname)) return page();
+    // The account routes answer the account pages, with the headers those pages need.
+    if (isShellPath(url.pathname) && !isAccountPage(url.pathname)) return page();
     switch (url.pathname) {
       case indexPath:
         return typed(index, "text/html; charset=utf-8", immutable);
@@ -92,13 +103,3 @@ export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => 
   return { answer, shell: page };
 }
 
-/**
- * The addresses the shell answers for, so a tab's address reloads into it: `/`, and any path whose
- * first segment names a site's host (it has a dot: `/murmur.social/@id`) or a browser page
- * (`/about:keys`). The node's own pages (`/account…`) are answered by the account routes.
- */
-export function isShellPath(path: string): boolean {
-  if (path === "/") return true;
-  const first = decodeURIComponent(path.split("/")[1] ?? "");
-  return first.startsWith("about:") || (first.includes(".") && !/\.(js|css|html|json|webmanifest|ico|png|svg)$/.test(first));
-}

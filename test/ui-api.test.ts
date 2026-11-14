@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { api } from "../src/http.ts";
 import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
-import { uiRoutes } from "../src/ui.ts";
+import { bundleWorker, uiRoutes } from "../src/ui.ts";
 import { buildWorld } from "../src/world.ts";
 
 test("a UI whose API version the server doesn't speak is told to update; one without a version is version 1", async () => {
@@ -21,7 +21,7 @@ test("a UI whose API version the server doesn't speak is told to update; one wit
 });
 
 test("the page and the service worker name the same content-addressed assets, and each is served", async () => {
-  const serviceWorker = await Bun.file(new URL("../public/pwa/sw.js", import.meta.url)).text();
+  const serviceWorker = await bundleWorker(false);
   const files = { appJs: "app", indexHtml: `<link href="/chrome.css"><link href="/space.css" data-space-css><script src="/app.js"></script>`, chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker };
   const routes = uiRoutes(files, "1.0.0");
   const get = async (path: string) => routes.answer(new URL(`http://x${path}`))?.text() ?? null;

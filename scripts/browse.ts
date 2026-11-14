@@ -977,10 +977,10 @@ async function main(): Promise<void> {
   // Real URLs: each address is the page's own, Back and Forward are the real browser's, and a reload stays.
   await address(page, "quipline.social");
   await waitDeep(page, ".item");
-  await check("a site's address is the real URL", new URL(page.url()).pathname === "/quipline.social");
+  await check("a site's address is the real URL", new URL(page.url()).pathname === "/https/quipline.social");
   await staysOpen("the repost menu", () => clickDeep(page, ".repost-open"), ".repost-menu");
   await address(page, "threadhouse.forum");
-  await check("navigating pushes a real history entry", new URL(page.url()).pathname === "/threadhouse.forum");
+  await check("navigating pushes a real history entry", new URL(page.url()).pathname === "/https/threadhouse.forum");
   await page.goBack();
   await Bun.sleep(800);
   await check("the real Back goes back in the tab", (await activeUrl(page)) === "https://quipline.social/");
@@ -989,7 +989,7 @@ async function main(): Promise<void> {
   await check("the real Forward goes forward in the tab", (await activeUrl(page)) === "https://threadhouse.forum/");
   await page.click('.nav-btn[title^="Back"]');
   await Bun.sleep(800);
-  await check("the shell's Back moves the real history too", new URL(page.url()).pathname === "/quipline.social");
+  await check("the shell's Back moves the real history too", new URL(page.url()).pathname === "/https/quipline.social");
   const tabsBefore = await tabCount(page);
   await page.reload();
   await page.waitForSelector(".omni-input", { timeout: 15000 });
@@ -998,8 +998,34 @@ async function main(): Promise<void> {
   await page.goForward();
   await Bun.sleep(800);
   await check("Forward still works after a reload", (await activeUrl(page)) === "https://threadhouse.forum/");
+  await address(page, "https://foo/x");
+  await check("a host without a dot has a real URL", new URL(page.url()).pathname === "/https/foo/x" && (await activeUrl(page)) === "https://foo/x");
+  await page.reload();
+  await page.waitForSelector(".omni-input", { timeout: 15000 });
+  await Bun.sleep(800);
+  await check("a reload of a host without a dot lands on the same address", (await activeUrl(page)) === "https://foo/x");
+  await page.goBack();
+  await Bun.sleep(800);
+
+  // Offline, once the worker is active: every shell route is the cached shell; any other navigation goes to the network.
+  const offline = await fresh();
+  await offline.goto(base);
+  await offline.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await offline.setOfflineMode(true);
+  for (const deep of ["/https/quipline.social/@wren", "/https/foo/x?q#f", "/about:keys", "/account", "/account/node/email"]) {
+    const r = await offline.goto(`${base}${deep}`).catch(() => null);
+    const drawn = r !== null && (await offline.waitForSelector("#app > *", { timeout: 8000 }).then(() => true, () => false));
+    const framing = r?.headers()["x-frame-options"] ?? null;
+    await check(`offline, ${deep} loads the shell from the service worker${deep.startsWith("/account") ? ", not framable" : ""}`, r !== null && r.ok() && r.fromServiceWorker() && drawn && (deep.startsWith("/account") ? framing === "DENY" : true));
+  }
+  for (const other of ["/version", "/api/devices", "/quipline.social"]) {
+    const r = await offline.goto(`${base}${other}`).catch(() => null);
+    await check(`offline, ${other} isn't answered from the cache`, r?.fromServiceWorker() !== true);
+  }
+  await offline.setOfflineMode(false);
+  await offline.close();
   const linked = await fresh();
-  await linked.goto(`${base}/threadhouse.forum/`);
+  await linked.goto(`${base}/https/threadhouse.forum/`);
   await linked.waitForSelector(".omni-input", { timeout: 15000 });
   await Bun.sleep(800);
   await check("a deep link in a fresh browser opens the shell with that tab", (await activeUrl(linked)) === "https://threadhouse.forum/" && (await tabCount(linked)) === 1);

@@ -26,6 +26,7 @@ import type { AccountStore, Invite, Method } from "./store.ts";
 import { SmtpError, type Mail } from "./smtp.ts";
 import { digest } from "./tokens.ts";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import { ACCOUNT_PAGE_HEADERS, isAccountPage } from "../../public/real-paths.ts";
 
 export interface AccountsConfig {
   /** The node's origin as browsers see it (`https://node.example`), which is also its issuer. */
@@ -463,7 +464,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       if (req.method === "GET" && isAccountPage(url.pathname)) {
         const page = c.shell();
         const headers = new Headers(page.headers);
-        for (const [k, v] of Object.entries(PAGE_HEADERS)) headers.set(k, v);
+        for (const [k, v] of Object.entries(ACCOUNT_PAGE_HEADERS)) headers.set(k, v);
         return new Response(page.body, { status: page.status, headers });
       }
       if (url.pathname === "/account/api/me") return await me(req);
@@ -502,14 +503,6 @@ function escape(s: string): string {
 }
 
 const NO_MAIL = "This node has no mail server set up, so it can't send email.";
-
-/** The account pages' addresses, which the shell draws as the node's account site. */
-export function isAccountPage(path: string): boolean {
-  return path === "/account" || path === "/account/magic" || path === "/account/node" || path.startsWith("/account/node/");
-}
-
-/** Invite and magic-link tokens arrive in these pages' fragments; none of them may be framed. */
-const PAGE_HEADERS = { "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer" };
 
 const CONSENT_CSS =
   "body{margin:0;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText;color-scheme:light dark}.account{max-width:26rem;margin:3rem auto;padding:0 16px;display:grid;gap:1rem}.account h1{margin:0;font-size:1.25rem}.account button{font:inherit;padding:.55rem .9rem;border-radius:999px;border:1px solid GrayText;cursor:pointer}";

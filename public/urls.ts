@@ -1,8 +1,12 @@
 /**
  * Every view has a URL, and every app is a site at its own made-up domain. URLs are parsed here once
- * into routes; nothing else looks at a URL's text.
+ * into routes; nothing else looks at a URL's text, except public/real-paths.ts, which places an
+ * address on the node's real URLs.
  */
 import type { SiteMark } from "./logos.tsx";
+import { realPathOn } from "./real-paths.ts";
+
+export { addressOf } from "./real-paths.ts";
 
 export type Route =
   | { app: "home" }
@@ -110,12 +114,13 @@ export function resolveTyped(typed: string): string {
   const t = typed.trim();
   if (t === "" || t === NEW_TAB) return NEW_TAB;
   if (t === KEYS_PAGE) return KEYS_PAGE;
-  if (/^https?:\/\//.test(t)) return t;
+  const href = (u: string) => (URL.canParse(u) ? new URL(u).href : u);
+  if (/^https?:\/\//.test(t)) return href(t);
   const bySite = SITES.find((s) => s.name.toLowerCase() === t.toLowerCase() || s.host === t.toLowerCase().replace(/\/$/, ""));
   if (bySite) return bySite.home;
   const moved = Object.keys(MOVED).find((h) => h === t.toLowerCase() || h.split(".")[0] === t.toLowerCase());
   if (moved !== undefined) return redirected(`https://${moved}/`);
-  return looksLikeAddress(t) ? `https://${t}` : toUrl({ app: "search", q: t, tab: null });
+  return looksLikeAddress(t) ? href(`https://${t}`) : toUrl({ app: "search", q: t, tab: null });
 }
 
 /** A host, with or without a path: no spaces, and a dot or a port. Anything else typed is a search. */
@@ -229,33 +234,7 @@ export function nodeSite(): Site {
   return { host, name: "this node", mark: "node", home: `${nodeOrigin()}/account`, settings: `${nodeOrigin()}/account` };
 }
 
-/**
- * The real URL a tab's address is reached at, so it can be shared, bookmarked and reloaded: a site's
- * `https://host/path?q#f` is `/host/path?q#f` on this node; the node's own pages are their real
- * paths; a browser page is `/about:name`. Every one of these is answered with the shell
- * (`isShellPath` in src/ui.ts, and the account routes).
- */
+/** The real URL a tab's address is reached at on this node, so it can be shared, bookmarked and reloaded. */
 export function realPath(address: string): string {
-  if (address.startsWith("about:")) return `/${address}`;
-  let u: URL;
-  try {
-    u = new URL(address);
-  } catch {
-    return `/${encodeURIComponent(address)}`;
-  }
-  if (u.origin === nodeOrigin()) return `${u.pathname}${u.search}${u.hash}`;
-  return `/${u.host}${u.pathname === "/" && u.search === "" && u.hash === "" ? "" : u.pathname}${u.search}${u.hash}`;
-}
-
-/** The address a real URL on this node stands for; `/` stands for none (the shell's own start). */
-export function addressOf(real: URL): string | null {
-  const path = real.pathname;
-  if (path === "/") return null;
-  const first = decodeURIComponent(path.split("/")[1] ?? "");
-  if (first.startsWith("about:")) return first;
-  if (first.includes(".") || first.includes(":")) {
-    const rest = path.slice(1 + (path.split("/")[1] ?? "").length);
-    return `https://${first}${rest === "" ? "/" : rest}${real.search}${real.hash}`;
-  }
-  return `${real.origin}${path}${real.search}${real.hash}`;
+  return realPathOn(nodeOrigin(), address);
 }
