@@ -189,6 +189,11 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await chat(b.priya, games, 6 * H, "rematch. now. i've been practising", [{ rel: "contains", to: game }]);
   await chat(b.dae, music, 3 * D, "made us a roadtrip playlist, add stuff", [{ rel: "contains", to: playlist }]);
   await run(b.priya, { do: "relate", scope: general, rel: "pins", to: plans });
+  // The server's own emoji, and people mentioning one another.
+  const frogwave = await by(b.priya, make("emoji", { in: server, props: { name: "frogwave" }, readers: [`read@${server}`] }));
+  await run(b.priya, { do: "attach", scope: frogwave, prop: "image", base64: picture(120, "circle"), type: "image/svg+xml" });
+  await chat(b.dae, general, 3 * H, "@pri.ya bring the good thermos :frogwave:");
+  await chat(b.tomek, games, 2 * H, "@everyone rematch tonight? loser draws a heron");
 
   // --- DMs ---
   const dm = await by(b.priya, make("place.chat", { readers: [b.tomek], writers: [b.priya, b.tomek] }));
