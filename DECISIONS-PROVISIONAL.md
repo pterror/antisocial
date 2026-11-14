@@ -1205,3 +1205,78 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
 5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
 6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.
+
+## Round 21 — floor
+
+### Jotter blocks (floor4-jotter)
+
+Settled choice 4 built: a Jotter block's type is a prop; markdown is an input shortcut in the editor and an edge format. Then to-dos as checkboxes, the block menu beside the handle, and Round 20's other Jotter defects. Everything marked *provisional* is mine, for the user to confirm.
+
+#### What was built
+
+| Module or file | What | Presets using it |
+| --- | --- | --- |
+| `document` | A block's `type` and `checked` are props of its item, kept beside its segment by interact's new `segmentData` and drawn on its lines (`data-block`): headings, bulleted and numbered items (numbers counted per run), to-dos with a real checkbox, quotes, code, dividers, and an empty typed block's placeholder ("Heading 1", "To-do", "List"). Markdown shortcuts (Notion's: `# ` `## ` `### `, `- ` `* ` `+ `, `1. ` `a. ` `i. `, `[] `, `" `, ```` ``` ````, `---`) turn the block and aren't kept. Enter after a heading or quote starts text, in a list item or to-do another of its kind, in an empty one ends the list; Backspace at a typed block's start makes it text; Enter in code is a line. A click or Ctrl+Enter (`block.check`, a command like every other shortcut) ticks a to-do. A click on a link follows it. Saving writes each changed prop with a `set` beside the text's splice; a type or tick changed elsewhere is laid in unless the person changed it here and hasn't saved. Option `types` (below); Needs `pages` and `go` | `notes` |
+| `block-handle.tsx` | The menu opens to the left of ⋮⋮, level with it, with "Search actions…" (focused), the block's type named, Turn into ›, Duplicate, Move to and Delete; searching lists matching actions and "Turn into" types; Move to is a page picker ("Move block to…"); arrow keys move between items, Enter in the search picks the first. The drag ghost is the block where it was taken, seen through, under the drop line | `notes` |
+| `slash-commands` | An item's `type` replaces Round 20's `turn` and `wrap` (markdown prefixes): a type item asks the editor to turn its block (`turnBlock`, a facet in `public/text/block-types.ts`), and in an editor without typed blocks writes the type's markdown | `notes` |
+| `src/blocks.ts` | The one decoder every reader goes through (`blockOf`: the document, search, the item reader's `markdownOf`, export), reading blocks stored before this round; and markdown at the edges (`fromMarkdown`, `toMarkdown`, `blocksOf`, `documentOf`) | — |
+| markdown-folder adapter | A note's text is imported as typed blocks, one per markdown block (it went into the page's `body`, which no Jotter page draws); `folderOf` writes pages back as a folder, each block's type as its markdown | — |
+| export (`src/export.ts`) | `notes/<title>.md` for each page the being made, by `folderOf`; a block's props in `things.json` as the decoder reads them | `server`'s User Settings, the account page |
+| the item reader (`markdownOf` in `public/things.ts`) | A block drawn as an item (search results) is drawn from its type's markdown | every preset drawing items |
+| search (`src/search.ts`) | A block is indexed by its words, not its markdown | — |
+| seed (`src/furnish.ts`) | Typed blocks: "to read" has two headings, a ticked and an unticked to-do, a numbered list and a quote; the daily note a to-do; the weekly-review template headings | — |
+
+Options added: `document` `types`, a list of types, each as parts, not an enum: `shortcuts` (what typed at a block's start turns it), `next` (the type Enter's new block takes; its own when absent), `ends` (Enter in an empty one makes it text), `numbered`, `check`, `lines` (Enter is a line in it) and `placeholder`. A type not listed is drawn as text with its name. `slash-commands` items take `type` (`turn` and `wrap` are gone: a stored composition that set them no longer decodes; none in the seed did).
+
+#### interact (branch `list-gaps-jotter` in `~/git/interact-jotter`, to merge into `list-gaps`)
+
+- **`segmentData`** (editor, 3613e34; a fast path in 0d1d27e): a value kept with each segment of `segments` by key, moved and joined with it and brought back by undo; a segment Enter splits off another starts with the app's `split` of the other's, found from where the transaction put the new line break and `of`, nothing else of `segments`; `change` (an effect for the app's own transaction), `put` (from elsewhere, out of history), `inverse` (for the app's history: `invertedEffects.of(inverse)`, so the module depends on no history) and `changed` (what to save). `segments` is unchanged. Tests and a design.md entry.
+- **`popover` `side: "left"`** (list, 0d1d27e): ending where the anchor starts, level with its top, placed by `right` so the element's width isn't needed. A unit test and design.md.
+
+The prototype was built and tested with `nix develop --override-input interact git+file:///home/me/git/interact-jotter?ref=list-gaps-jotter`; `flake.lock` still names `list-gaps` and needs updating after the merge.
+
+#### The migration
+
+Blocks stored before this round (no `type`, the type as markdown at the text's start) are **read** as typed blocks by `blockOf`, everywhere, and **stored typed the next time someone saves them**: the document compares what it shows with the decoding of what's stored, so a block whose words or type the person changes is saved as a `set` of `type` (and `checked`) and one splice from the stored text, which takes the markdown off. A block nobody changes stays as it was stored. *Provisional*, and why not a write when a writer opens the page: readers who can't write, and every program, have to read old blocks the same way anyway, so decoding on read is needed whatever else is done; a write on open would make every writer who opens a page write to every old block on it (history noise for nothing they did), and two opening it at once would make concurrent first edits of texts born plain, which double the text (CORE-FINDINGS 23). The cost: unchanged old blocks keep their markdown in storage for good, and a program reading raw props without `blockOf` sees it (export and search go through it).
+
+#### Provisional choices
+
+- Type names are `text`, `heading-1`…`heading-3`, `bulleted`, `numbered`, `to-do`, `quote`, `code`, `divider`; `checked` is a boolean prop written only when true at make. Headings deeper than 3 in markdown become heading 3, and a code block's language isn't kept (both listed as losses on import).
+- **Move to** makes the block anew at the end of the other page, born there with that page's readers, and takes it out of this one (emptied and hidden, as a join does), out of undo; Notion keeps the block itself. An item can't change where it was born (below). The pages offered are those this device holds whose title holds what's typed, the page shown left out.
+- `>` is Notion's toggle, not built, so it turns nothing; `"` makes a quote, as in Notion.
+- From memory, not from Notion's help (which doesn't say): the menu opening to the left of the handle, "Search actions…" and "Move block to…" (the help says only that the Ctrl+/ menu has "a text box at the top"), the menu naming the block's type, ```` ``` ```` as the code shortcut (the help gives Ctrl+Alt+8 and `/code`), Enter in an empty list item ending the list, Backspace at a typed block's start making it text, the type a quote's next block takes, the empty-block placeholders, heading sizes and the space above them (1.875, 1.5, 1.25 em; 2, 1.4, 1 em), and the moved block landing at the end. Checked against https://www.notion.com/help/keyboard-shortcuts and https://www.notion.com/help/writing-and-editing-basics: the shortcuts `[]`, `*`/`-`/`+`, `1.`/`a.`/`i.`, `#`…`###`, `"`, `---` and `>` (toggle), Ctrl+Enter for a to-do, and the ⋮⋮ menu's Turn into, Duplicate, Move to and Delete (it also has Color, Copy link to block, Comment, Suggest edits and AI items, not built).
+- The formatting toolbar's Quote and List aren't offered in the document: they wrote markdown, and a block's type is the block's.
+
+#### Defects fixed, with causes
+
+- **To-dos were `- [ ]` text.** A block's type was markdown in its text (Round 20's choice). Now a prop, with a checkbox drawn by the editor; the tick is the block's `checked`, saved with a `set`, so other devices see it (tested over the relay: a tick here reaches the other device, and one made there shows here).
+- **Numbered items didn't show their numbers.** The editor drew the markdown `1. ` as typed, and Turn into wrote one number from the line before that nothing renumbered. Numbers are now drawn per run of numbered blocks, counted again after another type.
+- **A heading had less space above it than Notion's.** Every block had the same 10 px gap; a heading's first line now has more above it by level.
+- **The drag ghost covered the line under it.** It was centred on the pointer, over the drop line, which had no z-order of its own. It now keeps the block where it was taken (offset by where the grip was pressed), is seen through, and the drop line is drawn over it.
+- **The block menu opened below the handle.** `createMenu` placed it `below`, and interact's `popover` had no side to the left of an anchor; `side: "left"` was added there.
+- **Links in the editor couldn't be followed.** The editor's links are syntax, not anchors, so the shell's link handling never saw them; a click on a link (found in the syntax tree) goes to its address through `go`.
+- **An imported note drew nothing in Jotter**: the adapter put its text in the page's `body`, which no Jotter page draws.
+
+#### CORE-FINDINGS, continued
+
+29+?. **No op sets several props at once.** A block turned and changed in one move of the person's (a migration taking the markdown off and setting the type; Turn into with text) is two or three ops, so a reader between them sees half (an old block's text without its markdown and no type yet reads as text), and a failure between leaves half. The document reads what's stored by one rule, so it shows whichever half landed. The change: a `set` of several props in one op.
+
+30+?. **An item can't move to another container.** Where an item was born is fixed (and not even askable, finding 20), and placing it elsewhere by `contains` keeps the readers it was made with, so Notion's Move to, which keeps the block, is a new block here.
+
+#### Blocked on the core, and not worked around
+
+- Moving a block with its identity (above).
+- Rights per prop (AG-2): anyone who may write a page's blocks may tick its to-dos and change its types.
+- One op for a type and a text (above).
+
+#### Remaining defects, by looking at each surface against Notion
+
+(See the screenshots `r21-jotter-01-typed-blocks` to `r21-jotter-07-link-followed`, and `88-jotter-block-drag`.)
+
+- The checkbox is the browser's own, tinted by the accent, not Notion's square; a ticked to-do is struck through and quiet, as Notion's (from memory).
+- The block menu lacks Color, Copy link to block, Comment, Suggest edits and the AI items, and shows no shortcut hints (Ctrl+D duplicate, Ctrl+/ to open it from the keyboard aren't built); there's no "last edited by" footer. Move to's picker lists titles only, without each page's icon or path, and offers no new page.
+- The handle and the block menu can't be reached from the keyboard (no Ctrl+/); the a11y helper's area.
+- The drag ghost is the block's words at its place, seen through; Notion's carries the block's look (a heading stays large).
+- Dividers are a line drawn under an empty editable line, which the cursor can enter; Notion's divider is a block the cursor skips. Code blocks have no language and no highlighting.
+- `[[Name]]` written on import stays as words in the block; links followed by a click are markdown links.
+- A block moved to another page by Move to is new there (above); its backlinks, if any, aren't moved.

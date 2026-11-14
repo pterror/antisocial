@@ -136,3 +136,13 @@ test("places: only items directly in a place of those kinds, not the replies und
   expect(inChat).not.toContain("a frog reply under it");
   expect(inChat).not.toContain("see https://example.org/frogs for the frog census");
 });
+
+test("a block is found by its words, typed or stored with its type as markdown, and its snippet carries no markdown", async () => {
+  const vault = await ok(alice, make("vault", { name: "notes" }));
+  const page = await ok(alice, make("page", { in: vault, props: { title: "lists" }, readers: [`read@${vault}`] }));
+  await ok(alice, make("block", { in: page, props: { text: "- [x] buy tadpole food" }, readers: [`read@${page}`] }));
+  await ok(alice, make("block", { in: page, props: { type: "heading-1", text: "tadpole diary" }, readers: [`read@${page}`] }));
+  const hits = ask(alice, q("tadpole", { filters: { kinds: ["block"] } })).hits;
+  expect(hits.map((h) => h.snippet).sort()).toEqual(["buy tadpole food", "tadpole diary"]);
+  expect(ask(alice, q("x", { filters: { kinds: ["block"] } })).hits).toEqual([]);
+});

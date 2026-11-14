@@ -1,11 +1,17 @@
 /** Reading what a thing's view carries: its text, title, marks and roles. Pure functions over the view's data. */
 import type { Thing } from "../src/views.ts";
+import { blockOf, toMarkdown } from "../src/blocks.ts";
 
 export type { Thing };
 export type { Typed } from "../src/kinds.ts";
 
 export function textOf(t: Thing): string {
   return t.typed?.kind === "message" ? t.typed.text : t.typed?.kind === "block" ? t.typed.text : "";
+}
+
+/** What a markdown reader draws an item's words from: its text, and a block's type as the markdown for it. */
+export function markdownOf(t: Thing): string {
+  return t.typed?.kind === "block" ? toMarkdown(blockOf({ ...t.props, text: t.typed.text })) : textOf(t);
 }
 
 export function titleOf(t: Thing): string {

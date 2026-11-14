@@ -759,7 +759,7 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | ID | Feature | Who | Variants and options | Proto | Module | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
 | NOT-01 | Page tree, folders, notebooks | @notes -KE -RO | NO nested pages; OB folders; AP folders and subfolders; ON notebooks, sections, pages, subpages; EV notebooks and stacks (1 notebook on Free) [plan]; LS namespaces | Y: `tree` with + Sub-page (`tree.tsx`) | `tree` | — |
-| NOT-02 | Block editor | NO LS RO AT CO EV | Block types, drag handles, turn into, move | P: one document over ordered blocks with types as markdown, drag handles, turn into, duplicate, delete, and an open page following a reorder (`document`, Round 20); to-dos aren't checkboxes | `blocks` | — |
+| NOT-02 | Block editor | NO LS RO AT CO EV | Block types, drag handles, turn into, move | Y: one document over ordered blocks whose type is a prop (headings, lists numbered per run, to-dos, quotes, code, dividers), markdown shortcuts that aren't kept, drag handles, the block menu beside the handle with search, turn into, duplicate, Move to and delete, and an open page following a reorder and a type changed elsewhere (`document.tsx`, `block-handle.tsx`, Round 21); Move to makes the block anew in the other page | `blocks` | — |
 | NOT-03 | Outliner | LS RO NO AT | Indent, outdent, collapse, zoom into a block | N | `blocks` option | — |
 | NOT-04 | Wiki links | OB LS RO NO AT AP EV CO ON | OB `[[Note]]`, `[[Note#Heading]]`, `[[Note#^block]]`, `[[Note\|text]]`, links updated on rename; NO `@` or `[[`; AP links between notes | P: a `links` relation chosen from a list (`links.tsx`); `[[…]]` resolved by the vault adapter on import | `links` | — |
 | NOT-05 | Backlinks and unlinked mentions | OB LS RO NO AT | OB linked and unlinked mentions | P: backlinks (`links.tsx`); no unlinked mentions | `links` | IDX for unlinked |
@@ -774,8 +774,8 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | NOT-14 | Filters, sorts and groups in views | NO OB CO AT | NO AND/OR groups nested 3 deep, saved for everyone or personal; one group and one sub-group | N | `+db-views` (P) | IDX |
 | NOT-15 | Formulas | NO OB CO | NO formulas; OB Bases formulas; CO formulas everywhere | N | `+properties` (P) | — |
 | NOT-16 | Live queries | LS RO OB NO | LS simple `{{query}}` and Datalog; RO `{{query}}`; OB query blocks and Bases; NO linked views | N | `+query` (P) | IDX |
-| NOT-17 | Slash menu for blocks | NO LS RO AT CO EV OB | OB Slash commands core plugin | Y: `slash-commands`: Notion's "/" menu, filtered, block types and inserts as data (Round 20) | `blocks`, `+commands` (P) | — |
-| NOT-18 | Checklists and tasks | AP KE NO OB LS RO EV ON AT | LS TODO, DOING, NOW, LATER with scheduled and deadline; EV tasks with due dates and assignment; OB `task:` search | P: GFM task lists are drawn as disabled checkboxes (`markdown.ts`); they can't be ticked in the reader | `blocks` | — |
+| NOT-17 | Slash menu for blocks | NO LS RO AT CO EV OB | OB Slash commands core plugin | Y: `slash-commands`: Notion's "/" menu, filtered, block types (a prop of the block, Round 21) and inserts as data (`slash-commands.tsx`) | `blocks`, `+commands` (P) | — |
+| NOT-18 | Checklists and tasks | AP KE NO OB LS RO EV ON AT | LS TODO, DOING, NOW, LATER with scheduled and deadline; EV tasks with due dates and assignment; OB `task:` search | P: Jotter's to-dos are checkboxes ticked by a click or Ctrl+Enter, their state the block's `checked` (`document.tsx`, Round 21); GFM task lists elsewhere are drawn as disabled checkboxes (`markdown.ts`); no dates or states beyond done | `blocks` | — |
 | NOT-19 | Tables in notes | AP ON NO OB EV | Inline tables | Y: GFM tables | `blocks` | — |
 | NOT-20 | Canvas and whiteboards | OB LS ON | OB Canvas (JSON Canvas); LS whiteboards | N | `+canvas` (P) | — |
 | NOT-21 | Ink and handwriting | ON AP KE | ON ink, ink to text (Copilot reads ink, 2024-09); AP sketches; KE drawing | N | `+ink` (P) | — |
@@ -788,7 +788,7 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | NOT-28 | Mentions and date reminders in notes | NO CO AP EV | `@person`, `@date` reminders; AP mentions in shared notes | N | `+mentions` (P), `+schedule` (P) | RUN |
 | NOT-29 | Publish as a website | NO OB LS RO EV CO SU TU | NO Sites (1 domain free, 5 on Plus, custom domains extra) [plan]; OB Publish (per site) [plan] | N: pages outside the notes site aren't shown anywhere (INVENTORY "Homepages") | `+publish` (P) | — |
 | NOT-30 | Sync between devices | OB LS AT NO AP EV KE RO | OB Sync (end-to-end encrypted) [plan]; AT local-first, end-to-end encrypted, through its network, a self-hosted node or local only; LS RTC alpha | P: every device syncs through relays; not end-to-end encrypted | node | SEAL, KEY |
-| NOT-31 | Plain files on disk | OB LS | A vault is a folder of markdown | P: import only, nothing writes a folder back (`markdown-vault.ts`) | adapters | — |
+| NOT-31 | Plain files on disk | OB LS | A vault is a folder of markdown | P: a folder imports as pages of typed blocks, and pages are written back as a folder in the data export (`markdown-vault.ts` `folderOf`, `export.ts`, Round 21); nothing keeps a folder on disk in sync | adapters | — |
 | NOT-32 | Aliases | OB LS | Another name a page is found and linked by | N | `+properties` (P) | — |
 | NOT-33 | Outline of a page | OB NO AP | OB outline panel; NO table of contents; AP collapsible sections | N (Round 13 open) | `+outline` (P) | — |
 | NOT-34 | Tabs and split panes of notes | OB LS RO | OB tabs, splits, stacked, workspaces; RO right sidebar | P: the browser's tabs; no splits | app | — |

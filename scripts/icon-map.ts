@@ -61,6 +61,7 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   "drag-handle": { lucide: "grip-vertical", tabler: "outline/grip-vertical", phosphor: "regular/dots-six-vertical", material: "drag_indicator", remix: "draggable" },
   graph: { lucide: "waypoints", tabler: "outline/affiliate", phosphor: "regular/graph", material: "hub", remix: "mind-map" },
   duplicate: { lucide: "copy", tabler: "outline/copy", phosphor: "regular/copy", material: "content_copy", remix: "file-copy-line" },
+  "move-to": { lucide: "corner-up-right", tabler: "outline/corner-up-right", phosphor: "regular/arrow-bend-up-right", material: "drive_file_move", remix: "corner-up-right-line" },
   file: { lucide: "file-text", tabler: "outline/file-text", phosphor: "regular/file-text", material: "description", remix: "file-text-line" },
   folder: { lucide: "folder", tabler: "outline/folder", phosphor: "regular/folder", material: "folder", remix: "folder-line" },
   journal: { lucide: "notebook", tabler: "outline/notebook", phosphor: "regular/notebook", material: "book", remix: "book-2-line" },

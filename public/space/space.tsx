@@ -5,7 +5,7 @@
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { isRegion, type Entry, type Node, type Region } from "../../src/composition.ts";
-import { textOf, type Thing } from "../things.ts";
+import { markdownOf, type Thing } from "../things.ts";
 import { Markdown, type Overlay } from "../text/reader.tsx";
 
 /** What one module made: a part of the space where it is placed in the layout, or a part of each item where it is placed inside items. */
@@ -207,8 +207,8 @@ export function ItemView(props: { tree: ItemTree; item: Thing; depth: number; fo
 /** An item's own words. Drawn for every item at the top of its `body` region; it isn't a module because an item without its text isn't the item. */
 function Body(props: { item: Thing; overlays: readonly Overlay[] }) {
   return (
-    <Show when={textOf(props.item) !== ""}>
-      <Markdown class="text" text={textOf(props.item)} overlays={props.overlays} />
+    <Show when={markdownOf(props.item) !== ""}>
+      <Markdown class="text" text={markdownOf(props.item)} overlays={props.overlays} />
     </Show>
   );
 }
