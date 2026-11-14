@@ -40,7 +40,7 @@ export function hitUrl(h: Located): string | null {
   if (chat >= 0) return toUrl({ app: "chat", server: null, channel: chain[chat]?.id ?? null });
   const community = at("community");
   if (community > 0) return toUrl({ app: "forum", forum: chain[community]?.id ?? null, post: below(community) });
-  if (at("gallery") >= 0 || at("stories") >= 0) return toUrl({ app: "photos" });
+  if (at("gallery") >= 0 || at("stories") >= 0) return toUrl({ app: "photos", who: null });
   const page = chain.findIndex((c) => NOTES.has(c.kind));
   if (page >= 0) return toUrl({ app: "notes", page: chain[page]?.id ?? null });
   return null;

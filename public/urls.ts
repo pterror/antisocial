@@ -16,7 +16,8 @@ export type Route =
   | { app: "quipline"; page: "explore" | "notifications" | "messages" | "bookmarks"; sub: string | null }
   | { app: "chat"; server: string | null; channel: string | null }
   | { app: "forum"; forum: string | null; post: string | null }
-  | { app: "photos" }
+  /** Photoloop's home, or a person's profile there (`who`). */
+  | { app: "photos"; who: string | null }
   | { app: "notes"; page: string | null }
   | { app: "search"; q: string | null; tab: string | null }
   | { app: "newtab" }
@@ -95,7 +96,7 @@ export function toUrl(r: Route): string {
     case "forum":
       return r.forum === null ? "https://threadhouse.forum/" : r.post === null ? `https://threadhouse.forum/c/${seg(r.forum)}` : `https://threadhouse.forum/c/${seg(r.forum)}/${seg(r.post)}`;
     case "photos":
-      return "https://photoloop.pics/";
+      return r.who === null ? "https://photoloop.pics/" : `https://photoloop.pics/${seg(r.who)}/`;
     case "notes":
       return r.page === null ? "https://jotter.notes/" : `https://jotter.notes/${seg(r.page)}`;
     case "search":
@@ -173,7 +174,7 @@ export function parseUrl(url: string): Route {
       if (a === "c" && b !== undefined) return { app: "forum", forum: b, post: c ?? null };
       break;
     case "photoloop.pics":
-      return { app: "photos" };
+      return { app: "photos", who: a ?? null };
     case "jotter.notes":
       return { app: "notes", page: a ?? null };
     case "rummage.search":
@@ -201,7 +202,7 @@ export function href(view: string, ...parts: string[]): string {
     case "forum":
       return toUrl({ app: "forum", forum: a ?? null, post: b ?? null });
     case "photos":
-      return toUrl({ app: "photos" });
+      return toUrl({ app: "photos", who: null });
     case "notes":
       return toUrl({ app: "notes", page: a ?? null });
     default:

@@ -274,6 +274,19 @@ const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Searc
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
 const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
 
+/** Photoloop's navigation rail. */
+const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null })], { size: 245 });
+/** Instagram's Restrict, Mute and Block over the primitives. */
+const PHOTOLOOP_PERSON = [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }];
+/** A post on a photo site: who, the picture, its actions, the caption, comments. */
+const PHOTO = r("item", "column", [
+      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]),
+      r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
+      r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" }), m("saved", { label: "Save" })]),
+      r("body", "column", [m("edit", { part: "mark", marker: "none" })]),
+      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
+    ]);
+
 /**
  * The platforms. Each is a composition and nothing else; the sites at the made-up domains host
  * these over spaces of the matching kinds. Options left out take the module's own defaults.
@@ -380,17 +393,21 @@ export const PRESETS = {
   photos: {
     preset: "photos",
     layout: r("space", "row", [
-      r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null })], { size: 245 }),
+      PHOTO_NAV,
       r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
     ]),
-    item: r("item", "column", [
-      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }] })]),
-      r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
-      r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" })]),
-      r("body", "column", [m("edit", { part: "mark", marker: "none" })]),
-      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
+    item: PHOTO,
+  },
+  /** A person's profile on a photo site: their header over a grid of their pictures, each opening over the page (photoloop.pics/<id>/). */
+  "photo-profile": {
+    preset: "photo-profile",
+    layout: r("space", "row", [
+      PHOTO_NAV,
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
+      r("overlay", "stack", [m("post-modal"), m("profile-editor"), m("emoji", { most: 0 })]),
     ]),
+    item: PHOTO,
   },
   /** A notes vault (jotter.notes). */
   notes: {

@@ -42,7 +42,7 @@ const { reactions, oneValue, decodeReactions } = await import("../public/space/m
 const { composer, decodeComposer } = await import("../public/space/modules/composer.tsx");
 const { thread, decodeThread } = await import("../public/space/modules/thread.tsx");
 const { repost } = await import("../public/space/modules/repost.tsx");
-const { profile } = await import("../public/space/modules/profile.tsx");
+const { profile, decodeProfile } = await import("../public/space/modules/profile.tsx");
 const { whoToFollow, decodeWhoToFollow } = await import("../public/space/modules/who-to-follow.tsx");
 const { title, decodeTitle } = await import("../public/space/modules/title.tsx");
 const { links } = await import("../public/space/modules/links.tsx");
@@ -211,7 +211,7 @@ for (const how of ["refuses", "down"] as const) {
     node(how);
     const wren = being("wren", "wren-posts");
     const follows: Thing = { id: "my-follows", held: true, relations: [] };
-    const made = profile(null, { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon });
+    const made = profile(decodeProfile({}), { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon });
     const host = await draw(() => made.draw());
     await answered();
     await click(host.querySelector(".profile-follow"));

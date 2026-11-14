@@ -42,7 +42,7 @@ import { decodeModerators, moderators } from "./modules/moderators.tsx";
 import { personCard } from "./modules/person-card.tsx";
 import { personModal } from "./modules/person-modal.tsx";
 import { pins } from "./modules/pins.tsx";
-import { profile, profileTarget } from "./modules/profile.tsx";
+import { decodeProfile, profile, profileTarget } from "./modules/profile.tsx";
 import { profileEditor } from "./modules/profile-editor.tsx";
 import { quote } from "./modules/quote.tsx";
 import { decodeIncludedBy, includedBy } from "./modules/included-by.tsx";
@@ -71,6 +71,8 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodeGallery, gallery, galleryItems } from "./modules/gallery.tsx";
+import { postModal } from "./modules/post-modal.tsx";
 import { decodeSaved, saved } from "./modules/saved.tsx";
 import { decodePersonActions, personActions } from "./modules/person-actions.tsx";
 import { decodeMuted, muted } from "./modules/muted.tsx";
@@ -380,7 +382,39 @@ const savedOf = (app: App): (() => Thing | null) => {
   return read;
 };
 
+/** An item's first picture: its image, else its first attached image that has arrived. */
+const pictureOf = (app: App) => (item: Thing): string | null => {
+  const t = item.typed;
+  if (t?.kind !== "message") return null;
+  if (t.image !== null) return app.world.blob(item.id, "image");
+  const a = t.attachments.find((x) => x.ready && x.type.startsWith("image/"));
+  return a === undefined ? null : app.world.blob(item.id, a.prop);
+};
+
+/** The items of what's shown, in the gallery's order, read once per space drawn for the modal to step through. */
+const amongReads = new WeakMap<App, () => readonly string[]>();
+const amongOf = (app: App): (() => readonly string[]) => {
+  let read = amongReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.changes, app.world.items, () => (app.shown === null ? null : [app.shown.id, 0]));
+    read = () => galleryItems(readyValue(loaded()) ?? []).map((t) => t.id);
+    amongReads.set(app, read);
+  }
+  return read;
+};
+
 export const MODULES: Table = {
+  gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, picture: pictureOf(app), open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
+  "post-modal": module({ decode: none, make: (_o, app) => postModal(_o, {
+    changes: app.world.changes,
+    thing: app.world.thing,
+    open: () => openFor(app, "post")?.id ?? null,
+    among: amongOf(app),
+    go: (id) => { app.open.set({ what: "post", id, from: null }); },
+    close: () => { app.open.set(null); },
+    drawItem: app.drawItem,
+    icon: iconOf(app),
+  }) }),
   saved: module({ decode: decodeSaved, make: (o, app) => saved(o, { changes: app.world.changes, thing: app.world.thing, things: app.world.things, act: app.world.act, setting: app.setting("saved"), container: savedOf(app), drawItem: app.drawItem, icon: iconOf(app) }) }),
   "person-actions": module({ decode: decodePersonActions, make: (o, app) => personActions(o, {
     me: app.world.me,
@@ -405,7 +439,7 @@ export const MODULES: Table = {
   "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, icon: iconOf(app) }) }),
   title: module({ decode: decodeTitle, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act }) }),
   toggle: module({ decode: decodeToggle, make: (o, app) => toggle(o, { setting: app.setting(o.setting), icon: iconOf(app) }) }),
-  profile: module({ decode: none, target: profileTarget, make: (_o, app, of) => profile(_o, {
+  profile: module({ decode: decodeProfile, target: profileTarget, make: (o, app, of) => profile(o, {
     changes: app.world.changes,
     thing: app.world.thing,
     backlinks: app.world.backlinks,

@@ -91,15 +91,17 @@ function plan(r: SiteRoute): Plan {
       return { preset: "forum", mark: "threadhouse", where: r.forum === null ? { first: "community" } : { id: r.forum }, sub: null, focus: r.post, page: null, links: threadhouse, title: (t) => `${titleOf(t)} · Threadhouse` };
     }
     case "photos": {
-      const photoloop: Plan["links"] = () => ({
-        space: () => toUrl({ app: "photos" }),
-        sub: () => toUrl({ app: "photos" }),
-        focus: () => toUrl({ app: "photos" }),
-        up: () => toUrl({ app: "photos" }),
-        person: () => null,
-        named: (name) => (name === "home" ? toUrl({ app: "photos" }) : null),
+      const photoloop: Plan["links"] = (_space, me) => ({
+        space: () => toUrl({ app: "photos", who: null }),
+        sub: () => toUrl({ app: "photos", who: null }),
+        focus: () => toUrl({ app: "photos", who: null }),
+        up: () => toUrl({ app: "photos", who: r.who }),
+        person: (id) => toUrl({ app: "photos", who: id }),
+        named: (name) => (name === "home" ? toUrl({ app: "photos", who: null }) : name === "profile" ? toUrl({ app: "photos", who: me }) : null),
       });
-      return { preset: "photos", mark: "photoloop", where: { mine: "self" }, sub: null, focus: null, page: "home", links: photoloop, title: () => "Photoloop" };
+      return r.who === null
+        ? { preset: "photos", mark: "photoloop", where: { mine: "self" }, sub: null, focus: null, page: "home", links: photoloop, title: () => "Photoloop" }
+        : { preset: "photo-profile", mark: "photoloop", where: { id: r.who }, sub: null, focus: null, page: "profile-of", links: photoloop, title: (t) => `${titleOf(t)} • Photoloop photos` };
     }
     case "notes": {
       const jotter: Plan["links"] = () => ({

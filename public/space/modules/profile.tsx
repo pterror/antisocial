@@ -9,9 +9,20 @@ import { createRead, readyValue } from "../read.ts";
 import { Avatar, handle } from "../../common.tsx";
 import { Failed, useFailure } from "../../failure.tsx";
 import { bannerColour, identityOf } from "../identity.tsx";
+import { opt, options, type Obj } from "../options.ts";
 
-/** A profile shows the being's own posts. */
-export const profileTarget = (_o: unknown, at: { space: Thing }): string | null => (at.space.typed?.kind === "being" ? at.space.typed.posts : null);
+export const profileOptions = options({
+  /** Which of the being's own places the profile shows: `posts`, `gallery`, `stories`. */
+  of: opt.choice(["posts", "gallery", "stories"] as const, "posts"),
+  /** The tabs over it, each a label; the first shows everything, a second labelled "Media" only items with pictures. */
+  tabs: opt.texts(["Posts", "Media"]),
+});
+
+export type ProfileOptions = ReturnType<typeof profileOptions.decode>;
+export const decodeProfile = (o: Obj): ProfileOptions => profileOptions.decode(o);
+
+/** A profile shows the being's own place the options name. */
+export const profileTarget = (o: ProfileOptions, at: { space: Thing }): string | null => (at.space.typed?.kind === "being" ? at.space.typed[o.of] : null);
 
 export interface ProfileNeeds {
   /** Tells when answers already given may be out of date. */
@@ -34,14 +45,13 @@ export interface ProfileNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
-export function profile(_o: unknown, n: ProfileNeeds) {
-  return { draw: () => <Profile n={n} /> };
+export function profile(o: ProfileOptions, n: ProfileNeeds) {
+  return { draw: () => <Profile o={o} n={n} /> };
 }
 
-const TABS: [string | null, string][] = [[null, "Posts"], ["media", "Media"]];
-
-function Profile(props: { n: ProfileNeeds }) {
+function Profile(props: { o: ProfileOptions; n: ProfileNeeds }) {
   const { n } = props;
+  const tabs = (): [string | null, string][] => props.o.tabs.map((label, i) => [i === 0 ? null : label.toLowerCase(), label]);
   const b = () => n.space();
   const being = () => {
     const t = b().typed;
@@ -126,7 +136,7 @@ function Profile(props: { n: ProfileNeeds }) {
             <p class="profile-linked">You can see this is also {(b().linkedTo ?? []).map((l) => l.name).join(", ")}.</p>
           </Show>
           <nav class="profile-tabs" role="tablist" aria-label="Posts">
-            <For each={TABS}>
+            <For each={tabs()}>
               {([k, label]) => (
                 <button type="button" role="tab" aria-selected={n.tab.get() === k} data-tab={k ?? "posts"} onClick={() => { n.tab.set(k); }}>
                   {label}
