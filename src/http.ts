@@ -275,7 +275,10 @@ export function api(served: Served): (req: Request) => Promise<Response> {
       }
       case "/api/things": {
         const { device, reader } = readerFrom(url);
-        const ids = param(url, "ids").split(",");
+        // No ids is a question too, with nothing to answer; a request without the parameter isn't.
+        const asked = url.searchParams.get("ids");
+        if (asked === null) throw new BadRequest("missing ids");
+        const ids = asked === "" ? [] : asked.split(",");
         if (ids.length > MAX_PAGE) throw new BadRequest(`at most ${String(MAX_PAGE)} ids`);
         return json(ids.map((id) => view(device, reader, id, depthFrom(url))));
       }

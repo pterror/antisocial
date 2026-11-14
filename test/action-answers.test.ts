@@ -41,6 +41,10 @@ test("refusals, bad requests and unknown names are answered with a reason", asyn
     reasoned(await ask(`/api/invite?${as(ben)}`, { method: "POST", body: JSON.stringify({ scope: list }) }), 404);
     reasoned(await ask(`/api/meet?device=${encodeURIComponent(ben.device.name)}&with=nobody`, { method: "POST" }), 400);
     expect((await ask(`/api/view?device=nobody&as=${ben.id}&scope=${list}`)).body).toEqual({ error: "no device nobody" });
+    // Asking for no things is answered with none; leaving the ids out is a bad request.
+    const none = await answer(new Request(`http://x/api/things?${as(ben)}&ids=`));
+    expect([none.status, await none.json()]).toEqual([200, []]);
+    expect((await ask(`/api/things?${as(ben)}`)).status).toBe(400);
   } finally {
     await n.stop();
   }
