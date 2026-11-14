@@ -53,6 +53,8 @@ export interface LookEditorProps {
   onClose: () => void;
   /** Where the history is kept; the browser's localStorage unless given. */
   keep?: Keep;
+  /** What an owner's sheet is attached to, of the choices offered (a page, a site, the whole space); none to offer no choice. */
+  attach?: { value: string; options: readonly { key: string; label: string }[]; onChange: (key: string) => void };
 }
 
 type View = "theme" | "element" | "css";
@@ -385,6 +387,9 @@ export function LookEditor(props: LookEditorProps) {
           Publish
         </button>
         <Failed reason={publish.failed()} />
+        <Show when={props.attach}>
+          {(a) => <Choice<string> label="Applies to" name="attach" value={a().value} onChange={a().onChange} options={a().options} />}
+        </Show>
       </div>
       <div class="look-modes">
         <Choice<View>

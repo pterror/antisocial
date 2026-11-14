@@ -8,7 +8,7 @@
 import { createEffect, createMemo, createSignal, Match, Show, Switch, type Accessor, type JSX } from "solid-js";
 import type { Json, Outcome } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
-import { stylePropOf } from "../src/kinds.ts";
+import { sheetAttachments, sheetOf, stylePropOf, type Attach } from "../src/kinds.ts";
 import { act, createProjection, createThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
@@ -295,7 +295,21 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const resolved = createMemo(() => compositionOf(props.space, props.plan.preset, ownOf(props.prefs.patches, props.space.id, props.plan.preset), FLAT_PLACES));
   const ownKey = () => patchKey(props.space.id, props.plan.preset);
   const composition = () => draft() ?? props.composition;
-  const style = () => look()?.styles?.[props.plan.preset] ?? "";
+  const site = () => siteOf(props.route);
+  // What the owner's look editor edits: the page, unless they choose the site or the whole space.
+  const [attach, setAttach] = createSignal<Attach>({ to: "page", preset: props.plan.preset });
+  const attachments = () => sheetAttachments(site()?.host ?? null, props.plan.preset);
+  const styles = () => {
+    const l = look();
+    const editing = stylePropOf(attach());
+    const p = preview();
+    return l === null ? [] : attachments().map((a) => (p !== null && stylePropOf(a) === editing ? p : sheetOf(l, a)));
+  };
+  const attached = () => {
+    const l = look();
+    return l === null ? "" : sheetOf(l, attach());
+  };
+  const attachLabel = (a: Attach) => (a.to === "space" ? "Everywhere" : a.to === "site" ? `All of ${site()?.name ?? "this site"}` : "This page");
   const mine = () => props.space.owner?.id === props.s.as || props.space.id === props.s.as || beingsIn(props.space).some((b) => b.id === props.s.as && b.roles.includes("admin"));
   const arranging = () => (editing() === "layout" ? "everyone" : props.editingLayout ? "mine" : null);
   const closeLayout = () => {
@@ -303,7 +317,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
     props.onLayoutClose();
   };
   // Whether owners' styles are off for this site is the viewer's, per site, set from the browser's site information.
-  const plain = () => props.prefs.plain.includes(siteOf(props.route)?.host ?? "");
+  const plain = () => props.prefs.plain.includes(site()?.host ?? "");
   const logo = (): JSX.Element => <Logo mark={props.plan.mark} size={30} mono />;
   const links = createMemo(() => props.plan.links(props.space.id, props.s.as));
   // Writes to the prefs thing go one after another, so the first makes it and the rest use it; settings are one prop, so each write is over the ones before it.
@@ -332,7 +346,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   return (
     <div class="hosted" data-editing={editing() ?? (props.editingTheme ? "theme" : undefined)}>
       <div class="hosted-body">
-        <Frame site={props.plan.mark} style={preview() ?? style()} plain={plain() && editing() !== "look"} onRoot={setRoot}>
+        <Frame site={props.plan.mark} styles={styles()} plain={plain() && editing() !== "look"} onRoot={setRoot}>
           <Composed
             table={MODULES}
             s={props.s}
@@ -358,17 +372,22 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
         </Frame>
         <Show when={editing() === "look" ? root() : null}>
           {(r) => (
-            <LookEditor
-              sheet="owner"
-              commands={editorKeys(props.commands, props.iconElement)}
-              root={r()}
-              published={style()}
-              draftKey={`space:${patchKey(props.space.id, props.plan.preset)}`}
-              preview={setPreview}
-              title={`${titleOf(props.space)}'s look`}
-              publish={(css) => act(s(), { do: "set", scope: props.space.id, prop: stylePropOf(props.plan.preset), value: css })}
-              onClose={() => { setEditing(null); }}
-            />
+            <Show when={stylePropOf(attach())} keyed>
+              {(prop) => (
+                <LookEditor
+                  sheet="owner"
+                  commands={editorKeys(props.commands, props.iconElement)}
+                  root={r()}
+                  published={attached()}
+                  draftKey={`space:${props.space.id}#${prop}`}
+                  preview={setPreview}
+                  title={`${titleOf(props.space)}'s look`}
+                  attach={{ value: prop, options: attachments().map((a) => ({ key: stylePropOf(a), label: attachLabel(a) })), onChange: (k) => { const a = attachments().find((x) => stylePropOf(x) === k); if (a !== undefined) setAttach(a); } }}
+                  publish={(css) => act(s(), { do: "set", scope: props.space.id, prop, value: css })}
+                  onClose={() => { setEditing(null); }}
+                />
+              )}
+            </Show>
           )}
         </Show>
         <Show when={props.editingTheme ? root() : null}>

@@ -137,7 +137,7 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     if (banner !== null) await attachArt(being, shown, "bannerImage", banner);
   }
   // Wren styles her own profile on the microblog, as a page of her own; everyone who visits it sees it that way.
-  await run(b.wren, { do: "set", scope: b.wren, prop: stylePropOf("profile"), value: WREN_STYLE });
+  await run(b.wren, { do: "set", scope: b.wren, prop: stylePropOf({ to: "page", preset: "profile" }), value: WREN_STYLE });
   const followGraph: [string, string[]][] = [
     [b.priya, [b.tomek, b.dae]],
     [b.tomek, [b.priya, b.dae, b.wren]],

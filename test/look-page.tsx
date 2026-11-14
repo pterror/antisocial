@@ -90,7 +90,7 @@ function Page() {
   return (
     <div class="hosted" data-editing={open() ? "look" : undefined}>
       <div class="hosted-body">
-        <Frame style={preview() ?? published()} plain={false} onRoot={setRoot}>
+        <Frame styles={[preview() ?? published()]} plain={false} onRoot={setRoot}>
           <Space />
         </Frame>
         <Show when={open() ? root() : null}>

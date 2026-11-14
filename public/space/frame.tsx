@@ -9,7 +9,8 @@
  * What can still be written there is limited by `src/owner-css.ts`.
  *
  * Sheets in a space's root, in cascade order: the base stylesheet, the viewer's client theme, the
- * owner's stylesheet. The viewer's theme also applies to the page outside spaces.
+ * owner's stylesheets (the space's, the site's, the page's). The viewer's theme also applies to the
+ * page outside spaces.
  */
 import { illustration } from "../illustrations.ts";
 import { createRenderEffect, onCleanup, type JSX } from "solid-js";
@@ -56,8 +57,8 @@ export function ownerSheet(css: string): CSSStyleSheet {
 }
 
 export interface FrameProps {
-  /** The owner's stylesheet, untrusted. Empty for none. */
-  style: string;
+  /** The owner's stylesheets, untrusted, in cascade order. */
+  styles: readonly string[];
   /** Draw without the owner's stylesheet, as the viewer chose. */
   plain: boolean;
   /** The site the space is drawn on, as `data-site` on the host, so its default look (space.css, layer `site`) applies. */
@@ -81,14 +82,14 @@ export function Frame(props: FrameProps) {
   const root = host.attachShadow({ mode: "open" });
   createRenderEffect(() => {
     const sheets = [...(base === null ? [] : [base]), theme];
-    if (!props.plain && props.style.trim() !== "") sheets.push(ownerSheet(props.style));
+    if (!props.plain) for (const css of props.styles) if (css.trim() !== "") sheets.push(ownerSheet(css));
     root.adoptedStyleSheets = sheets;
   });
   insert(root, () => props.children);
   props.onRoot?.(root);
   onCleanup(() => props.onRoot?.(null));
   return (
-    <div class="space-frame" data-styled={props.style.trim() !== "" && !props.plain ? "" : undefined}>
+    <div class="space-frame" data-styled={props.styles.some((c) => c.trim() !== "") && !props.plain ? "" : undefined}>
       {host}
     </div>
   );

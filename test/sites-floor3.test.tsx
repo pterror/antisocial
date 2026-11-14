@@ -24,7 +24,7 @@ const { byline, decodeByline } = await import("../public/space/modules/byline.ts
 const { thread, decodeThread } = await import("../public/space/modules/thread.tsx");
 const { notifications, decodeNotifications, sectioned } = await import("../public/space/modules/notifications.tsx");
 const { siteNav, decodeSiteNav } = await import("../public/space/modules/site-nav.tsx");
-const { decode, flairValue, labelsValue, profileFields, stylePropOf } = await import("../src/kinds.ts");
+const { decode, flairValue, labelsValue, profileFields, sheetAttachments, sheetOf, stylePropOf } = await import("../src/kinds.ts");
 type Thing = import("../src/views.ts").Thing;
 type Action = import("../src/actions.ts").Action;
 type Json = import("../src/actions.ts").Json;
@@ -236,12 +236,29 @@ test("a nav entry with a panel flips the viewer's setting the panel's region fol
   expect([panel?.toggle, panel?.hidden]).toEqual(["photoloop.notifications", true]);
 });
 
-test("an owner's stylesheet is kept per page it was made for, so a being's profile style on one site isn't drawn on another's", () => {
-  const being = decode("being", { name: "dae", style: "legacy", [stylePropOf("profile")]: ".space { background: red }" });
-  expect(being.kind === "being" ? being.look.styles : null).toEqual({ profile: ".space { background: red }" });
-  expect(being.kind === "being" ? being.look.styles?.["photo-profile"] : "x").toBeUndefined();
+test("an owner's stylesheets attach to what they style, a page, a site or the whole space, and cascade from the space to the page", () => {
+  const props = {
+    name: "dae",
+    style: "legacy",
+    [stylePropOf({ to: "space" })]: ".a {}",
+    [stylePropOf({ to: "site", host: "quipline.social" })]: ".b {}",
+    [stylePropOf({ to: "page", preset: "profile" })]: ".c {}",
+    "style:photo-profile": ".d {}",
+  };
+  const being = decode("being", props);
+  const look = being.kind === "being" ? being.look : null;
+  if (look === null) throw new Error("not a being");
+  // A profile on Quipline gets all three; Photoloop's profile only the space's and its own page's (kept as Round 20 did, `style:<preset>`).
+  const drawn = (l: typeof look, host: string | null, preset: string) => sheetAttachments(host, preset).map((a) => sheetOf(l, a)).filter((c) => c !== "");
+  expect(drawn(look, "quipline.social", "profile")).toEqual([".a {}", ".b {}", ".c {}"]);
+  expect(drawn(look, "photoloop.pics", "photo-profile")).toEqual([".a {}", ".d {}"]);
+  expect(sheetOf(look, { to: "page", preset: "timeline" })).toBe("");
+  // Styling one never overwrites another: each is its own prop.
+  expect(new Set([stylePropOf({ to: "space" }), stylePropOf({ to: "site", host: "x" }), stylePropOf({ to: "page", preset: "x" })]).size).toBe(3);
+  // Off every site (no host), only the space's; and a sheet stored before Round 20 is drawn nowhere, since nothing said what it styles.
+  expect(drawn(look, null, "none")).toEqual([".a {}"]);
   const plain = decode("being", { name: "dae", style: "legacy" });
-  expect(plain.kind === "being" ? [plain.look.style, plain.look.styles] : null).toEqual(["legacy", undefined]);
+  expect(plain.kind === "being" ? drawn(plain.look, "quipline.social", "profile") : null).toEqual([]);
 });
 
 test("Explore is X's tabs over what exists: trends, the most liked posts, posts sharing links, posts using a topic's word", () => {

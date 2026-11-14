@@ -42,26 +42,35 @@ export const PLACE_PICTURES = ["icon", "bannerImage"] as const;
 export type PlacePicture = (typeof PLACE_PICTURES)[number];
 
 /**
+ * What an owner's stylesheet is attached to: the space wherever it's drawn, the space on one site
+ * (by host), or one page the space is drawn as (by the page's preset: a being styles its profile on
+ * one site without styling the pages other sites draw over it).
+ */
+export type Attach = { to: "space" } | { to: "site"; host: string } | { to: "page"; preset: string };
+
+/**
  * How a space wants to be drawn: its composition, if it carries one, and its owner's stylesheets.
  * A stylesheet is untrusted text from whoever could set it; it is drawn only through the sanitiser.
  */
 export interface Look {
   /** The stored composition, undecoded: only the app knows where a flat one's modules go. */
   composition: Json | null;
-  /** A stylesheet stored before Round 20, for no page in particular; not drawn, since nothing chose where it applies. */
+  /** A stylesheet stored before Round 20, for nothing in particular; not drawn, since nothing chose what it applies to. */
   style: string;
-  /**
-   * The owner's stylesheet for each page the space is drawn as, by the page's preset (a being styles
-   * its profile on one site without styling the pages other sites draw over it). Each is its own prop
-   * (`stylePropOf`), so styling one page never overwrites another's.
-   */
-  styles?: Readonly<Record<string, string>>;
+  /** The owner's stylesheets by what each is attached to, each its own prop (`stylePropOf`), so styling one never overwrites another; none when absent. */
+  sheets?: { space: string; sites: Readonly<Record<string, string>>; pages: Readonly<Record<string, string>> };
 }
 
 const STYLE = "style:";
 
-/** The prop holding a space's owner stylesheet for pages drawn from `preset`. */
-export const stylePropOf = (preset: string): string => `${STYLE}${preset}`;
+/** The prop holding a space's owner stylesheet for what it's attached to. */
+export const stylePropOf = (a: Attach): string => (a.to === "space" ? `${STYLE}space` : a.to === "site" ? `${STYLE}site:${a.host}` : `${STYLE}page:${a.preset}`);
+
+/** What an owner's sheet may be attached to for a page of `preset` on the site at `host`, in cascade order: the space, the site, the page, the later winning. */
+export const sheetAttachments = (host: string | null, preset: string): Attach[] => [{ to: "space" }, ...(host === null ? [] : [{ to: "site" as const, host }]), { to: "page", preset }];
+
+/** The text of the sheet attached to `a`, or empty. */
+export const sheetOf = (look: Look, a: Attach): string => (a.to === "space" ? (look.sheets?.space ?? "") : a.to === "site" ? (look.sheets?.sites[a.host] ?? "") : (look.sheets?.pages[a.preset] ?? ""));
 
 /**
  * A file attached to an item: declared in the item's `attachments` prop when it's made, its bytes
@@ -275,7 +284,19 @@ function attachmentsOf(props: Record<string, Json>): Attachment[] | null {
   return out;
 }
 
+/** Owner stylesheets by attachment. Round 20 kept a page's as `style:<preset>`, read as the page's where no `style:page:<preset>` replaces it. */
 function lookOf(props: Record<string, Json>): Look {
-  const styles = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (k.startsWith(STYLE) && typeof v === "string" && v !== "" ? [[k.slice(STYLE.length), v]] : [])));
-  return { composition: props.composition ?? null, style: str(props.style) ?? "", ...(Object.keys(styles).length === 0 ? {} : { styles }) };
+  let space = "";
+  const sites: Record<string, string> = {};
+  const pages: Record<string, string> = {};
+  const older: Record<string, string> = {};
+  for (const [k, v] of Object.entries(props)) {
+    if (!k.startsWith(STYLE) || typeof v !== "string") continue;
+    const rest = k.slice(STYLE.length);
+    if (rest === "space") space = v;
+    else if (rest.startsWith("site:")) sites[rest.slice(5)] = v;
+    else if (rest.startsWith("page:")) pages[rest.slice(5)] = v;
+    else if (!rest.includes(":")) older[rest] = v;
+  }
+  return { composition: props.composition ?? null, style: str(props.style) ?? "", sheets: { space, sites, pages: { ...older, ...pages } } };
 }
