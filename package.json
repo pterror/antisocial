@@ -16,7 +16,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
-    "@simplewebauthn/browser": "13",
     "@types/bun": "^1.2.0",
     "eslint": "^9.17.0",
     "happy-dom": "20.8.9",
@@ -38,6 +37,7 @@
     "@pterror/interact-keybinds": "link:./deps/interact/packages/keybinds",
     "@pterror/interact-list": "link:./deps/interact/packages/list",
     "@pterror/interact-markdown": "link:./deps/interact/packages/markdown",
+    "@simplewebauthn/browser": "13.3.0",
     "@simplewebauthn/server": "13",
     "jose": "6",
     "oauth4webapi": "3",
