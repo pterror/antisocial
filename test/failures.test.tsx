@@ -84,7 +84,7 @@ const none = () => () => undefined;
 const look = { style: "", composition: null };
 const space: Thing = { id: "space", held: true, typed: { kind: "place", place: "server", name: "S", topic: "", columns: [], look } };
 const post: Thing = { id: "post", held: true, kind: "message", typed: { kind: "message", text: "hello", title: null, image: null, published: null, replyTo: null } };
-const being = (id: string, posts: string): Thing => ({ id, held: true, typed: { kind: "being", name: id, handle: null, bio: "", posts, follows: null, stories: null, notes: null, gallery: null, prefs: null, banner: null, pronouns: "", look } });
+const being = (id: string, posts: string): Thing => ({ id, held: true, typed: { kind: "being", name: id, posts, follows: null, stories: null, notes: null, gallery: null, prefs: null, look } });
 
 const drawn = new Map<Element, () => void>();
 
@@ -349,7 +349,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(toggled);
 
     const me = being("me", "my-posts");
-    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon }).draw());
+    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), backlinks: () => Promise.resolve([]), findPerson: () => Promise.resolve(null), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon }).draw());
     await answered();
     const displayName = settings.querySelector<HTMLInputElement>('[data-field="name"] input');
     await fire(displayName, "change", "someone else");

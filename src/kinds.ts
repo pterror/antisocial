@@ -34,6 +34,23 @@ export interface ListEntry {
   where: string;
 }
 
+/** A profile's fields; an empty one says nothing, so a space's profile shows the being's own there. */
+export interface ProfileFields {
+  name: string;
+  handle: string;
+  bio: string;
+  pronouns: string;
+  /** A CSS colour, or empty for one derived from the being. */
+  banner: string;
+  flair: string;
+}
+
+export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair"] as const satisfies readonly (keyof ProfileFields)[];
+
+export function profileFields(props: Record<string, Json>): ProfileFields {
+  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: str(props.flair) ?? "" };
+}
+
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
   | { kind: "message"; text: string; title: string | null; image: BlobRef | null; published: number | null; replyTo: string | null }
@@ -41,11 +58,16 @@ export type Typed =
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
-  | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; banner: string | null; pronouns: string; look: Look }
+  /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
+  | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
+  /**
+   * How one or more beings are shown: a thing of its own, presented by each being that relates to it
+   * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
+   * server nickname, a community flair), or none for everywhere.
+   */
+  | { kind: "profile"; for: string | null; fields: ProfileFields }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
-  /** A member's own fields for one space, over their being's: a nickname in a server, a flair in a community. */
-  | { kind: "overlay"; of: string; fields: Record<string, string> }
   | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
@@ -100,12 +122,9 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "list", name: str(props.name) ?? "", entries };
     }
     case "being":
-      return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), banner: str(props.banner), pronouns: str(props.pronouns) ?? "", look: lookOf(props) };
-    case "overlay": {
-      const of = str(props.of);
-      if (of === null) return bad("an overlay names the space it's for (`of`)");
-      return { kind: "overlay", of, fields: Object.fromEntries(Object.entries(props).filter((e): e is [string, string] => e[0] !== "of" && typeof e[1] === "string")) };
-    }
+      return { kind: "being", name: str(props.name) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), look: lookOf(props) };
+    case "profile":
+      return { kind: "profile", for: str(props.for), fields: profileFields(props) };
     case "prefs": {
       const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
       const motion = props.motion === "reduced" || props.motion === "full" ? props.motion : "system";

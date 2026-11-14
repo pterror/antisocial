@@ -10,7 +10,7 @@
 import { perform, type Action, type Relation } from "./actions.ts";
 import { DeviceError, type Device } from "./device.ts";
 import { encodeComposition, mapEntries, PRESETS } from "./composition.ts";
-import { make, mark, say } from "./inputs.ts";
+import { make, mark, presentProfile, profile, say } from "./inputs.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
   const out = await perform(device, as, action);
@@ -123,9 +123,10 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
       await run(being, { do: "set", scope: being, prop, value });
     }
   }
+  const names = new Map([[b.priya, "priya ✿"], [b.wren, "wren 🕯️"], [b.tomek, "tomek"], [b.dae, "dae ✏️"], [b.gloria, "Gloria Mendes"]]);
   for (const [being, p] of profiles) {
-    await run(being, { do: "set", scope: being, prop: "handle", value: p.handle });
-    await run(being, { do: "set", scope: being, prop: "bio", value: p.bio });
+    const shown = await by(being, profile(being, being, { name: names.get(being) ?? "", handle: p.handle, bio: p.bio }));
+    await run(being, presentProfile(being, shown));
   }
   // Wren styles her own profile, as a page of her own; everyone who visits sees it that way.
   await run(b.wren, { do: "set", scope: b.wren, prop: "style", value: WREN_STYLE });

@@ -7,7 +7,7 @@
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
 import type { Page } from "./paging.ts";
-import { decode, type Typed } from "./kinds.ts";
+import { decode, PROFILE_FIELDS, profileFields, type ProfileFields, type Typed } from "./kinds.ts";
 
 type Json = State["props"][string];
 
@@ -39,6 +39,16 @@ export interface Thing {
   mine?: Record<string, Json>;
   /** How many held things relate to it, by relation (reposts, links, follows). */
   refs?: Record<string, number>;
+  /** For a being: how it is shown wherever no space shows it otherwise. */
+  profile?: Profile;
+}
+
+/** How a being is shown somewhere: the fields of the profiles it presents there, and which profile gave them. */
+export interface Profile extends ProfileFields {
+  /** The profile the fields come from (the space's own, where it has one), or null where the being presents none. */
+  id: string | null;
+  /** Whether the being is shown here by a profile of this space's. */
+  here: boolean;
 }
 
 export interface Named {
@@ -49,7 +59,7 @@ export interface Named {
 }
 
 /** What a principal string means, in words, as far as this replica can tell. */
-export function principalName(device: Device, p: string): string {
+export function principalName(device: Device, p: string, reader?: Identity): string {
   if (p === "*") return "anyone";
   const at = p.indexOf("@");
   if (at > 0) {
@@ -60,12 +70,17 @@ export function principalName(device: Device, p: string): string {
     return `${role}ers of ${nameOf(device, target)}`;
   }
   if (p.startsWith("key:")) return `key ${p.slice(4, 10)}…`;
-  return nameOf(device, p);
+  return nameOf(device, p, reader);
 }
 
-export function nameOf(device: Device, id: string): string {
+/** A thing's name; a being's is its profile's, as `reader` may read it, else the label it was made with. */
+export function nameOf(device: Device, id: string, reader?: Identity): string {
   const s = device.world.state(id);
   if (!s) return `${id.slice(0, 8)}… (not here)`;
+  if (s.kind === "being" && reader !== undefined) {
+    const shown = profileOf(device, reader, id, null).name;
+    if (shown !== "") return shown;
+  }
   for (const k of ["name", "title"]) {
     const v = s.props[k];
     if (typeof v === "string" && v !== "") return v;
@@ -75,10 +90,55 @@ export function nameOf(device: Device, id: string): string {
   return `a ${s.kind}`;
 }
 
-function named(device: Device, id: string): Named {
-  const s = device.world.state(id);
-  const typed = s ? decode(s.kind, s.props) : null;
-  return typed?.kind === "being" && typed.handle !== null ? { id, name: nameOf(device, id), handle: typed.handle } : { id, name: nameOf(device, id) };
+function named(device: Device, reader: Identity, id: string): Named {
+  if (device.world.state(id)?.kind !== "being") return { id, name: nameOf(device, id) };
+  const p = profileOf(device, reader, id, null);
+  return p.handle === "" ? { id, name: nameOf(device, id, reader) } : { id, name: nameOf(device, id, reader), handle: p.handle };
+}
+
+/**
+ * Whether `being` presents `profile`: the being relates to it by `presents`, and it relates to the
+ * being by `presenter`. Neither alone is enough, so a profile can't claim a being and a being can't
+ * claim someone else's profile; one profile may have many presenters (a team, a brand) and one being
+ * many profiles.
+ */
+export function presents(device: Device, being: string, profile: string): boolean {
+  return targets(device, being, "presents").includes(profile) && targets(device, profile, "presenter").includes(being);
+}
+
+/** The profiles `being` presents that `reader` may read, in the order the being relates to them. */
+export function profilesOf(device: Device, reader: Identity, being: string): { id: string; for: string | null; fields: ProfileFields }[] {
+  return targets(device, being, "presents").flatMap((id) => {
+    const s = device.world.state(id);
+    if (s?.kind !== "profile" || !s.ready || !presents(device, being, id) || !readable(device, reader, id)) return [];
+    const forSpace = s.props.for;
+    return [{ id, for: typeof forSpace === "string" ? forSpace : null, fields: profileFields(s.props) }];
+  });
+}
+
+/**
+ * How `being` is shown in `space` (null: anywhere): its first profile for that space, with each field
+ * it leaves empty taken from its first profile for everywhere.
+ */
+export function profileOf(device: Device, reader: Identity, being: string, space: string | null): Profile {
+  const all = profilesOf(device, reader, being);
+  const general = all.find((p) => p.for === null);
+  const own = space === null ? undefined : all.find((p) => p.for === space);
+  const fields = profileFields({});
+  const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
+  for (const f of PROFILE_FIELDS) fields[f] = said(own?.fields[f]) ?? said(general?.fields[f]) ?? "";
+  return { ...fields, id: own?.id ?? general?.id ?? null, here: own !== undefined };
+}
+
+/** How each being that presents a profile of `space` is shown there, by being: a server's nicknames, a community's flair. */
+export function profilesIn(device: Device, reader: Identity, space: string): Record<string, Profile> {
+  const out: Record<string, Profile> = {};
+  for (const id of items(device, reader, space)) {
+    const s = device.world.state(id);
+    if (s?.kind !== "profile" || s.props.for !== space) continue;
+    for (const being of targets(device, id, "presenter")) if (out[being] === undefined && presents(device, being, id)) out[being] = profileOf(device, reader, being, space);
+  }
+  return out;
 }
 
 function readable(device: Device, reader: Identity, id: string): boolean {
@@ -252,8 +312,8 @@ export function view(device: Device, reader: Identity, id: string, depth: number
     id,
     held: true,
     kind: s.kind,
-    name: nameOf(device, id),
-    owner: device.world.state(s.owner)?.kind === "being" ? named(device, s.owner) : { id: s.owner, name: principalName(device, s.owner) },
+    name: nameOf(device, id, reader),
+    owner: device.world.state(s.owner)?.kind === "being" ? named(device, reader, s.owner) : { id: s.owner, name: principalName(device, s.owner, reader) },
     props: s.props,
     contains: [],
   };
@@ -266,15 +326,16 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   thing.typed = decode(s.kind, s.props);
   Object.assign(thing, marksOf(device, reader, id));
   thing.refs = refsTo(device, id);
+  if (s.kind === "being") thing.profile = profileOf(device, reader, id, null);
   if (depth < 2) return thing;
-  thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, r.to), pinned: r.at !== null }));
-  thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p) }, roles }));
-  thing.history = s.history.slice(-30).map((h) => ({ verb: h.verb, by: h.via ? `${principalName(device, h.by)} (via ${principalName(device, h.via)})` : principalName(device, h.by), at: h.at }));
+  thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null }));
+  thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p, reader) }, roles }));
+  thing.history = s.history.slice(-30).map((h) => ({ verb: h.verb, by: h.via ? `${principalName(device, h.by, reader)} (via ${principalName(device, h.via, reader)})` : principalName(device, h.by, reader), at: h.at }));
   thing.rejected = Object.entries(s.rejected).map(([op, reason]) => ({ op, reason }));
   thing.waiting = s.waiting.length;
   if (s.kind === "being") {
-    thing.linkedTo = device.world.linkedTo(id).map((b) => named(device, b));
-    if (device.beings.has(id)) thing.invitations = device.world.invitations(id).map((t) => named(device, t));
+    thing.linkedTo = device.world.linkedTo(id).map((b) => named(device, reader, b));
+    if (device.beings.has(id)) thing.invitations = device.world.invitations(id).map((t) => named(device, reader, t));
   }
   return thing;
 }
@@ -291,7 +352,7 @@ export interface Here {
 export function here(device: Device): Here {
   return {
     device: device.name,
-    beings: [...device.beings.keys()].map((b) => named(device, b)),
+    beings: [...device.beings.keys()].map((b) => named(device, device.identity(b), b)),
     held: heldByKind(device),
     refusedHere: device.refusedHere.size,
   };
@@ -330,6 +391,8 @@ export interface Projection {
   next?: string | null;
   /** For a search: each hit, in the order of `ids`. */
   hits?: import("./search.ts").SearchHit[];
+  /** For profiles: how each being presenting one of the space's is shown there. */
+  profiles?: Record<string, Profile>;
   /** For trends: the terms many people are writing about, most first. */
   trends?: import("./search.ts").Trend[];
 }

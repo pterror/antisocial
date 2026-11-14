@@ -3,6 +3,7 @@
  * Top / Latest / People / Media on a timeline, Posts / Communities / Comments on a forum, accounts and
  * tags on photos, and the engine's own tabs. Each tab is options; the module draws whichever is chosen.
  */
+import { identityOf } from "../identity.tsx";
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
@@ -196,7 +197,7 @@ function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: S
         <ul class="search-people">
           <For each={props.hits}>
             {(h) => {
-              const b = h.thing.typed?.kind === "being" ? h.thing.typed : null;
+              const b = identityOf(h.thing);
               return (
                 <li class="search-person">
                   <a href={n.hitUrl(h) ?? undefined}>

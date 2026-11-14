@@ -127,7 +127,7 @@ function NewConversation(props: { o: ChannelsOptions; n: ChannelsNeeds; onClose:
       <ul class="new-conversation-people">
         <For each={people()}>
           {(b) => {
-            const name = () => (b.typed?.kind === "being" ? b.typed.name : "");
+            const name = () => b.name ?? "";
             return (
               <li>
                 <label>

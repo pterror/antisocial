@@ -1,15 +1,21 @@
 /**
- * A being's identity as every site draws and edits it: display name, handle, pronouns, bio and a
- * banner colour. A helper library for the modules that show or edit one; it holds no state of its own.
+ * How a being is shown, as every site draws and edits it: the display name, handle, pronouns, bio and
+ * banner colour of the profile it presents (a thing of its own, src/kinds.ts `profile`). A helper
+ * library for the modules that show or edit one; it holds no state of its own.
  */
 import { createSignal, For, Show } from "solid-js";
 import type { Action, Outcome } from "../../src/actions.ts";
+import { presentProfile, profile } from "../../src/inputs.ts";
 import { hueOf } from "../common.tsx";
 import type { Thing } from "../things.ts";
+import { createRead, readyValue } from "./read.ts";
 import { Failed, saveField, useFailure } from "../failure.tsx";
 
 export interface Identity {
+  /** The being shown. */
   id: string;
+  /** The profile its fields come from, or null where it presents none yet. */
+  profile: string | null;
   name: string;
   handle: string | null;
   pronouns: string;
@@ -22,8 +28,21 @@ export interface Identity {
 
 export function identityOf(t: Thing): Identity | null {
   if (t.typed?.kind !== "being") return null;
-  const b = t.typed;
-  return { id: t.id, name: b.name, handle: b.handle, pronouns: b.pronouns, bio: b.bio, banner: b.banner, since: t.at ?? 0 };
+  const p = t.profile;
+  const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
+  return { id: t.id, profile: p?.id ?? null, name: said(p?.name) ?? t.typed.name, handle: said(p?.handle), pronouns: p?.pronouns ?? "", bio: p?.bio ?? "", banner: said(p?.banner), since: t.at ?? 0 };
+}
+
+/**
+ * Sets a field of the profile a being presents everywhere, making that profile first (in the being,
+ * where its readers read it) when there is none.
+ */
+export async function setProfileField(act: (a: Action) => Promise<Outcome>, me: Pick<Identity, "id" | "profile">, field: string, value: string): Promise<Outcome> {
+  if (me.profile !== null) return act({ do: "set", scope: me.profile, prop: field, value });
+  const made = await act(profile(me.id, me.id, { [field]: value }));
+  if (!made.ok) return made;
+  if (made.made === undefined) return { ok: false, reason: "The node made no profile." };
+  return act(presentProfile(me.id, made.made));
 }
 
 export const bannerColour = (p: { id: string; banner: string | null }) => p.banner ?? `hsl(${String(hueOf(p.id))} 45% 42%)`;
@@ -32,12 +51,12 @@ const COLOURS = ["#5865f2", "#e8590c", "#2f9e44", "#c2255c", "#1971c2", "#6741d9
 
 type Field = "name" | "handle" | "pronouns" | "bio" | "banner";
 
-/** The form for editing one's own identity; each field is saved as the being's own prop when it's committed (on change, not per keystroke). */
+/** The form for editing one's own profile; each field is saved when it's committed (on change, not per keystroke). */
 export function IdentityForm(props: { me: Identity; act: (a: Action) => Promise<Outcome>; fields: readonly Field[] }) {
   const [saved, setSaved] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal<string | null>(null);
   const saving = useFailure();
-  const act = (prop: string, value: string) => () => props.act({ do: "set", scope: props.me.id, prop, value });
+  const act = (prop: string, value: string) => () => setProfileField(props.act, props.me, prop, value);
   const done = (prop: string) => (ok: boolean) => {
     setSaved(ok ? prop : null);
   };
@@ -93,5 +112,83 @@ export function IdentityForm(props: { me: Identity; act: (a: Action) => Promise<
         {saved() === null ? "" : "Saved"}
       </p>
     </form>
+  );
+}
+
+export interface PresentersNeeds {
+  changes: (listener: () => void) => () => void;
+  thing: (id: string, depth: number) => Promise<Thing>;
+  /** Things relating to `scope` by `rel`. */
+  backlinks: (scope: string, rel: string, depth: number) => Promise<Thing[]>;
+  /** The being a handle or name finds, if any. */
+  findPerson: (text: string) => Promise<string | null>;
+  act: (a: Action) => Promise<Outcome>;
+}
+
+/**
+ * Who presents a profile besides its maker (a team's, a brand's, a shared persona's), and the profiles
+ * others share with the viewer to present. Sharing is two halves: the profile names a presenter, and
+ * that being then chooses to present it; either can take its half back.
+ */
+export function Presenters(props: { me: Identity; n: PresentersNeeds }) {
+  const n = props.n;
+  const profileThing = createRead(n.changes, n.thing, () => (props.me.profile === null ? null : [props.me.profile, 2]));
+  const mine = createRead(n.changes, n.thing, () => [props.me.id, 2]);
+  const offered = createRead(n.changes, n.backlinks, () => [props.me.id, "presenter", 2]);
+  const presenting = () => new Set((readyValue(mine())?.relations ?? []).filter((r) => r.rel === "presents").map((r) => r.to.id));
+  const others = () => (readyValue(profileThing())?.relations ?? []).filter((r) => r.rel === "presenter" && r.to.id !== props.me.id).map((r) => r.to);
+  const shared = () => (readyValue(offered()) ?? []).filter((t) => t.kind === "profile" && t.id !== props.me.profile && t.typed?.kind === "profile" && t.typed.for === null);
+  const sharing = useFailure();
+  const [adding, setAdding] = createSignal("");
+  const add = async () => {
+    const profileId = props.me.profile;
+    if (profileId === null) return { ok: false as const, reason: "Give your profile a name first, then share it." };
+    const who = await n.findPerson(adding().trim());
+    if (who === null) return { ok: false as const, reason: `Nobody here goes by ${adding().trim()}.` };
+    const out = await n.act({ do: "relate", scope: profileId, rel: "presenter", to: who });
+    if (out.ok) setAdding("");
+    return out;
+  };
+  return (
+    <section class="presenters">
+      <h3>Presented by</h3>
+      <p class="settings-note">Others you add can show themselves by this profile too, once they choose to.</p>
+      <ul class="presenters-list">
+        <li class="presenter" data-you="">You</li>
+        <For each={others()}>
+          {(o) => (
+            <li class="presenter">
+              <span class="presenter-name">{o.name}</span>
+              <button type="button" onClick={() => { const p = props.me.profile; if (p !== null) void sharing.attempt(n.act({ do: "unrelate", scope: p, rel: "presenter", to: o.id })); }}>
+                Remove
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+      <form class="presenters-add" onSubmit={(e) => { e.preventDefault(); void sharing.attempt(add()); }}>
+        <input value={adding()} placeholder="Their handle" aria-label="Add someone by their handle" onInput={(e) => setAdding(e.currentTarget.value)} />
+        <button type="submit" disabled={adding().trim() === ""}>
+          Add
+        </button>
+      </form>
+      <Show when={shared().length > 0}>
+        <h3>Shared with you</h3>
+        <ul class="presenters-shared">
+          <For each={shared()}>
+            {(p) => (
+              <li class="presenter" data-presenting={presenting().has(p.id) ? "" : undefined}>
+                <span class="presenter-name">{p.typed?.kind === "profile" ? p.typed.fields.name : ""}</span>
+                <span class="presenter-by">from {p.owner?.name}</span>
+                <button type="button" aria-pressed={presenting().has(p.id)} onClick={() => { void sharing.attempt(n.act({ do: presenting().has(p.id) ? "unrelate" : "relate", scope: props.me.id, rel: "presents", to: p.id })); }}>
+                  {presenting().has(p.id) ? "Stop presenting" : "Present it"}
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Failed reason={sharing.failed()} />
+    </section>
   );
 }

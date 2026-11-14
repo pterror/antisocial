@@ -2,6 +2,7 @@
  * A search field: submitting goes to the results for what was typed, and while typing it can
  * suggest people (as a timeline's or a photo site's box does), each leading to the person.
  */
+import { identityOf } from "../identity.tsx";
 import { createSignal, For, Show } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
@@ -83,7 +84,7 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
         <ul class="search-box-suggestions" role="listbox" aria-label="People">
           <For each={suggestions()}>
             {(h) => {
-              const b = () => (h.thing.typed?.kind === "being" ? h.thing.typed : null);
+              const b = () => identityOf(h.thing);
               return (
                 <li role="option" aria-selected={false}>
                   <a class="search-box-person" href={n.person(h.id)}>

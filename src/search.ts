@@ -13,6 +13,7 @@
  */
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
+import { presents, targets } from "./views.ts";
 
 type Json = State["props"][string];
 
@@ -123,9 +124,19 @@ class Index {
     this.docs.delete(id);
   }
 
+  /** A being is found by the profiles it presents for everywhere, so their heads are part of its own. */
+  private shownBy(s: State): State[] {
+    if (s.kind !== "being") return [];
+    return targets(this.device, s.id, "presents").flatMap((id) => {
+      const p = this.device.world.state(id);
+      return p?.kind === "profile" && p.ready && typeof p.props.for !== "string" && presents(this.device, s.id, id) ? [p] : [];
+    });
+  }
+
   private put(s: State, heads: string): void {
     this.remove(s.id);
-    const text = textOf(s);
+    const shown = this.shownBy(s);
+    const text = [textOf(s), ...shown.map(textOf)].join("\n");
     const counts = new Map<string, number>();
     for (const t of tokens(text)) counts.set(t, (counts.get(t) ?? 0) + 1);
     const has = new Set<Has>();
@@ -142,9 +153,10 @@ class Index {
     this.add(this.byOwner, s.owner, s.id);
     this.add(this.byKind, s.kind, s.id);
     for (const h of has) this.add(this.byHas, h, s.id);
-    if (s.kind === "being" && typeof s.props.handle === "string") {
-      this.handles.set(s.props.handle.toLowerCase(), s.id);
-      this.handleOf.set(s.id, s.props.handle.toLowerCase());
+    const handle = shown.map((p) => p.props.handle).find((h): h is string => typeof h === "string" && h !== "");
+    if (handle !== undefined) {
+      this.handles.set(handle.toLowerCase(), s.id);
+      this.handleOf.set(s.id, handle.toLowerCase());
     }
   }
 
@@ -158,9 +170,9 @@ class Index {
     for (const id of held) {
       if (this.device.refusedHere.has(id)) continue;
       const s = world.state(id);
-      if (!s?.ready || s.kind === "mark") continue;
+      if (!s?.ready || s.kind === "mark" || s.kind === "profile") continue;
       live.add(id);
-      const heads = world.heads(id).join(",");
+      const heads = [id, ...this.shownBy(s).map((p) => p.id)].map((x) => world.heads(x).join(",")).join(";");
       if (this.docs.get(id)?.heads !== heads) this.put(s, heads);
     }
     for (const id of [...this.docs.keys()]) if (!live.has(id)) this.remove(id);

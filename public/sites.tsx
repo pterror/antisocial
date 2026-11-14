@@ -110,7 +110,7 @@ function plan(r: SiteRoute): Plan {
 
 function meOf(t: Thing | null, id: string): Me {
   const b = t?.typed?.kind === "being" ? t.typed : null;
-  return { id, name: b?.name ?? "", posts: b?.posts ?? null, follows: b?.follows ?? null, notes: b?.notes ?? null };
+  return { id, name: t?.name ?? b?.name ?? "", posts: b?.posts ?? null, follows: b?.follows ?? null, notes: b?.notes ?? null };
 }
 
 export interface Prefs {

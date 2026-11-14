@@ -1,16 +1,12 @@
 /** Editing one's own profile over the page: banner colour, names, pronouns, bio. */
 import { Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import type { Thing } from "../../things.ts";
 import { Avatar, Ready } from "../../common.tsx";
-import { bannerColour, IdentityForm, identityOf } from "../identity.tsx";
+import { bannerColour, IdentityForm, identityOf, Presenters, type PresentersNeeds } from "../identity.tsx";
 import { createRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
 
-export interface ProfileEditorNeeds {
-  /** Tells when answers already given may be out of date. */
-  changes: (listener: () => void) => () => void;
-  thing: (id: string, depth: number) => Promise<Thing>;
+export interface ProfileEditorNeeds extends PresentersNeeds {
   act: (action: Action) => Promise<Outcome>;
   me: () => string;
   isOpen: () => boolean;
@@ -54,6 +50,7 @@ function Editor(props: { n: ProfileEditorNeeds }) {
                   <Avatar id={p().id} name={p().name} size={112} />
                 </div>
                 <IdentityForm me={p()} act={n.act} fields={["name", "bio", "pronouns", "handle", "banner"]} />
+                <Presenters me={p()} n={n} />
                 <Show when={n.editLook()}>
                   {(editLook) => (
                     <section class="profile-editor-look">

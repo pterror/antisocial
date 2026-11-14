@@ -53,3 +53,17 @@ export function say(into: string, text: string, o: MakeOptions & { openTo?: stri
 export function mark(target: string, prop: string, value: Json): Make {
   return make("mark", { in: target, props: { [prop]: value }, readers: [`read@${target}`] });
 }
+
+/**
+ * A profile `presenter` shows itself by, born in `into`: its own being for everywhere, or a space for
+ * that space alone (`for`). It names its presenter; the presenter's own `presents` relation to it is
+ * the other half (`presentProfile`).
+ */
+export function profile(presenter: string, into: string, fields: Record<string, string>, forSpace: string | null = null): Make {
+  return make("profile", { in: into, props: forSpace === null ? fields : { ...fields, for: forSpace }, relations: [{ rel: "presenter", to: presenter }], readers: [`read@${into}`] });
+}
+
+/** A being's half of presenting a profile. */
+export function presentProfile(being: string, profileId: string): Action {
+  return { do: "relate", scope: being, rel: "presents", to: profileId };
+}

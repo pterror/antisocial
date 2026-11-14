@@ -8,7 +8,7 @@ import type { Action, Outcome, Json } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
-import { IdentityForm, identityOf } from "../identity.tsx";
+import { IdentityForm, identityOf, Presenters, type PresentersNeeds } from "../identity.tsx";
 import { createRead } from "../read.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
 import { Modal } from "../surface.tsx";
@@ -24,7 +24,7 @@ export const userSettingsOptions = options({
 
 export const decodeUserSettings = (o: Obj): UserSettingsOptions => userSettingsOptions.decode(o);
 
-export interface UserSettingsNeeds {
+export interface UserSettingsNeeds extends PresentersNeeds {
   /** Tells when answers already given may be out of date. */
   changes: (listener: () => void) => () => void;
   thing: (id: string, depth: number) => Promise<Thing>;
@@ -72,7 +72,12 @@ function Settings(props: { n: UserSettingsNeeds }) {
           <Match when={section() === "account"}>
             <h1>My account</h1>
             <Ready load={t()}>
-              {(being) => <Show when={identityOf(being)}>{(p) => <IdentityForm me={p()} act={n.act} fields={["name", "handle", "pronouns", "bio", "banner"]} />}</Show>}
+              {(being) => <Show when={identityOf(being)}>{(p) => (
+                <>
+                  <IdentityForm me={p()} act={n.act} fields={["name", "handle", "pronouns", "bio", "banner"]} />
+                  <Presenters me={p()} n={n} />
+                </>
+              )}</Show>}
             </Ready>
           </Match>
           <Match when={section() === "appearance"}>

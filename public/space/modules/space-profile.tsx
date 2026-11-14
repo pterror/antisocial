@@ -1,11 +1,11 @@
 /**
- * A member's own profile in one space, over their being's: a nickname in a server, a flair in a
- * community. It is a thing the member makes and owns (kind `overlay`, `of` the space), born in the
- * space, so it reaches the space's readers with its other items. Being the member's own, nobody else
- * can set it. Everywhere else, and where a field is left empty, their being's profile shows.
+ * A member's profile for one space: a nickname in a server, a flair in a community. It is a profile
+ * like any other (src/kinds.ts `profile`), `for` the space and born in it, so it reaches the space's
+ * readers with its other items; the member presents it, and it names the member as its presenter.
+ * Where it leaves a field empty, the member's profile for everywhere shows.
  */
 import { For, Show, type JSX } from "solid-js";
-import { make } from "../../../src/inputs.ts";
+import { presentProfile, profile } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Modal } from "../surface.tsx";
@@ -13,12 +13,12 @@ import { Failed, saveField, useFailure } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
 
 /** The fields a space's profile may carry, and what each is called for people. */
-export const OVERLAY_FIELDS = { name: "Nickname", pronouns: "Pronouns", flair: "Flair" } as const;
-export type OverlayField = keyof typeof OVERLAY_FIELDS;
+export const SPACE_PROFILE_FIELDS = { name: "Nickname", pronouns: "Pronouns", flair: "Flair" } as const;
+export type SpaceProfileField = keyof typeof SPACE_PROFILE_FIELDS;
 
 export const spaceProfileOptions = options({
   title: opt.text("Profile here"),
-  fields: opt.choices(Object.keys(OVERLAY_FIELDS) as OverlayField[], ["name"]),
+  fields: opt.choices(Object.keys(SPACE_PROFILE_FIELDS) as SpaceProfileField[], ["name"]),
 });
 
 export type SpaceProfileOptions = ReturnType<typeof spaceProfileOptions.decode>;
@@ -27,7 +27,8 @@ export const decodeSpaceProfile = (o: Obj): SpaceProfileOptions => spaceProfileO
 
 export interface SpaceProfileNeeds {
   space: () => { id: string; name: string };
-  /** The viewer's own overlay for this space, if they've made one. */
+  me: () => string;
+  /** The viewer's own profile for this space, if they present one. */
   mine: () => Thing | null;
   act: (action: Action) => Promise<Outcome>;
   isOpen: () => boolean;
@@ -45,27 +46,21 @@ export function spaceProfile(o: SpaceProfileOptions, n: SpaceProfileNeeds) {
   };
 }
 
-/** Members' overlay fields for `space`, by member, from the space's items: an overlay names only the being that made it. */
-export function overlaysIn(space: string, related: readonly Thing[]): ReadonlyMap<string, Readonly<Record<string, string>>> {
-  const out = new Map<string, Readonly<Record<string, string>>>();
-  for (const t of related) {
-    const who = t.owner?.id;
-    if (t.typed?.kind === "overlay" && t.typed.of === space && who !== undefined) out.set(who, t.typed.fields);
-  }
-  return out;
-}
-
 function SpaceProfile(props: { o: SpaceProfileOptions; n: SpaceProfileNeeds }) {
   const { o, n } = props;
   const saving = useFailure();
-  const held = (f: OverlayField) => {
+  const held = (f: SpaceProfileField) => {
     const m = n.mine();
-    return m?.typed?.kind === "overlay" ? (m.typed.fields[f] ?? "") : "";
+    return m?.typed?.kind === "profile" ? m.typed.fields[f] : "";
   };
-  const save = (f: OverlayField, value: string): Promise<Outcome> => {
+  const save = async (f: SpaceProfileField, value: string): Promise<Outcome> => {
     const m = n.mine();
+    if (m !== null) return n.act({ do: "set", scope: m.id, prop: f, value });
     const space = n.space().id;
-    return m === null ? n.act(make("overlay", { in: space, props: { of: space, [f]: value }, readers: [`read@${space}`] })) : n.act({ do: "set", scope: m.id, prop: f, value });
+    const made = await n.act(profile(n.me(), space, { [f]: value }, space));
+    if (!made.ok) return made;
+    if (made.made === undefined) return { ok: false, reason: "The node made no profile." };
+    return n.act(presentProfile(n.me(), made.made));
   };
   return (
     <Modal label={`${o.title}: ${n.space().name}`} class="space-profile-dialog" onClose={n.close}>
@@ -77,7 +72,7 @@ function SpaceProfile(props: { o: SpaceProfileOptions; n: SpaceProfileNeeds }) {
         <For each={o.fields}>
           {(f) => (
             <label class="identity-field" data-field={f}>
-              <span class="identity-label">{OVERLAY_FIELDS[f]}</span>
+              <span class="identity-label">{SPACE_PROFILE_FIELDS[f]}</span>
               <input value={held(f)} maxLength={32} onChange={(e) => { const value = e.currentTarget.value.trim(); void saveField(saving.attempt, () => save(f, value), e.currentTarget, () => held(f)); }} />
             </label>
           )}

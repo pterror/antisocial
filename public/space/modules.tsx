@@ -25,7 +25,8 @@ import { dayDivider } from "./modules/day-divider.tsx";
 import { invite } from "./modules/invite.tsx";
 import { decodeModeration, moderation } from "./modules/moderation.tsx";
 import { confirm } from "./modules/confirm.tsx";
-import { decodeSpaceProfile, overlaysIn, spaceProfile } from "./modules/space-profile.tsx";
+import { decodeSpaceProfile, spaceProfile } from "./modules/space-profile.tsx";
+import type { Profile } from "../../src/views.ts";
 import { createRead, readyValue } from "./read.ts";
 import { createAsker, type Asker } from "../confirm.tsx";
 import { MEMBERSHIP } from "../../src/membership.ts";
@@ -64,7 +65,7 @@ import { decodeNoteSearch, noteSearch } from "./modules/note-search.tsx";
 import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
-import { beingsIn, titleOf, type Thing } from "../things.ts";
+import { beingsIn, titleOf } from "../things.ts";
 import { toUrl } from "../urls.ts";
 
 const none = () => ({});
@@ -130,13 +131,16 @@ const person = (app: App, of: <O>(d: import("./compose.tsx").Def<O>) => O | unde
   if (to !== null) app.go(to);
 };
 
-export const ProfileEditor = module({ decode: none, make: (_o, app) => profileEditor(_o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "edit-profile") !== null, close: () => { app.open.set(null); }, editLook: () => app.tools.editLook, icon: iconOf(app) }) });
+/** The being a handle or a name finds, as the viewer may read it. */
+const findPerson = (app: App) => async (text: string): Promise<string | null> => (text === "" ? null : ((await app.world.search({ text: text.replace(/^@/, ""), filters: { kinds: ["being"] }, sort: "relevance", n: 1 })).hits[0]?.id ?? null));
+
+export const ProfileEditor = module({ decode: none, make: (_o, app) => profileEditor(_o, { changes: app.world.changes, thing: app.world.thing, backlinks: app.world.backlinks, findPerson: findPerson(app), act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "edit-profile") !== null, close: () => { app.open.set(null); }, editLook: () => app.tools.editLook, icon: iconOf(app) }) });
 
 export const ThreadPanel = module({ decode: none, make: (_o, app) => threadPanel(_o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, provide: app.provide, editor: app.editor, space: () => app.space, panel: app.panel, drawItem: app.drawItem, icon: iconOf(app) }) });
 
 export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app) => spaceSettings(o, { space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "space-settings") !== null, close: () => { app.open.set(null); }, editLook: () => app.tools.editLook, editLayout: () => app.tools.editLayout, icon: iconOf(app) }) });
 
-export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: iconOf(app) }) });
+export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { changes: app.world.changes, thing: app.world.thing, backlinks: app.world.backlinks, findPerson: findPerson(app), act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: iconOf(app) }) });
 
 /** The question the space's actions ask before going ahead, one per space drawn. */
 const askers = new WeakMap<App, Asker>();
@@ -150,36 +154,41 @@ const askerOf = (app: App): Asker => {
 };
 
 /**
- * The overlays members made for the space drawn, read once per space drawn and shared by the modules
- * showing names. Made while modules are made, so the read lives as long as they do, not as long as
- * whichever item first asked.
+ * How members are shown in the space drawn, by the profiles they present for it, read once per space
+ * drawn and shared by the modules showing names. Made while modules are made, so the read lives as
+ * long as they do, not as long as whichever item first asked.
  */
-const overlayReads = new WeakMap<App, () => readonly Thing[]>();
-const overlaysOf = (app: App): (() => readonly Thing[]) => {
-  let read = overlayReads.get(app);
+const profileReads = new WeakMap<App, () => Readonly<Record<string, Profile>>>();
+const spaceProfilesOf = (app: App): (() => Readonly<Record<string, Profile>>) => {
+  let read = profileReads.get(app);
   if (read === undefined) {
-    const loaded = createRead(app.world.changes, app.world.items, () => [app.space.id, 0]);
-    read = () => readyValue(loaded()) ?? [];
-    overlayReads.set(app, read);
+    const loaded = createRead(app.world.changes, app.world.profiles, () => [app.space.id]);
+    read = () => readyValue(loaded()) ?? {};
+    profileReads.set(app, read);
   }
   return read;
 };
 
-/** The name a space shows a person by: the one they gave themselves there, where the composition offers that, else their own. */
+/** The name a space shows a person by: the one their profile for it gives, where the composition offers such profiles, else their own. */
 const nameOf = (app: App, of: Of): ((who: { id: string; name: string }) => string) => {
   if (of(SpaceProfile) === undefined) return (who) => who.name;
-  const overlays = overlaysOf(app);
+  const profiles = spaceProfilesOf(app);
   return (who) => {
-    const mine = overlaysIn(app.space.id, overlays()).get(who.id)?.name ?? "";
-    return mine === "" ? who.name : mine;
+    const here = profiles()[who.id];
+    return here?.here === true && here.name !== "" ? here.name : who.name;
   };
 };
 
 export const SpaceProfile = module({ decode: decodeSpaceProfile, make: (o, app) => {
-  const overlays = overlaysOf(app);
+  const profiles = spaceProfilesOf(app);
+  const mine = createRead(app.world.changes, app.world.thing, () => {
+    const here = profiles()[app.me.id];
+    return here?.here === true && here.id !== null ? [here.id, 0] : null;
+  });
   return spaceProfile(o, {
     space: () => ({ id: app.space.id, name: titleOf(app.space) }),
-    mine: () => overlays().find((t) => t.owner?.id === app.me.id && t.typed?.kind === "overlay" && t.typed.of === app.space.id) ?? null,
+    me: app.world.me,
+    mine: () => readyValue(mine()) ?? null,
     act: app.world.act,
     isOpen: () => openFor(app, "space-profile") !== null,
     close: () => { app.open.set(null); },

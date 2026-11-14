@@ -19,7 +19,7 @@ const { parseFilters } = await import("../public/space/modules/message-search.ts
 type Thing = import("../public/things.ts").Thing;
 type Query = Parameters<Parameters<typeof searchResults>[1]["search"]>[0];
 
-const being = (id: string, name: string): Thing => ({ id, held: true, kind: "being", name, typed: { kind: "being", name, handle: id, bio: "", posts: null, follows: null, stories: null, notes: null, gallery: null, prefs: null, banner: null, pronouns: "", look: { composition: null, style: "" } } });
+const being = (id: string, name: string): Thing => ({ id, held: true, kind: "being", name, typed: { kind: "being", name, posts: null, follows: null, stories: null, notes: null, gallery: null, prefs: null, look: { composition: null, style: "" } }, profile: { id: null, here: false, name, handle: id, bio: "", pronouns: "", banner: "", flair: "" } });
 
 test("results apply only the answer to the latest question, whenever older ones arrive", async () => {
   const waiting: { q: Query; answer: (names: string[], next: string | null) => void }[] = [];

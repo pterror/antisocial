@@ -308,7 +308,7 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     },
     markers: async (scope: string, prop: string) => {
       const p = await project("markers", { scope, prop }, 0);
-      return p.things.map((t) => ({ id: t.id, name: t.typed?.kind === "being" ? t.typed.name : (t.name ?? ""), value: p.values?.[t.id] ?? "" }));
+      return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "" }));
     },
     /** Full-text search as this session reads; the server's index is a stand-in until the core has one (src/search.ts). */
     search: async (q: SearchQuery) => {
@@ -322,6 +322,8 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
       return { hits, next: p.next ?? null };
     },
     /** What many people are writing about in the last `days`, from the search stand-in (src/search.ts). */
+    /** How each being presenting a profile for `space` is shown there, by being. */
+    profiles: async (space: string) => (await project("profiles", { scope: space }, 0)).profiles ?? {},
     trends: async (days: number, n: number) => (await project("trends", { days, n }, 0)).trends ?? [],
     invite: (scope: string) => inviteTo(s, scope),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),

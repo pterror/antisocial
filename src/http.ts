@@ -8,7 +8,7 @@ import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
-import { backlinks, chain, feed, graph, here, items, markers, mutual, page, score, tally, view, type Projection } from "./views.ts";
+import { backlinks, chain, feed, graph, here, items, markers, mutual, page, profilesIn, score, tally, view, type Projection } from "./views.ts";
 import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
@@ -157,6 +157,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const answer = search(device, reader, { text: url.searchParams.get("q") ?? "", filters: filtersFrom(url), sort: sort as SearchSort, n, ...(cursor === null ? {} : { cursor }) }, (id) => score(device, reader, id, "vote") + (tally(device, reader, id, "like")["1"] ?? 0));
         return { ...things(answer.hits.map((h) => h.id)), hits: answer.hits, next: answer.next };
       }
+      case "profiles":
+        return { ids: [], things: [], profiles: profilesIn(device, reader, param(url, "scope")) };
       case "trends":
         return { ids: [], things: [], trends: trends(device, reader, Date.now() - whole(url, "days", 7, 365) * 86_400_000, n) };
       default:

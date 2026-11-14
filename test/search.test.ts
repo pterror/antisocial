@@ -1,7 +1,7 @@
 /** The stand-in search index: words, filters, sorts, cursors, and only what the searcher may read. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { beingOf } from "../src/device.ts";
-import { make, mark, say } from "../src/inputs.ts";
+import { make, mark, presentProfile, profile, say } from "../src/inputs.ts";
 import { search, tokens, trends, type SearchQuery } from "../src/search.ts";
 import { score } from "../src/views.ts";
 import { fetch, net, ok, type Net, type Person } from "./helpers.ts";
@@ -14,8 +14,8 @@ let server = "";
 beforeAll(async () => {
   n = await net("alice", "bob");
   ({ alice, bob } = n.people as Record<"alice" | "bob", Person>);
-  await ok(alice, { do: "set", scope: alice.id, prop: "handle", value: "al.ice" });
-  await ok(bob, { do: "set", scope: bob.id, prop: "handle", value: "bobby" });
+  for (const [p, handle] of [[alice, "al.ice"], [bob, "bobby"]] as const) await ok(p, presentProfile(p.id, await ok(p, profile(p.id, p.id, { handle }))));
+  await fetch(bob, alice.id);
   chat = await ok(alice, make("place.chat", { name: "pond chat", readers: [bob.id], writers: [alice.id, bob.id] }));
   server = await ok(alice, make("place.server", { name: "frog server", readers: [bob.id], writers: [alice.id, bob.id] }));
   channel = await ok(alice, make("place.channel", { in: server, name: "general", readers: [`read@${server}`], writers: [`write@${server}`] }));
