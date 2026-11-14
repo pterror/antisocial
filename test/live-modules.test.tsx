@@ -26,7 +26,6 @@ const { userPanel } = await import("../public/space/modules/user-panel.tsx");
 const { notifications, decodeNotifications } = await import("../public/space/modules/notifications.tsx");
 type Thing = import("../src/views.ts").Thing;
 type Unread = import("../src/unreads.ts").Unread;
-type Action = import("../src/actions.ts").Action;
 type Json = import("../src/actions.ts").Json;
 
 const settled = async () => {
@@ -53,53 +52,47 @@ const unread = (u: Partial<Unread> = {}): Unread => ({ unread: 0, more: false, m
 const place = (id: string, kind: string, name: string): Thing => ({ id, held: true, kind, name, typed: { kind: "place", place: kind, name, topic: "", columns: [], look: { composition: null, style: "" } } });
 const message = (id: string, text: string): Thing => ({ id, held: true, kind: "message", owner: { id: "dae", name: "dae" }, typed: { kind: "message", text, title: null, image: null, attachments: [], published: null, replyTo: null } });
 
-/** A node that answers unreads from `state` and records what's done. */
+/** A node that answers unreads from `state` and records what's kept in the viewer's private data. */
 function fakeNode(state: Record<string, Unread>) {
-  const acts: Action[] = [];
-  let made = 0;
+  const kept: [string, Json][] = [];
   return {
-    acts,
+    kept,
     state,
     unreads: (scopes: string, kinds: string) => {
       const asked = JSON.parse(scopes) as string[];
       const ids = kinds === "[]" ? asked : Object.keys(state);
       return Promise.resolve({ unreads: Object.fromEntries(ids.flatMap((id) => (state[id] === undefined ? [] : [[id, state[id]]]))), things: ids.map((id) => place(id, "place.channel", id)) });
     },
-    act: (a: Action) => {
-      acts.push(a);
-      if (a.do === "set") {
-        const v = a.value as { item: string; at: number };
-        const was = state[a.prop];
-        if (was !== undefined) state[a.prop] = { ...was, unread: 0, mentions: 0, read: v, first: null };
-      }
-      return Promise.resolve(a.do === "make" ? { ok: true as const, made: `reads-${String(++made)}` } : { ok: true as const });
+    keep: (prop: string, value: Json) => {
+      kept.push([prop, value]);
+      const place = prop.replace(/^read:/, "");
+      const was = state[place];
+      if (was !== undefined) state[place] = { ...was, unread: 0, mentions: 0, read: value as { item: string; at: number }, first: null };
+      return Promise.resolve({ ok: true as const });
     },
   };
 }
 
-test("read positions are kept in one thing of the viewer's own, made once, and moved only forward", async () => {
+test("read positions are kept in the viewer's own private data, one prop per place, and moved only forward", async () => {
   const node = fakeNode({ general: unread({ unread: 2, first: { item: "m1", at: 1 }, newest: { item: "m2", at: 2 } }) });
-  const setting = cell();
-  const state = createReadState({ unreads: node.unreads, act: node.act, setting });
+  const state = createReadState({ unreads: node.unreads, keep: node.keep });
   await Promise.all([state.markRead("general", { item: "m1", at: 1 }), state.markRead("quiet", { item: "q1", at: 1 })]);
-  expect(node.acts.filter((a) => a.do === "make").length).toBe(1);
-  expect(setting.get()).toBe("reads-1");
-  expect(node.acts.flatMap((a) => (a.do === "set" ? [[a.scope, a.prop]] : []))).toEqual([["reads-1", "general"], ["reads-1", "quiet"]]);
+  expect(node.kept).toEqual([["read:general", { item: "m1", at: 1 }], ["read:quiet", { item: "q1", at: 1 }]]);
 
   // Reaching the newest item writes once; reaching it again, or an older one, writes nothing.
-  node.acts.length = 0;
+  node.kept.length = 0;
   state.reached("general", { item: "m2", at: 2 });
   state.reached("general", { item: "m2", at: 2 });
   await settled();
-  expect(node.acts.map((a) => (a.do === "set" ? a.value : null))).toEqual([{ item: "m2", at: 2 }]);
+  expect(node.kept.map(([, v]) => v)).toEqual([{ item: "m2", at: 2 }]);
   state.reached("general", { item: "m1", at: 1 });
   await settled();
-  expect(node.acts.length).toBe(1);
+  expect(node.kept.length).toBe(1);
 });
 
 test("what was unread on opening is asked before the position first moves, and kept for the opening", async () => {
   const node = fakeNode({ general: unread({ unread: 3, first: { item: "m1", at: 1 }, newest: { item: "m3", at: 3 } }) });
-  const state = createReadState({ unreads: node.unreads, act: node.act, setting: cell("reads") });
+  const state = createReadState({ unreads: node.unreads, keep: node.keep });
   state.reached("general", { item: "m3", at: 3 });
   const first = await state.opened("general");
   await settled();
@@ -119,7 +112,7 @@ test("the bar says how many came since when and marks the place read; the line g
     changed.add(l);
     return () => changed.delete(l);
   };
-  const state = createReadState({ unreads: node.unreads, act: node.act, setting: cell("reads") });
+  const state = createReadState({ unreads: node.unreads, keep: node.keep });
   const provided: string[] = [];
   const host = document.createElement("div");
   document.body.append(host);
@@ -142,7 +135,7 @@ test("the bar says how many came since when and marks the place read; the line g
   await settled();
   for (const l of changed) l();
   await settled();
-  expect(node.acts.at(-1)).toEqual({ do: "set", scope: "reads", prop: "general", value: { item: "m3", at: at.getTime() + 2 } });
+  expect(node.kept.at(-1)).toEqual(["read:general", { item: "m3", at: at.getTime() + 2 }]);
   expect(host.querySelector(".unreads-bar")).toBeNull();
   // The line stays for the opening, as a chat keeps it until you leave.
   expect(host.querySelectorAll(".unread-line").length).toBe(1);
@@ -180,7 +173,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
 
 test("the inbox's Unreads tab lists places with something unread, newest unread items drawn, each marked read from there", async () => {
   const node = fakeNode({ general: unread({ unread: 2, first: { item: "m2", at: 2 }, newest: { item: "m3", at: 3 } }) });
-  const state = createReadState({ unreads: node.unreads, act: node.act, setting: cell("reads") });
+  const state = createReadState({ unreads: node.unreads, keep: node.keep });
   const list = unreadsList(decodeUnreads({ shows: 2 }), { changes: none, state, items: () => Promise.resolve([message("m1", "old"), message("m2", "new one"), message("m3", "newer")]), placeName: (p) => `#${p.name ?? ""}`, linkTo: (id) => `/${id}`, drawItem: (t) => <article data-drawn={t.id} />, icon });
   const host = draw(() => notifications(decodeNotifications({ tabs: [{ label: "For You", causes: ["*"] }, { label: "Unreads", list: "unreads" }, { label: "Elsewhere", list: "absent" }] }), {
     changes: none,
@@ -202,7 +195,7 @@ test("the inbox's Unreads tab lists places with something unread, newest unread 
   expect([...host.querySelectorAll("[data-drawn]")].map((e) => e.getAttribute("data-drawn"))).toEqual(["m2", "m3"]);
   host.querySelector<HTMLButtonElement>(".unreads-place-mark")?.click();
   await settled();
-  expect(node.acts.at(-1)).toEqual({ do: "set", scope: "reads", prop: "general", value: { item: "m3", at: 3 } });
+  expect(node.kept.at(-1)).toEqual(["read:general", { item: "m3", at: 3 }]);
 });
 
 test("who is typing: each person's latest signal, while it lasts, not the viewer; worded for one, two, three and more", () => {

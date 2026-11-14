@@ -138,7 +138,7 @@ export interface Prefs {
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<Outcome & { prefs?: string }> {
+export async function setPref(s: Session, prefs: string | null, prop: string, value: Json): Promise<Outcome & { prefs?: string }> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -306,7 +306,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const plain = () => props.prefs.plain.includes(siteOf(props.route)?.host ?? "");
   const logo = (): JSX.Element => <Logo mark={props.plan.mark} size={30} mono />;
   const links = createMemo(() => props.plan.links(props.space.id, props.s.as));
-  // Settings are one prop of the prefs thing, so writes made before the last one's answer is read back are made one after another, each over the ones before it.
+  // Writes to the prefs thing go one after another, so the first makes it and the rest use it; settings are one prop, so each write is over the ones before it.
   let pending: Record<string, Json> = {};
   let queue: Promise<unknown> = Promise.resolve();
   let madePrefs: string | null = null;
@@ -314,17 +314,21 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
     const now = props.prefs.settings;
     pending = Object.fromEntries(Object.entries(pending).filter(([k, v]) => !sameJson(now[k], v)));
   });
-  const setSetting = (key: string, value: Json): Promise<Outcome> => {
-    pending = { ...pending, [key]: value };
+  const write = (prop: string, value: () => Json): Promise<Outcome> => {
     const next = queue.then(async () => {
       const id = props.prefs.id ?? madePrefs;
-      const out = await setPref(s(), id, "settings", { ...props.prefs.settings, ...pending });
+      const out = await setPref(s(), id, prop, value());
       if (out.ok && id === null) madePrefs = out.prefs ?? null;
       return out;
     });
     queue = next;
     return next;
   };
+  const setSetting = (key: string, value: Json): Promise<Outcome> => {
+    pending = { ...pending, [key]: value };
+    return write("settings", () => ({ ...props.prefs.settings, ...pending }));
+  };
+  const keep = (prop: string, value: Json): Promise<Outcome> => write(prop, () => value);
   return (
     <div class="hosted" data-editing={editing() ?? (props.editingTheme ? "theme" : undefined)}>
       <div class="hosted-body">
@@ -343,6 +347,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
             links={links()}
             settings={props.prefs.settings}
             setSetting={setSetting}
+            keep={keep}
             here={props.here}
             tools={{ editLook: mine() ? () => { setEditing("look"); } : null, editLayout: mine() ? () => { setEditing("layout"); } : null }}
             icon={props.icon}

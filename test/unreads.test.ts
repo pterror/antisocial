@@ -6,6 +6,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { make, say } from "../src/inputs.ts";
 import { unreads } from "../src/unreads.ts";
+import { readPropOf } from "../src/read-position.ts";
 import { fetch, net, ok, type Net, type Person } from "./helpers.ts";
 
 let world: Net | null = null;
@@ -14,7 +15,7 @@ afterEach(async () => {
   world = null;
 });
 
-/** Keeps `place` read to `item` for `p`, as the page does: a `reads` thing of their own, named by their prefs' `reads` setting. */
+/** Keeps `place` read to `item` for `p`, as the page does: a prop of their own prefs thing. */
 async function readTo(p: Person, place: string, item: string): Promise<void> {
   const being = p.device.world.state(p.id);
   let prefs = being?.props.prefs;
@@ -22,14 +23,8 @@ async function readTo(p: Person, place: string, item: string): Promise<void> {
     prefs = await ok(p, make("prefs"));
     await ok(p, { do: "set", scope: p.id, prop: "prefs", value: prefs });
   }
-  const settings = p.device.world.state(prefs)?.props.settings;
-  let reads = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings.reads : undefined;
-  if (typeof reads !== "string") {
-    reads = await ok(p, make("reads"));
-    await ok(p, { do: "set", scope: prefs, prop: "settings", value: { reads } });
-  }
   const at = p.device.world.state(item)?.history[0]?.at ?? 0;
-  await ok(p, { do: "set", scope: reads, prop: place, value: { item, at } });
+  await ok(p, { do: "set", scope: prefs, prop: readPropOf(place), value: { item, at } });
 }
 
 test("unread items and mentions since the read position, which the reader keeps and moves", async () => {

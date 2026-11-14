@@ -103,6 +103,8 @@ export interface App {
   filter: Cell<{ prop: string; values: readonly string[] } | null>;
   /** The viewer's own setting by key, kept in their prefs. */
   setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
+  /** Sets a prop of the viewer's own private data (their prefs thing, read by no one else), making it first if they have none. */
+  keep: (prop: string, value: Json) => Promise<Answered>;
   here: Here;
   tools: Tools;
   icon: IconFn;
@@ -293,6 +295,7 @@ export interface ComposedProps {
   links: Links;
   settings: Readonly<Record<string, Json>>;
   setSetting: (key: string, value: Json) => Promise<Answered>;
+  keep: (prop: string, value: Json) => Promise<Answered>;
   here: Here;
   tools: Tools;
   icon: IconFn;
@@ -393,6 +396,7 @@ export function Composed(props: ComposedProps) {
         query: { get: query, set: setQuery },
         filter: { get: filter, set: setFilter },
         setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
+        keep: (prop, value) => props.keep(prop, value),
         get here() {
           return props.here;
         },

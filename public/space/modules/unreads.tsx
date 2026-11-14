@@ -10,9 +10,9 @@
  * an inbox list).
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
-import type { Action, Json, Outcome } from "../../../src/actions.ts";
-import { make } from "../../../src/inputs.ts";
+import type { Json } from "../../../src/actions.ts";
 import type { Position, Unread } from "../../../src/unreads.ts";
+import { readPropOf } from "../../../src/read-position.ts";
 import { titleOf, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import type { Answered } from "../../failure.tsx";
@@ -48,9 +48,8 @@ export const unreadsCommands = [
 export interface ReadStateNeeds {
   /** What the viewer hasn't read in `scopes` and in held places of `kinds` (JSON lists of ids and kinds). */
   unreads: (scopes: string, kinds: string) => Promise<{ unreads: Readonly<Record<string, Unread>>; things: Thing[] }>;
-  act: (action: Action) => Promise<Outcome>;
-  /** The viewer's setting naming the thing their positions are kept in. */
-  setting: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
+  /** Sets a prop of the viewer's own private data. */
+  keep: (prop: string, value: Json) => Promise<Answered>;
 }
 
 export interface ReadState {
@@ -61,7 +60,7 @@ export interface ReadState {
    */
   opened: (place: string) => Promise<Unread | null>;
   leave: (place: string) => void;
-  /** Moves the viewer's position in `place` to `to`, making the thing positions are kept in first if they have none. */
+  /** Moves the viewer's position in `place` to `to`. */
   markRead: (place: string, to: Position) => Promise<Answered>;
   /** The viewer has seen `to`, the newest item in `place`: moves the position there unless it is there already. */
   reached: (place: string, to: Position) => void;
@@ -70,25 +69,8 @@ export interface ReadState {
 }
 
 export function createReadState(n: ReadStateNeeds): ReadState {
-  let making: Promise<string | { ok: false; reason: string }> | null = null;
-  const keptIn = (): Promise<string | { ok: false; reason: string }> => {
-    const held = n.setting.get();
-    if (typeof held === "string") return Promise.resolve(held);
-    making ??= (async () => {
-      const made = await n.act(make("reads"));
-      if (!made.ok) return made;
-      if (made.made === undefined) return { ok: false as const, reason: "The node made no place to keep what you've read." };
-      const kept = await n.setting.set(made.made);
-      return kept.ok ? made.made : kept;
-    })().finally(() => {
-      making = null;
-    });
-    return making;
-  };
   const markRead = async (place: string, to: Position): Promise<Answered> => {
-    const id = await keptIn();
-    if (typeof id !== "string") return id;
-    const out = await n.act({ do: "set", scope: id, prop: place, value: { item: to.item, at: to.at } });
+    const out = await n.keep(readPropOf(place), { item: to.item, at: to.at });
     return out.ok ? { ok: true } : out;
   };
   const openings = new Map<string, Promise<Unread | null>>();

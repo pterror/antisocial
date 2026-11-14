@@ -174,12 +174,10 @@ test("signals and read positions are the same API to a program, with the same cr
   expect((await unread())?.unread).toBe(1);
   const prefs = String((await me.act(reader.being, { do: "make", kind: "prefs", props: {} })).made);
   expect((await me.act(reader.being, { do: "set", scope: reader.being, prop: "prefs", value: prefs })).ok).toBe(true);
-  const reads = String((await me.act(reader.being, { do: "make", kind: "reads", props: {} })).made);
-  expect((await me.act(reader.being, { do: "set", scope: prefs, prop: "settings", value: { reads } })).ok).toBe(true);
-  expect((await me.act(reader.being, { do: "set", scope: reads, prop: chatId, value: (await unread())?.newest ?? null })).ok).toBe(true);
+  expect((await me.act(reader.being, { do: "set", scope: prefs, prop: `read:${chatId}`, value: (await unread())?.newest ?? null })).ok).toBe(true);
   expect((await unread())?.unread).toBe(0);
   // The position is private: another being can't read the thing it's kept in.
-  expect((await client(typist.token).view(typist.being, reads)).body.held).toBe(false);
+  expect((await client(typist.token).view(typist.being, prefs)).body.held).toBe(false);
 });
 
 test("a space's invites are listed, paused and revoked by its admin's program, as the page does it", async () => {

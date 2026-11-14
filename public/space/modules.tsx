@@ -645,7 +645,7 @@ const readStates = new WeakMap<App, ReadState>();
 const readStateOf = (app: App): ReadState => {
   let s = readStates.get(app);
   if (s === undefined) {
-    s = createReadState({ unreads: app.world.unreads, act: app.world.act, setting: app.setting("reads") });
+    s = createReadState({ unreads: app.world.unreads, keep: app.keep });
     readStates.set(app, s);
   }
   return s;

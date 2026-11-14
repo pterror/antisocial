@@ -1,8 +1,8 @@
 /**
- * What a being hasn't read yet. A read position is the being's own private state: the newest item
- * it has read in a place, kept as a prop named by the place's id on a thing of kind `reads` that
- * no one else reads, which its prefs' `reads` setting names. Moving a position is one `set` op on
- * that thing, made only when the reader reads; nothing is written per message per reader.
+ * What a being hasn't read yet. A read position is the being's own private data: the newest item it
+ * has read in a place, kept as the prop `read:<place>` of its prefs thing, which no one else reads.
+ * Moving a position is one `set` op there, made only when the reader reads; nothing is written per
+ * message per reader.
  *
  * Counting reads a place's items newest first and stops at the read position, so it costs what is
  * unread (to `COUNTED` at most), not what the place holds. It counts only what this device holds:
@@ -13,6 +13,7 @@ import { beingOf, type Device } from "./device.ts";
 import { mentionCauses } from "./notifications.ts";
 import { indexed, mentionWords } from "./search.ts";
 import { profileOf } from "./views.ts";
+import { READ } from "./read-position.ts";
 
 /** The newest item a reader has read in a place, and the time its op claims (ms). */
 export interface Position {
@@ -43,21 +44,13 @@ export const COUNTED = 100;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The thing holding `being`'s read positions, from its prefs, if it has one. */
-export function readsThing(device: Device, being: string): string | null {
-  const prefs = device.world.state(being)?.props.prefs;
-  const settings = typeof prefs === "string" ? device.world.state(prefs)?.props.settings : undefined;
-  const id = isObj(settings) ? settings.reads : undefined;
-  return typeof id === "string" ? id : null;
-}
-
-/** `being`'s read positions by place. Only a thing the being itself made counts, so no one else can set where it has read to. */
+/** `being`'s read positions by place. Only prefs the being itself made count, so no one else can set where it has read to. */
 export function positions(device: Device, being: string): Record<string, Position> {
-  const id = readsThing(device, being);
-  const s = id === null ? undefined : device.world.state(id);
-  if (s?.kind !== "reads" || s.owner !== being) return {};
+  const id = device.world.state(being)?.props.prefs;
+  const s = typeof id === "string" ? device.world.state(id) : undefined;
+  if (s?.kind !== "prefs" || s.owner !== being) return {};
   const out: Record<string, Position> = {};
-  for (const [place, v] of Object.entries(s.props)) if (isObj(v) && typeof v.item === "string" && typeof v.at === "number") out[place] = { item: v.item, at: v.at };
+  for (const [k, v] of Object.entries(s.props)) if (k.startsWith(READ) && isObj(v) && typeof v.item === "string" && typeof v.at === "number") out[k.slice(READ.length)] = { item: v.item, at: v.at };
   return out;
 }
 
