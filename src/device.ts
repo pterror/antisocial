@@ -23,18 +23,6 @@ export class DeviceError extends Error {}
 
 export type Made = { ok: true; id: string } | { ok: false; reason: string };
 
-/**
- * What this replica holds, by kind, and how many held things relate to each thing, by relation.
- * Built in one pass over every held scope and kept until anything changes. The core keeps a reverse
- * index of relations and the kind of each scope but offers neither; see CORE-FINDINGS.
- */
-export interface Catalogue {
-  byKind: Map<string, string[]>;
-  refs: Map<string, Record<string, number>>;
-  /** Held scopes relating to each thing, by any relation. */
-  from: Map<string, { scope: string; rel: string }[]>;
-}
-
 /** How many items a fetch asks for per container. */
 const ITEMS_PER_FETCH = 200;
 
@@ -51,7 +39,6 @@ export class Device {
   /** Items made here that the core refused; held by this replica, never sent. */
   readonly refusedHere = new Set<string>();
   private lastItemAt = 0;
-  private catalogued: Catalogue | null = null;
 
   constructor(
     readonly name: string,
@@ -60,9 +47,6 @@ export class Device {
     backoff?: Backoff,
   ) {
     this.world = new World(name);
-    this.listeners.add(() => {
-      this.catalogued = null;
-    });
     this.link = new Link(name, speaks, { unasked: (m) => { this.forwarded(m); }, resumed: () => void this.resume() }, backoff);
   }
 
@@ -117,33 +101,13 @@ export class Device {
     this.changed();
   }
 
-  catalogue(): Catalogue {
-    if (this.catalogued) return this.catalogued;
-    const byKind = new Map<string, string[]>();
-    const refs = new Map<string, Record<string, number>>();
-    const from = new Map<string, { scope: string; rel: string }[]>();
-    for (const id of this.world.heldScopes()) {
-      if (this.refusedHere.has(id)) continue;
-      const s = this.world.state(id);
-      if (!s) continue;
-      const list = byKind.get(s.kind) ?? [];
-      list.push(id);
-      byKind.set(s.kind, list);
-      for (const r of s.relations) {
-        const counts = refs.get(r.to) ?? {};
-        counts[r.rel] = (counts[r.rel] ?? 0) + 1;
-        refs.set(r.to, counts);
-        const back = from.get(r.to) ?? [];
-        back.push({ scope: id, rel: r.rel });
-        from.set(r.to, back);
-      }
-    }
-    this.catalogued = { byKind, refs, from };
-    return this.catalogued;
+  heldOfKind(kind: string): string[] {
+    return this.world.heldOfKind(kind).filter((id) => !this.refusedHere.has(id));
   }
 
-  heldOfKind(kind: string): string[] {
-    return this.catalogue().byKind.get(kind) ?? [];
+  /** Held scopes that relate to `id` now, by `rel` if given, but for items the core refused here. */
+  relatedTo(id: string, rel?: string): string[] {
+    return this.world.relatedTo(id, rel).filter((s) => !this.refusedHere.has(s));
   }
 
   /** Called after anything changes in this replica, from here or arriving. */

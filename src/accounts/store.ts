@@ -5,7 +5,12 @@
  * claiming an index) is one operation here, for a store to do as one conditional write.
  *
  * Times are milliseconds since the epoch, from the caller's clock.
+ *
+ * `memoryStore` keeps it in memory; `openStore` keeps it on disk as well.
  */
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DurableError, Journal, writeAtomic } from "../durable.ts";
 
 /** A way into an account. Ids are opaque. */
 export type Method =
@@ -117,9 +122,44 @@ export interface AccountStore {
   /** The node's settings as changed in its settings page; null until the first change. */
   settings: () => Promise<unknown>;
   putSettings: (value: unknown) => Promise<void>;
+
+  /** The provider's signing keys, as it last put them. */
+  signingKeys: () => Promise<SigningKey[]>;
+  putSigningKeys: (keys: SigningKey[]) => Promise<void>;
+}
+
+/** A key the node signs ID tokens with as a provider. */
+export interface SigningKey {
+  kid: string;
+  privateJwk: JsonWebKey;
+  publicJwk: JsonWebKey;
+  /** When it was made; it is published from then. The oldest key not retired is the one that signs. */
+  made: number;
+  /** When it stopped signing; published until every token it signed has expired. */
+  retired: number | null;
 }
 
 export function memoryStore(): AccountStore {
+  return memoryState().store;
+}
+
+/** Everything a memory store holds, as JSON. */
+export interface Snapshot {
+  accounts: Account[];
+  methods: [string, Method[]][];
+  claims: [Claim, { account: string; method: string }][];
+  sessions: [string, Session][];
+  once: [string, { value: unknown; expires: number }][];
+  invites: [string, Invite][];
+  records: [string, { value: unknown; expires: number }][];
+  owner: string | null;
+  setup: string | null;
+  admins: string[];
+  settings: unknown;
+  signingKeys: SigningKey[];
+}
+
+function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; load: (s: Snapshot) => void } {
   const accounts = new Map<string, Account>();
   const methods = new Map<string, Map<string, Method>>();
   const claims = new Map<Claim, { account: string; method: string }>();
@@ -133,6 +173,7 @@ export function memoryStore(): AccountStore {
   let setup: string | null = null;
   const admins = new Set<string>();
   let settings: unknown = null;
+  let signingKeys: SigningKey[] = [];
 
   const claim = (account: string, method: string, keys: Claim[]): boolean => {
     if (keys.some((k) => claims.has(k))) return false;
@@ -145,7 +186,7 @@ export function memoryStore(): AccountStore {
     return true;
   };
 
-  return {
+  const store: AccountStore = {
     createAccount(account, first, keys) {
       if (accounts.has(account.id) || !claim(account.id, first.id, keys)) return Promise.resolve(false);
       accounts.set(account.id, { ...account, beings: [...account.beings] });
@@ -312,5 +353,157 @@ export function memoryStore(): AccountStore {
       settings = structuredClone(value);
       return Promise.resolve();
     },
+    signingKeys() {
+      return Promise.resolve(structuredClone(signingKeys));
+    },
+    putSigningKeys(keys) {
+      signingKeys = structuredClone(keys);
+      return Promise.resolve();
+    },
   };
+
+  const dump = (now: number): Snapshot => ({
+    accounts: [...accounts.values()],
+    methods: [...methods].map(([a, m]) => [a, [...m.values()]]),
+    claims: [...claims],
+    sessions: [...sessions].filter(([, s]) => s.expires > now),
+    once: [...once].filter(([, r]) => r.expires > now),
+    invites: [...invites],
+    records: [...records].filter(([, r]) => r.expires > now),
+    owner,
+    setup,
+    admins: [...admins],
+    settings,
+    signingKeys,
+  });
+  const load = (s: Snapshot): void => {
+    for (const a of s.accounts) accounts.set(a.id, a);
+    for (const [a, ms] of s.methods) methods.set(a, new Map(ms.map((m) => [m.id, m])));
+    for (const [k, c] of s.claims) {
+      claims.set(k, c);
+      claimsOf.set(c.method, (claimsOf.get(c.method) ?? new Set()).add(k));
+    }
+    for (const [k, session] of s.sessions) {
+      sessions.set(k, session);
+      sessionsByAccount.set(session.account, (sessionsByAccount.get(session.account) ?? new Set()).add(k));
+    }
+    for (const [k, r] of s.once) once.set(k, r);
+    for (const [k, i] of s.invites) invites.set(k, i);
+    for (const [k, r] of s.records) records.set(k, r);
+    owner = s.owner;
+    setup = s.setup;
+    for (const a of s.admins) admins.add(a);
+    settings = s.settings;
+    signingKeys = s.signingKeys;
+  };
+  return { store, dump, load };
+}
+
+/** Which operations change what's kept; each is journaled, the rest only read. */
+const CHANGES: Record<keyof AccountStore, boolean> = {
+  createAccount: true,
+  account: false,
+  methods: false,
+  claimed: false,
+  addMethod: true,
+  updateMethod: true,
+  removeMethod: true,
+  takeClaim: true,
+  addBeing: true,
+  bumpEpoch: true,
+  putSession: true,
+  session: false,
+  dropSession: true,
+  sessionsOf: false,
+  putOnce: true,
+  takeOnce: true,
+  put: true,
+  get: false,
+  drop: true,
+  putInvite: true,
+  invite: false,
+  useInvite: true,
+  unuseInvite: true,
+  revokeInvite: true,
+  owner: false,
+  putSetup: true,
+  claimSetup: true,
+  releaseSetup: true,
+  accounts: false,
+  invites: false,
+  admins: false,
+  setAdmin: true,
+  settings: false,
+  putSettings: true,
+  signingKeys: false,
+  putSigningKeys: true,
+};
+
+type Operation = (...args: unknown[]) => Promise<unknown>;
+
+/**
+ * A store kept in `dir`: a snapshot (`snapshot.json`, replaced whole) and a journal of the changing
+ * operations since it (`journal.<generation>`), replayed through a memory store on open. An
+ * operation's promise resolves only after its journal record is on disk, and operations run one at
+ * a time in the order called, so nothing is answered from a change that isn't durable yet. Opening
+ * folds the journal into a new snapshot. After a failed write the store refuses everything until it's
+ * opened again, since memory may then hold a change the disk doesn't.
+ *
+ * Every value put must survive a JSON round trip.
+ */
+export async function openStore(dir: string, now: () => number = Date.now): Promise<AccountStore & { close: () => void }> {
+  const state = memoryState();
+  const snapshotPath = join(dir, "snapshot.json");
+  let generation = 0;
+  if (existsSync(snapshotPath)) {
+    const kept = JSON.parse(readFileSync(snapshotPath, "utf8")) as { generation: number; state: Snapshot };
+    state.load(kept.state);
+    generation = kept.generation;
+  }
+  const mem = state.store as unknown as Record<string, Operation>;
+  const opened = Journal.open(join(dir, `journal.${String(generation)}`));
+  for (const r of opened.records) {
+    const { op, args } = JSON.parse(new TextDecoder().decode(r)) as { op: string; args: unknown[] };
+    const replay = mem[op];
+    if (replay === undefined) throw new DurableError(`${opened.journal.path} has an operation this version doesn't know: ${op}`);
+    await replay(...args);
+  }
+  let journal = opened.journal;
+  if (opened.records.length > 0) {
+    writeAtomic(snapshotPath, JSON.stringify({ generation: generation + 1, state: state.dump(now()) }));
+    journal.close();
+    generation += 1;
+    journal = Journal.open(join(dir, `journal.${String(generation)}`)).journal;
+  }
+  for (const name of readdirSync(dir)) if (name.startsWith("journal.") && name !== `journal.${String(generation)}`) rmSync(join(dir, name));
+
+  let failed: string | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+  const wrapped: Record<string, Operation> = {};
+  for (const [name, changes] of Object.entries(CHANGES)) {
+    const op = mem[name];
+    if (op === undefined) throw new DurableError(`no operation ${name}`);
+    wrapped[name] = (...args) => {
+      const run = queue.then(async () => {
+        if (failed !== null) throw new DurableError(`the account store stopped after a failed write: ${failed}`);
+        const result = await op(...args);
+        if (changes) {
+          try {
+            journal.append(new TextEncoder().encode(JSON.stringify({ op: name, args })));
+          } catch (e) {
+            failed = e instanceof Error ? e.message : String(e);
+            throw e;
+          }
+        }
+        return result;
+      });
+      queue = run.catch(() => undefined);
+      return run;
+    };
+  }
+  return Object.assign(wrapped as unknown as AccountStore, {
+    close: () => {
+      journal.close();
+    },
+  });
 }

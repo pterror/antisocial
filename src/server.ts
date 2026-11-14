@@ -1,13 +1,15 @@
 /**
  * The two ways to run a node.
  *
- * - `serveRelay`: a relay alone, keeping what it takes in a data file. This is what a self-hosted
+ * - `serveRelay`: a relay alone, keeping what it takes in its data directory (`store.ts`). This is what a self-hosted
  *   or hosted node runs; devices anywhere connect to it over WebSocket.
  * - `serveDemo`: one process with a relay, four devices connected to it over WebSocket, and the web
- *   UI looking through any one device at a time. Everything is in memory and rebuilt at start.
+ *   UI looking through any one device at a time. The scenario is made again at every start; with
+ *   `data`, the relay's ops and blobs and the node's accounts are kept there across restarts.
  *
  * Both answer `GET /version` with what they speak, for update tooling and for peers to check.
  */
+import { join } from "node:path";
 import { adminSocket, serveAdmin } from "./accounts/admin.ts";
 import { hosted } from "./accounts/hosted.ts";
 import { api } from "./http.ts";
@@ -35,18 +37,20 @@ export function serveRelay(o: { port: number; data: string | undefined }): Runni
     port: o.port,
     data: o.data,
     http: (url) => (url.pathname === "/version" ? about() : url.pathname === "/healthz" ? new Response("ok") : null),
+    // The core takes nothing more once its store has failed; a new process opens it again.
+    failed: () => process.exit(1),
   });
   console.log(`antisocial-network ${VERSION} relay: ${relay.url} (data: ${o.data ?? "in memory"})`);
-  // The log is replayed by now, so the relay serves everything it has.
+  // The data is open by now, so the relay serves everything it has.
   notifyReady("serving");
   return { url: relay.url, stop: () => relay.stop() };
 }
 
-export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<string, string | undefined> }): Promise<Running> {
-  const scenario = await buildWorld();
+export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<string, string | undefined>; data?: string }): Promise<Running> {
+  const scenario = await buildWorld(0, o.data === undefined ? {} : { data: join(o.data, "relay"), failed: () => process.exit(1) });
   const env = o.env ?? process.env;
   const ui = uiRoutes(o.ui, VERSION);
-  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, shell: ui.shell, version: VERSION, env, others: [...scenario.devices.values()] });
+  const node = await hosted({ relay: scenario.relay.url, ...(o.data === undefined ? {} : { data: join(o.data, "accounts") }), origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, shell: ui.shell, version: VERSION, env, others: [...scenario.devices.values()] });
   const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const server = Bun.serve({
     port: o.port,
@@ -58,7 +62,6 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
     },
   });
   console.log(`antisocial-network ${VERSION} demo: http://localhost:${String(server.port)}  (relay at ${scenario.relay.url})`);
-  // Accounts are kept only in memory, so every start is a node with no owner.
   const setupLink = await node.setupLink();
   if (setupLink !== null) console.log(`Set up this node: open ${setupLink}\n  It works once and makes the owner's account. A new one, cancelling this: antisocial-network admin setup-link`);
   const admin = serveAdmin(adminSocket(server.port ?? o.port, env), node);
@@ -69,6 +72,7 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
       await admin.stop();
       for (const d of scenario.devices.values()) d.close();
       node.device.close();
+      node.close();
       await scenario.relay.stop();
       await server.stop(true);
     },

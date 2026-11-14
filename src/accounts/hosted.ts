@@ -5,7 +5,7 @@
  *
  * Configured from the environment (*provisional* names):
  *   ORIGIN            the node's origin as browsers see it; default http://localhost:PORT
- *   ACCOUNTS_PEPPER   keys recovery codes and pairwise subjects; random per start if unset
+ *   ACCOUNTS_PEPPER   keys recovery codes and pairwise subjects; if unset, one made once and kept with the accounts (or per start, in memory)
  *   SIGNUPS           invite | open (default invite: a friend group's world is joined by invitation)
  *   INVITES           members | admins | owner: who may make invites to the node (default members)
  *   OIDC_PROVIDERS    JSON list of providers to sign in with (oidc-client.ts `Provider`)
@@ -17,11 +17,14 @@
  * Every setting but ORIGIN, ACCOUNTS_PEPPER and TRUST_PROXY can instead be set in the node's settings
  * page; one set here is read-only there.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { perform } from "../actions.ts";
+import { writeAtomic } from "../durable.ts";
 import { beingOf, Device } from "../device.ts";
 import type { InviteOptions } from "./accounts.ts";
 import { accountRoutes, type AccountRoutes } from "./http.ts";
-import { memoryStore } from "./store.ts";
+import { memoryStore, openStore, type AccountStore } from "./store.ts";
 import { NodeSettings, operatorSettings } from "./settings.ts";
 import { sendSmtp } from "./smtp.ts";
 import { digest, secret } from "./tokens.ts";
@@ -35,6 +38,15 @@ export interface Hosted {
   setupLink: () => Promise<string | null>;
   /** An invite link made as `by` (null: the operator), with no check of who may: the caller's. */
   inviteLink: (by: string | null, o: InviteOptions) => Promise<string>;
+  close: () => void;
+}
+
+/** A secret made once and kept in `path`. */
+function keptSecret(path: string): string {
+  if (existsSync(path)) return readFileSync(path, "utf8").trim();
+  const made = secret();
+  writeAtomic(path, made);
+  return made;
 }
 
 function provider(v: unknown): Provider {
@@ -61,12 +73,13 @@ function client(v: unknown): Client {
  * `others`: the node's other devices, whose beings may make invites whose grants are made through them.
  * `shell`: the UI's page, which the account pages' addresses answer with.
  */
-export async function hosted(o: { relay: string; origin: string; shell: () => Response; version: string; env: Record<string, string | undefined>; now?: () => number; others?: Device[] }): Promise<Hosted> {
+export async function hosted(o: { relay: string; /** Where accounts are kept; in memory only when absent. */ data?: string; origin: string; shell: () => Response; version: string; env: Record<string, string | undefined>; now?: () => number; others?: Device[] }): Promise<Hosted> {
   const device = new Device("this node");
   await device.connect(o.relay);
   const env = o.env;
-  const pepper = env.ACCOUNTS_PEPPER ?? secret();
-  const store = memoryStore();
+  const kept = o.data === undefined ? null : await openStore(o.data);
+  const store: AccountStore = kept ?? memoryStore();
+  const pepper = env.ACCOUNTS_PEPPER ?? (o.data === undefined ? secret() : keptSecret(join(o.data, "pepper")));
   const settings = new NodeSettings({ load: store.settings, save: store.putSettings, operator: operatorSettings(env, { provider, client }), defaultFrom: `accounts@${new URL(o.origin).hostname}` });
   const routes = accountRoutes({
     origin: o.origin,
@@ -108,6 +121,7 @@ export async function hosted(o: { relay: string; origin: string; shell: () => Re
   return {
     device,
     routes,
+    close: () => kept?.close(),
     setupLink: async () => {
       const token = await routes.accounts.setupLink();
       return token === null ? null : `${o.origin}/account#setup=${token}`;

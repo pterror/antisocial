@@ -5,7 +5,7 @@
  */
 import { make, say } from "./inputs.ts";
 import { beingOf, Device, DeviceError } from "./device.ts";
-import { startRelay, type Relay } from "./relay.ts";
+import { startRelay, type Relay, type RelayOptions } from "./relay.ts";
 import { ago, furnish, made, must } from "./furnish.ts";
 
 export interface DirectoryEntry {
@@ -28,8 +28,8 @@ export interface Scenario {
   directory: Directory;
 }
 
-export async function buildWorld(port = 0): Promise<Scenario> {
-  const relay = startRelay({ port });
+export async function buildWorld(port = 0, relayOptions: Omit<RelayOptions, "port"> = {}): Promise<Scenario> {
+  const relay = startRelay({ ...relayOptions, port });
   const phone = new Device("priya's phone");
   const laptop = new Device("tomek's laptop");
   const tablet = new Device("dae's tablet");

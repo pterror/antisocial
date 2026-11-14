@@ -11,16 +11,17 @@
  *   epoch, so signing out everywhere ends them too. Revocation is RFC 7009.
  * - `sub` is pairwise per client (OIDC Core §8.1), so two apps can't tell they have the same person.
  *   No other claims are released: the node keeps no name or email to give.
- * - ID tokens are ES256 under a key made when the node starts. A node that restarts gets a new key,
- *   so tokens signed before can't be checked: real nodes need a kept key and rotation.
+ * - ID tokens are ES256. Keys are kept in the store and rotated every `LIFETIME.providerSigningKey`:
+ *   the key set holds the signing key, the next one, and retired ones until their tokens expire.
  */
-import { exportJWK, generateKeyPair, SignJWT, calculateJwkThumbprint, type JWK } from "jose";
+import { exportJWK, generateKeyPair, importJWK, SignJWT, calculateJwkThumbprint, type JWK } from "jose";
 import { digest, keyed, sameText, secret } from "./tokens.ts";
 import { LIFETIME } from "./lifetimes.ts";
-import type { AccountStore } from "./store.ts";
+import type { AccountStore, SigningKey } from "./store.ts";
 
 export const CODE_MS = LIFETIME.providerCode;
 export const ACCESS_MS = LIFETIME.providerAccess;
+export const ROTATE_MS = LIFETIME.providerSigningKey;
 
 export interface Client {
   id: string;
@@ -36,7 +37,7 @@ export interface ProviderNeeds {
   /** Read on every request, so a client added or removed takes effect at once. */
   clients: () => Promise<Client[]>;
   now: () => number;
-  store: Pick<AccountStore, "putOnce" | "takeOnce" | "put" | "get" | "drop" | "account">;
+  store: Pick<AccountStore, "putOnce" | "takeOnce" | "put" | "get" | "drop" | "account" | "signingKeys" | "putSigningKeys">;
 }
 
 interface Code {
@@ -71,17 +72,34 @@ export class ProviderError extends Error {
 }
 
 export class NodeProvider {
-  private keys: Promise<{ privateKey: CryptoKey; jwk: JWK }> | null = null;
+  private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly n: ProviderNeeds) {}
 
-  private signing(): Promise<{ privateKey: CryptoKey; jwk: JWK }> {
-    this.keys ??= (async () => {
-      const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: false });
-      const jwk = await exportJWK(publicKey);
-      return { privateKey, jwk: { ...jwk, alg: "ES256", use: "sig", kid: await calculateJwkThumbprint(jwk) } };
-    })();
-    return this.keys;
+  /**
+   * The key set as of now, rotated first if it's due: the oldest key not retired signs, and one newer
+   * is always published. Rotations run one at a time.
+   */
+  private keySet(): Promise<SigningKey[]> {
+    const run = this.turn.then(async () => {
+      const now = this.n.now();
+      const kept = await this.n.store.signingKeys();
+      let keys = kept.filter((k) => k.retired === null || k.retired + ACCESS_MS > now);
+      const live = () => keys.filter((k) => k.retired === null).sort((a, b) => a.made - b.made);
+      const signing = live()[0];
+      if (signing !== undefined && live().length > 1 && signing.made + ROTATE_MS <= now) keys = keys.map((k) => (k === signing ? { ...k, retired: now } : k));
+      while (live().length < 2) keys.push(await newKey(now + live().length));
+      if (keys.length !== kept.length || keys.some((k, i) => k !== kept[i])) await this.n.store.putSigningKeys(keys);
+      return keys;
+    });
+    this.turn = run.catch(() => undefined);
+    return run;
+  }
+
+  private async signing(): Promise<{ privateKey: CryptoKey | Uint8Array; kid: string }> {
+    const key = (await this.keySet()).filter((k) => k.retired === null).sort((a, b) => a.made - b.made)[0];
+    if (key === undefined) throw new Error("no signing key");
+    return { privateKey: await importJWK(key.privateJwk as JWK, "ES256"), kid: key.kid };
   }
 
   discovery(): Record<string, unknown> {
@@ -106,7 +124,7 @@ export class NodeProvider {
   }
 
   async jwks(): Promise<{ keys: JWK[] }> {
-    return { keys: [(await this.signing()).jwk] };
+    return { keys: (await this.keySet()).map((k) => ({ ...(k.publicJwk as JWK), alg: "ES256", use: "sig", kid: k.kid })) };
   }
 
   /** Checks an authorization request before anyone is asked to consent. */
@@ -181,11 +199,11 @@ export class NodeProvider {
     const accessKey = digest(access);
     await this.n.store.put(`access:${accessKey}`, { client: client.id, account: c.account, epoch: c.epoch, scope: c.scope, code: codeKey } satisfies Access, now + ACCESS_MS);
     await this.n.store.put(`code-used:${codeKey}`, accessKey, now + ACCESS_MS);
-    const { privateKey, jwk } = await this.signing();
+    const { privateKey, kid } = await this.signing();
     const claims: Record<string, unknown> = { sub: this.subject(client.id, c.account), auth_time: Math.floor(c.authAt / 1000) };
     if (c.nonce !== null) claims.nonce = c.nonce;
     const idToken = await new SignJWT(claims)
-      .setProtectedHeader({ alg: "ES256", kid: jwk.kid ?? "", typ: "JWT" })
+      .setProtectedHeader({ alg: "ES256", kid, typ: "JWT" })
       .setIssuer(this.n.issuer)
       .setAudience(client.id)
       .setIssuedAt(Math.floor(now / 1000))
@@ -224,4 +242,10 @@ export class NodeProvider {
     const a = (await this.n.store.get(key, this.n.now())) as Access | null;
     if (a?.client === client.id) await this.n.store.drop(key);
   }
+}
+
+async function newKey(made: number): Promise<SigningKey> {
+  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
+  const publicJwk = await exportJWK(publicKey);
+  return { kid: await calculateJwkThumbprint(publicJwk), privateJwk: await exportJWK(privateKey), publicJwk, made, retired: null };
 }

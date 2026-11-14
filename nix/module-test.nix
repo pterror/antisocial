@@ -1,6 +1,6 @@
 # The NixOS module in VMs: a relay alone that becomes active only once it says it's ready; the same
-# behind nginx at a domain; and one whose memory limit is too small for its log, which must refuse
-# to start and not be restarted. No ACME server runs in the test, so nginx serves the self-signed
+# behind nginx at a domain; and one whose data is in a newer format, which must refuse to start and
+# not be restarted. No ACME server runs in the test, so nginx serves the self-signed
 # certificate the ACME module makes before its first issuance; issuance itself isn't tested.
 { pkgs, self }:
 pkgs.testers.runNixOSTest {
@@ -18,7 +18,7 @@ pkgs.testers.runNixOSTest {
     };
     small = {
       imports = [ self.nixosModules.relay ];
-      services.antisocial-relay = { enable = true; memoryMax = "300M"; };
+      services.antisocial-relay = { enable = true; };
     };
   };
   testScript = ''
@@ -35,12 +35,12 @@ pkgs.testers.runNixOSTest {
     tls.wait_until_succeeds("curl -skf https://relay.test/healthz")
     tls.succeed("curl -s -o /dev/null -w '%{http_code}' http://relay.test/healthz | grep -x 301")
 
-    # A log too big for 300M: the relay refuses with exit 78, and systemd doesn't restart it.
+    # Data from a newer version: the relay refuses with exit 78, and systemd doesn't restart it.
     small.wait_for_unit("antisocial-relay.service")
     small.succeed("systemctl stop antisocial-relay")
-    small.succeed("truncate -s 10G /var/lib/private/antisocial-relay/relay.log")
+    small.succeed("echo 3 > /var/lib/private/antisocial-relay/relay.log/format")
     small.fail("systemctl start antisocial-relay")
-    small.succeed("journalctl -u antisocial-relay | grep 'not starting: the log'")
+    small.succeed("journalctl -u antisocial-relay | grep 'not starting: .* from a newer version'")
     small.succeed("systemctl show -p ExecMainStatus --value antisocial-relay | grep -x 78")
     small.sleep(3)
     small.succeed("systemctl show -p NRestarts --value antisocial-relay | grep -x 0")

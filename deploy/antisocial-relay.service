@@ -19,7 +19,7 @@ DynamicUser=yes
 StateDirectory=antisocial-network
 TimeoutStartSec=15min
 Restart=on-failure
-# 78: the relay's log doesn't fit in memory; restarting can't help.
+# 78: the relay's data is in a format this version can't open; restarting can't help.
 RestartPreventExitStatus=78
 NoNewPrivileges=yes
 ProtectSystem=strict

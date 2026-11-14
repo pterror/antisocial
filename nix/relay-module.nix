@@ -38,14 +38,14 @@ in
       default = null;
       example = "2G";
       description = ''
-        systemd MemoryMax for the relay. The relay holds its whole log in memory (about 13 KB per op)
-        and refuses to start, saying why, when its log won't fit under this limit.
+        systemd MemoryMax for the relay. Its ops are on disk; what it holds in memory grows with what
+        it serves (DECISIONS-PROVISIONAL Round 17 has the measurements).
       '';
     };
     startTimeout = lib.mkOption {
       type = lib.types.str;
       default = "15min";
-      description = "How long replaying the log may take before systemd gives up on the start.";
+      description = "How long opening the data (and upgrading an older format) may take before systemd gives up on the start.";
     };
   };
 
@@ -65,7 +65,7 @@ in
         DynamicUser = true;
         StateDirectory = "antisocial-relay";
         Restart = "on-failure";
-        # 78: the log doesn't fit in memory; restarting can't help.
+        # 78: the data is in a format this version can't open; restarting can't help.
         RestartPreventExitStatus = 78;
         NoNewPrivileges = true;
         ProtectSystem = "strict";

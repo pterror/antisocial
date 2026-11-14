@@ -171,8 +171,7 @@ export function feed(device: Device, reader: Identity, scope: string, rel: strin
 
 /** Held things that relate to `id` (by `rel`, or by any relation): backlinks. */
 export function backlinks(device: Device, id: string, rel?: string): string[] {
-  const from = (device.catalogue().from.get(id) ?? []).filter((r) => rel === undefined || r.rel === rel).map((r) => r.scope);
-  return [...new Set(from)];
+  return device.relatedTo(id, rel);
 }
 
 /**
@@ -266,7 +265,7 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   thing.at = s.history[0]?.at ?? 0;
   thing.typed = decode(s.kind, s.props);
   Object.assign(thing, marksOf(device, reader, id));
-  thing.refs = device.catalogue().refs.get(id) ?? {};
+  thing.refs = refsTo(device, id);
   if (depth < 2) return thing;
   thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, r.to), pinned: r.at !== null }));
   thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p) }, roles }));
@@ -293,7 +292,7 @@ export function here(device: Device): Here {
   return {
     device: device.name,
     beings: [...device.beings.keys()].map((b) => named(device, b)),
-    held: [...device.catalogue().byKind.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kind, things]) => ({ kind, count: things.length })),
+    held: heldByKind(device),
     refusedHere: device.refusedHere.size,
   };
 }
@@ -331,4 +330,24 @@ export interface Projection {
   next?: string | null;
   /** For a search: each hit, in the order of `ids`. */
   hits?: import("./search.ts").SearchHit[];
+}
+
+/** How many relations held things have to `id`, by relation. */
+function refsTo(device: Device, id: string): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const from of device.relatedTo(id)) {
+    for (const r of device.world.state(from)?.relations ?? []) if (r.to === id) counts[r.rel] = (counts[r.rel] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** A pass over every held scope: the core lists the scopes of one kind, but not which kinds it holds (DECISIONS-PROVISIONAL, CORE-FINDINGS 15). */
+function heldByKind(device: Device): { kind: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const id of device.world.heldScopes()) {
+    if (device.refusedHere.has(id)) continue;
+    const kind = device.world.state(id)?.kind;
+    if (kind !== undefined) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([kind, count]) => ({ kind, count }));
 }

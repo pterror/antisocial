@@ -1,4 +1,4 @@
-# Fly.io: one machine with a volume. A relay holds its state in memory and in its log, so it can't
+# Fly.io: one machine with a volume. A relay keeps its state in its data directory on the volume, so it can't
 # be split over machines; keep exactly one. Fly terminates TLS.
 #
 #   fly launch --no-deploy --copy-config --name <app>

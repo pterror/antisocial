@@ -11,7 +11,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { World, type Proof } from "./core.ts";
 import { newestAfter } from "./paging.ts";
 import { decode, encode, Kind, PROTOCOL, ProtocolError, UnknownKind, type Message } from "./protocol.ts";
-import { openStore, type Formats, type Store } from "./store.ts";
+import { openData, type Blobs, type Formats } from "./store.ts";
 
 interface Session {
   name: string;
@@ -21,12 +21,14 @@ interface Session {
 
 export interface RelayOptions {
   port?: number;
-  /** Where the relay keeps what it takes; in memory only when absent. */
+  /** Where the relay keeps what it takes (`store.ts`); in memory only when absent. */
   data?: string;
   /** The newest protocol version to speak, for testing against older devices. */
   protocol?: number;
-  /** The log formats this relay reads and writes, for testing a release before or after this one. */
+  /** The data formats this relay reads and writes, for testing a release before or after this one. */
   formats?: Formats;
+  /** Told once if the data on disk fails; the relay then takes and serves nothing more, so the process should end and be started again. */
+  failed?: (why: string) => void;
   /** Answers plain HTTP requests on the relay's port; null for "not here". */
   http?: (url: URL) => Response | null;
 }
@@ -34,6 +36,8 @@ export interface RelayOptions {
 export interface Relay {
   world: World;
   url: string;
+  /** Why the data on disk failed, if it did. */
+  failed(): string | null;
   stop(): Promise<void>;
 }
 
@@ -41,17 +45,34 @@ export interface Relay {
 const MAX_ITEMS = 500;
 
 export function startRelay(options: RelayOptions = {}): Relay {
-  const world = new World("relay");
+  const data = options.data === undefined ? null : openData(options.data, "relay", options.formats);
+  const world = data?.world ?? new World("relay");
+  const blobs: Blobs | null = data?.blobs ?? null;
   const speaks = options.protocol ?? PROTOCOL;
-  let store: Store | null = null;
-  if (options.data !== undefined) {
-    const opened = openStore(options.data, world, options.formats);
-    store = opened.store;
-    if (opened.ops > 0) console.log(`relay: replayed ${String(opened.ops)} ops and ${String(opened.blobs)} blobs from ${opened.store.path}`);
-  }
   const sockets = new Map<string, ServerWebSocket<Session>>();
   const itemSubscribers = new Map<string, Map<string, Proof>>();
   let next = 0;
+  let stopped: string | null = null;
+
+  const halt = (why: string): void => {
+    if (stopped !== null) return;
+    stopped = why;
+    console.error(`relay: the data on disk failed, so this relay takes and serves nothing more: ${why}`);
+    for (const ws of sockets.values()) ws.close(1011, "the relay's storage failed");
+    options.failed?.(why);
+  };
+
+  /** Makes what was just taken durable, before anything after it is answered. */
+  const keep = (): void => {
+    if (data === null) return;
+    try {
+      world.sync();
+    } catch (e) {
+      halt(e instanceof Error ? e.message : String(e));
+    }
+    const failed = world.failure();
+    if (failed !== undefined) halt(failed);
+  };
 
   const send = (to: string, body: Uint8Array): void => {
     sockets.get(to)?.send(encode({ kind: Kind.forward, id: 0, header: {}, body }));
@@ -92,7 +113,7 @@ export function startRelay(options: RelayOptions = {}): Relay {
     };
     switch (m.kind) {
       case Kind.push:
-        if (world.receiveWire(m.body) > 0) store?.appendOps(m.body);
+        if (world.receiveWire(m.body) > 0) keep();
         if (m.header.item !== undefined && m.header.in !== undefined) forwardItem(m.header.item, m.header.in);
         return null;
       case Kind.pull: {
@@ -116,13 +137,17 @@ export function startRelay(options: RelayOptions = {}): Relay {
       case Kind.blob: {
         if (m.header.hash === undefined) throw new ProtocolError("a blob needs its hash");
         if (!world.takeBlob(m.header.hash, m.body)) throw new ProtocolError("blob doesn't match its hash");
-        store?.appendBlob(m.header.hash, m.body);
+        blobs?.put(m.header.hash, m.body);
         return null;
       }
       case Kind.getBlob: {
         const { scope, proof } = needScopeAndProof();
         if (m.header.hash === undefined) throw new ProtocolError("getBlob needs a hash");
-        const bytes = world.serveBlob(m.header.hash, scope, proof);
+        const hash = m.header.hash;
+        // The core keeps blobs only in memory, so one kept on disk is handed back to it before it judges the request.
+        const kept = world.serveBlob(hash, scope, proof) === undefined ? blobs?.get(hash) : undefined;
+        if (kept !== undefined) world.takeBlob(hash, kept);
+        const bytes = world.serveBlob(hash, scope, proof);
         return bytes === undefined ? reply(Kind.denied) : reply(Kind.ops, bytes);
       }
       case Kind.peek: {
@@ -149,6 +174,7 @@ export function startRelay(options: RelayOptions = {}): Relay {
   const server: Server<Session> = Bun.serve<Session>({
     port: options.port ?? 0,
     fetch(req, srv) {
+      if (stopped !== null) return new Response(`the relay's storage failed: ${stopped}`, { status: 503 });
       if (srv.upgrade(req, { data: { name: `device-${String(next++)}`, v: 1 } })) return undefined;
       return options.http?.(new URL(req.url)) ?? new Response("a relay: connect over WebSocket", { status: 426 });
     },
@@ -161,11 +187,17 @@ export function startRelay(options: RelayOptions = {}): Relay {
         for (const subs of itemSubscribers.values()) subs.delete(ws.data.name);
       },
       message(ws, raw) {
+        if (stopped !== null) return;
         try {
           const bytes = typeof raw === "string" ? new TextEncoder().encode(raw) : new Uint8Array(raw);
           const out = answer(decode(bytes), ws);
           if (out) ws.send(encode(out));
         } catch (e) {
+          const failed = world.failure();
+          if (failed !== undefined) {
+            halt(failed);
+            return;
+          }
           if (e instanceof UnknownKind && speaks >= 2) {
             ws.send(encode({ kind: Kind.unsupported, id: e.id, header: {}, body: new Uint8Array() }));
             return;
@@ -182,6 +214,7 @@ export function startRelay(options: RelayOptions = {}): Relay {
   return {
     world,
     url: `ws://localhost:${String(server.port)}`,
+    failed: () => stopped,
     stop: () => server.stop(true),
   };
 }

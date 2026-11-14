@@ -41,6 +41,12 @@ export const LIFETIME = {
   /** An access token the node issues as a provider; ended earlier by sign-out everywhere. */
   providerAccess: 10 * MINUTE,
   /**
+   * How long the provider signs with one key before the next takes over, *provisional*: no source
+   * here sets it. The next key is published a whole period before it signs, so apps that cache the
+   * key set see it first; a retired key stays published until the tokens it signed have expired.
+   */
+  providerSigningKey: 30 * DAY,
+  /**
    * An invite when whoever makes it doesn't say, *provisional*: 7 days, the default expiry of a
    * Discord invite link. Whoever makes one chooses its lifetime.
    */
