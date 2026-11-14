@@ -92,7 +92,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : n.icon(c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? o.followed : "hash")}
+                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? n.icon(o.followed) : n.icon("hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
               </a>
             </li>
