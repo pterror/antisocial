@@ -152,7 +152,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
   const counts = { general: { unread: 2, mentions: 1 }, quiet: { unread: 1, mentions: 0 }, here: { unread: 4, mentions: 4 } };
   const answer = (ids: string[]) => Promise.resolve({ unreads: Object.fromEntries(Object.entries(counts).filter(([k]) => ids.includes(k))) });
   const server = { ...place("srv", "place.server", "pond"), contains: [place("general", "place.channel", "general"), place("quiet", "place.channel", "quiet"), place("here", "place.channel", "here")] };
-  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
+  const list = draw(() => channels(decodeChannels({}), { changes: none, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => server, shown: () => "here", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, unreads: (scopes) => answer(JSON.parse(scopes) as string[]) }).draw());
   await settled();
   const row = (id: string) => list.querySelector<HTMLElement>(`a[href="/${id}"]`);
   expect(row("general")?.dataset.unread).toBe("");
@@ -168,6 +168,7 @@ test("unread channels and servers are marked, with their mentions; the shown cha
     me: () => "me",
     linkTo: (id) => `/${id}`,
     logo: () => null,
+    picture: () => "",
     unreads: (scopes, kinds) => Promise.resolve({ unreads: { ...((JSON.parse(scopes) as string[]).includes("srv") ? { srv: { unread: 3, mentions: 2 } } : {}), ...(kinds.includes("place.chat") ? { dm1: { unread: 2, mentions: 0 }, dm2: { unread: 1, mentions: 0 } } : {}) } }),
   }).draw());
   await settled();
@@ -190,6 +191,7 @@ test("the inbox's Unreads tab lists places with something unread, newest unread 
     linkTo: (id) => id,
     icon,
     lists: (name) => (name === "unreads" ? list : null),
+    avatarOf: () => null,
   }).draw());
   await settled();
   const tabs = [...host.querySelectorAll<HTMLButtonElement>(".notifications-tab")];
@@ -262,7 +264,7 @@ test("a status is a being's latest presence signal; the viewer is said idle afte
 test("members by status: hoisted roles hold those online, then Online and Offline with counts", async () => {
   const space: Thing = { ...place("srv", "place.server", "pond"), roles: [{ principal: { id: "a", name: "ana" }, roles: ["mod"] }, { principal: { id: "b", name: "bo" }, roles: ["mod"] }, { principal: { id: "c", name: "cy" }, roles: ["member"] }, { principal: { id: "d", name: "di" }, roles: ["member"] }] };
   const status: Record<string, string> = { a: "online", b: "offline", c: "idle", d: "offline" };
-  const host = draw(() => members(decodeMembers({ roles: ["mod"] }), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, presence: (id) => status[id] ?? "offline" }).draw());
+  const host = draw(() => members(decodeMembers({ roles: ["mod"] }), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: () => null, presence: (id) => status[id] ?? "offline" }).draw());
   await settled();
   const groups = [...host.querySelectorAll<HTMLElement>(".members-group")].map((g) => [g.dataset.role, [...g.querySelectorAll(".member-name")].map((m) => m.textContent)]);
   expect(groups).toEqual([["mod", ["ana"]], ["online", ["cy"]], ["offline", ["bo", "di"]]]);
@@ -277,6 +279,7 @@ test("the user panel shows the viewer's status and sets the one they choose", as
     thing: () => Promise.resolve({ id: "me", held: true, kind: "being", name: "me" }),
     me: () => "me",
     settings: () => undefined,
+    avatarOf: () => null,
     status: { shown: () => "dnd", chosen: () => "dnd", choices: decodePresence({}).choices, choose: (s) => { chosen.push(s); return Promise.resolve({ ok: true }); } },
     icon,
   }).draw());

@@ -1,11 +1,13 @@
 /**
- * A space's settings over everything, for whoever may change it: its name and description, who holds
+ * A space's settings over everything, for whoever may change it: its pictures, name and description, who holds
  * its roles, and, opened beside the space, its look and what it's made of.
  */
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { beingsIn, titleOf, type Thing } from "../../things.ts";
-import { Avatar } from "../../common.tsx";
+import { Avatar, Banner, hueOf } from "../../common.tsx";
+import { PLACE_PICTURES, type Picture, type PlacePicture } from "../../../src/kinds.ts";
+import { PictureChooser, type PictureNeeds } from "../picture.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
 import { Failed, saveField, useFailure } from "../../failure.tsx";
@@ -15,6 +17,9 @@ export interface SpaceSettingsOptions {
   noun: string;
   /** The roles that can be given here, by role name, with what each is called. */
   roles: Record<string, string>;
+  /** The space's pictures changed in its overview: a server's icon, a community's icon and banner. */
+  pictures: PlacePicture[];
+  crop: boolean;
 }
 
 /** Role names to what each is called; none given, the moderator role. */
@@ -27,11 +32,15 @@ function roleNames(raw: Json | undefined): Record<string, string> {
 export const spaceSettingsOptions = options({
   noun: opt.text("Server"),
   roles: opt.json({ mod: "Moderator" }, roleNames),
+  pictures: opt.choices(PLACE_PICTURES, []),
+  crop: opt.bool(true),
 });
 
 export const decodeSpaceSettings = (o: Obj): SpaceSettingsOptions => spaceSettingsOptions.decode(o);
 
-export interface SpaceSettingsNeeds {
+export interface SpaceSettingsNeeds extends PictureNeeds {
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
   space: () => Thing;
   act: (action: Action) => Promise<Outcome>;
   isOpen: () => boolean;
@@ -42,8 +51,12 @@ export interface SpaceSettingsNeeds {
   editLayout: () => (() => void) | null;
   /** More of the space's settings, each opened over the space by another part of it (its emoji, its notifications). */
   more: () => readonly { label: string; open: () => void }[];
-  icon: (meaning: string, label?: string) => JSX.Element;
+  /** Pages other parts draw inside the settings (the space's emoji, its invites, its audit log), each under its own entry. */
+  sections: () => readonly { label: string; draw: () => JSX.Element }[];
 }
+
+/** The shape each of a space's pictures is cropped to (width over height). */
+const ASPECT: Readonly<Record<PlacePicture, number>> = { icon: 1, bannerImage: 4 };
 
 export function spaceSettings(o: SpaceSettingsOptions, n: SpaceSettingsNeeds) {
   return {
@@ -55,7 +68,8 @@ export function spaceSettings(o: SpaceSettingsOptions, n: SpaceSettingsNeeds) {
   };
 }
 
-type Section = "overview" | "roles" | "look" | "developer";
+/** One of the settings' own pages, or another part's, by its place in `sections`. */
+type Section = "overview" | "roles" | "look" | "developer" | number;
 
 function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   const { o, n } = props;
@@ -85,6 +99,13 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
             </button>
           )}
         </For>
+        <For each={n.sections()}>
+          {(m, i) => (
+            <button type="button" data-section={m.label} aria-current={section() === i() ? "page" : undefined} onClick={() => { setSection(i()); }}>
+              {m.label}
+            </button>
+          )}
+        </For>
         <For each={n.more()}>
           {(m) => (
             <button type="button" data-section="more" onClick={() => { n.close(); m.open(); }}>
@@ -98,8 +119,30 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
           {n.icon("close")}
         </button>
         <Switch>
+          <Match when={(() => { const k = section(); return typeof k === "number" ? n.sections()[k] : undefined; })()} keyed>
+            {(m) => m.draw()}
+          </Match>
           <Match when={section() === "overview"}>
             <h1>{o.noun} overview</h1>
+            <Show when={o.pictures.length > 0}>
+              <div class="space-pictures">
+                <For each={o.pictures}>
+                  {(p) => {
+                    const held = () => { const t = n.space().typed; return t?.kind === "place" ? t[p] : undefined; };
+                    const src = () => { const h = held(); return h === undefined ? null : n.picture(h); };
+                    const label = p === "icon" ? `${o.noun} icon` : "Banner";
+                    return (
+                      <div class="identity-field space-picture" data-field={p}>
+                        <span class="identity-label">{label}</span>
+                        <PictureChooser label={`Change ${label.toLowerCase()}`} prop={p} aspect={o.crop ? ASPECT[p] : null} round={p === "icon"} own={held() !== undefined} into={() => Promise.resolve({ ok: true as const, scope: n.space().id })} n={n}>
+                          {p === "icon" ? <Avatar id={n.space().id} name={titleOf(n.space())} size={100} src={src()} /> : <Banner class="space-banner-preview" colour={`hsl(${String(hueOf(n.space().id))} 50% 45%)`} src={src()} />}
+                        </PictureChooser>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
             <label class="identity-field">
               <span class="identity-label">{o.noun} name</span>
               <input value={titleOf(n.space())} onChange={(e) => { void saveField(naming.attempt, () => n.act({ do: "set", scope: n.space().id, prop: "name", value: e.currentTarget.value }), e.currentTarget, () => titleOf(n.space())); }} />
@@ -126,7 +169,7 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
                   {(h) => (
                     <tr>
                       <th scope="row">
-                        <Avatar id={h.id} name={h.name} size={24} /> {h.name}
+                        <Avatar id={h.id} name={h.name} size={24} src={h.avatar === undefined ? null : n.picture(h.avatar)} /> {h.name}
                       </th>
                       <For each={Object.keys(o.roles)}>
                         {(role) => (

@@ -174,10 +174,30 @@ export class Device {
       return;
     }
     const before = new Set(this.world.heldScopes());
+    const opened = new Set(this.world.opened());
     if (this.world.receiveWire(m.body) > 0) {
       this.subscribeNewItems(before);
       this.changed();
+      void this.pullPinned(opened);
     }
+  }
+
+  /**
+   * What arriving ops pin and this replica hasn't fetched (a new author's being, the scope a role is
+   * held in), fetched as a fetch would, so what arrived can be judged and its author shown by the
+   * profiles born in it. As the reader of the first subscription, since a forward doesn't say which
+   * subscription it answers.
+   */
+  private async pullPinned(before: Set<string>): Promise<void> {
+    const fresh = this.world.opened().filter((s) => !before.has(s) && !this.world.holds(s));
+    const [reader] = this.subscribed.values();
+    if (fresh.length === 0 || reader === undefined) return;
+    try {
+      for (const s of fresh) if ((await this.pullOne(s, reader)) && this.world.state(s)?.kind === "being") await this.pullItems(s, reader, 1);
+    } catch (e) {
+      if (!(e instanceof LinkError)) throw e;
+    }
+    this.changed();
   }
 
   /** Items that arrived in a subscribed container get subscribed to as that container's reader, so what's born in them arrives too. */

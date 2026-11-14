@@ -56,7 +56,7 @@ test("two modules may declare the same command alike, never differently", () => 
   expect(() => commandSet([close, { ...close, keys: ["q"] }])).toThrow();
 });
 
-const page = (id: string, title: string): Thing => ({ id, held: true, typed: { kind: "page", title, body: "", day: null } });
+const page = (id: string, title: string): Thing => ({ id, held: true, typed: { kind: "page", title, body: "", day: null, orderList: null } });
 
 /** An answer that arrives when the test says. */
 function later<T>() {

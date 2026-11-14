@@ -6,6 +6,9 @@
  */
 import type { Fields } from "./options.ts";
 import { accountOptions } from "./modules/account.tsx";
+import { auditLogOptions } from "./modules/audit-log.tsx";
+import { pinsOptions } from "./modules/pins.tsx";
+import { spaceInvitesOptions } from "./modules/space-invites.tsx";
 import { avatarOptions } from "./modules/avatar.tsx";
 import { bylineOptions } from "./modules/byline.tsx";
 import { channelsOptions } from "./modules/channels.tsx";
@@ -13,6 +16,8 @@ import { composerOptions } from "./modules/composer.tsx";
 import { createSpaceOptions } from "./modules/create-space.tsx";
 import { feedOptions } from "./modules/feed.tsx";
 import { documentOptions } from "./modules/document.tsx";
+import { slashCommandsOptions } from "./modules/slash-commands.tsx";
+import { pageLinksOptions } from "./modules/page-links.tsx";
 import { graphOptions } from "./modules/graph.tsx";
 import { itemToolsOptions } from "./modules/item-tools.tsx";
 import { linksOptions } from "./modules/links.tsx";
@@ -26,7 +31,9 @@ import { linkPreviewOptions } from "./modules/link-preview.tsx";
 import { includedByOptions } from "./modules/included-by.tsx";
 import { moderationOptions } from "./modules/moderation.tsx";
 import { trendsOptions } from "./modules/trends.tsx";
+import { communityHeaderOptions } from "./modules/community-header.tsx";
 import { spaceProfileOptions } from "./modules/space-profile.tsx";
+import { profileEditorOptions } from "./modules/profile-editor.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
 import { spaceMenuOptions } from "./modules/space-menu.tsx";
@@ -42,8 +49,19 @@ import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
 import { profileOptions } from "./modules/profile.tsx";
 import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
+import { publishOptions } from "./modules/publish.tsx";
+import { followOptions } from "./modules/follow.tsx";
+import { exportDataOptions } from "./modules/export-data.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
-import { postFlairOptions } from "./modules/post-flair.tsx";
+import { labelsOptions } from "./modules/labels.tsx";
+import { labelFilterOptions } from "./modules/label-filter.tsx";
+import { choiceOptions } from "./modules/choice.tsx";
+import { threadSummaryOptions } from "./modules/thread-summary.tsx";
+import { threadStartOptions } from "./modules/thread-start.tsx";
+import { threadViewOptions } from "./modules/thread-view.tsx";
+import { threadsBrowserOptions } from "./modules/threads-browser.tsx";
+import { threadJoinOptions } from "./modules/thread-join.tsx";
+import { threadArchiveOptions } from "./modules/thread-archive.tsx";
 import { galleryOptions } from "./modules/gallery.tsx";
 import { savedOptions } from "./modules/saved.tsx";
 import { personActionsOptions } from "./modules/person-actions.tsx";
@@ -54,6 +72,9 @@ import { emojiOptions } from "./modules/emoji.tsx";
 import { unreadsOptions } from "./modules/unreads.tsx";
 import { typingOptions } from "./modules/typing.tsx";
 import { presenceOptions } from "./modules/presence.tsx";
+import { pollOptions } from "./modules/poll.tsx";
+import { eventsOptions } from "./modules/events.tsx";
+import { highlightsOptions } from "./modules/highlights.tsx";
 
 export interface Described {
   label: string;
@@ -78,7 +99,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   title: d("Title", "The shown space's name and topic, or a fixed heading.", "layout", titleOptions.fields),
   toggle: d("Show/hide button", "A button that shows or hides a region with the same toggle, remembered per person.", "layout", toggleOptions.fields),
   profile: d("Profile header", "A person's banner, picture, names, bio, counts and tabs, over the place of theirs the options name.", "layout", profileOptions.fields),
-  "profile-editor": d("Profile editor", "Editing one's own profile, over the page.", "layout"),
+  "profile-editor": d("Profile editor", "Editing one's own profile and its pictures, over the page.", "layout", profileEditorOptions.fields),
   notifications: d("Notifications", "What concerns the viewer: replies, reactions, follows, reposts and mentions, under tabs, grouped and worded as the options say.", "layout", notificationsOptions.fields),
   "notify-settings": d("Notification settings", "What the viewer hears about here: a level for the space and what it shows, or, inside items, for each item.", "either", notifySettingsOptions.fields),
   "person-actions": d("Person actions", "Mute, block, restrict and the like as bundles of primitives (mute, quiet, restrict, deny), each with its undo: on the person shown, or inside items on each author.", "either", personActionsOptions.fields),
@@ -86,10 +107,26 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   saved: d("Bookmarks", "Saving items for later in a place of the viewer's own no one else reads: inside items the button, in the layout the list.", "either", savedOptions.fields),
   gallery: d("Picture grid", "What's shown as a grid of pictures with their like and comment counts on hover, each opening over the page.", "layout", galleryOptions.fields),
   "post-modal": d("Opened post", "One item opened over the page, drawn whole, with the ones before and after it.", "layout"),
-  "post-flair": d("Post flair", "A label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", postFlairOptions.fields),
+  "post-flair": d("Post flair", "Labels, by the name Reddit's flair had here first: a label a post's author picks from the place's list, as a pill; in the layout, the list to edit.", "either", labelsOptions.fields),
+  labels: d("Labels", "Labels from a place's list carried by its items, one or several (flair, a forum's tags with emoji): pills, and the author's choice; in the layout, the list to edit.", "either", labelsOptions.fields),
+  "label-filter": d("Label filter", "The place's labels as pills that narrow the list to items carrying any chosen one.", "layout", labelFilterOptions.fields),
+  choice: d("Choice", "One of a few values of a setting the viewer keeps, which stylesheets follow (a list or a gallery).", "layout", choiceOptions.fields),
+  "thread-summary": d("Thread summary", "A thread under the message it was started from, or where it's listed: the parts the options name (its name, count, latest or first message, picture, last activity), opening it.", "item", threadSummaryOptions.fields),
+  "thread-start": d("Start a thread", "Starting a thread from a message or from nothing, or a forum post: a name, labels, a first message.", "layout", threadStartOptions.fields),
+  "thread-view": d("Thread", "The thread open beside the list: its starter, messages and writing in it, opened in full or closed.", "layout", threadViewOptions.fields),
+  "thread-join": d("Thread members", "A thread's members, and joining or leaving it: the one open beside the list, or the one shown.", "layout", threadJoinOptions.fields),
+  "thread-archive": d("Archive thread", "Archiving a thread by hand, or taking it out of the archive: the one open beside the list, or the one shown.", "layout", threadArchiveOptions.fields),
+  "threads-browser": d("Threads", "A button opening the channel's threads: joined, other active and archived, found by name, with a way to start one.", "layout", threadsBrowserOptions.fields),
+  "channel-threads": d("Threads in the channel list", "Each channel's active threads the viewer joined, under it in the channel list.", "layout"),
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
-  emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
+  emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; the space's settings draw its emoji page.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
+  poll: d("Poll", "Answers people choose among until a time, each person's latest vote counted once, with the results as of the end; in a composer, making one.", "item", pollOptions.fields),
+  events: d("Events", "The space's scheduled events: how many are coming, the list with who's interested, and making one in steps.", "layout", eventsOptions.fields),
+  highlights: d("Highlights", "Stories a person keeps on their profile, by reference, each set opening in the story viewer; their owner makes new ones.", "layout", highlightsOptions.fields),
+  publish: d("Publish", "In a place others follow, sends an item to them: the place relates to it, which only its writers may do; a published item says so.", "item", publishOptions.fields),
+  follow: d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
+  "export-data": d("Download your data", "An archive of what the viewer made, read through the API as them, to save as a zip; offered as a section of their settings.", "layout", exportDataOptions.fields),
   provenance: d("Where it came from", "On a copy, where it came from and when, for those who may read that, with a way to the original for its own readers.", "item", provenanceOptions.fields),
   feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),
   sort: d("Sort", "Choosing the order the feed is shown in.", "layout", sortOptions.fields),
@@ -112,17 +149,19 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   attachments: d("Attachments", "The files an item carries: pictures and video in place, other files to download.", "item", attachmentsOptions.fields),
   edit: d("Editing", "Changing the words of what one wrote, a mark that it was changed, and its earlier versions.", "item", editOptions.fields),
   "link-preview": d("Link preview", "A card for each link in an item, with the page's title, words and picture, read by the node.", "item", linkPreviewOptions.fields),
-  pins: d("Pinned mark", "Marks the items the space pins.", "item"),
+  pins: d("Pins", "Pinning items in the place shown, from an item's menu: inside items the mark and the line a pin leaves; in the layout, the button opening the pinned items.", "either", pinsOptions.fields),
+  "space-invites": d("Invites", "The space's invite links, for its admins: who made each, uses, expiry, revoke; and pausing them. Drawn in the space's settings.", "layout", spaceInvitesOptions.fields),
+  "audit-log": d("Audit log", "The space's history worded by rules, filtered by who and by action. Drawn in the space's settings.", "layout", auditLogOptions.fields),
   members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
   "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),
   invite: d("Invite", "A link inviting people to the space, over the page.", "layout"),
   moderation: d("Moderation", "The space's members, each with the space's moderation actions (kick, ban…), each a bundle of the core's own acts, over the page.", "layout", moderationOptions.fields),
   confirm: d("Confirmation", "Asks before an action that opts in goes ahead, over the page.", "layout"),
-  "space-profile": d("Profile here", "A member's own nickname, pronouns or flair for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
+  "space-profile": d("Profile here", "A member's own nickname, pronouns, flair or avatar for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
   "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
   "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
-  "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),
+  "community-header": d("Community header", "A banner, icon and name, with join and mod tools, each a part placed where the composition says.", "layout", communityHeaderOptions.fields),
   moderators: d("Moderators card", "A side card naming who moderates the space.", "layout", moderatorsOptions.fields),
   about: d("About card", "A side card about the space.", "layout"),
   stories: d("Stories", "Ephemeral posts from people the viewer follows, one at a time.", "layout", storiesOptions.fields),
@@ -132,12 +171,15 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   tree: d("Page tree", "A notes vault's pages, nested.", "layout", treeOptions.fields),
   blocks: d("Blocks", "A page's title and blocks, each edited in a field of its own.", "layout"),
   document: d("Document", "What's shown as one document to write in: its title, then each of its items as a paragraph, Enter starting a new one.", "layout", documentOptions.fields),
+  "slash-commands": d("Block menu", "Typing / at a line's start opens what the line can become (headings, lists, to-dos, quotes, code) or what can be put there (a page, a link to a page, a divider), filtered as you type.", "either", slashCommandsOptions.fields),
+  "page-links": d("Page links", "Typing [[ suggests pages; choosing one writes a link to it and links the page to it.", "either", pageLinksOptions.fields),
   "page-actions": d("Page menu", "A … menu beside the page shown: add a page inside it, duplicate it.", "layout"),
   table: d("Table", "A database page as a table.", "layout"),
   links: d("Links", "A page's links, tags and backlinks.", "layout", linksOptions.fields),
   graph: d("Graph", "The vault's pages and their links, drawn.", "layout", graphOptions.fields),
   "message-search": d("Message search", "Searching the messages here, with from:, in:, has:, mentions: and dates.", "layout"),
   "search-panel": d("Search results", "The messages a search found, beside the conversation.", "layout"),
+  "search-results": d("Search list", "Posts, people or places a standing search finds (posts with links, the most liked), drawn as the site draws them.", "layout"),
   "search-box": d("Search box", "Searching the site, suggesting people as you type.", "layout"),
   trends: d("Trending", "What many people are writing about lately, each leading to a search for it.", "layout", trendsOptions.fields),
   "note-search": d("Note search", "Searching every page's words in the vault.", "layout"),

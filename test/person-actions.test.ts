@@ -69,6 +69,7 @@ test("a bundle runs its primitives in order and its undo runs their inverses", a
     restricted: () => [],
     places: () => ["my-posts", "my-follows"],
     act: (a) => { acts.push(a); return Promise.resolve({ ok: true }); },
+    more: () => [],
     icon: () => null,
   };
   const [, block] = personActionsOptions.decode({}).actions;
@@ -84,7 +85,7 @@ test("a bundle runs its primitives in order and its undo runs their inverses", a
 });
 
 test("a refused primitive stops the bundle there, with the core's reason", async () => {
-  const needs: PersonActionsNeeds = { me: () => "me", shownPerson: () => null, setting: () => ({ get: () => undefined, set: () => Promise.resolve({ ok: true }) }), restricted: () => [], places: () => ["p"], act: () => Promise.resolve({ ok: false, reason: "needs admin" }), icon: () => null };
+  const needs: PersonActionsNeeds = { me: () => "me", shownPerson: () => null, setting: () => ({ get: () => undefined, set: () => Promise.resolve({ ok: true }) }), restricted: () => [], places: () => ["p"], act: () => Promise.resolve({ ok: false, reason: "needs admin" }), more: () => [], icon: () => null };
   expect(await run({ label: "x", undo: "y", does: ["restrict", "mute"] }, needs, "them", false)).toEqual({ ok: false, reason: "needs admin" });
 });
 

@@ -6,7 +6,8 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { beingsIn, type Thing } from "../../things.ts";
-import { Avatar, handle, Ready } from "../../common.tsx";
+import { Avatar, Banner, handle, pictureUrl, Ready } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { bannerColour, identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
 import { Popout, type From } from "../surface.tsx";
@@ -30,6 +31,10 @@ export interface PersonCardNeeds {
   /** A person's status, where the composition shows them. */
   presence: ((id: string) => string) | null;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
 }
 
 export function personCard(_o: unknown, n: PersonCardNeeds) {
@@ -59,9 +64,9 @@ function OpenCard(props: { n: PersonCardNeeds; id: string; from: From | null }) 
               const roles = () => beingsIn(n.space()).find((h) => h.id === p().id)?.roles.filter((r) => r in ROLE_NAMES) ?? [];
               return (
                 <>
-                  <div class="person-banner" style={{ "--banner": bannerColour(p()) }} />
+                  <Banner class="person-banner" colour={bannerColour(p())} src={pictureUrl(n.picture, p().bannerImage)} />
                   <div class="person-head">
-                    <Avatar id={p().id} name={p().name} size={80} presence={n.presence?.(p().id) ?? null} />
+                    <Avatar id={p().id} name={p().name} size={80} src={n.avatarOf(p())} presence={n.presence?.(p().id) ?? null} />
                   </div>
                   <div class="person-body">
                     <h2 class="person-name">{p().name}</h2>

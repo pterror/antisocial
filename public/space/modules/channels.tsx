@@ -6,9 +6,10 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import type { Thing } from "../../things.ts";
+import { beingsIn, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
-import { Avatar } from "../../common.tsx";
+import { Avatar, asPerson } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
 import { createRead, readyValue } from "../read.ts";
@@ -22,6 +23,10 @@ export interface ChannelsOptions {
   from: "contained" | "held";
   /** Offer starting a new one with people the viewer knows. */
   create: boolean;
+  /** A channel's icon by the preset of the composition it carries as its own (a forum channel's), where it isn't the usual one. */
+  icons: readonly { preset: string; icon: string }[];
+  /** The icon of a channel others can follow (one naming its followers); empty for the usual. */
+  followed: string;
 }
 
 export const channelsOptions = options({
@@ -29,7 +34,15 @@ export const channelsOptions = options({
   label: opt.text("Channels"),
   from: opt.choice(["contained", "held"] as const, "contained"),
   create: opt.bool(false),
+  icons: opt.json<{ preset: string; icon: string }[]>([], (v) => (Array.isArray(v) ? v.flatMap((x) => (typeof x === "object" && x !== null && !Array.isArray(x) && typeof x.preset === "string" && typeof x.icon === "string" ? [{ preset: x.preset, icon: x.icon }] : [])) : [])),
+  followed: opt.text(""),
 });
+
+/** The preset named by the composition a channel carries as its own, if it carries one. */
+const presetOf = (c: Thing): string | null => {
+  const comp = c.typed?.kind === "place" ? c.typed.look.composition : null;
+  return typeof comp === "object" && comp !== null && !Array.isArray(comp) && typeof comp.preset === "string" ? comp.preset : null;
+};
 
 export const decodeChannels = (o: Obj): ChannelsOptions => channelsOptions.decode(o);
 
@@ -61,6 +74,17 @@ export interface ChannelsNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
   /** What the viewer hasn't read in each of `scopes` (a JSON list), where the composition shows it. */
   unreads: ((scopes: string) => Promise<{ unreads: Readonly<Record<string, Count>> }>) | null;
+  /** What's drawn under a channel in the list (its threads), where the space has anything. */
+  under: ((channel: Thing) => JSX.Element) | null;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+}
+
+/** A conversation's picture: the other person's, in one with one other person; none for a group. */
+function chatPicture(c: Thing, n: Pick<ChannelsNeeds, "me" | "avatarOf">): string | null {
+  const others = beingsIn(c).filter((b) => b.id !== n.me());
+  const [other] = others;
+  return others.length === 1 && other !== undefined ? n.avatarOf(other) : null;
 }
 
 /** What a channel list shows of what's unread. */
@@ -109,12 +133,13 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined} data-unread={countOf(c.id) === null ? undefined : ""}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : n.icon("hash")}
+                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? n.icon(o.followed) : n.icon(o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
                 <Show when={(countOf(c.id)?.mentions ?? 0) > 0}>
                   <span class="channel-mentions" aria-label={`${String(countOf(c.id)?.mentions ?? 0)} mentions`}>{countOf(c.id)?.mentions}</span>
                 </Show>
               </a>
+              {n.under?.(c)}
             </li>
           )}
         </For>
@@ -154,7 +179,7 @@ function NewConversation(props: { o: ChannelsOptions; n: ChannelsNeeds; onClose:
             return (
               <li>
                 <label>
-                  <Avatar id={b.id} name={name()} size={32} />
+                  <Avatar id={b.id} name={name()} size={32} src={n.avatarOf(asPerson(b))} />
                   <span>{name()}</span>
                   <input type="checkbox" checked={picked().includes(b.id)} disabled={!picked().includes(b.id) && picked().length >= 9} onChange={(e) => { setPicked(e.currentTarget.checked ? [...picked(), b.id] : picked().filter((p) => p !== b.id)); }} />
                 </label>

@@ -82,7 +82,7 @@ function measure(root: ShadowRoot): Box[] {
     const w = Math.max(...drawn.map((r) => r.right)) - x;
     const h = Math.max(...drawn.map((r) => r.bottom)) - y;
     const dir = el.dataset.dir;
-    out.push({ path, text, kind, name: kind === "region" ? (el.dataset.region ?? "") : (el.dataset.module ?? ""), dir: dir === "row" || dir === "column" || dir === "stack" ? dir : null, x, y, w, h });
+    out.push({ path, text, kind, name: kind === "region" ? (el.dataset.region ?? "") : (el.dataset.module ?? ""), dir: dir === "row" || dir === "column" || dir === "stack" || dir === "tabs" ? dir : null, x, y, w, h });
   }
   return out;
 }
@@ -413,7 +413,9 @@ export function LayoutEditor(props: LayoutEditorProps) {
   );
 }
 
-function RegionInspector(props: { node: import("../../src/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../src/composition.ts").Region, "region" | "dir" | "size" | "toggle" | "hidden">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
+const DIR_NAMES = { row: "Row", column: "Column", stack: "Layers", tabs: "Tabs" } as const;
+
+function RegionInspector(props: { node: import("../../src/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../src/composition.ts").Region, "region" | "dir" | "size" | "toggle" | "hidden" | "label">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
   const { node } = props;
   return (
     <>
@@ -425,10 +427,10 @@ function RegionInspector(props: { node: import("../../src/composition.ts").Regio
       <fieldset class="layout-field">
         <legend>Arranged as</legend>
         <span class="layout-choices">
-          <For each={["row", "column", "stack"] as const}>
+          <For each={["row", "column", "stack", "tabs"] as const}>
             {(d) => (
               <button type="button" aria-pressed={node.dir === d} data-dir-choice={d} onClick={() => { props.onChange({ dir: d }); }}>
-                {d === "row" ? "Row" : d === "column" ? "Column" : "Layers"}
+                {DIR_NAMES[d]}
               </button>
             )}
           </For>
@@ -437,6 +439,10 @@ function RegionInspector(props: { node: import("../../src/composition.ts").Regio
       <label class="layout-field">
         <span>Size (px, along its parent; empty takes what's left)</span>
         <input type="number" min={0} data-field="size" value={node.size ?? ""} onChange={(e) => { const v = Number(e.currentTarget.value); props.onChange({ size: e.currentTarget.value === "" || !(v > 0) ? null : Math.round(v) }); }} />
+      </label>
+      <label class="layout-field">
+        <span>Label (its tab, inside tabs)</span>
+        <input data-field="label" value={node.label ?? ""} placeholder={node.region} onChange={(e) => { props.onChange({ label: e.currentTarget.value.trim() === "" ? undefined : e.currentTarget.value.trim() }); }} />
       </label>
       <label class="layout-field">
         <span>Shown or hidden by the setting</span>

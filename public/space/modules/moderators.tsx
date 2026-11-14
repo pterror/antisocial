@@ -2,6 +2,7 @@
 import { For, Show } from "solid-js";
 import { beingsIn, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 
 export interface ModeratorsOptions {
@@ -19,6 +20,8 @@ export const decodeModerators = (o: Obj): ModeratorsOptions => moderatorsOptions
 export interface ModeratorsNeeds {
   space: () => Thing;
   person: (id: string) => string | null;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function moderators(o: ModeratorsOptions, n: ModeratorsNeeds) {
@@ -40,7 +43,7 @@ function Moderators(props: { o: ModeratorsOptions; n: ModeratorsNeeds }) {
             {(m) => (
               <li>
                 <a class="moderator" href={n.person(m.id) ?? undefined}>
-                  <Avatar id={m.id} name={m.name} size={28} /> {o.prefix}
+                  <Avatar id={m.id} name={m.name} size={28} src={n.avatarOf(m)} /> {o.prefix}
                   {m.name}
                 </a>
               </li>

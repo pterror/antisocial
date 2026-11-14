@@ -29,6 +29,8 @@ export interface SearchFilters {
   /** Beings mentioned by `@handle` in the text, by being id. */
   mentions?: string[];
   kinds?: string[];
+  /** Kinds of the place a hit is directly in (a post in someone's `posts`, not a reply under it). */
+  places?: string[];
   /** Made before / after, ms since the epoch. */
   before?: number;
   after?: number;
@@ -276,6 +278,7 @@ class Index {
       const d = this.docs.get(id);
       if (!d) continue;
       if (f.has !== undefined && !f.has.every((h) => d.has.has(h))) continue;
+      if (f.places !== undefined && !f.places.includes(this.device.world.state(this.parent.get(id) ?? "")?.kind ?? "")) continue;
       if (f.before !== undefined && d.at >= f.before) continue;
       if (f.after !== undefined && d.at <= f.after) continue;
       if (mentioned !== null && ![...d.mentions].some((h) => mentioned.has(this.handles.get(h) ?? ""))) continue;

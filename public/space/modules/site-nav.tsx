@@ -1,5 +1,11 @@
-/** A site's own navigation: its pages, by name, each with its icon, and the site's main action. */
+/**
+ * A site's own navigation: its pages, by name, each with its icon, and the site's main action. An
+ * entry may instead show or hide a panel (a region with the same `toggle`), as Instagram's
+ * Notifications slides out beside the navigation.
+ */
 import { For, Show, type JSX } from "solid-js";
+import type { Json } from "../../../src/actions.ts";
+import { Failed, useFailure, type Answered } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
 
 export interface SiteNavOptions {
@@ -8,13 +14,18 @@ export interface SiteNavOptions {
   /** The label of the main action (a big button under the pages), if any. */
   action: string | null;
   notices: string[];
+  /** Entries that show or hide a panel rather than lead to a page: the viewer's setting each flips, by the entry's name. */
+  panels: Readonly<Record<string, string>>;
 }
+
+const panelsOf = (v: Json | undefined): Record<string, string> => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {});
 
 export const siteNavOptions = options({
   items: opt.texts([]),
   action: opt.textOrNone(),
   /** Kinds of place whose notices the Notifications entry counts (the site's own); none for every place. */
   notices: opt.texts([]),
+  panels: opt.json({}, panelsOf),
 });
 
 export const decodeSiteNav = (o: Obj): SiteNavOptions => siteNavOptions.decode(o);
@@ -43,10 +54,32 @@ export interface SiteNavNeeds {
   /** How many new things a page has for the viewer (unseen notifications), drawn on it; 0 for none. */
   badge: (name: string) => number;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** The viewer's setting by key, for the panels. */
+  setting?: (key: string) => { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
 }
 
 export function siteNav(o: SiteNavOptions, n: SiteNavNeeds) {
   return { draw: () => <Nav o={o} n={n} /> };
+}
+
+/** An entry showing or hiding its panel, which starts hidden. */
+function PanelEntry(props: { n: SiteNavNeeds; name: string; label: string; icon: () => JSX.Element; cell: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> } }) {
+  const saving = useFailure();
+  const open = () => props.cell.get() === true;
+  return (
+    <>
+      <button type="button" class="site-nav-item" data-page={props.name} aria-expanded={open()} onClick={() => void saving.attempt(props.cell.set(!open()))}>
+        {props.icon()}
+        <span class="site-nav-label">{props.label}</span>
+        <Show when={props.n.badge(props.name) > 0}>
+          <span class="site-nav-badge" aria-label={`${String(props.n.badge(props.name))} new`}>
+            {props.n.badge(props.name) > 99 ? "99+" : props.n.badge(props.name)}
+          </span>
+        </Show>
+      </button>
+      <Failed reason={saving.failed()} />
+    </>
+  );
 }
 
 function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
@@ -61,6 +94,8 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
           {(name) => {
             const label = PAGES[name]?.label ?? name;
             const icon = () => n.icon(PAGES[name]?.icon ?? "dot");
+            const panel = o.panels[name];
+            if (panel !== undefined && n.setting !== undefined) return <li><PanelEntry n={n} name={name} label={label} icon={icon} cell={n.setting(panel)} /></li>;
             return (
               <li>
                 <Show

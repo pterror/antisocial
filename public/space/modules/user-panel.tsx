@@ -7,6 +7,7 @@ import { For, Show, type JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
 import { createMenu } from "../../menu.ts";
+import type { Picture } from "../../../src/kinds.ts";
 import { identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
@@ -24,6 +25,8 @@ export interface UserPanelNeeds {
     choices: readonly { status: string; label: string; note: string }[];
     choose: (status: string) => Promise<Answered>;
   } | null;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -44,7 +47,7 @@ function Panel(props: { n: UserPanelNeeds }) {
   };
   const who = () => (
     <>
-      <Avatar id={n.me()} name={p()?.name ?? ""} size={32} presence={n.status?.shown() ?? null} />
+      <Avatar id={n.me()} name={p()?.name ?? ""} size={32} src={n.avatarOf(p() ?? { id: n.me() })} presence={n.status?.shown() ?? null} />
       <span class="user-panel-names">
         <span class="user-panel-name">{p()?.name ?? ""}</span>
         <span class="user-panel-handle">{handleText()}</span>

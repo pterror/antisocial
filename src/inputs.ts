@@ -59,11 +59,27 @@ export function mark(target: string, prop: string, value: Json): Make {
  * that space alone (`for`). It names its presenter; the presenter's own `presents` relation to it is
  * the other half (`presentProfile`).
  */
-export function profile(presenter: string, into: string, fields: Record<string, string>, forSpace: string | null = null): Make {
+export function profile(presenter: string, into: string, fields: Record<string, Json>, forSpace: string | null = null): Make {
   return make("profile", { in: into, props: forSpace === null ? fields : { ...fields, for: forSpace }, relations: [{ rel: "presenter", to: presenter }], readers: [`read@${into}`] });
 }
 
 /** A being's half of presenting a profile. */
 export function presentProfile(being: string, profileId: string): Action {
   return { do: "relate", scope: being, rel: "presents", to: profileId };
+}
+
+/**
+ * A thread: a place of its own born in the message it's started from, or in its channel when it's
+ * started from nothing, relating to the channel by `parent` and to its starter by `starter`. Its
+ * readers are the channel's; `openTo` names the place whose writers write in it.
+ */
+export function thread(channel: string, starter: string | null, name: string, openTo: string, props: Record<string, Json> = {}): Make {
+  return make("place.thread", {
+    in: starter ?? channel,
+    name,
+    props,
+    relations: [{ rel: "parent", to: channel }, ...(starter === null ? [] : [{ rel: "starter", to: starter }])],
+    readers: [`read@${channel}`],
+    writers: [`write@${openTo}`],
+  });
 }

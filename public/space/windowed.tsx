@@ -113,6 +113,8 @@ export interface WindowedProps {
   reached: ((container: string, to: { item: string; at: number }) => void) | null;
   /** The item the view starts at, if any (the first the viewer hasn't read), asked once; until it answers, nothing is `reached`. */
   startAt: ((container: string) => Promise<string | null>) | null;
+  /** Whether the viewer wrote an item: when one of theirs arrives as the newest, the list goes to it, as a chat does after you send. */
+  own: (item: Thing) => boolean;
 }
 
 /** How near the newest end, in px, the list counts as scrolled to it. */
@@ -211,7 +213,7 @@ export function Windowed(props: WindowedProps) {
         const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
         const t = things[key];
         const prev = above === undefined ? undefined : things[above];
-        return t !== undefined && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
+        return t !== undefined && prev !== undefined && prev.kind === t.kind && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
       },
       watch: (listener: (keys?: readonly string[]) => void) => {
         const stops = [thingsChanged.watch(() => { listener(); }), windowed.watchRanks(() => { listener(); })];
@@ -254,8 +256,23 @@ export function Windowed(props: WindowedProps) {
     const busy = () => {
       list.setAttribute("aria-busy", String(windowed.keys().length === 0 && source.count.get() > 0));
     };
-    const { reached, startAt } = props;
+    const { reached, startAt, own } = props;
     let started = startAt === null;
+    let newestSeen: string | undefined;
+    /** Stops placing the list at the item it starts at. */
+    let stopStart = (): void => undefined;
+    /** Goes to the newest item when it's a new one of the viewer's own. */
+    const toOwn = () => {
+      const newest = byRank().get(0);
+      const t = newest === undefined ? undefined : things[newest];
+      if (t === undefined || newest === newestSeen) return;
+      const first = newestSeen === undefined;
+      newestSeen = newest;
+      if (first || !own(t)) return;
+      stopStart();
+      started = true;
+      scroller.scrollTop = fromEnd ? scroller.scrollHeight : 0;
+    };
     const seen = () => {
       if (reached === null || !started || document.visibilityState !== "visible") return;
       const newest = byRank().get(0);
@@ -265,7 +282,7 @@ export function Windowed(props: WindowedProps) {
       if (gap <= AT_END) reached(container, { item: t.id, at: t.at ?? 0 });
     };
     document.addEventListener("visibilitychange", seen);
-    const stops = [windowed.watch(ask), windowed.watch(busy), source.count.watch(busy), shown.watch(seen), thingsChanged.watch(seen), () => { document.removeEventListener("visibilitychange", seen); }];
+    const stops = [windowed.watch(ask), windowed.watch(busy), source.count.watch(busy), shown.watch(seen), thingsChanged.watch(() => { toOwn(); seen(); }), () => { document.removeEventListener("visibilitychange", seen); }];
     const moves = move({ from: selected.get, step: source.step, to: (k) => { selected.set(k); } });
     live = {
       refresh: () => {
@@ -281,10 +298,20 @@ export function Windowed(props: WindowedProps) {
     };
     ask();
     busy();
-    if (fromEnd) scroller.scrollTop = scroller.scrollHeight;
+    // Drawn from its end, the list keeps its distance from the end as rows are measured and arrive, as a chat stays at its newest message.
+    let fromEndPx = 0;
+    const keepEnd = () => { fromEndPx = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight; };
+    const resized = new ResizeObserver(() => { if (fromEnd) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - fromEndPx; });
+    if (fromEnd) {
+      scroller.scrollTop = scroller.scrollHeight;
+      scroller.addEventListener("scroll", keepEnd);
+      resized.observe(list);
+      resized.observe(scroller);
+    }
     if (startAt !== null) {
       /** The item to start at, until it's drawn and placed at the top. */
       let pending: string | null = null;
+      stopStart = () => { pending = null; };
       const begin = () => {
         pending = null;
         started = true;
@@ -316,7 +343,7 @@ export function Windowed(props: WindowedProps) {
         let rank: number | undefined;
         let locating = false;
         const step = () => {
-          if (live === null) return;
+          if (live === null || pending === null) return;
           if (rank === undefined && !locating) {
             locating = true;
             void source.locate(key).then((r) => {
@@ -337,6 +364,8 @@ export function Windowed(props: WindowedProps) {
       }, begin);
     }
     onCleanup(() => {
+      resized.disconnect();
+      scroller.removeEventListener("scroll", keepEnd);
       live = null;
       for (const stop of stops) stop();
       rendered.stop();

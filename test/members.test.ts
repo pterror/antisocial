@@ -122,7 +122,7 @@ test("removing an account revokes, through the core, the space roles its invites
     n.device.close();
     await scenario.relay.stop();
   });
-  const answer = api({ ...scenario, hosted: { device: n.device, mayActAs: n.routes.mayActAs, inviteLink: n.inviteLink } });
+  const answer = api({ ...scenario, hosted: { device: n.device, mayActAs: n.routes.mayActAs, inviteLink: n.inviteLink, invitesTo: n.invitesTo, revokeInviteTo: n.revokeInviteTo, paused: n.paused } });
   const entry = (k: string) => scenario.directory.entries.find((e) => e.key === k)?.id ?? "";
   const server = entry("server");
   const priya = entry("priya");

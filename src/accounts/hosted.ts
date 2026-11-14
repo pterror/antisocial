@@ -38,7 +38,25 @@ export interface Hosted {
   setupLink: () => Promise<string | null>;
   /** An invite link made as `by` (null: the operator), with no check of who may: the caller's. */
   inviteLink: (by: string | null, o: InviteOptions) => Promise<string>;
+  /** The node's invites granting roles on `scope`, newest first, with no check of who's asking: the caller's. */
+  invitesTo: (scope: string) => Promise<SpaceInvite[]>;
+  /** Revokes the invite `id` if it grants roles on `scope`; false when it doesn't. No check of who's asking: the caller's. */
+  revokeInviteTo: (scope: string, id: string) => Promise<boolean>;
+  /** Whether invites to `scope` are paused now: its `invitesPaused` prop, as a device of the node holds it, is a time still to come. */
+  paused: (scope: string) => boolean;
   close: () => void;
+}
+
+/** One of the node's invites, as a space's admins see it. Its link isn't kept (only a digest of it), so it can't be shown again. */
+export interface SpaceInvite {
+  id: string;
+  /** The being it was made as; null when the operator made it. */
+  by: string | null;
+  made: number;
+  expires: number;
+  uses: number;
+  maxUses: number;
+  state: "live" | "expired" | "used up" | "revoked";
 }
 
 /** A secret made once and kept in `path`. */
@@ -91,12 +109,18 @@ export async function hosted(o: { relay: string; /** Where accounts are kept; in
     await holder.settle();
     return r.ok ? { ok: true } : r;
   };
+  const now = o.now ?? Date.now;
+  const paused = (scope: string) =>
+    [device, ...(o.others ?? [])].some((d) => {
+      const until = d.world.state(scope)?.props.invitesPaused;
+      return typeof until === "number" && until > now();
+    });
   const routes = accountRoutes({
     origin: o.origin,
     name: "antisocial",
     store,
     pepper,
-    now: o.now ?? Date.now,
+    now,
     settings,
     makeBeing: async (name) => {
       const being = beingOf(device.makeBeing(name));
@@ -105,6 +129,7 @@ export async function hosted(o: { relay: string; /** Where accounts are kept; in
     },
     grant: (as, scope, principal, role, until) => asHolder(as, "the node doesn't hold the inviter's key", { do: "grant", scope, principal, role, until }),
     revoke: (as, scope, principal, role) => asHolder(as, "the node doesn't hold the key of whoever granted it", { do: "revoke", scope, principal, role, deny: false }),
+    paused,
     send: sendSmtp,
     nameOf: (scope) => {
       for (const d of [device, ...(o.others ?? [])]) {
@@ -133,5 +158,16 @@ export async function hosted(o: { relay: string; /** Where accounts are kept; in
       return token === null ? null : `${o.origin}/account#setup=${token}`;
     },
     inviteLink: async (by, opts) => `${o.origin}/account#invite=${await routes.accounts.mint(by, opts)}`,
+    invitesTo: async (scope) =>
+      (await store.invites())
+        .filter((x) => x.invite.grants.some((g) => g.scope === scope))
+        .map(({ key, invite: i }) => ({ id: key, by: i.by, made: i.made, expires: i.expires, uses: i.uses, maxUses: i.maxUses, state: i.revoked ? "revoked" : now() >= i.expires ? "expired" : i.uses >= i.maxUses ? "used up" : "live" })),
+    revokeInviteTo: async (scope, id) => {
+      const i = await store.invite(id);
+      if (i?.grants.some((g) => g.scope === scope) !== true) return false;
+      await store.revokeInvite(id);
+      return true;
+    },
+    paused,
   };
 }
