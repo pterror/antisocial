@@ -2,7 +2,7 @@
  * The block menu notes apps open on "/": typed at a line's start or after a space, it lists what the
  * line can become or what can be put there, filtered by what's typed after it. A block's type is
  * markdown in its text (`# ` a heading, `- [ ] ` a to-do, a fence around code), so every reader of the
- * text, the editor, other clients and a markdown folder, sees the same block. Its suggestions are
+ * text (the editor, the reader, any client or adapter reading markdown) sees the same type. Its suggestions are
  * handed to writers by the wiring, and the types it can turn a block into to whatever offers "Turn
  * into".
  */
