@@ -404,3 +404,26 @@ test("undo and redo after a reload, past a publish", async () => {
   expect(errors).toEqual([]);
   await page.close();
 }, 30_000);
+
+test("a publish that fails says why beside Publish, and the draft stays a draft", async () => {
+  const errors: string[] = [];
+  const page = await open(errors);
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.reload();
+  await page.waitForSelector(".look-editor");
+  for (const reason of ["You aren't allowed to do that here: it takes write access, which you don't have.", "This node isn't answering. Check your connection, then try again."]) {
+    await page.evaluate((r) => { window.refuse = { ok: false, reason: r }; }, reason);
+    await page.click(option("presets", "Moss"));
+    await page.click(".look-publish-button");
+    await page.waitForFunction(() => document.querySelector(".look-status")?.getAttribute("data-state") === "failed");
+    expect(await page.$eval(".look-publish [data-failed]", (e) => e.textContent)).toBe(reason);
+    expect(await page.evaluate(() => window.published.length)).toBe(0);
+    await page.click(option("density", "Roomy"));
+    await Bun.sleep(100);
+    expect(await page.$eval(".look-status", (s) => s.getAttribute("data-state"))).toBe("draft");
+    expect(await page.$(".look-publish [data-failed]")).toBeNull();
+  }
+  await shot(page, "13-publish-failed");
+  expect(errors).toEqual([]);
+  await page.close();
+}, 30_000);

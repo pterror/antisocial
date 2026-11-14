@@ -1,7 +1,7 @@
 /**
  * A page for driving the look editor in a browser by itself: a space drawn in the real frame with
  * the real stylesheets, markup with the hooks the modules use, and the editor opened on it through
- * its entry point. What it publishes is kept on `window.published`, and clicks that reach the page
+ * its entry point. What it publishes is kept on `window.published` (or `window.refuse` answered instead), and clicks that reach the page
  * are counted on `window.clicks`.
  */
 import { render } from "preact";
@@ -14,10 +14,13 @@ declare global {
     published: string[];
     /** Clicks that reached the page. */
     clicks: number;
+    /** When set, what publishing answers instead of publishing. */
+    refuse: { ok: false; reason: string } | null;
   }
 }
 window.published = [];
 window.clicks = 0;
+window.refuse = null;
 
 const items = [
   { id: "m1", name: "wren", text: "The light at the end of the pier is on again." },
@@ -96,10 +99,11 @@ function Page() {
             root={root}
             preview={setPreview}
             publish={(css) => {
+              if (window.refuse !== null) return Promise.resolve(window.refuse);
               window.published.push(css);
               localStorage.setItem("test-published", css);
               setPublished(css);
-              return Promise.resolve(true);
+              return Promise.resolve({ ok: true as const });
             }}
             commands={{ provide: () => () => undefined, keysOf: () => undefined }}
             title="The pier's look"

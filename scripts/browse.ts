@@ -204,7 +204,7 @@ async function typeSource(page: Page, css: string): Promise<void> {
 }
 
 const stopped: { page: Page | null } = { page: null };
-const expected = { updateRequired: false, mailRefused: false };
+const expected = { updateRequired: false, mailRefused: false, notAnswering: false };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
     // The 426 and 503 that steps answer on purpose are logged by the browser itself.
-    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503"))) problems.push(`console: ${m.text()}`);
+    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503")) && !(expected.notAnswering && m.text().includes("ERR_CONNECTION_REFUSED"))) problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
   await waitDeep(page, `.item`);
@@ -333,6 +333,23 @@ async function main(): Promise<void> {
     await cdp.detach();
     await expectText(page, "typed while the answer came", "a message typed while the one before was being sent");
     await check("…and neither message took the other's text", await page.evaluate(() => deepAll(".items-scroll li").every((li) => !li.textContent.includes("sent while slowtyped"))));
+  }
+  {
+    // A post the core refuses: said beside the composer in plain words, and the text put back.
+    const cdp = await page.createCDPSession();
+    cdp.on("Fetch.requestPaused", (e) => void cdp.send("Fetch.fulfillRequest", { requestId: e.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: btoa(JSON.stringify({ ok: false, reason: "needs write" })) }));
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/act*", requestStage: "Request" }] });
+    await page.keyboard.type("a refused message");
+    await page.keyboard.press("Enter");
+    const shown = await page.waitForFunction(() => deepAll("[data-failed]").some((e) => e.previousElementSibling?.classList.contains("composer") === true), { timeout: 5000 }).then(() => true, () => false);
+    await cdp.send("Fetch.disable");
+    await cdp.detach();
+    const said = await page.evaluate(() => { const f = deepAll("[data-failed]").find((e) => e.previousElementSibling?.classList.contains("composer") === true); return { text: f?.textContent ?? "", field: f?.previousElementSibling?.querySelector(".cm-content")?.textContent ?? "" }; });
+    await check(`a refused post is said beside the composer, in plain words (${said.text})`, shown && said.text === "You aren't allowed to do that here: it takes write access, which you don't have.");
+    await check("…and its text is put back in the field", said.field === "a refused message");
+    await shot(page, "03-chat-refused");
+    await chord(page, "a");
+    await page.keyboard.press("Backspace");
   }
   await shot(page, "03-chat");
   await clickDeep(page, `button.thread-link:not([data-count="0"])`);
@@ -721,6 +738,25 @@ async function main(): Promise<void> {
   await page.click('[data-theme="Daylight"]');
   await Bun.sleep(1000);
   await check("back to the Daylight theme", (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === themeWas.body);
+  {
+    // A theme that can't be saved (the node not answering): the menu stays open and says so beside the themes, and the theme stays as it was.
+    const cdp = await page.createCDPSession();
+    // The browser logs the refused connection itself.
+    expected.notAnswering = true;
+    cdp.on("Fetch.requestPaused", (e) => void cdp.send("Fetch.failRequest", { requestId: e.requestId, errorReason: "ConnectionRefused" }));
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/act*", requestStage: "Request" }] });
+    await page.click("[data-profile-button]");
+    await page.waitForSelector('[data-theme="Night"]');
+    await page.click('[data-theme="Night"]');
+    const shown = await page.waitForSelector(".menu-themes [data-failed]", { timeout: 5000 }).then(() => true, () => false);
+    await cdp.send("Fetch.disable");
+    await cdp.detach();
+    await check(`a theme that couldn't be saved is said in the menu (${shown ? await page.$eval(".menu-themes [data-failed]", (e) => e.textContent) : "nothing said"})`, shown && (await page.$eval(".menu-themes [data-failed]", (e) => e.textContent)) === "This node isn't answering. Check your connection, then try again.");
+    await check("…and the theme chosen is still the saved one", (await page.$eval('[data-theme="Daylight"]', (e) => (e as HTMLInputElement).checked)) && (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === themeWas.body);
+    expected.notAnswering = false;
+    await shot(page, "25-theme-not-saved");
+    await page.keyboard.press("Escape");
+  }
   await Bun.sleep(1000);
 
   // Photos and stories as Tomek.
