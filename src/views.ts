@@ -436,6 +436,8 @@ export interface Projection {
   trends?: import("./search.ts").Trend[];
   /** For edits: each version of the prop, oldest first. */
   versions?: Version[];
+  /** For unreads: what the reader hasn't read in each place asked, by place. */
+  unreads?: Record<string, import("./unreads.ts").Unread>;
 }
 
 /** A prop's value as one op left it. */

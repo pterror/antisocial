@@ -3,7 +3,7 @@
  * state of its own; every answer is read from a device's replica when asked.
  */
 import { ActionError, attachBytes, parseAction, perform } from "./actions.ts";
-import { beingOf, DeviceError, type Device } from "./device.ts";
+import { beingOf, DeviceError, type Device, type JsonObject } from "./device.ts";
 import { LinkError } from "./link.ts";
 import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
@@ -11,6 +11,7 @@ import { backlinks, chain, edits, feed, graph, here, items, markers, mutual, pag
 import type { Previews } from "./preview.ts";
 import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
 import { notices } from "./notifications.ts";
+import { unreadOfKinds, unreads } from "./unreads.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
 import { LIFETIME } from "./accounts/lifetimes.ts";
@@ -48,7 +49,10 @@ class BadRequest extends Error {}
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
 /** The endpoints a person acts through. Every failure they answer is `{ ok: false, reason }`, as a refusal is; the read endpoints answer `{ error }`. */
-const ACTIONS = new Set(["/api/act", "/api/attach", "/api/invite", "/api/meet"]);
+const ACTIONS = new Set(["/api/act", "/api/attach", "/api/invite", "/api/meet", "/api/signal"]);
+
+/** The largest signal payload taken, in bytes of JSON: a signal says something small and momentary. */
+const MAX_SIGNAL = 1024;
 
 const failure = (url: URL, message: string, status: number): Response => json(ACTIONS.has(url.pathname) ? { ok: false, reason: message } : { error: message }, status);
 
@@ -185,6 +189,18 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader)), defaults, within: kinds });
         return { ...things(list.map((x) => x.item)), notices: list };
       }
+      case "unreads": {
+        const list = (k: string): string[] => {
+          const raw = url.searchParams.get(k);
+          const v: unknown = raw === null || raw === "" ? [] : JSON.parse(raw);
+          if (!Array.isArray(v) || !v.every((d): d is string => typeof d === "string")) throw new BadRequest(`${k} must be a list of ids`);
+          return v;
+        };
+        const scopes = list("scopes");
+        if (scopes.length > MAX_PAGE) throw new BadRequest(`at most ${String(MAX_PAGE)} scopes`);
+        const found = { ...unreads(device, reader, scopes), ...unreadOfKinds(device, reader, list("kinds")) };
+        return { ...things(Object.keys(found)), unreads: found };
+      }
       case "profiles":
         return { ids: [], things: [], profiles: profilesIn(device, reader, param(url, "scope")) };
       case "edits":
@@ -296,6 +312,24 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         if (!mine || !theirs) throw new BadRequest("both devices need a being to read as");
         return json({ ok: true, moved: a.meet(other, mine, theirs) });
       }
+      case "/api/signal": {
+        if (req.method !== "POST") return failure(url, "POST only", 405);
+        const { device, reader } = readerFrom(url);
+        const b: unknown = await req.json();
+        const o = typeof b === "object" && b !== null && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
+        if (typeof o.scope !== "string" || o.scope === "") throw new BadRequest("missing scope");
+        if (typeof o.payload !== "object" || o.payload === null || Array.isArray(o.payload)) throw new BadRequest("payload must be an object");
+        if (JSON.stringify(o.payload).length > MAX_SIGNAL) throw new BadRequest(`a signal's payload is at most ${String(MAX_SIGNAL)} bytes`);
+        device.signal(reader, o.scope, o.payload as JsonObject);
+        return json({ ok: true });
+      }
+      case "/api/signals": {
+        const { device, reader } = readerFrom(url);
+        const scopes = param(url, "scopes").split(",");
+        if (scopes.length > MAX_PAGE) throw new BadRequest(`at most ${String(MAX_PAGE)} scopes`);
+        const signals = await Promise.all(scopes.map(async (scope) => [scope, (await device.signals(scope, reader)).map((s) => ({ by: s.as ?? `key:${s.key}`, at: s.at, payload: s.payload }))] as const));
+        return json({ signals: Object.fromEntries(signals) });
+      }
       case "/api/events": {
         const device = deviceFrom(url);
         let stop = (): void => undefined;
@@ -305,8 +339,13 @@ export function api(served: Served): (req: Request) => Promise<Response> {
             const off = device.onChange(() => {
               controller.enqueue("data: change\n\n");
             });
+            // A signal changes nothing a read of the replica answers, so it is an event of its own, naming its scope.
+            const offSignals = device.onSignal((scope) => {
+              controller.enqueue(`event: signal\ndata: ${scope}\n\n`);
+            });
             stop = () => {
               off();
+              offSignals();
             };
           },
           cancel() {

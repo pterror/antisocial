@@ -21,7 +21,7 @@ const V1_REFUSAL = 1008;
 
 /** What a link tells the device it serves. */
 export interface LinkNeeds {
-  /** A message the relay sent unasked (a forward). */
+  /** A message the relay sent unasked (a forward, a signal). */
   unasked(m: Message): void;
   /** A connection after the first is up: the protocol is agreed and unconfirmed sends are sent again. */
   resumed(): void;
@@ -95,6 +95,11 @@ export class Link {
     this.unconfirmed.push({ seq: this.nextSeq++, kind, header, body });
     this.ws?.send(encode({ kind, id: 0, header, body }));
     this.confirmSoon();
+  }
+
+  /** Sends on the current connection only, if there is one: for what is worth nothing late (a signal). */
+  sendNow(kind: Kind, header: Header, body: Uint8Array): void {
+    this.ws?.send(encode({ kind, id: 0, header, body }));
   }
 
   ask(kind: Kind, header: Header): Promise<Message> {
@@ -213,7 +218,7 @@ export class Link {
       console.error(`${this.name}: dropping a malformed message from the relay:`, e instanceof Error ? e.message : e);
       return;
     }
-    if (m.kind === Kind.forward) {
+    if (m.kind === Kind.forward || (m.kind === Kind.signal && m.id === 0)) {
       this.needs.unasked(m);
       return;
     }

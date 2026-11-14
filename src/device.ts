@@ -11,10 +11,10 @@
  * relay whole or not at all. The core keeps every op it signs, refused or not, and has no way to try
  * an op without signing it, so a refused item stays in this replica (`refusedHere`); views leave it out.
  */
-import { World, type Identity } from "./core.ts";
+import { World, type Identity, type Signal } from "./core.ts";
 import { newestAfter, type Page } from "./paging.ts";
 import { Link, LinkError, type Backoff } from "./link.ts";
-import { Kind, PROTOCOL, ProtocolError, type Header, type Message } from "./protocol.ts";
+import { Kind, PROTOCOL, ProtocolError, signalBody, signalOf, signalsOf, type Header, type Message } from "./protocol.ts";
 
 export type JsonObject = NonNullable<Parameters<World["create"]>[2]>;
 export type LoroChange = Parameters<World["changeLoro"]>[3][number];
@@ -34,6 +34,9 @@ export class Device {
   /** Containers whose items were listed from the relay, and as whom; listed again after a reconnect. */
   private readonly listed = new Map<string, Identity>();
   private readonly listeners = new Set<() => void>();
+  private readonly signalListeners = new Set<(scope: string) => void>();
+  /** Scopes whose live signals were asked of the relay on the current connection. */
+  private readonly signalsAsked = new Set<string>();
   /** Beings whose keys this device holds, by being id. */
   readonly beings = new Map<string, Identity>();
   /** Items made here that the core refused; held by this replica, never sent. */
@@ -74,6 +77,7 @@ export class Device {
    * container. One round trip per scope; a batched pull would be cheaper (CORE-FINDINGS 6).
    */
   private async resume(): Promise<void> {
+    this.signalsAsked.clear();
     const subs = [...this.subscribed];
     const lists = [...this.listed];
     try {
@@ -120,7 +124,55 @@ export class Device {
     for (const fn of this.listeners) fn();
   }
 
+  /** Called with a scope's id when a signal of it arrives or is made here. Signals aren't changes to the replica, so `onChange` doesn't hear them. */
+  onSignal(fn: (scope: string) => void): () => void {
+    this.signalListeners.add(fn);
+    return () => this.signalListeners.delete(fn);
+  }
+
+  private signalled(scope: string): void {
+    for (const fn of this.signalListeners) fn(scope);
+  }
+
+  // --- Signals ---------------------------------------------------------------------------------
+
+  /**
+   * Signs a signal of `scope` as `who` and sends it to the relay, which hands it to the scope's
+   * readers that subscribed. A relay older than version 3 can't carry it, so then it stays here.
+   */
+  signal(who: Identity, scope: string, payload: JsonObject): void {
+    this.world.signal(who, scope, payload);
+    const mine = this.world.liveSignals(scope).filter((s) => s.key === who.key && s.as === (who.as ?? null)).at(-1);
+    if (mine !== undefined && this.protocol >= 3) this.link.sendNow(Kind.signal, {}, signalBody(mine));
+    this.signalled(scope);
+  }
+
+  /**
+   * The live signals of `scope` as `reader` may read them, oldest first. The first time a scope is
+   * asked on a connection, what the relay holds of it is asked too, since only signals made after
+   * subscribing are forwarded.
+   */
+  async signals(scope: string, reader: Identity): Promise<Signal[]> {
+    const proof = this.world.proveSession(reader.key);
+    if (this.protocol >= 3 && !this.signalsAsked.has(scope)) {
+      this.signalsAsked.add(scope);
+      try {
+        const answer = await this.ask(Kind.signals, { scope, proof });
+        if (answer.kind === Kind.signals) for (const s of signalsOf(answer.body)) this.world.receiveSignal(s);
+      } catch (e) {
+        this.signalsAsked.delete(scope);
+        if (!(e instanceof LinkError || e instanceof ProtocolError)) throw e;
+      }
+    }
+    return this.world.holds(scope) && this.world.canRead(scope, proof) ? this.world.liveSignals(scope) : [];
+  }
+
   private forwarded(m: Message): void {
+    if (m.kind === Kind.signal) {
+      const s = signalOf(m.body);
+      if (this.world.receiveSignal(s)) this.signalled(s.scope);
+      return;
+    }
     const before = new Set(this.world.heldScopes());
     if (this.world.receiveWire(m.body) > 0) {
       this.subscribeNewItems(before);

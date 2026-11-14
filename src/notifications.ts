@@ -49,6 +49,20 @@ export function heard(causes: readonly Cause[], allowed: readonly string[]): boo
 
 const NEWEST = 50;
 
+const BROADCAST = ["everyone", "here"];
+
+/**
+ * How words an item mentions (lower-cased, without `@`) reach `me`, whose handle is `handle`: by the
+ * handle, by a word for everyone, or by a role `me` holds in one of `chain`, the places the item is in.
+ */
+export function mentionCauses(device: Device, me: string, handle: string, words: readonly string[], chain: readonly string[]): Cause[] {
+  return words.flatMap((w) => {
+    if (handle !== "" && w === handle.toLowerCase()) return ["mention/you"];
+    if (BROADCAST.includes(w)) return [`mention/${w}`];
+    return chain.some((c) => device.world.state(c)?.roles[me]?.includes(w) === true) ? [`mention/role/${w}`] : [];
+  });
+}
+
 /** The mark's prop, for a mark: a like, a vote, a reaction. */
 function markProp(props: Record<string, Json>): string | null {
   return Object.keys(props)[0] ?? null;
@@ -108,16 +122,10 @@ export function notices(device: Device, reader: Identity, o: { n: number; settin
     }
   }
   const handle = profileOf(device, reader, me, null).handle;
-  const broadcast = ["everyone", "here"];
   for (const m of index.mentioning()) {
     const s = world.state(m.id);
     if (!s?.ready || s.owner === me || !may(m.id)) continue;
-    const chain = index.chain(m.id);
-    const causes = m.words.flatMap((w) => {
-      if (handle !== "" && w === handle.toLowerCase()) return ["mention/you"];
-      if (broadcast.includes(w)) return [`mention/${w}`];
-      return chain.some((c) => world.state(c)?.roles[me]?.includes(w) === true) ? [`mention/role/${w}`] : [];
-    });
+    const causes = mentionCauses(device, me, handle, m.words, index.chain(m.id));
     if (causes.length > 0) add({ item: m.id, by: s.owner, at: madeAt(s), about: null, causes });
   }
   for (const [scope, allowed] of Object.entries(o.settings)) {

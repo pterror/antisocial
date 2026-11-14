@@ -1,7 +1,8 @@
 /**
  * A relay: a World like any other replica, served over WebSocket. It holds what devices push to it,
  * serves a scope only to whoever proves read access to it (checked by the core), and forwards new
- * ops to subscribers, rechecking access on every forward (also the core).
+ * ops to subscribers, rechecking access on every forward (also the core). Signals it takes go the
+ * same way, to each subscriber of their scope the core says may read it, and are never kept on disk.
  *
  * Items born in a container are scopes of their own, so the core's per-scope subscriptions don't
  * carry them. The relay keeps, per container, who subscribed with which proof, and forwards each new
@@ -10,7 +11,7 @@
 import type { Server, ServerWebSocket } from "bun";
 import { World, type Proof } from "./core.ts";
 import { newestAfter } from "./paging.ts";
-import { decode, encode, Kind, PROTOCOL, ProtocolError, UnknownKind, type Message } from "./protocol.ts";
+import { decode, encode, Kind, PROTOCOL, ProtocolError, signalBody, signalOf, UnknownKind, type Message } from "./protocol.ts";
 import { openData, type Blobs, type Formats } from "./store.ts";
 
 interface Session {
@@ -79,7 +80,12 @@ export function startRelay(options: RelayOptions = {}): Relay {
   };
 
   const flush = (): void => {
-    for (const out of world.drainOutbox().ops) send(out.to, out.wire);
+    const { ops, signals } = world.drainOutbox();
+    for (const out of ops) send(out.to, out.wire);
+    for (const out of signals) {
+      const ws = sockets.get(out.to);
+      if (ws !== undefined && ws.data.v >= 3) ws.send(encode({ kind: Kind.signal, id: 0, header: {}, body: signalBody(out.signal) }));
+    }
   };
 
   const forwardItem = (item: string, container: string): void => {
@@ -154,6 +160,16 @@ export function startRelay(options: RelayOptions = {}): Relay {
         if (m.header.scope === undefined) throw new ProtocolError("peek needs a scope");
         const wire = world.genesisWire(m.header.scope);
         return wire === undefined ? reply(Kind.denied) : reply(Kind.ops, wire);
+      }
+      case Kind.signal:
+        if (ws.data.v < 3) throw new UnknownKind(m.id, m.kind);
+        world.receiveSignal(signalOf(m.body));
+        return null;
+      case Kind.signals: {
+        if (ws.data.v < 3) throw new UnknownKind(m.id, m.kind);
+        const { scope, proof } = needScopeAndProof();
+        if (!world.canRead(scope, proof)) return reply(Kind.denied);
+        return reply(Kind.signals, new TextEncoder().encode(JSON.stringify(world.liveSignals(scope))));
       }
       case Kind.sync:
         return reply(Kind.ok);
