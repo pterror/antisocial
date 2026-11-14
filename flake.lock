@@ -3,16 +3,17 @@
     "core": {
       "flake": false,
       "locked": {
-        "lastModified": 1793619570,
-        "narHash": "sha256-6lH+Iq2qZE/QaRYGLkAU2fDt9P3ZE5+7AKr0sU/w3G0=",
-        "ref": "master",
-        "rev": "005f8770ecaad8ca561fa0fbc73178306eadfa3c",
-        "revCount": 55,
+        "lastModified": 1794621762,
+        "narHash": "sha256-zjrYc0U7pBLkueKSo+/ZzM/bq9jV83DAtnPxPNWSNwI=",
+        "ref": "storage",
+        "rev": "6d151de7a350f73b3b59950267a1480cce8af326",
+        "revCount": 64,
         "type": "git",
         "url": "file:///home/me/git/exoplace/antisocial"
       },
       "original": {
-        "ref": "master",
+        "ref": "storage",
+        "rev": "6d151de7a350f73b3b59950267a1480cce8af326",
         "type": "git",
         "url": "file:///home/me/git/exoplace/antisocial"
       }

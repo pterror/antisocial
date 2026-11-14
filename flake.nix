@@ -7,7 +7,7 @@
     # Neither repository is published yet, so both are local. A build on another machine (CI, a VPS
     # importing this flake) needs them published and these URLs pointed there.
     core = {
-      url = "git+file:///home/me/git/exoplace/antisocial?ref=master";
+      url = "git+file:///home/me/git/exoplace/antisocial?ref=storage&rev=6d151de7a350f73b3b59950267a1480cce8af326";
       flake = false;
     };
     interact = {
