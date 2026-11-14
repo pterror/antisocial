@@ -50,7 +50,11 @@ export interface FollowNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
-const followersOf = (t: Thing | null): string | null => (t?.typed?.kind === "place" ? (t.typed.followers ?? null) : null);
+/** The container of follow records a place names (an announcement channel's `followers`). */
+const followersOf = (t: Thing | null): string | null => {
+  const f = t?.props?.followers;
+  return typeof f === "string" ? f : null;
+};
 
 /** Beings the place grants `role`: principals that are neither anyone, a role elsewhere, nor a bare key. */
 export function holdersOf(place: Thing, role: string): string[] {

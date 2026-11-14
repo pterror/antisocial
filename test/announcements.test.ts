@@ -70,7 +70,7 @@ test("a published announcement arrives in the following channel as the program's
   const copy = copies[0];
   expect(copy?.owner).toMatchObject({ name: "pond people 🐸 #announcements", tag: "SERVER" });
   const record = (copy?.contains ?? []).find((c) => c.kind === "provenance");
-  expect(record?.typed).toMatchObject({ kind: "provenance", label: "pond people 🐸 #announcements", verb: "" });
+  expect(record?.props).toMatchObject({ label: "pond people 🐸 #announcements", verb: "" });
   // Published before the follow, so not sent, as Discord sends only what's published after.
   expect(copies.some((c) => textOf(c)?.includes("open for the season") === true)).toBe(false);
   // Its readers see it whether or not they read the source: Tomek reads both, and sees the same.
@@ -93,8 +93,8 @@ test("publishing sends the item, and an edit to it reaches the copy", async () =
 
 test("a follow into a place that granted the program nothing is refused by the core, and unfollowing stops copies", async () => {
   const followers = (await (await fetch(`${base}/api/view?${q(DAE[0], id("dae"), { scope: id("announcements"), depth: "0" })}`)).json()) as Thing;
-  const container = followers.typed?.kind === "place" ? followers.typed.followers : undefined;
-  if (container === undefined) throw new Error("the announcement channel names no followers");
+  const container = followers.props?.followers;
+  if (typeof container !== "string") throw new Error("the announcement channel names no followers");
   const general = (await itemsOf(DAE[0], id("dae"), id("club"))).things.find((t) => t.kind === "place.channel" && t.name === "general");
   if (general === undefined) throw new Error("no #general in the club");
   const ungranted = await act(DAE[0], id("dae"), { do: "make", kind: "follow", in: container, readers: [`read@${id("announcements")}`], relations: [{ rel: "into", to: general.id }] });

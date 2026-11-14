@@ -46,10 +46,11 @@ export function isArchived(t: Thing, now: number): boolean {
   if (t.typed?.kind !== "place") return false;
   const last = lastActive(t);
   const byHand = t.edited?.archived?.at ?? t.at ?? 0;
-  if (t.typed.archived === true && last <= byHand) return true;
-  const since = t.typed.archived === false ? Math.max(last, byHand) : last;
-  const after = t.typed.archiveAfter;
-  return after !== undefined && now - since > after * 60_000;
+  const archived = t.props?.archived;
+  if (archived === true && last <= byHand) return true;
+  const since = archived === false ? Math.max(last, byHand) : last;
+  const after = t.props?.archiveAfter;
+  return typeof after === "number" && after > 0 && now - since > after * 60_000;
 }
 
 /** Whether `me` is one of its members: as their latest member mark says, else whether they started it or wrote in it. */

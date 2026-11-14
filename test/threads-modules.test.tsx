@@ -44,6 +44,7 @@ type Thing = import("../src/views.ts").Thing;
 type Action = import("../src/actions.ts").Action;
 type Json = import("../src/actions.ts").Json;
 type Label = import("../src/kinds.ts").Label;
+const { labelsJson } = await import("../src/kinds.ts");
 
 const settled = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
@@ -73,11 +74,12 @@ const thread = (id: string, name: string, said: Thing[], extra: Partial<Thing> &
     owner: { id: "tomek", name: "tomek" },
     at: Date.now() - 5 * H,
     contains: said,
-    typed: { kind: "place", place: "place.thread", name, topic: "", columns: [], look: { composition: null, style: "" }, ...(archiveAfter === undefined ? {} : { archiveAfter }), ...(archived === undefined ? {} : { archived }), ...(tags === undefined ? {} : { labels: { tags: tags.map((text) => ({ text, emoji: "", colours: null })) } }) },
+    typed: { kind: "place", place: "place.thread", name, topic: "", columns: [], look: { composition: null, style: "" } },
+    props: { name, ...(archiveAfter === undefined ? {} : { archiveAfter }), ...(archived === undefined ? {} : { archived }), ...(tags === undefined ? {} : { tags }) },
     ...rest,
   };
 };
-const channel = (sets: Record<string, Label[]> = {}): Thing => ({ id: "general", held: true, kind: "place.channel", name: "general", typed: { kind: "place", place: "place.channel", name: "general", topic: "", columns: [], look: { composition: null, style: "" }, labelSets: sets } });
+const channel = (sets: Record<string, Label[]> = {}): Thing => ({ id: "general", held: true, kind: "place.channel", name: "general", typed: { kind: "place", place: "place.channel", name: "general", topic: "", columns: [], look: { composition: null, style: "" } }, props: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, labelsJson(v)])) });
 const cell = (v?: Json) => {
   const [get, set] = createSignal<Json | undefined>(v);
   return { get, set: (x: Json) => { set(() => x); return Promise.resolve({ ok: true as const }); } };
@@ -274,7 +276,7 @@ test("the label filter narrows to chosen labels and clears; a choice keeps the v
 test("labels as a forum's tags: several per item up to the most, each with the emoji it was chosen with", () => {
   const acts: Action[] = [];
   const place = channel({ tagsOffered: [{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }, { text: "art", emoji: "🎨", colours: null }] });
-  const post = { ...thread("p", "eleven frogs", [], { owner: { id: "dae", name: "dae" } }), typed: { kind: "place" as const, place: "place.thread", name: "eleven frogs", topic: "", columns: [], look: { composition: null, style: "" }, labels: { tags: [{ text: "sighting", emoji: "🐸", colours: null }] } } };
+  const post = { ...thread("p", "eleven frogs", [], { owner: { id: "dae", name: "dae" } }), typed: { kind: "place" as const, place: "place.thread", name: "eleven frogs", topic: "", columns: [], look: { composition: null, style: "" } }, props: { tags: [{ text: "sighting", emoji: "🐸" }] } };
   const host = draw(() => labels(decodeLabels({ set: "tagsOffered", on: "tags", max: 2, in: "shown" }), { me: () => "dae", place: () => place, act: (a) => { acts.push(a); return Promise.resolve({ ok: true as const }); }, isOpen: () => false, close: () => undefined, icon }).item(post, 0));
   expect([...host.querySelectorAll(".labels > .label-pill")].map((p) => p.textContent)).toEqual(["🐸sighting"]);
   const chosen: string[][] = [];

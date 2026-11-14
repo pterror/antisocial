@@ -24,6 +24,17 @@ export interface ProvenanceNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
+type Json = NonNullable<Thing["props"]>[string];
+
+/** A provenance record's own props: a label copied from the source's place, the source's time (ms), and how its maker words the copy, where it says. */
+interface Origin {
+  label: string;
+  at: number;
+  verb?: string;
+}
+
+const recordOf = (p: Readonly<Record<string, Json>>): Origin => ({ label: typeof p.label === "string" ? p.label : "", at: typeof p.at === "number" ? p.at : 0, ...(typeof p.verb === "string" ? { verb: p.verb } : {}) });
+
 export function provenance(o: ProvenanceOptions, n: ProvenanceNeeds) {
   return { item: (item: Thing) => <Provenance o={o} n={n} item={item} /> };
 }
@@ -42,7 +53,7 @@ function Provenance(props: { o: ProvenanceOptions; n: ProvenanceNeeds; item: Thi
   });
   const shown = () => {
     const r = readyValue(record());
-    return r?.typed?.kind === "provenance" ? r.typed : null;
+    return r?.kind === "provenance" ? recordOf(r.props ?? {}) : null;
   };
   return (
     <Show when={shown()}>

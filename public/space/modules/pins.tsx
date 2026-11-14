@@ -57,7 +57,7 @@ export interface PinsNeeds {
 export const pinnedIn = (place: Thing | null): string[] => (place?.relations ?? []).filter((r) => r.rel === "pins").map((r) => r.to.id).reverse();
 
 /** What a pin's line says: its verb, and what it's about. */
-const noticeOf = (item: Thing): string | null => (item.typed?.kind === "notice" && item.typed.verb === "pinned" ? ((item.relations ?? []).find((r) => r.rel === "subject")?.to.id ?? "") : null);
+const noticeOf = (item: Thing): string | null => (item.kind === "notice" && item.props?.verb === "pinned" ? ((item.relations ?? []).find((r) => r.rel === "subject")?.to.id ?? "") : null);
 
 /** Pinning `item` in `place` and leaving the line in the conversation, or unpinning it; the first refusal stops the rest. */
 export async function pin(o: PinsOptions, n: Pick<PinsNeeds, "act">, place: string, item: string, on: boolean): Promise<Outcome> {

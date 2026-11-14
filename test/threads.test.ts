@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { make, say } from "../src/inputs.ts";
+import { labelsValue } from "../src/kinds.ts";
 import { backlinks, page, view } from "../src/views.ts";
 import { decodeComposition, encodeComposition, INNER, PRESETS, regionNamed, withInner } from "../src/composition.ts";
 import { archiveAction, isArchived, joinAction, joined, membersOf, PARENT, startActions, threadOf } from "../public/space/threads.ts";
@@ -106,7 +107,7 @@ test("a forum channel's posts are threads with tags from its list, which a filte
   const notebook = await post(carol, "best notebook?", ["question"]);
   await n.settle();
   const f = seen(bob, forum);
-  expect(f.typed?.kind === "place" ? f.typed.labelSets?.tagsOffered : null).toEqual([{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }]);
+  expect(labelsValue(f.props?.tagsOffered)).toEqual([{ text: "sighting", emoji: "🐸", colours: null }, { text: "question", emoji: "❓", colours: null }]);
   const posts = (f.contains ?? []).filter((c) => c.kind === "place.thread");
   expect(posts.map((p) => p.id).sort()).toEqual([frogs, notebook].sort());
   expect(posts.filter((p) => carried(p, "tags").includes("sighting")).map((p) => p.id)).toEqual([frogs]);

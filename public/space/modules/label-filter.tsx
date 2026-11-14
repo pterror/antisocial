@@ -1,6 +1,6 @@
 /** The labels a place offers, as pills that narrow what's listed to items carrying any chosen one (a forum's tag filter). */
 import { For, Show } from "solid-js";
-import type { Label } from "../../../src/kinds.ts";
+import { labelsValue, type Label } from "../../../src/kinds.ts";
 import type { Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 
@@ -27,7 +27,7 @@ export function labelFilter(o: LabelFilterOptions, n: LabelFilterNeeds) {
   return { draw: () => <Filter o={o} n={n} /> };
 }
 
-const offered = (t: Thing | null, prop: string): readonly Label[] => (t?.typed?.kind === "place" ? (t.typed.labelSets?.[prop] ?? []) : []);
+const offered = (t: Thing | null, prop: string): readonly Label[] => labelsValue(t?.props?.[prop]);
 
 function Filter(props: { o: LabelFilterOptions; n: LabelFilterNeeds }) {
   const { o, n } = props;

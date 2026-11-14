@@ -89,7 +89,7 @@ test("a pin is the place's relation and a line the pinner leaves; whoever may wr
   const pinned = view(alice.device, alice.who, room, 2);
   expect(pinned.relations?.filter((r) => r.rel === "pins").map((r) => r.to.id)).toEqual([said]);
   const line = items(alice.device, alice.who, room).map((id) => view(alice.device, alice.who, id, 2)).find((t) => t.kind === "notice");
-  expect(line?.typed).toEqual({ kind: "notice", verb: "pinned" });
+  expect(line?.props).toMatchObject({ verb: "pinned" });
   expect(line?.owner?.id).toBe(bob.id);
   expect(line?.relations?.find((r) => r.rel === "subject")?.to.id).toBe(said);
   expect(await refused(dave, { do: "relate", scope: room, rel: "pins", to: said })).toBe("needs write");

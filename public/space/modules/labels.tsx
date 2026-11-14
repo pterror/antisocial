@@ -10,7 +10,7 @@
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import { labelsJson, type FlairColours, type Label } from "../../../src/kinds.ts";
+import { labelsJson, labelsValue, type FlairColours, type Label } from "../../../src/kinds.ts";
 import type { Thing } from "../../things.ts";
 import { createMenu } from "../../menu.ts";
 import { Failed, useFailure } from "../../failure.tsx";
@@ -51,10 +51,10 @@ export interface LabelsNeeds {
 }
 
 /** The labels a place offers under `prop`. */
-export const offered = (t: Thing | null, prop: string): readonly Label[] => (t?.typed?.kind === "place" ? (t.typed.labelSets?.[prop] ?? []) : []);
+export const offered = (t: Thing | null, prop: string): readonly Label[] => labelsValue(t?.props?.[prop]);
 
 /** The labels an item carries under `prop`, as they were when chosen. */
-export const carriedLabels = (t: Thing, prop: string): readonly Label[] => (t.typed?.kind === "message" || t.typed?.kind === "place" ? (t.typed.labels?.[prop] ?? []) : []);
+export const carriedLabels = (t: Thing, prop: string): readonly Label[] => labelsValue(t.props?.[prop]);
 
 /** The texts of the labels an item carries under `prop`. */
 export const carried = (t: Thing, prop: string): readonly string[] => carriedLabels(t, prop).map((l) => l.text);

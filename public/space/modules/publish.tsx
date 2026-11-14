@@ -41,7 +41,7 @@ function Publish(props: { o: PublishOptions; n: PublishNeeds; item: Thing }) {
   const sending = useFailure();
   const place = () => {
     const s = n.shown();
-    return s?.typed?.kind === "place" && s.typed.followers !== undefined ? s : null;
+    return typeof s?.props?.followers === "string" ? s : null;
   };
   const published = () => (place()?.relations ?? []).some((r) => r.rel === o.rel && r.to.id === props.item.id);
   const send = async () => {

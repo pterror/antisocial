@@ -38,7 +38,7 @@ const draw = (node: () => import("solid-js").JSX.Element): HTMLElement => {
   render(node, host);
   return host;
 };
-const place = (id: string, name: string, extra: Partial<Thing> = {}, followers?: string): Thing => ({ id, held: true, kind: "place.channel", name, typed: { kind: "place", place: "place.channel", name, topic: "", columns: [], look: { composition: null, style: "" }, ...(followers === undefined ? {} : { followers }) }, ...extra });
+const place = (id: string, name: string, extra: Partial<Thing> = {}, followers?: string): Thing => ({ id, held: true, kind: "place.channel", name, typed: { kind: "place", place: "place.channel", name, topic: "", columns: [], look: { composition: null, style: "" } }, ...(followers === undefined ? {} : { props: { followers } }), ...extra });
 const message = (id: string, owner: string): Thing => ({ id, held: true, kind: "message", owner: { id: owner, name: owner }, typed: { kind: "message", text: "hi", title: null, image: null, attachments: [], published: null, replyTo: null } });
 const role = (principal: string, roles: string[]) => ({ principal: { id: principal, name: principal }, roles });
 

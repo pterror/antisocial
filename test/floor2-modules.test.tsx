@@ -153,10 +153,10 @@ test("the picture grid draws each post's picture and counts, and opens one; the 
 });
 
 test("post flair is labels by default: a pill for everyone, the choice for the post's author from the place's list, refused said in place", async () => {
-  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, labelSets: { flairs: [{ text: "art", emoji: "", colours: null }, { text: "PSA", emoji: "", colours: null }] } } };
+  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" } }, props: { flairs: ["art", "PSA"] } };
   const acts: Action[] = [];
   const n = { me: () => "dae", place: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: false as const, reason: "You aren't allowed to do that here." }); }, isOpen: () => false, close: () => undefined, icon };
-  const theirs = draw(() => labels(decodeLabels({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, labels: { flair: [{ text: "art", emoji: "", colours: null }] } } }), 0));
+  const theirs = draw(() => labels(decodeLabels({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null }, props: { flair: "art" } }), 0));
   expect(theirs.querySelector(".label-pill")?.textContent).toBe("art");
   expect(theirs.querySelector(".labels-open")).toBeNull();
   const mine = draw(() => labels(decodeLabels({}), n).item(message("p", ""), 0));
@@ -177,7 +177,7 @@ test("a muted author's item folds to a line that opens it; other items draw noth
 });
 
 test("provenance says where a copy came from to the record's readers, and offers the source only to its own", async () => {
-  const record: Thing = { id: "rec", held: true, kind: "provenance", typed: { kind: "provenance", label: "#news · pond", at: 1000 }, relations: [{ rel: "source", to: { id: "src", name: "" }, pinned: true }] };
+  const record: Thing = { id: "rec", held: true, kind: "provenance", typed: { kind: "other", of: "provenance" }, props: { label: "#news · pond", at: 1000 }, relations: [{ rel: "source", to: { id: "src", name: "" }, pinned: true }] };
   const copy = message("copy", "the pond opens", { contains: [record] });
   const readable = new Set<string>(["rec"]);
   const host = draw(() => provenance(decodeProvenance({}), { changes: none, thing: (id) => Promise.resolve(id === "rec" ? record : { id, held: readable.has(id) }), reveal: () => true, icon }).item(copy));

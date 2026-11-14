@@ -160,7 +160,7 @@ test("pinning relates the place to the item and leaves a line; unpinning only un
   const jumped: string[] = [];
   let opened = false;
   const made = pins(o, { changes: none, things: () => Promise.resolve([]), shown: () => shown, act, isOpen: () => opened, open: () => { opened = true; }, close: () => { opened = false; }, jump: (id) => { jumped.push(id); }, icon });
-  const line = draw(() => made.item({ id: "n1", held: true, kind: "notice", at: 5000, owner: { id: "pri", name: "priya" }, typed: { kind: "notice", verb: "pinned" }, relations: [{ rel: "subject", to: { id: "new", name: "" }, pinned: false }] }, 0));
+  const line = draw(() => made.item({ id: "n1", held: true, kind: "notice", at: 5000, owner: { id: "pri", name: "priya" }, typed: { kind: "other", of: "notice" }, props: { verb: "pinned" }, relations: [{ rel: "subject", to: { id: "new", name: "" }, pinned: false }] }, 0));
   expect(line.querySelector(".pin-notice-words")?.textContent).toBe("priya pinned a message to this channel. See all pinned messages.");
   const [toItem, toAll] = [...line.querySelectorAll<HTMLButtonElement>(".pin-notice-link")];
   toItem?.click();

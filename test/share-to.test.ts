@@ -46,7 +46,7 @@ test("a copy with provenance: its readers see the copied words and where they ca
   const seen = view(carol.device, carol.who, copy, 2);
   expect(seen.typed?.kind === "message" ? seen.typed.text : "").toBe("the pond opens at nine");
   const record = (seen.contains ?? []).find((c) => c.kind === "provenance");
-  expect(record?.typed).toMatchObject({ kind: "provenance", label: "#announcements" });
+  expect(record?.props).toMatchObject({ label: "#announcements" });
   expect(view(carol.device, carol.who, source, 0).held).toBe(false);
   expect(view(bob.device, bob.who, source, 0).held).toBe(true);
 });

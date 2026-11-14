@@ -57,7 +57,7 @@ test("after a colon and two letters, emoji are suggested and chosen in their pla
 });
 
 test("a space's own emoji are its items of kind emoji with a name and a picture, drawn as pictures over their names", async () => {
-  const item = (id: string, name: string, image: boolean): Thing => ({ id, held: true, kind: "emoji", typed: { kind: "emoji", name, image: image ? { blob: "b", type: "image/png" } : null } });
+  const item = (id: string, name: string, image: boolean): Thing => ({ id, held: true, kind: "emoji", typed: { kind: "other", of: "emoji" }, props: { name, image: image ? { blob: "b", type: "image/png" } : null } });
   const custom = customIn([item("a", "frog_dance", true), item("b", "no_picture", false), item("c", "bad name", true)], (s, p) => `/blob/${s}/${p}`);
   expect(custom).toEqual([{ id: "a", name: "frog_dance", src: "/blob/a/image" }]);
   const made = emoji(emojiOptions.decode({}), { custom: () => custom });

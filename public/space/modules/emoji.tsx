@@ -50,9 +50,14 @@ export interface EmojiSettingsNeeds extends EmojiNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
-/** The space's own emoji among a space's items: those of kind `emoji` with a name and a picture. */
+/** The space's own emoji among a space's items: those of kind `emoji` with a name and a picture (its `image` blob). */
 export function customIn(items: readonly Thing[], blob: (scope: string, prop: string) => string): CustomEmoji[] {
-  return items.flatMap((t) => (t.typed?.kind === "emoji" && t.typed.image !== null && NAME.test(t.typed.name) ? [{ id: t.id, name: t.typed.name, src: blob(t.id, "image"), ...(t.owner === undefined ? {} : { by: { id: t.owner.id, name: t.owner.name } }) }] : []));
+  return items.flatMap((t) => {
+    const name = t.props?.name;
+    const image = t.props?.image;
+    const pictured = typeof image === "object" && image !== null && !Array.isArray(image) && typeof image.blob === "string";
+    return t.kind === "emoji" && pictured && typeof name === "string" && NAME.test(name) ? [{ id: t.id, name, src: blob(t.id, "image"), ...(t.owner === undefined ? {} : { by: { id: t.owner.id, name: t.owner.name } }) }] : [];
+  });
 }
 
 export function emoji(_o: EmojiOptions, n: EmojiNeeds) {

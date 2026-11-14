@@ -116,8 +116,8 @@ export async function startAnnouncer(o: AnnouncerOptions): Promise<Announcer> {
   await must({ do: "fetch", scope: channel });
   const followersOf = async (): Promise<{ id: string; name: string }> => {
     const c = await view(channel, 0);
-    const id = c.typed?.kind === "place" ? c.typed.followers : undefined;
-    if (id === undefined) throw new AnnouncerError("the channel names no followers");
+    const id = c.props?.followers;
+    if (typeof id !== "string") throw new AnnouncerError("the channel names no followers");
     await must({ do: "fetch", scope: id });
     const f = await view(id, 0);
     return { id, name: f.name ?? c.name ?? "" };

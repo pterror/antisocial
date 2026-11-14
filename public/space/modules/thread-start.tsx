@@ -6,7 +6,7 @@
  */
 import { createSignal, Show, type JSX } from "solid-js";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
-import type { Label } from "../../../src/kinds.ts";
+import { labelsValue, type Label } from "../../../src/kinds.ts";
 import type { Thing } from "../../things.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -107,7 +107,7 @@ function Form(props: { o: ThreadStartOptions; n: ThreadStartNeeds; starter: stri
   const offered = (): readonly Label[] => {
     const l = o.labels;
     const c = n.channel();
-    return l === null || c?.typed?.kind !== "place" ? [] : (c.typed.labelSets?.[l.set] ?? []);
+    return l === null || c === null ? [] : labelsValue(c.props?.[l.set]);
   };
   const missing = () => o.require && offered().length > 0 && chosen().length === 0;
   const start = async (message: string): Promise<boolean> => {

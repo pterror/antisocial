@@ -133,7 +133,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined} data-unread={countOf(c.id) === null ? undefined : ""}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? n.icon(o.followed) : n.icon(o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash")}
+                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : typeof c.props?.followers === "string" && o.followed !== "" ? n.icon(o.followed) : n.icon(o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
                 <Show when={(countOf(c.id)?.mentions ?? 0) > 0}>
                   <span class="channel-mentions" aria-label={`${String(countOf(c.id)?.mentions ?? 0)} mentions`}>{countOf(c.id)?.mentions}</span>

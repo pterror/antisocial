@@ -24,7 +24,7 @@ const { byline, decodeByline } = await import("../public/space/modules/byline.ts
 const { thread, decodeThread } = await import("../public/space/modules/thread.tsx");
 const { notifications, decodeNotifications, sectioned } = await import("../public/space/modules/notifications.tsx");
 const { siteNav, decodeSiteNav } = await import("../public/space/modules/site-nav.tsx");
-const { decode, flairValue, profileFields, stylePropOf } = await import("../src/kinds.ts");
+const { decode, flairValue, labelsValue, profileFields, stylePropOf } = await import("../src/kinds.ts");
 type Thing = import("../src/views.ts").Thing;
 type Action = import("../src/actions.ts").Action;
 type Json = import("../src/actions.ts").Json;
@@ -123,19 +123,17 @@ test("flair is stored as its text, or with colours as `#rrggbb`; anything else i
   expect(flairValue({ text: "art", background: "#ffe066", color: "#1a1a1a" })).toEqual({ text: "art", colours: { background: "#ffe066", color: "#1a1a1a" } });
   expect(flairValue({ text: "art", background: "red; x: url(y)", color: "#1a1a1a" })).toEqual({ text: "art", colours: null });
   expect(flairValue("")).toBeNull();
-  const place = decode("community", { name: "c", flairs: ["PSA", { text: "art", background: "#ffe066", color: "#1a1a1a" }] });
-  expect(place.kind === "place" ? [place.flairs, place.flairColours] : null).toEqual([["PSA", "art"], { art: { background: "#ffe066", color: "#1a1a1a" } }]);
-  const post = decode("message", { text: "", flair: { text: "art", background: "#ffe066", color: "#1a1a1a" } });
-  expect(post.kind === "message" ? [post.flair, post.flairColours] : null).toEqual(["art", { background: "#ffe066", color: "#1a1a1a" }]);
+  expect(labelsValue(["PSA", { text: "art", background: "#ffe066", color: "#1a1a1a" }])).toEqual([{ text: "PSA", emoji: "", colours: null }, { text: "art", emoji: "", colours: { background: "#ffe066", color: "#1a1a1a" } }]);
   expect(profileFields({ flair: { text: "tree frog enthusiast", background: "#099268", color: "#ffffff" } })).toMatchObject({ flair: "tree frog enthusiast", flairColours: { background: "#099268", color: "#ffffff" } });
 });
 
 test("post flair (labels): the pill in its colours; choosing one keeps the colours it has; the list's editor sets a label's background and text", async () => {
-  const space: Thing = { id: "c", held: true, typed: decode("community", { name: "c", flairs: [{ text: "art", background: "#ffe066", color: "#1a1a1a" }, "PSA"] }) };
+  const spaceProps = { name: "c", flairs: [{ text: "art", background: "#ffe066", color: "#1a1a1a" }, "PSA"] };
+  const space: Thing = { id: "c", held: true, typed: decode("community", spaceProps), props: spaceProps };
   const acts: Action[] = [];
   const n = { me: () => "dae", place: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: true as const }); }, isOpen: () => true, close: () => undefined, icon };
   const o = decodeLabels({ colours: ["#099268"] });
-  const coloured = draw(() => labels(o, n).item(message("p", { typed: decode("message", { text: "", title: "t", flair: { text: "art", background: "#ffe066", color: "#1a1a1a" } }) }), 0));
+  const coloured = draw(() => labels(o, n).item(message("p", { typed: decode("message", { text: "", title: "t" }), props: { text: "", title: "t", flair: { text: "art", background: "#ffe066", color: "#1a1a1a" } } }), 0));
   const pill = coloured.querySelector<HTMLElement>(".label-pill");
   expect(pill?.hasAttribute("data-coloured")).toBe(true);
   expect(pill?.style.getPropertyValue("--flair-bg")).toBe("#ffe066");
