@@ -92,7 +92,12 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     if (!device) throw new DeviceError("no device for that being");
     return device;
   };
-  const by = (being: string, action: Action) => made(dev(being), being, action);
+  // The core lists a container's items by (op time in ms, id): ops made in the same millisecond list by id, in no order the seed chose. Each op gets its own millisecond, so lists follow the order things are written here.
+  const by = async (being: string, action: Action) => {
+    const out = await made(dev(being), being, action);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    return out;
+  };
   const run = (being: string, action: Action) => must(dev(being), being, action);
   const fetch = (being: string, scope: string) => run(being, { do: "fetch", scope });
   const friends = [b.priya, b.tomek, b.dae];

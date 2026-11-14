@@ -132,3 +132,32 @@ Wren's "lighthouse" page is a public page; it imitates a personal homepage (Neoc
 | A space's look for everyone | Discord: Server Settings (Overview: icon, banner); Reddit: Mod Tools > Community appearance (old Reddit: CSS); X: profile banner and avatar | the space's own settings, for its owner |
 | What a space is made of (modules) | no real counterpart; a developer tool | the space's settings, for its owner, under a developer section |
 | Whether someone else's style is drawn | none | the browser's site information popup (the lock) |
+
+## After Round 13: defects found by looking at the screenshots
+
+Checked against the real platforms. *Fixed* ones say how; the rest are open.
+
+**Roomful**
+- *Fixed:* about 50px of empty space after every message, grouped ones too. Cause: a message's inside is a column of regions (day divider, the message, its hover tools), and the item's flex `gap` was given between them even when they drew nothing visible (a divider on a day that doesn't start, tools off hover), about 20px; and the reactions row always drew its add-reaction button, invisible until hover but taking its height. Now a column item has no gap between regions, and reactions draw nothing until someone has reacted (reacting starts from the hover tools, as Discord's does). A run of messages is about 2px apart, groups about 14px.
+- *Fixed:* messages out of time order (12:16 PM, 12:19 PM, 7:28 AM, 7:16 AM…). The order was the core's: it lists a container's items by (op time in ms, id), and the seed made several ops within one millisecond, which then listed by id. The times shown were right (each message's authored time). The seed now gives each op its own millisecond. The core finding: items made in the same millisecond have no defined order; a per-device sequence in the key would give one.
+- *Fixed:* no dates. Messages now say "Today at", "Yesterday at" or the date, and a dated line marks the first message of each day (`day-divider`, placed by the list's `data-day-start` mark).
+- *Fixed:* "2 replies" floating mid-row: a thread is now a box under the message ("2 replies ›"), on a row of its own.
+- *Fixed:* the empty add-reaction circle under messages with no reactions.
+- *Partly fixed:* addresses. Now Discord's shape, `/channels/<server>/<channel>` and `/channels/@me/<conversation>` (old `/dm/…` and `/<server>/…` addresses still open). Still open: every id is the 43-character key. A readable address needs a short stable id per space. A prefix of the key would mean reading keys, which the rules forbid; an alias table per device would differ between devices, so shared links would break. That needs the core to give spaces a short id, or the user to choose the alias scheme. A display-only name slug is possible once links carry the name; today `links.sub(id)` gets only the id.
+- Open: the day divider's text isn't centred between its lines; no unread markers or mention highlighting; no typing indicator or presence drawn (the motion styles exist).
+
+**Threadhouse**
+- *Fixed:* each card showed its text above its title. The title is now a region of its own between the byline and the text.
+- *Fixed:* the community list showed bare icons. It now shows names, as Reddit's left sidebar does.
+- *Fixed:* the About card stretched to the bottom of the column.
+- Open: "Joined" can't be pressed (joining needs per-prop rights); "Create a community" is an icon without its words; no user pages or karma; no comment sort; addresses are raw keys.
+
+**Photoloop**
+- *Fixed:* the caption sat above the photo and the comment field had the full markdown toolbar. A post is now: who, the photo, its actions, the caption, comments, then a one-line "Add a comment…" field.
+- Open: no "N likes" line or "View all N comments"; no save or share actions; no post modal, profile grid or highlights; the stories tray isn't scrollable with arrows.
+
+**Quipline**
+- Open: Explore, Notifications, Messages and Bookmarks are in the nav but have no pages; no view counts, bookmark or share in the action row; the Post button goes home rather than opening a composer over the page; profile addresses are raw keys rather than `@handle` (looking a being up by handle needs an index of handles).
+
+**Jotter**
+- Open: addresses are raw keys rather than a title slug and id (as Notion's are); blocks are separate editors rather than one document; no outline panel; the graph shows on the vault's home rather than as its own view; "Add a block" and the other page buttons look like a form's, not an editor's.

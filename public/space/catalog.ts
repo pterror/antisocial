@@ -61,6 +61,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   heading: d("Post title", "An item's title, linking to it.", "item"),
   reactions: d("Reactions", "People mark an item: likes, emoji, votes.", "item", reactionsOptions.fields),
   "who-reacted": d("Who reacted", "The people behind each reaction, over the page.", "layout"),
+  "day-divider": d("Day divider", "A line with the date above the first item of each day.", "item"),
   "reply-preview": d("Reply preview", "The message an item answers, as one line above it.", "item"),
   "item-tools": d("Message tools", "React, reply and start a thread from an item under the pointer.", "item", itemToolsOptions.fields),
   thread: d("Replies", "An item's replies: counted, nested in place, or opened beside the list.", "item", threadOptions.fields),

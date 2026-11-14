@@ -203,6 +203,18 @@ export function Windowed(props: WindowedProps) {
         };
       },
     };
+    // The first item of each day, for a divider: one whose day differs from the item above it, or the oldest.
+    const dayStart = {
+      has: (key: string) => {
+        const r = windowed.rank(key);
+        const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
+        const t = things.get(key);
+        if (t === undefined) return false;
+        const prev = above === undefined ? undefined : things.get(above);
+        return prev === undefined ? source.ended.get() : new Date(when(t)).toDateString() !== new Date(when(prev)).toDateString();
+      },
+      watch: grouped.watch,
+    };
     const setSize: Watched<number> = { get: () => (source.ended.get() ? source.count.get() : -1), watch: (listener) => source.count.watch(listener) };
     const changes: Changes = {
       watch: (listener) => {
@@ -230,6 +242,7 @@ export function Windowed(props: WindowedProps) {
         posInSet({ position: windowed, count: setSize }),
         mark({ test: { has: (k: string) => selected.has(k), watch: (listener) => selected.watch((keys) => { listener(keys); }) }, attribute: "data-state", on: "selected" }),
         mark({ test: grouped, attribute: "data-grouped", on: "" }),
+        mark({ test: dayStart, attribute: "data-day-start", on: "" }),
         reveal(selected),
       ],
     });

@@ -6,7 +6,7 @@ import { fromEvent, type From } from "../surface.tsx";
 
 export interface BylineOptions {
   handle: boolean;
-  time: "ago" | "clock";
+  time: "ago" | "clock" | "day";
   /** Draw the author's picture in the byline itself. */
   avatar: boolean;
   /** Written before the name, as a site writes its people ("u/"). */
@@ -15,7 +15,7 @@ export interface BylineOptions {
 
 export const bylineOptions = options({
   handle: opt.bool(false),
-  time: opt.choice(["ago", "clock"] as const, "ago"),
+  time: opt.choice(["ago", "clock", "day"] as const, "ago"),
   avatar: opt.bool(true),
   prefix: opt.text(""),
 });

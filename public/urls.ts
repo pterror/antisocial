@@ -76,8 +76,8 @@ export function toUrl(r: Route): string {
     case "profile":
       return `https://quipline.social/@${seg(r.id)}`;
     case "chat":
-      if (r.server === null) return r.channel === null ? "https://roomful.chat/" : `https://roomful.chat/dm/${seg(r.channel)}`;
-      return r.channel === null ? `https://roomful.chat/${seg(r.server)}` : `https://roomful.chat/${seg(r.server)}/${seg(r.channel)}`;
+      if (r.server === null) return r.channel === null ? "https://roomful.chat/channels/@me" : `https://roomful.chat/channels/@me/${seg(r.channel)}`;
+      return r.channel === null ? `https://roomful.chat/channels/${seg(r.server)}` : `https://roomful.chat/channels/${seg(r.server)}/${seg(r.channel)}`;
     case "forum":
       return r.forum === null ? "https://threadhouse.forum/" : r.post === null ? `https://threadhouse.forum/c/${seg(r.forum)}` : `https://threadhouse.forum/c/${seg(r.forum)}/${seg(r.post)}`;
     case "photos":
@@ -132,6 +132,8 @@ export function parseUrl(url: string): Route {
       break;
     case "roomful.chat":
       if (a === undefined) return { app: "chat", server: null, channel: null };
+      if (a === "channels") return b === undefined || b === "@me" ? { app: "chat", server: null, channel: c ?? null } : { app: "chat", server: b, channel: c ?? null };
+      // Addresses from before Round 13: /dm/<chat> and /<server>/<channel>.
       if (a === "dm") return { app: "chat", server: null, channel: b ?? null };
       return { app: "chat", server: a, channel: b ?? null };
     case "threadhouse.forum":

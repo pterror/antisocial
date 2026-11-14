@@ -196,9 +196,18 @@ const postItem = (actions: Node[]) =>
   r("item", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote")]), r("foot", "row", actions)])]);
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
-const messageItem = r("item", "row", [
-  r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
-  r("content", "column", [r("context", "row", [m("reply-preview")]), r("head", "row", [m("byline", { time: "clock", avatar: false }), m("pins")]), r("body", "column", [m("embeds")]), r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3 }), m("thread", { show: "panel", depth: 1 })])]),
+const messageItem = r("item", "column", [
+  r("divider", "row", [m("day-divider")]),
+  r("message", "row", [
+    r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
+    r("content", "column", [
+      r("context", "row", [m("reply-preview")]),
+      r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
+      r("body", "column", [m("embeds")]),
+      r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3 })]),
+      r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
+    ]),
+  ]),
   r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true })], { size: 0 }),
 ]);
 
@@ -285,7 +294,7 @@ export const PRESETS = {
       ]),
       r("overlay", "stack", [m("space-settings")]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("body", "column", [m("heading")]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("title", "column", [m("heading")]), r("body", "column", []), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -295,7 +304,13 @@ export const PRESETS = {
       r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
     ]),
-    item: r("item", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true })]), r("body", "column", [m("media")]), r("foot", "column", [m("reactions", { prop: "like", values: [1], show: "count" }), m("thread", { show: "nested", depth: 1 })])]),
+    item: r("item", "column", [
+      r("head", "row", [m("byline", { time: "ago", avatar: true })]),
+      r("photo", "column", [m("media")]),
+      r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" })]),
+      r("body", "column", []),
+      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" })]),
+    ]),
   },
   /** A notes vault (jotter.notes). */
   notes: {

@@ -134,8 +134,9 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds; order: Order }) {
       {list.map((t, i) => {
         const prev = list[i - 1];
         const grouped = o.group && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < 5 * 60 * 1000;
+        const dayStart = prev === undefined || new Date(when(t)).toDateString() !== new Date(when(prev)).toDateString();
         return (
-          <li key={t.id} data-key={t.id} data-state={i === sel ? "selected" : undefined} data-grouped={grouped ? "" : undefined} aria-setsize={list.length} aria-posinset={i + 1}>
+          <li key={t.id} data-key={t.id} data-state={i === sel ? "selected" : undefined} data-grouped={grouped ? "" : undefined} data-day-start={dayStart ? "" : undefined} aria-setsize={list.length} aria-posinset={i + 1}>
             {n.drawItem(t, 0)}
           </li>
         );

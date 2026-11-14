@@ -19,12 +19,15 @@ export interface ThreadOptions {
   depth: number;
   /** Say the count in words ("12 comments") rather than beside an icon. */
   words: boolean;
+  /** Offer a reply field under the item itself (where the space has no composer placed in items for that). */
+  reply: boolean;
 }
 
 export const threadOptions = options({
   show: opt.choice(["count", "nested", "panel"] as const, "count"),
   depth: opt.int(1),
   words: opt.bool(false),
+  reply: opt.bool(true),
 });
 
 export const decodeThread = (o: Obj): ThreadOptions => threadOptions.decode(o);
@@ -86,7 +89,7 @@ function Replies(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: 
           Reply
         </button>
       )}
-      {(depth === 0 || replying) && depth < o.depth && <ReplyBox n={n} on={item.id} openTo={openTo(n.space())} onDone={() => { setReplying(false); }} autofocus={depth > 0} />}
+      {((depth === 0 && o.reply) || replying) && depth < o.depth && <ReplyBox n={n} on={item.id} openTo={openTo(n.space())} onDone={() => { setReplying(false); }} autofocus={depth > 0} />}
       {open && depth < o.depth && replies.length > 0 && (
         <ol class="items" data-depth={depth + 1}>
           {replies.map((c) => (

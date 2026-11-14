@@ -24,10 +24,20 @@ export function Show<T>(props: { load: Loaded<T>; children: (v: T) => ComponentC
   return <>{props.children(props.load.value)}</>;
 }
 
+function dayOf(at: number): string {
+  const day = new Date(at).toDateString();
+  const now = new Date();
+  if (day === now.toDateString()) return "Today at";
+  if (day === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) return "Yesterday at";
+  return new Date(at).toLocaleDateString([], { year: "numeric", month: "numeric", day: "numeric" });
+}
+
 /** A moment, readable and machine-readable. */
-export function Time(props: { at: number; as: "ago" | "clock" }) {
+/** `ago`: "5m", "3h", a date; `clock`: the time of day; `day`: the time with its day ("Today at 9:14 AM", "Yesterday at …", or the date), as a chat shows a message's time. */
+export function Time(props: { at: number; as: "ago" | "clock" | "day" }) {
   if (props.at === 0) return null;
-  const text = props.as === "ago" ? timeAgo(props.at) : new Date(props.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const clock = new Date(props.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const text = props.as === "ago" ? timeAgo(props.at) : props.as === "clock" ? clock : `${dayOf(props.at)} ${clock}`;
   return (
     <time datetime={new Date(props.at).toISOString()} title={new Date(props.at).toLocaleString()}>
       {text}

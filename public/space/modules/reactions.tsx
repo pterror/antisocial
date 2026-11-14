@@ -93,8 +93,9 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
       </div>
     );
   }
-  // With a fixed set offered as buttons, values nobody chose are shown only on the picker.
+  // With a fixed set offered as buttons, values nobody chose are shown only on the picker; with none chosen, nothing is drawn (reacting starts from the item's tools).
   const chosen = Object.entries(counts.byValue).filter(([, k]) => k > 0);
+  if (chosen.length === 0) return null;
   return (
     <div class="reactions" data-show="count">
       {chosen.map(([v, k]) => (

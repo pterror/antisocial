@@ -21,6 +21,7 @@ import { decodeFeed, feed, feedCommands } from "./modules/feed.tsx";
 import { decodeGraph, graph } from "./modules/graph.tsx";
 import { heading } from "./modules/heading.tsx";
 import { decodeItemTools, itemTools } from "./modules/item-tools.tsx";
+import { dayDivider } from "./modules/day-divider.tsx";
 import { decodeLinks, links } from "./modules/links.tsx";
 import { media } from "./modules/media.tsx";
 import { decodeMembers, members } from "./modules/members.tsx";
@@ -196,6 +197,7 @@ export const MODULES: Table = {
   heading: module({ decode: none, make: (o, app) => heading(o, { focus: () => app.focus, linkTo: app.links.focus }) }),
   reactions: Reactions,
   "who-reacted": WhoReacted,
+  "day-divider": module({ decode: none, make: () => dayDivider() }),
   "reply-preview": module({ decode: none, make: (_o, app) => replyPreview(_o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal }) }),
   "item-tools": module({ decode: decodeItemTools, make: (o, app, of) => {
     const r = of(Reactions);

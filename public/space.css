@@ -707,3 +707,27 @@ dialog.story-viewer[open] { animation: motion-fade-in var(--motion-base) var(--m
 .typing-dots > :nth-child(2) { animation-delay: calc(var(--motion-slow) * .5); }
 .typing-dots > :nth-child(3) { animation-delay: var(--motion-slow); }
 [data-presence="online"]::after { animation: motion-presence calc(var(--motion-slow) * 6) var(--motion-ease-exit) infinite; }
+
+/* Chat rows: a run of messages close together, groups apart, a dated line between days. */
+.day-divider { display: none; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--text-quiet); font-size: .75em; font-weight: 600; }
+.day-divider::before, .day-divider::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
+li[data-day-start] .day-divider { display: flex; }
+li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .item-message { gap: 16px; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .item-foot:empty, :where(.space:is([data-composition="server"], [data-composition="dms"])) .item-threads:empty { display: none; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .item-threads button.thread-link { margin-block: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--accent); }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .item-threads button.thread-link::after { content: " ›"; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .byline-time { font-size: .75em; }
+/* Regions inside an item that draw nothing visible (a divider on a day that doesn't start, tools off hover) take no gap either. */
+.item[data-dir="column"] { gap: 0; }
+.item[data-dir="column"] > .item-message { gap: 16px; }
+:where(.space[data-composition="forum"]) .spaces ul { align-items: stretch; padding: 0 12px; }
+:where(.space[data-composition="forum"]) .spaces-item { display: flex; align-items: center; gap: 10px; justify-content: start; padding: 6px 8px; border-radius: 8px; }
+:where(.space[data-composition="forum"]) .spaces-item[aria-current="page"] { background: var(--surface-2); }
+:where(.space[data-composition="forum"]) .spaces-item .avatar { --avatar-size: 32px !important; inline-size: 32px; block-size: 32px; border-radius: 50%; outline: 0; }
+:where(.space[data-composition="forum"]) .spaces-name { position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; }
+:where(.space[data-composition="forum"]) .space-aside { align-items: stretch; }
+:where(.space[data-composition="forum"]) .about { block-size: auto; }
+:where(.space[data-composition="forum"]) .item-title { margin-block: 2px 4px; }
+:where(.space[data-composition="photos"]) .item-photo { margin-block: 8px; }
+:where(.space[data-composition="photos"]) .item-comments .composer { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; padding: 8px 0 0; background: transparent; }
