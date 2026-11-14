@@ -71,7 +71,6 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
-import { decodePostFlair, postFlair } from "./modules/post-flair.tsx";
 import { decodeGallery, gallery, galleryItems } from "./modules/gallery.tsx";
 import { postModal } from "./modules/post-modal.tsx";
 import { decodeSaved, saved } from "./modules/saved.tsx";
@@ -85,6 +84,18 @@ import type { CustomEmoji } from "../emoji/emoji.ts";
 import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
+// Threads, forum channels and labels (Round 20).
+import { carried, Chooser, decodeLabels, labels } from "./modules/labels.tsx";
+import { decodeLabelFilter, labelFilter } from "./modules/label-filter.tsx";
+import { choice, decodeChoice } from "./modules/choice.tsx";
+import { decodeThreadSummary, threadSummary } from "./modules/thread-summary.tsx";
+import { decodeThreadStart, threadStart } from "./modules/thread-start.tsx";
+import { decodeThreadView, threadView, threadViewCommands } from "./modules/thread-view.tsx";
+import { decodeThreadJoin, threadJoin } from "./modules/thread-join.tsx";
+import { decodeThreadArchive, threadArchive } from "./modules/thread-archive.tsx";
+import { channelThreads, ThreadsUnder } from "./modules/channel-threads.tsx";
+import { decodeThreadsBrowser, threadsBrowser } from "./modules/threads-browser.tsx";
+import { isThread, PARENT } from "./threads.ts";
 import { toUrl } from "../urls.ts";
 
 const none = () => ({});
@@ -165,7 +176,61 @@ const suggestOf = (app: App, of: Of): Suggest[] => {
   ];
 };
 
-export const PostFlair = module({ decode: decodePostFlair, make: (o, app) => postFlair(o, { me: app.world.me, space: () => app.space, act: app.world.act, isOpen: () => openFor(app, "post-flair") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+/** Labels from a place's list on its items: Reddit's post flair, a forum channel's tags. Its settings open by the prop they edit. */
+export const Labels = module({ decode: decodeLabels, make: (o, app) => labels(o, { me: app.world.me, place: () => (o.in === "shown" ? app.shown : app.space), act: app.world.act, isOpen: () => openFor(app, `labels:${o.set}`) !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
+
+/** The channel threads are of: what's shown, or, where that's a thread, its channel. */
+const channelOf = (app: App): Thing | null => {
+  const s = app.shown;
+  if (s === null || !isThread(s)) return s;
+  const parent = s.relations?.find((r) => r.rel === PARENT)?.to.id;
+  return (app.space.contains ?? []).find((c) => c.id === parent) ?? null;
+};
+
+/** Where what's written in a thread is opened to: the space's writers, where the space is a place people write in. */
+const openToOf = (app: App): string => (app.space.typed?.kind === "place" ? app.space.id : (app.shown?.id ?? app.space.id));
+
+/** The thread open beside the list, read once per space drawn and shared by what acts on it. */
+const threadReads = new WeakMap<App, () => Thing | null>();
+const openThreadOf = (app: App): (() => Thing | null) => {
+  let read = threadReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.changes, app.world.thing, () => {
+      const id = app.panel.get();
+      return id === null ? null : [id, 2];
+    });
+    read = () => (app.panel.get() === null ? null : readyValue(loaded()));
+    threadReads.set(app, read);
+  }
+  return read;
+};
+
+/** The thread a thread's own tools act on, as their options say: the one open beside the list, or the one shown in full. */
+const threadFor = (app: App, of: "open" | "shown"): (() => Thing | null) => (of === "open" ? openThreadOf(app) : () => (app.shown !== null && isThread(app.shown) ? app.shown : null));
+
+export const ThreadStart = module({ decode: decodeThreadStart, make: (o, app, of) => threadStart(o, {
+  changes: app.world.changes,
+  thing: app.world.thing,
+  act: app.world.act,
+  editor: app.editor,
+  opened: () => {
+    const at = openFor(app, "thread-start");
+    return at === null ? null : { starter: at.id === "" ? null : at.id };
+  },
+  close: () => { app.open.set(null); },
+  channel: () => channelOf(app),
+  openTo: () => openToOf(app),
+  open: app.panel.set,
+  choose: of(Labels) === undefined ? null : Chooser,
+  drawItem: app.drawItem,
+  icon: iconOf(app),
+}) });
+
+export const ThreadsBrowser = module({ decode: decodeThreadsBrowser, make: (o, app, of) => threadsBrowser(o, { changes: app.world.changes, backlinks: app.world.backlinks, shown: () => channelOf(app), me: app.world.me, now: Date.now, open: app.panel.set, start: of(ThreadStart) === undefined ? null : () => { app.open.set({ what: "thread-start", id: "", from: null }); }, icon: iconOf(app) }) });
+
+export const ChannelThreads = module({ decode: none, make: () => channelThreads() });
+
+export const LabelFilter = module({ decode: decodeLabelFilter, make: (o, app) => labelFilter(o, { place: () => app.shown ?? app.space, filter: app.filter }) });
 
 export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
 
@@ -228,7 +293,7 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
   close: () => { app.open.set(null); },
   editLook: () => app.tools.editLook,
   editLayout: () => app.tools.editLayout,
-  more: () => [...of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })), ...of.all(PostFlair).map((f) => ({ label: f.title, open: () => { opener(app, "post-flair")(app.space.id); } }))],
+  more: () => [...of.all(Emoji).map((e) => ({ label: e.title, open: () => { opener(app, "emoji")(app.space.id); } })), ...of.all(Labels).filter((f, i, all) => all.findIndex((x) => x.set === f.set) === i).map((f) => ({ label: f.title, open: () => { opener(app, `labels:${f.set}`)(app.space.id); } }))],
   icon: iconOf(app),
 }) });
 
@@ -354,6 +419,10 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     linkTo: (id) => app.links.focus(id),
     up: () => app.links.up(),
     only: app.tab.get,
+    keep: () => {
+      const f = of(LabelFilter) === undefined ? null : app.filter.get();
+      return f === null ? null : (t: Thing) => carried(t, f.prop).some((v) => f.values.includes(v));
+    },
     drawItem: app.drawItem,
     motion: app.motion,
   });
@@ -415,7 +484,18 @@ const amongOf = (app: App): (() => readonly string[]) => {
 };
 
 export const MODULES: Table = {
-  "post-flair": PostFlair,
+  // Threads, forum channels and labels (Round 20). `post-flair` is labels by its earlier name.
+  "post-flair": Labels,
+  labels: Labels,
+  "label-filter": LabelFilter,
+  choice: module({ decode: decodeChoice, make: (o, app) => choice(o, { setting: app.setting(o.setting), icon: iconOf(app) }) }),
+  "thread-summary": module({ decode: decodeThreadSummary, make: (o, app) => threadSummary(o, { open: app.panel.set, all: null, picture: pictureOf(app), icon: iconOf(app) }) }),
+  "thread-start": ThreadStart,
+  "thread-view": module({ decode: decodeThreadView, make: (o, app, of) => threadView(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, provide: app.provide, editor: app.editor, panel: app.panel, openTo: () => openToOf(app), linkTo: (id) => app.links.sub(id), suggest: suggestOf(app, of), drawItem: app.drawItem, icon: iconOf(app) }) }),
+  "thread-join": module({ decode: decodeThreadJoin, make: (o, app) => threadJoin(o, { changes: app.world.changes, markers: app.world.markers, thread: threadFor(app, o.of), me: app.world.me, act: app.world.act, icon: iconOf(app) }) }),
+  "thread-archive": module({ decode: decodeThreadArchive, make: (o, app) => threadArchive(o, { thread: threadFor(app, o.of), act: app.world.act, now: Date.now, icon: iconOf(app) }) }),
+  "threads-browser": ThreadsBrowser,
+  "channel-threads": ChannelThreads,
   gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, picture: pictureOf(app), open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
   "post-modal": module({ decode: none, make: (_o, app) => postModal(_o, {
     changes: app.world.changes,
@@ -447,7 +527,10 @@ export const MODULES: Table = {
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo() }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
   "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, invite: () => (of(Invite) !== undefined && mayInvite(app) ? () => { opener(app, "invite")(app.space.id); } : null), removePeople: () => (of(Moderation) !== undefined && mayInvite(app) ? () => { opener(app, "moderation")(app.space.id); } : null), profile: () => (of(SpaceProfile) === undefined ? null : () => { opener(app, "space-profile")(app.me.id); }), goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: iconOf(app) }) }),
-  channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app) => channels(o, { changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app) }) }),
+  channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app, of) => {
+    const under = { changes: app.world.changes, backlinks: app.world.backlinks, me: app.world.me, shown: () => app.shown?.id ?? null, linkTo: (id: string) => app.links.sub(id), now: Date.now, icon: iconOf(app) };
+    return channels(o, { changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app), under: of(ChannelThreads) === undefined ? null : (c) => <ThreadsUnder n={under} channel={c} /> });
+  } }),
   "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, icon: iconOf(app) }) }),
   title: module({ decode: decodeTitle, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act }) }),
   toggle: module({ decode: decodeToggle, make: (o, app) => toggle(o, { setting: app.setting(o.setting), icon: iconOf(app) }) }),
@@ -483,7 +566,7 @@ export const MODULES: Table = {
       reacting: r === undefined || r.values.length < 2 ? null : { ...reacting(r, { act: app.world.act }), prop: r.prop },
       custom: customOf(app, of),
       reply: c?.replies === true ? app.replying.set : null,
-      thread: of(ThreadPanel) === undefined ? null : app.panel.set,
+      thread: of(ThreadPanel) !== undefined ? app.panel.set : of(ThreadStart) !== undefined ? (id) => { app.open.set({ what: "thread-start", id, from: null }); } : null,
       icon: iconOf(app),
     });
   } }),
@@ -566,7 +649,7 @@ export const MODULES: Table = {
   graph: module({ decode: decodeGraph, make: (o, app) => graph(o, { changes: app.world.changes, graph: app.world.graph, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
 };
 
-export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands];
+export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands, ...threadViewCommands];
 
 /**
  * Where each module of a flat composition (stored before Round 13) goes in the standard layout: the

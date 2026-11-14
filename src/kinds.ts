@@ -66,16 +66,65 @@ export function profileFields(props: Record<string, Json>): ProfileFields {
   return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: str(props.flair) ?? "" };
 }
 
+/** A label a place offers what's in it (post flair, a forum's tags), with its emoji where it has one. */
+export interface Label {
+  name: string;
+  emoji: string;
+}
+
+/** The props that hold labels an item carries, and the props that hold the labels a place offers. */
+const LABEL_PROPS = ["flair", "tags"] as const;
+const LABEL_SET_PROPS = ["flairs", "tagsOffered"] as const;
+
+/** Labels by the prop holding them, each prop a label or a list of them; a prop with none is left out. */
+function labelsOf(props: Record<string, Json>): Record<string, string[]> | null {
+  const out: Record<string, string[]> = {};
+  for (const p of LABEL_PROPS) {
+    const v = props[p];
+    const list = typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    const named = list.filter((x) => x !== "");
+    if (named.length > 0) out[p] = named;
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
+/** The labels a place offers, by the prop holding them: names, or names with an emoji. */
+function labelSetsOf(props: Record<string, Json>): Record<string, Label[]> | null {
+  const out: Record<string, Label[]> = {};
+  for (const p of LABEL_SET_PROPS) {
+    const v = props[p];
+    if (!Array.isArray(v)) continue;
+    const list = v.flatMap((x): Label[] => (typeof x === "string" && x !== "" ? [{ name: x, emoji: "" }] : isObj(x) && typeof x.name === "string" && x.name !== "" ? [{ name: x.name, emoji: str(x.emoji) ?? "" }] : []));
+    if (list.length > 0) out[p] = list;
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** A label its author chose from its place's (post flair). */ flair?: string }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** Labels it carries from its place's (post flair, tags), by prop. */ labels?: Record<string, string[]> }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[] }
+  | {
+      kind: "place";
+      place: string;
+      name: string;
+      topic: string;
+      columns: string[];
+      look: Look;
+      /** The labels what's in it may carry, by prop (post flair, a forum's tags). */
+      labelSets?: Record<string, Label[]>;
+      /** Labels it carries itself, by prop (a forum post's tags). */
+      labels?: Record<string, string[]>;
+      /** After how long without a new item it counts as archived, in minutes (a thread's). */
+      archiveAfter?: number;
+      /** Whether someone archived it by hand; when they last said is the prop's last edit. */
+      archived?: boolean;
+    }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
@@ -108,7 +157,7 @@ function blobRef(v: Json | undefined): BlobRef | null | "bad" {
 }
 
 /** Places: anything people put things in. Their kinds are the prototype's own names for them. */
-const PLACES = new Set(["place.chat", "place.server", "place.channel", "posts", "follows", "stories", "gallery", "community", "vault", "journal", "database", "tag", "blog"]);
+const PLACES = new Set(["place.chat", "place.server", "place.channel", "place.thread", "posts", "follows", "stories", "gallery", "community", "vault", "journal", "database", "tag", "blog"]);
 
 export function decode(kind: string, props: Record<string, Json>): Typed {
   const bad = (problem: string): Typed => ({ kind: "malformed", of: kind, problem });
@@ -125,7 +174,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       if (image === "bad") return bad("its image isn't a blob reference");
       const attachments = attachmentsOf(props);
       if (attachments === null) return bad("its attachments aren't a list of files");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo), ...(str(props.flair) === null || props.flair === "" ? {} : { flair: str(props.flair) ?? "" }) };
+      const labels = labelsOf(props);
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo), ...(labels === null ? {} : { labels }) };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -162,8 +212,21 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
-      const flairs = Array.isArray(props.flairs) ? props.flairs.filter((f): f is string => typeof f === "string" && f !== "") : [];
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }) };
+      const labelSets = labelSetsOf(props);
+      const labels = labelsOf(props);
+      const after = props.archiveAfter;
+      return {
+        kind: "place",
+        place: kind,
+        name: str(props.name) ?? "",
+        topic: str(props.topic) ?? "",
+        columns,
+        look: lookOf(props),
+        ...(labelSets === null ? {} : { labelSets }),
+        ...(labels === null ? {} : { labels }),
+        ...(typeof after === "number" && after > 0 ? { archiveAfter: after } : {}),
+        ...(typeof props.archived === "boolean" ? { archived: props.archived } : {}),
+      };
     }
   }
 }

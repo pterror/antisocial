@@ -61,7 +61,7 @@ button:where(.byline-name, .byline-avatar, .avatar-open, .member, .reply-preview
 @media (prefers-reduced-motion: reduce) { .loading { animation: skeleton-in 0s 250ms forwards; } }
 
 /* --- Regions: any tree of rows, columns and layers ---------------------------------------------- */
-.space { block-size: 100%; min-block-size: 100%; background: var(--backdrop); }
+:where(.space) { block-size: 100%; min-block-size: 100%; background: var(--backdrop); }
 [data-dir="row"] { display: flex; flex-direction: row; min-inline-size: 0; min-block-size: 0; }
 [data-dir="column"] { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 [data-dir="row"] > [data-region]:not([data-sized]) { flex: 1 1 0; }
@@ -1085,24 +1085,182 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) .profile-tabs button::after { display: none; }
 :where(.space[data-composition="photo-profile"]) .profile-bar-count { font-size: 1em; color: var(--text); }
 
-/* Flair: a post's label beside its title, a member's beside their name. */
-.post-flair { display: inline-flex; align-items: center; gap: 6px; }
-.post-flair-pill, .byline-flair { display: inline-block; padding: 1px 8px; border-radius: 99px; background: color-mix(in oklch, var(--accent) 18%, var(--surface-2)); color: var(--text); font-size: .75em; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+/* Labels (flair, tags): a post's beside its title, a member's flair beside their name. */
+.labels { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.label-pill, .byline-flair { display: inline-block; padding: 1px 8px; border-radius: 99px; background: color-mix(in oklch, var(--accent) 18%, var(--surface-2)); color: var(--text); font-size: .75em; font-weight: 600; line-height: 1.6; white-space: nowrap; }
 .byline-flair { background: var(--surface-2); font-weight: 500; }
-.post-flair-open { border: 0; padding: 2px 6px; border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .75em; cursor: pointer; }
-.post-flair-open:hover { background: var(--surface-2); }
-.post-flair-menu { margin: 0; border: 0; padding: 6px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
-.post-flair-menu:popover-open { display: grid; min-inline-size: 160px; }
-.post-flair-menu button { padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.post-flair-menu button:hover, .post-flair-menu button[aria-checked="true"] { background: var(--surface-2); }
-.post-flair-body { position: relative; display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); }
-.post-flair-body > .close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
-.post-flair-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.post-flair-row { display: flex; justify-content: space-between; align-items: center; }
-.post-flair-add { display: flex; gap: 8px; }
+.label-emoji { margin-inline-end: 4px; }
+.labels-open { border: 0; padding: 2px 6px; border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .75em; cursor: pointer; }
+.labels-open:hover { background: var(--surface-2); }
+.labels-menu { margin: 0; border: 0; padding: 6px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+.labels-menu:popover-open { display: grid; min-inline-size: 160px; }
+.label-chooser { display: grid; gap: 2px; }
+.labels-menu button { padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.labels-menu button:hover, .labels-menu button[aria-checked="true"] { background: var(--surface-2); }
+.labels-body { position: relative; display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); }
+.labels-body > .close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+.labels-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.labels-row { display: flex; justify-content: space-between; align-items: center; }
+.labels-add { display: flex; gap: 8px; }
+.labels-add-emoji { inline-size: 3.5em; text-align: center; }
 .space-profile-open { margin: 0 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .item-title { align-items: baseline; gap: 8px; }
 
 /* A site's own illustration over a page that has nothing yet (--empty-art, from the site's frame). */
 :is(.space-items, .space-main, .space-inbox) :is(.empty, .notifications-empty, .gallery-empty, .saved-empty):not(.closed)::before { content: ""; display: block; inline-size: min(220px, 60%); aspect-ratio: 4 / 3; margin: 8px auto 16px; background: var(--empty-art, none) center / contain no-repeat; }
 :is(.notifications-empty, .gallery-empty, .saved-empty, .space-items > .empty) { text-align: center; }
+
+/*
+ * Threads (Discord's, Round 20): the box under a message a thread was started from, a thread
+ * started from nothing in the channel, the thread beside the conversation, the channel list's
+ * threads, and the threads list from the header.
+ */
+.thread-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: .9375em; }
+.thread-summary:has(.thread-summary-latest) { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "name count" "latest latest"; inline-size: min(520px, 100%); margin-block: 4px; border-radius: 8px; background: var(--surface-2); }
+.thread-summary:empty { display: none; }
+.thread-started { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 6px; color: var(--text-quiet); }
+.thread-started b { color: var(--text); }
+.thread-started-name, .thread-started-all { border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.thread-started-all { font-weight: 600; }
+.thread-started-name:hover, .thread-started-all:hover { text-decoration: underline; }
+.thread-summary-name { grid-area: name; justify-self: start; border: 0; padding: 8px 0 0 12px; background: transparent; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.thread-summary-count { grid-area: count; justify-self: start; border: 0; padding: 8px 12px 0 8px; background: transparent; color: var(--accent); font: inherit; font-size: .875em; font-weight: 700; cursor: pointer; }
+.thread-summary-count::after { content: " ›"; }
+.thread-summary-name:hover, .thread-summary-count:hover { text-decoration: underline; }
+.thread-summary-latest { grid-area: latest; display: flex; align-items: center; gap: 6px; min-inline-size: 0; padding: 4px 12px 8px; color: var(--text-quiet); font-size: .875em; }
+.thread-summary-latest b { flex: none; color: var(--text); font-weight: 600; }
+.thread-summary-text { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-summary-latest time { flex: none; }
+.thread-summary-latest[data-empty] { font-style: italic; }
+:where(.space[data-composition="server"]) article.item[data-kind="place.thread"] :is(.item-head, .avatar-open) { display: none; }
+:where(.space[data-composition="server"]) .item-threads { flex-direction: column; align-items: flex-start; }
+/* A message's hover tools can't tell it's in a thread (a view doesn't say where an item was born, CORE-FINDINGS 20); Discord starts no thread inside a thread. */
+.thread-view .item-tool[data-tool="thread"] { display: none; }
+:where(.space[data-composition="server"]) article.item[data-kind="place.thread"] .item-side .avatar-time { display: none; }
+
+/* The thread beside the conversation, and starting one. */
+:where(.space[data-composition="server"]) .space-thread { position: relative; display: flex; flex-direction: column; min-block-size: 0; border-inline-start: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: var(--surface); }
+:where(.space[data-composition="server"]) .space-thread:not(:has(.thread-view, .thread-start)) { display: none; }
+:where(.space[data-composition="server"]) .space-aside:is(.space-thread:has(.thread-view, .thread-start) ~ *) { display: none; }
+.space-thread-tools { align-items: center; gap: 4px; }
+/* The open thread's own tools sit in its header, between its name and its open-in-full and close. */
+:where(.space[data-composition="server"]) .space-thread:has(> .thread-view) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; grid-template-rows: 48px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 4px; }
+:where(.space[data-composition="server"]) .space-thread:has(> .thread-view)::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+.space-thread > .thread-view, .space-thread > .thread-view > .thread-view-head { display: contents; }
+.space-thread > .thread-view > .thread-view-head > :first-child { grid-area: 1 / 1; margin-inline-start: 16px; color: var(--text-quiet); }
+.space-thread .thread-view-name { grid-area: 1 / 2; }
+.space-thread .thread-view-archived { grid-area: 1 / 3; }
+.space-thread > .space-thread-tools { grid-area: 1 / 4; }
+.space-thread .thread-view-full { grid-area: 1 / 5; }
+.space-thread .thread-view-head > .close { grid-area: 1 / 6; margin-inline-end: 8px; }
+.space-thread > .thread-view > :not(.thread-view-head) { grid-column: 1 / -1; }
+.space-thread .thread-view-body { grid-row: 2; align-self: stretch; }
+.thread-view, .thread-start { display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: 0; }
+.thread-view-head, .thread-start-head { display: flex; align-items: center; gap: 8px; flex: none; block-size: 48px; padding-inline: 16px 8px; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-quiet); }
+.thread-view-head h2, .thread-start-head h2 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 1em; white-space: nowrap; text-overflow: ellipsis; }
+.thread-view-archived { padding: 1px 6px; border-radius: 4px; background: var(--surface-2); font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.thread-view-full { display: inline-flex; padding: 6px; border-radius: 6px; color: var(--text-quiet); }
+.thread-view-full:hover, .thread-view-head .close:hover, .thread-start-head .close:hover { background: var(--surface-2); color: var(--text); }
+.thread-view-body { flex: 1 1 auto; overflow-y: auto; padding-block: 8px; }
+.thread-view-starter, .thread-start-starter { margin: 4px 12px 8px; padding-block: 4px; border-radius: 8px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.thread-view-body > .items { margin: 0; padding: 0; list-style: none; }
+.thread-view-empty { margin: 16px; color: var(--text-quiet); }
+.thread-view-note { margin: 0 16px 6px; color: var(--text-quiet); font-size: .875em; }
+.thread-view > .composer, .thread-start > .composer { margin: 0 16px 20px; }
+.thread-start { gap: 12px; }
+.thread-start-name { display: grid; gap: 6px; margin-inline: 16px; color: var(--text-quiet); font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.thread-start-name input { padding: 10px; border: 0; border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 1.333em; font-weight: 400; text-transform: none; }
+.thread-start-labels { display: grid; gap: 6px; margin-inline: 16px; color: var(--text-quiet); font-size: .875em; }
+.thread-start-labels .label-chooser { display: flex; flex-wrap: wrap; gap: 6px; }
+.label-choice { border: 0; padding: 0; background: transparent; cursor: pointer; }
+.label-choice[aria-checked="true"] .label-pill { outline: 2px solid var(--accent); }
+.label-choice:disabled { opacity: .5; cursor: default; }
+.thread-start-note { margin: 0 16px; color: var(--bad); font-size: .875em; }
+.thread-start > .composer { margin-block-start: auto; }
+
+/* A thread's own tools: its members and joining, archiving. */
+.thread-join, .thread-archive { display: flex; align-items: center; gap: 4px; }
+.thread-members-open, .thread-join-toggle, .thread-archive-toggle { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 6px; border-radius: 6px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .875em; font-weight: 600; cursor: pointer; }
+.thread-members-open:hover, .thread-join-toggle:hover, .thread-archive-toggle:hover { background: var(--surface-2); color: var(--text); }
+.thread-join-toggle[aria-pressed="false"] { padding-inline: 10px; background: var(--accent); color: var(--accent-text); }
+.thread-members { margin: 0; border: 0; padding: 8px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+.thread-members:popover-open { display: grid; gap: 6px; min-inline-size: 220px; }
+.thread-members h3 { margin: 4px 6px; color: var(--text-quiet); font-size: .75em; text-transform: uppercase; }
+.thread-members ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.thread-member { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+
+/* A channel's threads under it in the channel list. */
+.channel-threads { margin: 0; padding: 0; list-style: none; }
+.channel-thread { position: relative; display: flex; align-items: center; padding: 4px 8px 4px 36px; border-radius: calc(var(--radius) * 0.6); color: var(--text-quiet); font-size: .9375em; text-decoration: none; }
+.channel-thread:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.channel-thread[aria-current="page"] { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.channel-thread-spine { position: absolute; inset-inline-start: 18px; inset-block-start: -8px; inline-size: 12px; block-size: 20px; border-inline-start: 2px solid color-mix(in srgb, var(--text) 22%, transparent); border-block-end: 2px solid color-mix(in srgb, var(--text) 22%, transparent); border-end-start-radius: 8px; }
+.channel-thread-name { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The header's threads list. */
+.threads-browser-open { display: inline-flex; border: 0; padding: 4px; border-radius: 4px; background: transparent; color: var(--text-quiet); cursor: pointer; }
+.threads-browser-open:hover, .threads-browser-open[aria-expanded="true"] { color: var(--text); }
+.threads-browser-panel { margin: 0; border: 0; padding: 0; border-radius: 8px; background: var(--surface-2); color: var(--text); box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
+.threads-browser-panel:popover-open { display: flex; flex-direction: column; inline-size: min(600px, 90vw); max-block-size: 70vh; overflow: hidden; }
+.threads-browser-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--surface); color: var(--text-quiet); }
+.threads-browser-head h2 { margin: 0 8px 0 0; padding-inline-end: 12px; border-inline-end: 1px solid var(--line); color: var(--text); font-size: 1em; }
+.threads-browser-find { flex: 1 1 auto; min-inline-size: 0; padding: 6px 8px; border: 0; border-radius: 4px; background: var(--surface-2); color: var(--text); font: inherit; font-size: .875em; }
+.threads-browser-create { padding: 6px 14px; border: 0; border-radius: 4px; background: var(--accent); color: var(--accent-text); font: inherit; font-size: .875em; font-weight: 600; cursor: pointer; }
+.threads-browser-head .close { border: 0; padding: 4px; background: transparent; color: var(--text-quiet); cursor: pointer; }
+.threads-browser-tabs { display: flex; gap: 16px; padding: 0 16px; background: var(--surface); }
+.threads-browser-tabs button { border: 0; border-block-end: 2px solid transparent; padding: 8px 2px; background: transparent; color: var(--text-quiet); font: inherit; font-weight: 600; cursor: pointer; }
+.threads-browser-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); color: var(--text); }
+.threads-browser-body { overflow-y: auto; padding: 8px 16px 16px; }
+.threads-browser-section h3 { margin: 12px 0 8px; color: var(--text-quiet); font-size: .75em; text-transform: uppercase; }
+.threads-browser-section ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.threads-browser-row { display: grid; gap: 4px; inline-size: 100%; padding: 12px 16px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.threads-browser-row:hover { background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
+.threads-browser-name { font-weight: 700; }
+.threads-browser-latest { display: flex; align-items: center; gap: 6px; min-inline-size: 0; color: var(--text-quiet); font-size: .875em; }
+.threads-browser-latest b { flex: none; color: var(--text); }
+.threads-browser-text { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.threads-browser-empty { margin: 24px 0; color: var(--text-quiet); text-align: center; }
+
+/*
+ * A forum channel: a channel's own composition drawn in the server's conversation region. Posts are
+ * cards in a list, or a gallery when the viewer chooses it (their `roomful.forum-layout` setting).
+ */
+:where(.space[data-composition="server"]) .space-conversation:has(> .space-forum-bar) { overflow-y: auto; }
+.space-forum-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 16px 8px; }
+.space-forum-bar > .thread-start-open { order: 1; margin-inline-start: auto; }
+.thread-start-open { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 4px; background: var(--accent); color: var(--accent-text); font: inherit; font-size: .875em; font-weight: 600; cursor: pointer; }
+.space-forum-bar > .thread-start { flex: 1 0 100%; order: 2; padding-block-end: 16px; border-radius: 8px; background: var(--surface-2); }
+.space-forum-bar > .thread-start .thread-start-head { border: 0; }
+.space-forum-bar .sort, .choice { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; background: var(--surface-2); }
+.choice-label { padding-inline: 8px 4px; color: var(--text-quiet); font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.space-forum-bar .sort-choice, .choice-option { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 4px 10px; border-radius: 4px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .8125em; font-weight: 600; cursor: pointer; }
+.space-forum-bar .sort-choice[aria-checked="true"], .choice-option[aria-checked="true"] { background: var(--surface); color: var(--text); }
+.space-forum-tags { padding: 0 16px 8px; }
+.label-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.label-filter-label { margin-inline-end: 4px; color: var(--text-quiet); font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.label-filter-choice, .label-filter-clear { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text); font: inherit; font-size: .8125em; font-weight: 600; cursor: pointer; }
+.label-filter-choice[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 22%, transparent); }
+.label-filter-clear { border-color: transparent; color: var(--text-quiet); }
+:where(.space[data-composition="server"]) .space-conversation:has(> .space-forum-bar) .space-items { display: block; overflow: visible; padding: 0 16px 16px; }
+.space-conversation:has(> .space-forum-bar) ol.items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.space-conversation:has(> .space-forum-bar) article.item { display: flex; gap: 16px; padding: 12px 16px; border-radius: 8px; background: var(--surface-2); }
+:where(.space[data-composition="server"]) .space-conversation:has(> .space-forum-bar) li:not([data-grouped]) > .item { margin-block-start: 0; }
+.space-conversation:has(> .space-forum-bar) .item-card { flex: 1 1 auto; gap: 6px; min-inline-size: 0; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-name { padding: 0; font-size: 1.0625em; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-first { display: block; overflow: hidden; color: var(--text-quiet); white-space: nowrap; text-overflow: ellipsis; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-first b { color: var(--text); font-weight: 600; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-count { padding: 0; color: var(--text-quiet); font-weight: 600; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-count::before { content: "💬 "; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-count::after { content: ""; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-activity { color: var(--text-quiet); font-size: .875em; }
+.space-conversation:has(> .space-forum-bar) .thread-summary-activity::before { content: "· "; }
+.space-conversation:has(> .space-forum-bar) .item-picture:not(:has(img)) { display: none; }
+.thread-summary-picture { display: block; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.thread-summary-picture img { display: block; inline-size: 96px; block-size: 96px; border-radius: 8px; object-fit: cover; }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) ol.items { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) article.item { flex-direction: column-reverse; justify-content: flex-end; gap: 0; padding: 0 0 12px; overflow: hidden; block-size: 100%; }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .item-card { padding-inline: 12px; }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .item-picture { display: block; flex: none; block-size: 150px; overflow: hidden; background: var(--surface); }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-picture, :where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-picture img { inline-size: 100%; block-size: 100%; border-radius: 0; }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .thread-summary-first { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+:where(.space[data-set-roomful-forum-layout="gallery"]) .space-conversation:has(> .space-forum-bar) .item-card { padding-block-start: 12px; }

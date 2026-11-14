@@ -8,7 +8,7 @@ import { createRead, readyValue } from "../read.ts";
 import { sorted } from "../order.ts";
 import { Windowed, type WindowedMotion } from "../windowed.tsx";
 
-type Order = "newest" | "oldest" | "hot" | "top";
+type Order = "newest" | "oldest" | "hot" | "top" | "active";
 
 export interface FeedOptions {
   /** Where items come from: the shown container, the containers the viewer follows, or every held one of a kind. */
@@ -20,15 +20,18 @@ export interface FeedOptions {
   /** Bind the list's keys. */
   keys: boolean;
   empty: string;
+  /** Draw a container's items in time order as a windowed list; otherwise always whole (a grid a stylesheet lays out). */
+  windowed: boolean;
 }
 
 export const feedOptions = options({
   source: opt.choice(["items", "followed", "held"] as const, "items"),
   kinds: opt.texts(["message"]),
-  order: opt.choice(["newest", "oldest", "hot", "top"] as const, "newest"),
+  order: opt.choice(["newest", "oldest", "hot", "top", "active"] as const, "newest"),
   group: opt.bool(false),
   keys: opt.bool(false),
   empty: opt.text("Nothing here yet."),
+  windowed: opt.bool(true),
 });
 
 export const decodeFeed = (o: Obj): FeedOptions => feedOptions.decode(o);
@@ -51,8 +54,8 @@ export interface FeedNeeds {
   items: (container: string, depth: number) => Promise<Thing[]>;
   /** Every held thing of a kind. */
   held: (kind: string, depth: number) => Promise<Thing[]>;
-  /** Up to `n` item ids in `container` after the cursor `after` (from the newest when none), and the cursor of the page after. */
-  page: (container: string, after: string | undefined, n: number) => Promise<{ ids: readonly string[]; next: string | undefined }>;
+  /** Up to `n` item ids in `container` of `kinds` after the cursor `after` (from the newest when none), and the cursor of the page after; a page may hold fewer than `n`. */
+  page: (container: string, after: string | undefined, n: number, kinds: readonly string[]) => Promise<{ ids: readonly string[]; next: string | undefined }>;
   things: (ids: readonly string[], depth: number) => Promise<Thing[]>;
   provide: Provide;
   go: (url: string) => void;
@@ -67,6 +70,8 @@ export interface FeedNeeds {
   up: () => string;
   /** Only items of a kind of content (`media`: with an image), or all. */
   only: () => string | null;
+  /** Only the items this keeps (those carrying a chosen label), or all when null. */
+  keep: () => ((item: Thing) => boolean) | null;
   drawItem: (item: Thing, depth: number) => JSX.Element;
   /** Motion for the list: a windowed one's facets, and settling one drawn whole after each render. */
   motion: WindowedMotion & { settle: (list: HTMLElement) => void };
@@ -86,7 +91,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   const windowed = createMemo(() => {
     const order = n.order();
     const shown = n.shown();
-    return shown !== null && o.source === "items" && (order === "newest" || order === "oldest") && n.only() === null ? `${shown.id} ${order}` : null;
+    return shown !== null && o.windowed && o.source === "items" && (order === "newest" || order === "oldest") && n.only() === null && n.keep() === null ? `${shown.id} ${order}` : null;
   });
   return (
     <Switch fallback={<WholeFeed o={o} n={n} />}>
@@ -96,7 +101,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
       <Match when={windowed()} keyed>
         {(w) => {
           const [container = "", order] = w.split(" ");
-          return <Windowed changes={n.changes} page={n.page} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} />;
+          return <Windowed changes={n.changes} page={(c, after, size) => n.page(c, after, size, o.kinds)} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} />;
         }}
       </Match>
     </Switch>
@@ -131,7 +136,8 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
   const order = () => n.order();
   const list = createMemo(() => {
     const only = n.only();
-    return sorted(items(), order()).filter((t) => only !== "media" || (t.typed?.kind === "message" && t.typed.image !== null));
+    const keep = n.keep() ?? (() => true);
+    return sorted(items(), order()).filter((t) => (only !== "media" || (t.typed?.kind === "message" && t.typed.image !== null)) && keep(t));
   });
   const [sel, setSel] = createSignal(-1);
   let listEl: HTMLOListElement | undefined;

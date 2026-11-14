@@ -1504,8 +1504,8 @@ async function main(): Promise<void> {
 
   // Threadhouse: post flair and a member's flair.
   await address(page, "threadhouse.forum");
-  await waitDeep(page, ".post-flair-pill");
-  await check("posts carry their flair", (await page.evaluate(() => deepAll(".post-flair-pill").map((e) => e.textContent))).includes("PSA"));
+  await waitDeep(page, ".label-pill");
+  await check("posts carry their flair", (await page.evaluate(() => deepAll(".label-pill").map((e) => e.textContent))).includes("PSA"));
   await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
   await settledMotion(page);
   await shot(page, "62-threadhouse-flair");

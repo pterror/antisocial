@@ -305,8 +305,9 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
     backlinks: async (scope: string, rel: string, depth: number) => (await project("backlinks", { scope, rel }, depth)).things,
     graph: (scope: string, kind: string, rel: string) => project("graph", { scope, kind, rel }, 0),
-    page: async (container: string, after: string | undefined, n: number) => {
-      const p = await project("page", after === undefined ? { scope: container, n } : { scope: container, n, after }, 0);
+    /** With `kinds`, only items of those kinds; a page may then hold fewer than `n`. */
+    page: async (container: string, after: string | undefined, n: number, kinds?: readonly string[]) => {
+      const p = await project("page", { scope: container, n, ...(after === undefined ? {} : { after }), ...(kinds === undefined ? {} : { kinds: kinds.join(",") }) }, 0);
       return { ids: p.ids, next: p.next ?? undefined };
     },
     markers: async (scope: string, prop: string) => {

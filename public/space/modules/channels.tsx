@@ -18,6 +18,8 @@ export interface ChannelsOptions {
   from: "contained" | "held";
   /** Offer starting a new one with people the viewer knows. */
   create: boolean;
+  /** A channel's icon by the preset of the composition it carries as its own (a forum channel's), where it isn't the usual one. */
+  icons: readonly { preset: string; icon: string }[];
 }
 
 export const channelsOptions = options({
@@ -25,7 +27,14 @@ export const channelsOptions = options({
   label: opt.text("Channels"),
   from: opt.choice(["contained", "held"] as const, "contained"),
   create: opt.bool(false),
+  icons: opt.json<{ preset: string; icon: string }[]>([], (v) => (Array.isArray(v) ? v.flatMap((x) => (typeof x === "object" && x !== null && !Array.isArray(x) && typeof x.preset === "string" && typeof x.icon === "string" ? [{ preset: x.preset, icon: x.icon }] : [])) : [])),
 });
+
+/** The preset named by the composition a channel carries as its own, if it carries one. */
+const presetOf = (c: Thing): string | null => {
+  const comp = c.typed?.kind === "place" ? c.typed.look.composition : null;
+  return typeof comp === "object" && comp !== null && !Array.isArray(comp) && typeof comp.preset === "string" ? comp.preset : null;
+};
 
 export const decodeChannels = (o: Obj): ChannelsOptions => channelsOptions.decode(o);
 
@@ -55,6 +64,8 @@ export interface ChannelsNeeds {
   shown: () => string | null;
   linkTo: (sub: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** What's drawn under a channel in the list (its threads), where the space has anything. */
+  under: ((channel: Thing) => JSX.Element) | null;
 }
 
 export function channels(o: ChannelsOptions, n: ChannelsNeeds) {
@@ -89,9 +100,10 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : n.icon("hash")}
+                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} /> : n.icon(o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash")}
                 <span class="channel-name">{nameIn(c, n.me())}</span>
               </a>
+              {n.under?.(c)}
             </li>
           )}
         </For>
