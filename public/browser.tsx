@@ -3,11 +3,12 @@
  * site, chosen by its URL; the sites are the apps, and none of them knows about tabs.
  */
 import { batch, createComputed, createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, untrack, type JSX } from "solid-js";
-import { FirstReadsContext, type Devices, type FirstReads, type Session } from "./api.ts";
+import { FirstReadsContext, paths, type Devices, type FirstReads, type Session } from "./api.ts";
 import { navigation, type Navigation } from "./first-reads.ts";
 import { createPrefs, SitePage, setPref, type SitePageProps } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
+import type { Picture } from "../src/kinds.ts";
 import { Logo } from "./logos.tsx";
 import { TitleContext } from "./title.ts";
 import { addressOf, KEYS_PAGE, NEW_TAB, nodeOrigin, nodeSite, parseUrl, realPath, redirected, resolveTyped, setNavigator, siteOf, SITES, type GoOptions, type Route } from "./urls.ts";
@@ -335,10 +336,12 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
   const here = () => props.devices.devices.find((d) => d.device === props.session.device);
   const me = () => here()?.beings.find((b) => b.id === props.session.as);
+  /** Each persona's own avatar, read as that persona. */
+  const avatar = (b: { id: string; avatar?: Picture } | undefined) => (b?.avatar === undefined ? null : paths.picture({ device: props.session.device, as: b.id }, b.avatar));
   return (
     <div class="menu-anchor">
       <button ref={menu.button} class="profile-btn" title={`${me()?.name ?? ""} · profile`} data-profile-button aria-haspopup="menu" aria-expanded={menu.open()} onClick={menu.toggle}>
-        <Avatar id={props.session.as} name={me()?.name ?? "?"} size={26} />
+        <Avatar id={props.session.as} name={me()?.name ?? "?"} size={26} src={avatar(me())} />
       </button>
       <div ref={menu.panel} class="browser-menu" popover="manual" role="menu" tabIndex={-1} data-menu-panel="profile">
         <Show when={menu.open()}>
@@ -346,7 +349,7 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
           <For each={here()?.beings ?? []}>
             {(b) => (
               <button class="menu-row" role="menuitemradio" aria-checked={b.id === props.session.as} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
-                <Avatar id={b.id} name={b.name} size={22} /> {b.name} <Show when={b.id === props.session.as}>{props.icon("check", "current")}</Show>
+                <Avatar id={b.id} name={b.name} size={22} src={avatar(b)} /> {b.name} <Show when={b.id === props.session.as}>{props.icon("check", "current")}</Show>
               </button>
             )}
           </For>

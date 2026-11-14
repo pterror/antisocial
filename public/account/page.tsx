@@ -15,6 +15,8 @@ import { toUrl } from "../urls.ts";
 import { attempt, me as askMe, post, value, type Answer, type Me, type Problem, type Shown } from "./api.ts";
 import { withDeviceKey } from "./device-key.ts";
 import { makePasskey, signInWithPasskey } from "./passkey.ts";
+import { decodeExportData, ExportPanel } from "../space/modules/export-data.tsx";
+import { httpExportApi } from "../../src/export.ts";
 
 type Go = (url: string, opts?: { replace?: boolean }) => void;
 
@@ -514,6 +516,13 @@ function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Pr
         <MakeInvite as={props.me.beings[0] ?? ""} admin={props.me.admin} go={go} />
       </Show>
       <Tokens me={props.me} go={go} />
+      <For each={props.me.beings.slice(0, 1)}>
+        {(being) => (
+          <Card title="Your data" data="export" level={2}>
+            <ExportPanel o={decodeExportData({ title: "", note: "Download an archive of what you've made on this node, as this account's being reads it: your profiles, posts, messages, reactions, follows and settings, with the files you attached, as JSON and the files in a zip." })} n={{ api: httpExportApi("", { device: "this node", as: being }), me: () => ({ id: being, name: props.me.names[0] ?? "data" }), icon: () => null }} />
+          </Card>
+        )}
+      </For>
       <Card title="Sessions" data="sessions" level={2}>
         <span class="account-row">
           <button type="button" data-do="sign-out" onClick={() => { runSessions(() => post("sign-out"), "Signed out.", () => props.after("Signed out.")); }}>

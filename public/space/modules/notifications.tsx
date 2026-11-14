@@ -3,12 +3,14 @@
  * `Notice`), newest first, under tabs that each show some causes. What each cause is called, which
  * are grouped into one row ("tomek and 2 others liked your post"), and what is heard where the viewer
  * set nothing are the composition's. Rows newer than when the viewer last looked are marked unseen;
- * looking marks them seen.
+ * looking marks them seen. Rows may be put under headings by age ("This week", "Earlier"), carry a
+ * Follow button for whoever followed the viewer, and the picture of the post they're about.
  */
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
-import type { Json } from "../../../src/actions.ts";
+import type { Json, Outcome } from "../../../src/actions.ts";
 import type { Notice } from "../../../src/notifications.ts";
 import { Avatar } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { textOf, timeAgo, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
@@ -18,6 +20,17 @@ interface Tab {
   label: string;
   causes: string[];
 }
+
+/** A heading over the rows at most `days` old (and older than the heading before's); null days for every row left. */
+interface Section {
+  label: string;
+  days: number | null;
+}
+
+const sectionsOf = (v: Json | undefined): Section[] =>
+  Array.isArray(v)
+    ? v.flatMap((t) => (typeof t === "object" && t !== null && !Array.isArray(t) && typeof t.label === "string" ? [{ label: t.label, days: typeof t.days === "number" && t.days > 0 ? t.days : null }] : []))
+    : [];
 
 const tabsOf = (v: Json | undefined): Tab[] =>
   Array.isArray(v)
@@ -60,6 +73,12 @@ export const notificationsOptions = options({
   /** The icon of each cause, by the cause or a path above it: one of `liked`, `comment`, `profile`, `repost`, `quote`, `notifications`, `upvote`. */
   icons: opt.json({ "born/message/mark/like": "liked", "born/message/message": "comment", "rel/follows": "profile", "rel/includes": "repost", "rel/reposts": "quote", mention: "notifications", born: "comment", in: "comment" }, wordsOf),
   empty: opt.text("Nothing yet. When someone replies, mentions or follows you, it shows here."),
+  /** Headings by age, newest first; none draws one list. */
+  sections: opt.json([], sectionsOf),
+  /** Causes whose rows offer to follow whoever caused them, where the viewer doesn't yet ("Follow back"). */
+  follow: opt.texts([]),
+  /** Draw the picture of the post a row is about, at its end. */
+  pictures: opt.bool(false),
 });
 
 export type NotificationsOptions = ReturnType<typeof notificationsOptions.decode>;
@@ -75,6 +94,27 @@ export interface NotificationsNeeds {
   drawItem: (item: Thing, depth: number) => JSX.Element;
   linkTo: (item: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** Whether the viewer follows a being, and following one; where the site can follow. */
+  following?: (being: string) => Promise<boolean>;
+  follow?: (being: string) => Promise<Outcome>;
+  /** The picture of an item, if it has one. */
+  picture?: (item: Thing) => string | null;
+}
+
+const DAY = 86_400_000;
+
+/** Rows under the sections they fall in by age at `now` (ms), in order, leaving out sections with none. */
+export function sectioned<R extends { notices: readonly Notice[] }>(sections: readonly Section[], rows: readonly R[], now: number): { label: string | null; rows: R[] }[] {
+  if (sections.length === 0) return [{ label: null, rows: [...rows] }];
+  const out = sections.map((s) => ({ label: s.label, rows: [] as R[] }));
+  for (const row of rows) {
+    const age = now - (row.notices[0]?.at ?? 0);
+    const i = sections.findIndex((s) => s.days === null || age <= s.days * DAY);
+    if (i >= 0) out[i]?.rows.push(row);
+  }
+  return out.filter((s) => s.rows.length > 0);
 }
 
 const prefixOf = (cause: string, keys: readonly string[]): string | undefined =>
@@ -134,7 +174,8 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
   };
   const thingOf = (id: string) => readyValue(read())?.things.find((t) => t.id === id);
   /** Who caused a notice is the owner of what caused it, as the answer viewed it. */
-  const nameOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner?.name ?? "Someone";
+  const whoOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner ?? { id: by, name: "Someone" };
+  const nameOf = (by: string) => whoOf(by).name;
   return (
     <section class="notifications" aria-label={o.title}>
       <header class="notifications-head">
@@ -153,8 +194,12 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
       </header>
       <Show when={read().state !== "loading"} fallback={<span class="loading" />}>
         <Show when={shown().length > 0} fallback={<p class="empty notifications-empty">{o.empty}</p>}>
+          <For each={sectioned(o.sections, rowsOf(o, shown()), Date.now())}>
+            {(section) => (
+          <section class="notifications-section" aria-label={section.label ?? undefined}>
+          <Show when={section.label}>{(label) => <h3 class="notifications-section-title">{label()}</h3>}</Show>
           <ol class="notifications-list">
-            <For each={rowsOf(o, shown())}>
+            <For each={section.rows}>
               {(row) => {
                 const first = row.notices[0];
                 if (first === undefined) return null;
@@ -162,7 +207,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
                 const t = thingOf(first.item);
                 return (
                   <li class="notification" data-unseen={first.at > opened() ? "" : undefined} data-cause={first.causes[0]} data-full={full ? "" : undefined}>
-                    <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} />}>
+                    <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} avatarOf={(by) => n.avatarOf(whoOf(by))} />}>
                       {(item) => (
                         <>
                           <p class="notification-context"><CauseIcon n={n} meaning={iconFor(o, first)} /> <span>{t?.owner?.name} {phrase(o, first)}</span></p>
@@ -175,6 +220,9 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
               }}
             </For>
           </ol>
+          </section>
+            )}
+          </For>
         </Show>
       </Show>
       <Failed reason={marking.failed()} />
@@ -192,7 +240,7 @@ const iconFor = (o: NotificationsOptions, n: Notice | undefined): string => {
 };
 
 /** A notice drawn as a line: who, what they did, when, and what it was about. `nameOf` names who did it. */
-function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string }) {
+function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string; avatarOf: (by: string) => string | null }) {
   const first = () => props.row[0];
   const about = createRead(props.n.changes, props.n.thing, () => {
     const a = first()?.about;
@@ -200,11 +248,20 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
   });
   const people = () => [...new Set(props.row.map((x) => x.by))];
   const name = (id: string | undefined) => <strong class="notification-who">{id === undefined ? "Someone" : props.nameOf(id)}</strong>;
+  const followBack = () => {
+    const f = first();
+    return f?.causes.some((c) => prefixOf(c, props.o.follow) !== undefined) === true ? f.by : null;
+  };
+  const picture = () => {
+    const a = readyValue(about());
+    return props.o.pictures && a !== null ? (props.n.picture?.(a) ?? null) : null;
+  };
   return (
+    <>
     <a class="notification-line" href={first()?.about === null || first()?.about === undefined ? undefined : props.n.linkTo(first()?.about ?? "")}>
       <span class="notification-icon"><CauseIcon n={props.n} meaning={iconFor(props.o, first())} /></span>
       <span class="notification-avatars">
-        <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} />}</For>
+        <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} src={props.avatarOf(by)} />}</For>
       </span>
       <span class="notification-text">
         {name(people()[0])}
@@ -215,7 +272,25 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
         </time>
       </span>
       <Show when={readyValue(about())}>{(a) => <span class="notification-about">{textOf(a())}</span>}</Show>
+      <Show when={picture()}>{(src) => <img class="notification-picture" src={src()} alt="" loading="lazy" />}</Show>
     </a>
+    <Show when={followBack()}>{(by) => <FollowBack n={props.n} by={by()} />}</Show>
+    </>
+  );
+}
+
+/** Follow, for whoever followed the viewer, until the viewer does; nothing where the site can't follow. */
+function FollowBack(props: { n: NotificationsNeeds; by: string }) {
+  const { n } = props;
+  const read = createRead(n.changes, async (by: string) => (n.following === undefined ? null : await n.following(by)), () => [props.by]);
+  const following = useFailure();
+  return (
+    <Show when={n.follow !== undefined && readyValue(read()) !== null}>
+      <button type="button" class="notification-follow follow" aria-pressed={readyValue(read()) === true} disabled={readyValue(read()) === true} onClick={() => { const f = n.follow; if (f !== undefined) void following.attempt(f(props.by)); }}>
+        {readyValue(read()) === true ? "Following" : "Follow back"}
+      </button>
+      <Failed reason={following.failed()} />
+    </Show>
   );
 }
 

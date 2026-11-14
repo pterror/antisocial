@@ -12,6 +12,7 @@ import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
 import type { Provide } from "../../use-command.ts";
 import { Avatar, owner, Ready } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead } from "../read.ts";
 import { Failed, useFailure } from "../../failure.tsx";
@@ -56,6 +57,8 @@ export interface StoriesNeeds {
   reply: (to: string, story: Thing, text: string) => Promise<Outcome>;
   provide: Provide;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function stories(o: StoriesOptions, n: StoriesNeeds) {
@@ -65,7 +68,7 @@ export function stories(o: StoriesOptions, n: StoriesNeeds) {
 const seenIds = (v: Json | undefined): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** People's stories for the tray, oldest story first in each; those with any unseen first, then those seen, each in the order held. */
-export function trayOf(places: readonly Thing[], seen: ReadonlySet<string>, me: string): { who: { id: string; name: string }; stories: Thing[]; seen: boolean }[] {
+export function trayOf(places: readonly Thing[], seen: ReadonlySet<string>, me: string): { who: { id: string; name: string; avatar?: Picture }; stories: Thing[]; seen: boolean }[] {
   const groups = places
     .filter((t) => t.held && owner(t).id !== me)
     .map((t) => ({ who: owner(t), stories: messages(t) }))
@@ -114,7 +117,7 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
                       else setOpen({ groups: [{ who: n.me(), title: n.me().name, stories: myStories() }], group: 0, story: 0, own: true });
                     }}
                   >
-                    <Avatar id={n.me().id} name={n.me().name} size={58} />
+                    <Avatar id={n.me().id} name={n.me().name} size={58} src={n.avatarOf(n.me())} />
                     <span class="story-name">{o.yours}</span>
                   </button>
                   <button type="button" class="story-add" onClick={() => { setAdding(true); }}>
@@ -135,7 +138,7 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
                         setOpen({ groups, group: i(), story: firstUnseen(g.stories), own: false });
                       }}
                     >
-                      <Avatar id={g.who.id} name={g.who.name} size={58} />
+                      <Avatar id={g.who.id} name={g.who.name} size={58} src={n.avatarOf(g.who)} />
                       <span class="story-name">{g.who.name}</span>
                     </button>
                   </li>
@@ -151,6 +154,7 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
             groups={at.groups}
             at={{ group: at.group, story: at.story }}
             picture={n.picture}
+            avatarOf={n.avatarOf}
             provide={n.provide}
             icon={n.icon}
             onSeen={markSeen}
@@ -225,7 +229,7 @@ function AddStory(props: { o: StoriesOptions; n: StoriesNeeds; place: string; on
       <Failed reason={sharing.failed()} />
       <footer class="story-new-foot">
         <button type="button" class="story-new-share" disabled={file() === null} onClick={() => void share()}>
-          <Avatar id={n.me().id} name={n.me().name} size={24} /> {o.share}
+          <Avatar id={n.me().id} name={n.me().name} size={24} src={n.avatarOf(n.me())} /> {o.share}
         </button>
       </footer>
     </Modal>

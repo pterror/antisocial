@@ -36,6 +36,7 @@ export function Rummage(props: { s: Session; q: string | null; tab: string | nul
       linkTo: (text) => link(text),
       person: (id) => toUrl({ app: "profile", id }),
       go,
+      avatarOf: (who) => (who.avatar === undefined ? null : data().picture(who.avatar)),
     }).draw();
   return (
     <Show
@@ -62,6 +63,8 @@ export function Rummage(props: { s: Session; q: string | null; tab: string | nul
           drawItem: () => null,
           blob: (scope, prop) => data().blob(scope, prop),
           me: () => data().me(),
+          avatarOf: (who) => (who.avatar === undefined ? null : data().picture(who.avatar)),
+          picture: (p) => data().picture(p),
         });
         return (
           <div class="rummage" data-page="results">

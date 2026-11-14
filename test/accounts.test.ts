@@ -235,7 +235,7 @@ test("the hosted device is used only as a being the session's account holds", as
   const being = String(up.body.being);
   const b = new Browser(node);
   const theirs = String((await withDeviceKey(b, await deviceKey(), { signup: { name: "theirs" } })).body.being);
-  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
+  const answer = api({ devices: new Map(), directory: { entries: [] }, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink, invitesTo: node.invitesTo, revokeInviteTo: node.revokeInviteTo, paused: node.paused } });
   const view = (who: Browser, as: string) =>
     answer(new Request(`http://node.test/api/view?device=${encodeURIComponent(node.device.name)}&as=${encodeURIComponent(as)}&scope=${encodeURIComponent(as)}`, { headers: { cookie: [...who.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } }));
   expect((await view(a, being)).status).toBe(200);

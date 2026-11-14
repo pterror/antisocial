@@ -64,7 +64,8 @@ button { cursor: pointer; }
 .browser-body { display: flex; flex: 1; min-height: 0; }
 .browser-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .browser-page { display: flex; flex: 1; min-height: 0; background: var(--bg); }
-.viewport { flex: 1; min-width: 0; overflow: auto; }
+/* A size container, so a space's surfaces can fill the part of the page in view (100cqb), not the whole page the frame spans. */
+.viewport { flex: 1; min-width: 0; overflow: auto; container: page / size; }
 .inspector { inline-size: 380px; overflow: auto; border-inline-start: 1px solid var(--line); background: var(--surface); font: 11px/1.4 ui-monospace, monospace; }
 
 .tabs-h { display: flex; align-items: end; gap: 2px; padding: 6px 8px 0; }
@@ -126,6 +127,10 @@ a.menu-row { color: inherit; text-decoration: none; box-sizing: border-box; }
 .menu-icons-move:disabled, .menu-icons-drop:disabled { opacity: .35; cursor: default; }
 
 .avatar { display: inline-grid; place-items: center; flex: none; inline-size: var(--avatar-size, 40px); block-size: var(--avatar-size, 40px); border-radius: 50%; background: hsl(var(--avatar-hue, 200) 55% 48%); color: #fff; font-weight: 600; font-size: calc(var(--avatar-size, 40px) * .45); }
+.avatar { position: relative; }
+.avatar-picture { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; border-radius: inherit; object-fit: cover; opacity: 0; pointer-events: none; }
+.avatar[data-picture="shown"] { background: transparent; color: transparent; }
+.avatar[data-picture="shown"] > .avatar-picture { opacity: 1; }
 
 .newtab { display: grid; place-items: center; gap: 24px; padding: 15vh 16px; }
 .dial { display: flex; gap: 18px; }

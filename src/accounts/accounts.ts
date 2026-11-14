@@ -41,6 +41,8 @@ export interface AccountsNeeds {
   revoke: Revoke;
   /** Whether anyone may sign up or only with an invite (or the setup link), and who may make invites to the node; read at each use. */
   policy: () => Promise<{ signups: Signups; invites: WhoInvites }>;
+  /** Whether invites to a space are paused now; an invite granting roles on a paused space can't be used. None is, where absent. */
+  paused?: (scope: string) => boolean;
 }
 
 /** What a signup comes in by, besides its method: nothing, an invite, or the setup link. */
@@ -101,6 +103,8 @@ export class Accounts {
     const invite = setup === null && entry.invite !== null ? inviteKey(entry.invite) : null;
     let used: Invite | null = null;
     if (invite !== null) {
+      const paused = await this.pausedFor(invite);
+      if (paused !== null) return { ok: false, reason: paused };
       const u = await this.n.store.useInvite(invite, now);
       if (!u.ok) return { ok: false, reason: `invite ${u.reason}` };
       used = u.invite;
@@ -122,9 +126,19 @@ export class Accounts {
     const being = a?.beings[0];
     if (being === undefined) return { ok: false, reason: "this account has no being to join as" };
     if (!(await this.mayActAs(live, being))) return { ok: false, reason: "this token can't act as the being an invite joins with" };
+    const paused = await this.pausedFor(inviteKey(token));
+    if (paused !== null) return { ok: false, reason: paused };
     const u = await this.n.store.useInvite(inviteKey(token), this.n.now());
     if (!u.ok) return { ok: false, reason: `invite ${u.reason}` };
     return { ok: true, ...(await this.grants(u.invite, live.session.account, being)) };
+  }
+
+  /** Why the invite under `key` can't be used now, if a space it grants roles on has its invites paused; null when it can. */
+  private async pausedFor(key: string): Promise<string | null> {
+    const i = await this.n.store.invite(key);
+    const paused = this.n.paused;
+    if (i === null || paused === undefined || !i.grants.some((g) => paused(g.scope))) return null;
+    return `invites to ${i.to ?? "that space"} are paused for now`;
   }
 
   private async grants(i: Invite, account: string, being: string): Promise<{ granted: string[]; refused: string[] }> {

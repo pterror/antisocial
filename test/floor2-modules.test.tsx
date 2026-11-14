@@ -22,7 +22,7 @@ const { notifySettings, decodeNotifySettings } = await import("../public/space/m
 const { saved, decodeSaved, savedIn } = await import("../public/space/modules/saved.tsx");
 const { gallery, decodeGallery } = await import("../public/space/modules/gallery.tsx");
 const { postModal } = await import("../public/space/modules/post-modal.tsx");
-const { postFlair, decodePostFlair } = await import("../public/space/modules/post-flair.tsx");
+const { labels, decodeLabels } = await import("../public/space/modules/labels.tsx");
 const { muted, decodeMuted } = await import("../public/space/modules/muted.tsx");
 const { provenance, decodeProvenance } = await import("../public/space/modules/provenance.tsx");
 const { Presenters } = await import("../public/space/identity.tsx");
@@ -76,6 +76,7 @@ test("the notifications list shows a tab's causes, draws replies whole, and mark
     drawItem: (t) => <article data-drawn={t.id} />,
     linkTo: (id) => `/post/${id}`,
     icon,
+    avatarOf: () => null,
   }).draw());
   await settled();
   expect(asked).toEqual(['["*"] ["posts"]']);
@@ -90,7 +91,7 @@ test("the notifications list shows a tab's causes, draws replies whole, and mark
 
 test("notification settings keep a level per place in the viewer's setting, and Default takes it out", async () => {
   const setting = cell({});
-  const host = draw(() => notifySettings(decodeNotifySettings({}), { setting, space: () => ({ id: "server", name: "pond" }), shown: () => ({ id: "general", name: "#general" }), icon }).draw());
+  const host = draw(() => notifySettings(decodeNotifySettings({}), { setting, mutes: cell({}), now: () => 0, space: () => ({ id: "server", name: "pond" }), shown: () => ({ id: "general", name: "#general" }), icon }).draw());
   host.querySelector<HTMLButtonElement>(".notify-settings-open")?.click();
   await settled();
   const radios = () => [...host.querySelectorAll<HTMLInputElement>('input[name="notify-general"]')];
@@ -150,15 +151,15 @@ test("the picture grid draws each post's picture and counts, and opens one; the 
   expect(open()).toBe("a");
 });
 
-test("post flair: a pill for everyone, the choice for the post's author from the place's list, refused said in place", async () => {
-  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, flairs: ["art", "PSA"] } };
+test("post flair is labels by default: a pill for everyone, the choice for the post's author from the place's list, refused said in place", async () => {
+  const space: Thing = { id: "c", held: true, typed: { kind: "place", place: "community", name: "c", topic: "", columns: [], look: { composition: null, style: "" }, labelSets: { flairs: [{ text: "art", emoji: "", colours: null }, { text: "PSA", emoji: "", colours: null }] } } };
   const acts: Action[] = [];
-  const n = { me: () => "dae", space: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: false as const, reason: "You aren't allowed to do that here." }); }, isOpen: () => false, close: () => undefined, icon };
-  const theirs = draw(() => postFlair(decodePostFlair({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, flair: "art" } }), 0));
-  expect(theirs.querySelector(".post-flair-pill")?.textContent).toBe("art");
-  expect(theirs.querySelector(".post-flair-open")).toBeNull();
-  const mine = draw(() => postFlair(decodePostFlair({}), n).item(message("p", ""), 0));
-  mine.querySelector<HTMLButtonElement>(".post-flair-open")?.click();
+  const n = { me: () => "dae", place: () => space, act: (a: Action) => { acts.push(a); return Promise.resolve({ ok: false as const, reason: "You aren't allowed to do that here." }); }, isOpen: () => false, close: () => undefined, icon };
+  const theirs = draw(() => labels(decodeLabels({}), { ...n, me: () => "someone else" }).item(message("p", "", { typed: { kind: "message", text: "", title: "t", image: null, attachments: [], published: null, replyTo: null, labels: { flair: [{ text: "art", emoji: "", colours: null }] } } }), 0));
+  expect(theirs.querySelector(".label-pill")?.textContent).toBe("art");
+  expect(theirs.querySelector(".labels-open")).toBeNull();
+  const mine = draw(() => labels(decodeLabels({}), n).item(message("p", ""), 0));
+  mine.querySelector<HTMLButtonElement>(".labels-open")?.click();
   await settled();
   mine.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.click();
   await settled();
@@ -189,7 +190,7 @@ test("provenance says where a copy came from to the record's readers, and offers
 
 test("who presents a profile: adding someone names them on the profile, and a profile shared with the viewer can be presented", async () => {
   const acts: Action[] = [];
-  const shared: Thing = { id: "team", held: true, kind: "profile", owner: { id: "ana", name: "ana" }, typed: { kind: "profile", for: null, fields: { name: "pond council", handle: "", bio: "", pronouns: "", banner: "", flair: "" } } };
+  const shared: Thing = { id: "team", held: true, kind: "profile", owner: { id: "ana", name: "ana" }, typed: { kind: "profile", for: null, fields: { name: "pond council", handle: "", bio: "", pronouns: "", banner: "", flair: "", tag: "" } } };
   const host = draw(() => (
     <Presenters
       me={{ id: "me", profile: "p-me", name: "me", handle: null, pronouns: "", bio: "", banner: null, since: 0 }}

@@ -8,6 +8,7 @@
 import { createEffect, createMemo, createSignal, Match, Show, Switch, type Accessor, type JSX } from "solid-js";
 import type { Json, Outcome } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
+import { stylePropOf } from "../src/kinds.ts";
 import { act, createProjection, createThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
 import { editorKeys } from "./keys.ts";
@@ -294,7 +295,7 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
   const resolved = createMemo(() => compositionOf(props.space, props.plan.preset, ownOf(props.prefs.patches, props.space.id, props.plan.preset), FLAT_PLACES));
   const ownKey = () => patchKey(props.space.id, props.plan.preset);
   const composition = () => draft() ?? props.composition;
-  const style = () => look()?.style ?? "";
+  const style = () => look()?.styles?.[props.plan.preset] ?? "";
   const mine = () => props.space.owner?.id === props.s.as || props.space.id === props.s.as || beingsIn(props.space).some((b) => b.id === props.s.as && b.roles.includes("admin"));
   const arranging = () => (editing() === "layout" ? "everyone" : props.editingLayout ? "mine" : null);
   const closeLayout = () => {
@@ -357,10 +358,10 @@ function Hosted(props: SitePageProps & View & { prefs: Prefs }) {
               commands={editorKeys(props.commands, props.iconElement)}
               root={r()}
               published={style()}
-              draftKey={`space:${props.space.id}`}
+              draftKey={`space:${patchKey(props.space.id, props.plan.preset)}`}
               preview={setPreview}
               title={`${titleOf(props.space)}'s look`}
-              publish={(css) => act(s(), { do: "set", scope: props.space.id, prop: "style", value: css })}
+              publish={(css) => act(s(), { do: "set", scope: props.space.id, prop: stylePropOf(props.plan.preset), value: css })}
               onClose={() => { setEditing(null); }}
             />
           )}

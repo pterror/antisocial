@@ -68,6 +68,8 @@ export interface PersonActionsNeeds {
   /** The viewer's own places a deny covers. */
   places: () => readonly string[];
   act: (action: Action) => Promise<Outcome>;
+  /** What other parts offer in an item's menu (pinning it), drawn before the actions on its author; the menu is offered on the viewer's own items when there are any. */
+  more: (item: Thing) => readonly { label: string; run: () => Promise<Outcome> }[];
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -101,20 +103,22 @@ export async function run(b: Bundle, n: PersonActionsNeeds, who: string, undo: b
 
 export function personActions(o: PersonActionsOptions, n: PersonActionsNeeds) {
   return {
-    draw: () => <Show when={n.shownPerson()}>{(p) => <Menu o={o} n={n} who={p()} />}</Show>,
+    draw: () => <Show when={n.shownPerson()}>{(p) => <Menu o={o} n={n} who={p()} more={[]} />}</Show>,
     item: (item: Thing, depth: number) => {
       const by = item.owner;
-      return depth > 0 || by === undefined || by.id === n.me() ? null : <Menu o={o} n={n} who={{ id: by.id, name: by.name }} />;
+      if (depth > 0 || by === undefined) return null;
+      const more = () => n.more(item);
+      return by.id === n.me() && more().length === 0 ? null : <Menu o={o} n={n} who={by.id === n.me() ? null : { id: by.id, name: by.name }} more={more()} />;
     },
   };
 }
 
-function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: { id: string; name: string } }) {
+function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: { id: string; name: string } | null; more: readonly { label: string; run: () => Promise<Outcome> }[] }) {
   const { o, n } = props;
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
   const doing = useFailure();
   const [said, setSaid] = createSignal<string | null>(null);
-  const name = (s: string) => s.replaceAll("{name}", props.who.name);
+  const name = (s: string) => s.replaceAll("{name}", props.who?.name ?? "");
   return (
     <span class="person-actions">
       <button ref={menu.button} type="button" class="person-actions-open" aria-haspopup="menu" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
@@ -122,13 +126,25 @@ function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: { id
       </button>
       <div ref={menu.panel} class="person-actions-menu" popover="manual" role="menu" aria-label={o.label}>
         <Show when={menu.open()}>
-          <For each={o.actions}>
+          <For each={props.more}>
+            {(m) => (
+              <button type="button" role="menuitem" class="person-action" data-more="" onClick={() => {
+                void doing.attempt(m.run()).then((r) => {
+                  if (r.ok) menu.set(false);
+                });
+              }}>
+                {m.label}
+              </button>
+            )}
+          </For>
+          <For each={props.who === null ? [] : o.actions}>
             {(b) => {
-              const on = () => inForce(b, n, props.who.id);
+              const who = props.who?.id ?? "";
+              const on = () => inForce(b, n, who);
               return (
                 <button type="button" role="menuitem" class="person-action" data-on={on() ? "" : undefined} onClick={() => {
                   const undo = on();
-                  void doing.attempt(run(b, n, props.who.id, undo)).then((r) => {
+                  void doing.attempt(run(b, n, who, undo)).then((r) => {
                     if (r.ok) {
                       setSaid(name(undo ? `${b.undo}: done.` : `${b.label}: done.`));
                       menu.set(false);

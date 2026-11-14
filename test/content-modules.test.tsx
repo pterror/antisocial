@@ -130,7 +130,7 @@ test("a poll made from a composer: in place it adds its part to the post; in a d
   const { acts, act } = acting();
   const editor = { provide: () => () => undefined, keysOf: () => undefined };
   const space: Thing = { id: "server", held: true, typed: { kind: "place", place: "place.server", name: "s", topic: "", columns: [], look: { composition: null, style: "" } } };
-  const needs = (parts: readonly (() => ReturnType<typeof pollPart>)[]) => ({ act, provide: () => () => undefined, editor, space: () => space, into: () => "general", name: () => "#general", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(message("x", "")), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, suggest: [], icon, upload: () => Promise.resolve({ ok: true as const }), parts });
+  const needs = (parts: readonly (() => ReturnType<typeof pollPart>)[]) => ({ act, provide: () => () => undefined, editor, space: () => space, into: () => "general", name: () => "#general", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(message("x", "")), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, suggest: [], icon, upload: () => Promise.resolve({ ok: true as const }), parts, avatarOf: () => null });
   const dialog = decodePoll({ question: "Question", surface: "dialog", start: "Create Poll", length: [{ label: "Duration", choices: [{ label: "1 hour", minutes: 60 }], start: 0 }] });
   const host = draw(() => composer(decodeComposer({ enter: "submit", menu: "Add" }), needs([() => pollPart(dialog, { icon })])).draw());
   await settled();
@@ -225,6 +225,7 @@ test("stories: the tray puts unseen people first; viewing marks a story seen in 
     reply: (to, s, text) => { replies.push(`${to} ${s.id} ${text}`); return Promise.resolve({ ok: true }); },
     provide: () => () => undefined,
     icon,
+    avatarOf: () => null,
   }).draw());
   await settled();
   expect([...host.querySelectorAll(".story")].map((b) => b.querySelector(".story-name")?.textContent)).toEqual(["Your story", "ben", "ana"]);
@@ -259,6 +260,7 @@ test("highlights: each includes stories by reference; the owner names a new one 
     reply: () => Promise.resolve({ ok: true }),
     provide: () => () => undefined,
     icon,
+    avatarOf: () => null,
   }).draw());
   await settled();
   expect([...host.querySelectorAll(".highlight-name")].map((n) => n.textContent)).toEqual(["ponds", "New"]);

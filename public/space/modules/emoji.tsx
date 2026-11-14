@@ -1,9 +1,13 @@
 /**
  * Emoji: every Unicode emoji, found by name and shortcode, and a space's own (custom emoji: a picture
  * with a name, an item of kind `emoji` born in the space, so its readers get it). `:name:` in text is
- * drawn as the space's picture of that name; reacting with one marks `:name:`. Placed in the layout
- * it is the space's emoji settings (add, name, remove); placed inside items it draws custom emoji in
- * their words. The writers' suggestions and the pickers' sets are handed on by the wiring.
+ * drawn as the space's picture of that name; reacting with one marks `:name:`. The module draws
+ * custom emoji over every item's words; `emojiSettings` is the space's emoji page (upload, name,
+ * who uploaded, rename, remove, slots left), drawn wherever the space's settings put it. The writers'
+ * suggestions and the pickers' sets are handed on by the wiring.
+ *
+ * Removing one is the space hiding it (`hides`): the core deletes nothing (AG-5), so the item and its
+ * picture stay, and anyone holding them can still read them; it is no longer listed, offered or drawn.
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { EditorView } from "@codemirror/view";
@@ -13,15 +17,23 @@ import type { Thing } from "../../things.ts";
 import type { Suggest } from "../../text/editor.tsx";
 import type { Overlay } from "../../text/reader.tsx";
 import { findEmoji, NAME, written, type CustomEmoji } from "../../emoji/emoji.ts";
+import { Avatar } from "../../common.tsx";
 import { Failed, useFailure } from "../../failure.tsx";
 import { watchOf } from "../heard.ts";
-import { Modal } from "../surface.tsx";
 import { opt, options, type Obj } from "../options.ts";
 
 export const emojiOptions = options({
   title: opt.text("Emoji"),
   /** How many of the space's own a space may have; 0 for none. */
   most: opt.int(50),
+  /** Under the title; `{most}` is how many it may have. */
+  intro: opt.text("Add up to {most} custom emoji that anyone can use in this server."),
+  requirements: opt.texts(["File type: JPEG, PNG, GIF, WEBP", "Recommended file size: 256 KB", "Recommended dimensions: 128x128", "Naming: Emoji names must be at least 2 characters long and can only contain alphanumeric characters, underscores and dashes"]),
+  upload: opt.text("Upload Emoji"),
+  /** Over the list; `{left}` is how many more fit. */
+  slots: opt.text("{left} slots available"),
+  /** The largest picture taken, in bytes. */
+  maxBytes: opt.int(256 * 1024),
 });
 
 export type EmojiOptions = ReturnType<typeof emojiOptions.decode>;
@@ -30,19 +42,20 @@ export const decodeEmoji = (o: Obj): EmojiOptions => emojiOptions.decode(o);
 export interface EmojiNeeds {
   /** The space's own emoji, as the viewer reads them. */
   custom: () => readonly CustomEmoji[];
+}
+
+export interface EmojiSettingsNeeds extends EmojiNeeds {
   space: () => string;
   act: (action: Action) => Promise<Outcome>;
-  isOpen: () => boolean;
-  close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 /** The space's own emoji among a space's items: those of kind `emoji` with a name and a picture. */
 export function customIn(items: readonly Thing[], blob: (scope: string, prop: string) => string): CustomEmoji[] {
-  return items.flatMap((t) => (t.typed?.kind === "emoji" && t.typed.image !== null && NAME.test(t.typed.name) ? [{ id: t.id, name: t.typed.name, src: blob(t.id, "image") }] : []));
+  return items.flatMap((t) => (t.typed?.kind === "emoji" && t.typed.image !== null && NAME.test(t.typed.name) ? [{ id: t.id, name: t.typed.name, src: blob(t.id, "image"), ...(t.owner === undefined ? {} : { by: { id: t.owner.id, name: t.owner.name } }) }] : []));
 }
 
-export function emoji(o: EmojiOptions, n: EmojiNeeds) {
+export function emoji(_o: EmojiOptions, n: EmojiNeeds) {
   const text: Overlay = {
     ranges: (from, to, asked) => {
       const words = asked.read(from, to);
@@ -54,14 +67,7 @@ export function emoji(o: EmojiOptions, n: EmojiNeeds) {
     },
     watch: watchOf(() => n.custom().map((e) => `${e.name} ${e.src}`).join(" ")),
   };
-  return {
-    text,
-    draw: () => (
-      <Show when={n.isOpen()}>
-        <Settings o={o} n={n} />
-      </Show>
-    ),
-  };
+  return { text };
 }
 
 /** The shortcode an emoji is offered under: the one starting with what was typed, else its first, else its name. */
@@ -91,69 +97,144 @@ export function emojiSuggest(custom: () => readonly CustomEmoji[]): Suggest {
   };
 }
 
-function Settings(props: { o: EmojiOptions; n: EmojiNeeds }) {
+/**
+ * The name an uploaded picture gets: its file's name without the extension, every character a
+ * name can't hold made `_`, at most 32 long, and numbered after the first if it's taken.
+ */
+export function nameFromFile(file: string, taken: readonly string[]): string {
+  const base = file.replace(/\.[^.]*$/, "").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32);
+  const stem = base.length >= 2 ? base : `emoji${base}`;
+  if (!taken.includes(stem)) return stem;
+  for (let i = 2; ; i++) {
+    const n = `${stem.slice(0, 32 - String(i).length - 1)}_${String(i)}`;
+    if (!taken.includes(n)) return n;
+  }
+}
+
+const base64 = async (file: Blob): Promise<string> => {
+  let binary = "";
+  for (const b of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(b);
+  return btoa(binary);
+};
+
+/** Uploads a picture as one of the space's own emoji, named from its file. */
+export async function uploadEmoji(o: EmojiOptions, n: EmojiSettingsNeeds, file: File): Promise<Outcome> {
+  if (n.custom().length >= o.most) return { ok: false, reason: `This space has room for ${String(o.most)} emoji.` };
+  if (!file.type.startsWith("image/")) return { ok: false, reason: "An emoji is a picture: choose an image file." };
+  if (file.size > o.maxBytes) return { ok: false, reason: `That picture is larger than ${String(Math.round(o.maxBytes / 1024))} KB.` };
+  const name = nameFromFile(file.name, n.custom().map((e) => e.name));
+  const made = await n.act(make("emoji", { in: n.space(), props: { name }, readers: [`read@${n.space()}`] }));
+  if (!made.ok) return made;
+  if (made.made === undefined) return { ok: false, reason: "The node made nothing." };
+  return n.act({ do: "attach", scope: made.made, prop: "image", base64: await base64(file), type: file.type });
+}
+
+/** Renames one of the space's own emoji; a name another has, or one a name can't be, is refused. */
+export function renameEmoji(n: EmojiSettingsNeeds, e: CustomEmoji, to: string): Promise<Outcome> {
+  const want = to.trim().replace(/^:|:$/g, "");
+  if (want === e.name) return Promise.resolve({ ok: true });
+  if (!NAME.test(want)) return Promise.resolve({ ok: false, reason: "A name is 2 to 32 letters, digits, _ or -." });
+  if (n.custom().some((x) => x.name === want)) return Promise.resolve({ ok: false, reason: `There's already an emoji called ${written(want)} here.` });
+  return n.act({ do: "set", scope: e.id, prop: "name", value: want });
+}
+
+/** The space's emoji page, as a chat platform's server settings have it. */
+export function emojiSettings(o: EmojiOptions, n: EmojiSettingsNeeds): () => JSX.Element {
+  return () => <Settings o={o} n={n} />;
+}
+
+function Settings(props: { o: EmojiOptions; n: EmojiSettingsNeeds }) {
   const { o, n } = props;
-  const [name, setName] = createSignal("");
-  const adding = useFailure();
-  const removing = useFailure();
-  let file: HTMLInputElement | undefined;
-  const add = async (): Promise<Outcome> => {
-    const picked = file?.files?.[0];
-    const want = name().trim();
-    if (picked === undefined) return { ok: false, reason: "Choose a picture first." };
-    if (!NAME.test(want)) return { ok: false, reason: "A name is 2 to 32 letters, digits, _ or -." };
-    if (n.custom().some((e) => e.name === want)) return { ok: false, reason: `There's already an emoji called ${written(want)} here.` };
-    if (n.custom().length >= o.most) return { ok: false, reason: `This space has room for ${String(o.most)} emoji.` };
-    const made = await n.act(make("emoji", { in: n.space(), props: { name: want }, readers: [`read@${n.space()}`] }));
-    if (!made.ok) return made;
-    if (made.made === undefined) return { ok: false, reason: "The node made nothing." };
-    const bytes = new Uint8Array(await picked.arrayBuffer());
-    let binary = "";
-    for (const b of bytes) binary += String.fromCharCode(b);
-    const attached = await n.act({ do: "attach", scope: made.made, prop: "image", base64: btoa(binary), type: picked.type || "image/png" });
-    if (attached.ok) {
-      setName("");
-      if (file !== undefined) file.value = "";
-    }
-    return attached;
-  };
+  const uploading = useFailure();
+  const changing = useFailure();
+  const [busy, setBusy] = createSignal(false);
+  let file!: HTMLInputElement;
+  const left = () => Math.max(0, o.most - n.custom().length);
   return (
-    <Modal label={o.title} class="emoji-settings" onClose={n.close}>
-      <div class="emoji-settings-body">
-        <h2>{o.title}</h2>
-        <p class="settings-note">Pictures anyone here can use by name, in messages and as reactions. Up to {o.most}.</p>
-        <form class="emoji-add" onSubmit={(e) => { e.preventDefault(); void adding.attempt(add()); }}>
-          <label class="identity-field">
-            <span class="identity-label">Picture</span>
-            <input ref={file} type="file" accept="image/png,image/gif,image/webp,image/svg+xml,image/jpeg" />
-          </label>
-          <label class="identity-field">
-            <span class="identity-label">Name</span>
-            <input value={name()} maxLength={32} placeholder="frog_dance" onInput={(e) => setName(e.currentTarget.value)} />
-          </label>
-          <button type="submit" class="primary">
-            Add emoji
-          </button>
-          <Failed reason={adding.failed()} />
-        </form>
-        <ul class="emoji-list" aria-label="This space's emoji">
+    <div class="emoji-settings">
+      <h1>{o.title}</h1>
+      <p class="settings-note">{o.intro.replace("{most}", String(o.most))}</p>
+      <Show when={o.requirements.length > 0}>
+        <section class="emoji-requirements">
+          <h3>Upload requirements</h3>
+          <ul>
+            <For each={o.requirements}>{(r) => <li>{r}</li>}</For>
+          </ul>
+        </section>
+      </Show>
+      <input
+        ref={file}
+        class="emoji-file"
+        type="file"
+        hidden
+        accept="image/png,image/gif,image/webp,image/svg+xml,image/jpeg"
+        onChange={(e) => {
+          const picked = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (picked === undefined) return;
+          setBusy(true);
+          void uploading.attempt(uploadEmoji(o, n, picked)).finally(() => setBusy(false));
+        }}
+      />
+      <button type="button" class="primary emoji-upload" disabled={busy() || left() === 0} onClick={() => { file.click(); }}>
+        {o.upload}
+      </button>
+      <Failed reason={uploading.failed()} />
+      <h2 class="emoji-slots">
+        {o.title} — {o.slots.replace("{left}", String(left()))}
+      </h2>
+      <table class="emoji-table">
+        <thead>
+          <tr>
+            <th scope="col">Image</th>
+            <th scope="col">Name</th>
+            <th scope="col">Uploaded By</th>
+            <th scope="col">
+              <span class="visually-hidden">Remove</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
           <For each={n.custom()}>
             {(e) => (
-              <li class="emoji-row">
-                <img class="emoji-image" src={e.src} alt={written(e.name)} />
-                <code class="emoji-name">{written(e.name)}</code>
-                <button type="button" onClick={() => { void removing.attempt(n.act({ do: "relate", scope: n.space(), rel: "hides", to: e.id })); }}>
-                  Remove
-                </button>
-              </li>
+              <tr class="emoji-row" data-emoji={e.name}>
+                <td>
+                  <img class="emoji-image" src={e.src} alt={written(e.name)} />
+                </td>
+                <td>
+                  <input
+                    class="emoji-name"
+                    value={e.name}
+                    maxLength={32}
+                    aria-label={`Name of ${written(e.name)}`}
+                    onChange={(ev) => {
+                      const field = ev.currentTarget;
+                      void changing.attempt(renameEmoji(n, e, field.value)).then((r) => {
+                        if (!r.ok) field.value = e.name;
+                      });
+                    }}
+                  />
+                </td>
+                <td class="emoji-by">
+                  <Show when={e.by}>
+                    {(b) => (
+                      <>
+                        <Avatar id={b().id} name={b().name} size={24} /> {b().name}
+                      </>
+                    )}
+                  </Show>
+                </td>
+                <td>
+                  <button type="button" class="emoji-remove" aria-label={`Remove ${written(e.name)}`} onClick={() => { void changing.attempt(n.act({ do: "relate", scope: n.space(), rel: "hides", to: e.id })); }}>
+                    {n.icon("close")}
+                  </button>
+                </td>
+              </tr>
             )}
           </For>
-        </ul>
-        <Failed reason={removing.failed()} />
-        <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
-          {n.icon("close")}
-        </button>
-      </div>
-    </Modal>
+        </tbody>
+      </table>
+      <Failed reason={changing.failed()} />
+    </div>
   );
 }

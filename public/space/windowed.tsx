@@ -198,7 +198,7 @@ export function Windowed(props: WindowedProps) {
         const above = r === undefined ? undefined : byRank().get(fromEnd ? r + 1 : r - 1);
         const t = things[key];
         const prev = above === undefined ? undefined : things[above];
-        return t !== undefined && prev !== undefined && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
+        return t !== undefined && prev !== undefined && prev.kind === t.kind && owner(prev).id === owner(t).id && Math.abs(when(t) - when(prev)) < GROUP_MS;
       },
       watch: (listener: (keys?: readonly string[]) => void) => {
         const stops = [thingsChanged.watch(() => { listener(); }), windowed.watchRanks(() => { listener(); })];
@@ -257,8 +257,19 @@ export function Windowed(props: WindowedProps) {
     };
     ask();
     busy();
-    if (fromEnd) scroller.scrollTop = scroller.scrollHeight;
+    // Drawn from its end, the list keeps its distance from the end as rows are measured and arrive, as a chat stays at its newest message.
+    let fromEndPx = 0;
+    const keepEnd = () => { fromEndPx = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight; };
+    const resized = new ResizeObserver(() => { if (fromEnd) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - fromEndPx; });
+    if (fromEnd) {
+      scroller.scrollTop = scroller.scrollHeight;
+      scroller.addEventListener("scroll", keepEnd);
+      resized.observe(list);
+      resized.observe(scroller);
+    }
     onCleanup(() => {
+      resized.disconnect();
+      scroller.removeEventListener("scroll", keepEnd);
       live = null;
       for (const stop of stops) stop();
       rendered.stop();

@@ -1,6 +1,7 @@
 /** Who marked an item, by value: the people behind each reaction. */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { Avatar, Ready } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { createRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
 
@@ -8,12 +9,14 @@ export interface WhoReactedNeeds {
   /** Tells when answers already given may be out of date. */
   changes: (listener: () => void) => () => void;
   /** Each author who marked `item` with `prop`, once, with their value. */
-  markers: (item: string, prop: string) => Promise<{ id: string; name: string; value: string }[]>;
+  markers: (item: string, prop: string) => Promise<{ id: string; name: string; value: string; avatar?: Picture }[]>;
   /** The item and prop asked about, if this surface is open. */
   open: () => { item: string; prop: string } | null;
   close: () => void;
   person: (id: string) => void;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function whoReacted(_o: unknown, n: WhoReactedNeeds) {
@@ -60,7 +63,7 @@ function Opened(props: { n: WhoReactedNeeds; item: string; prop: string }) {
                   {(m) => (
                     <li>
                       <button type="button" class="who-reacted-person" onClick={() => { n.person(m.id); }}>
-                        <Avatar id={m.id} name={m.name} size={32} />
+                        <Avatar id={m.id} name={m.name} size={32} src={n.avatarOf(m)} />
                         <span>{m.name}</span>
                       </button>
                     </li>

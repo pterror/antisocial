@@ -16,6 +16,7 @@ import { createRead, readyValue } from "../read.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import { Modal } from "../surface.tsx";
 import { StoryViewer } from "../story-viewer.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 
 export const highlightsOptions = options({
   kind: opt.text("highlight"),
@@ -37,6 +38,7 @@ export interface HighlightsNeeds {
   person: () => { id: string; name: string; place: string | null; mine: boolean } | null;
   act: (action: Action) => Promise<Outcome>;
   picture: (item: Thing) => string | null;
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   reply: (to: string, story: Thing, text: string) => Promise<Outcome>;
   provide: Provide;
   icon: (meaning: string, label?: string) => JSX.Element;
@@ -116,6 +118,7 @@ function Highlights(props: { o: HighlightsOptions; n: HighlightsNeeds }) {
               groups={[{ who: at().who, title: nameOf(at().h.thing, o.fallback), stories: shown(at().h) }]}
               at={{ group: 0, story: 0 }}
               picture={n.picture}
+              avatarOf={n.avatarOf}
               provide={n.provide}
               icon={n.icon}
               reply={mine() ? null : (story, text) => n.reply(at().who.id, story, text)}

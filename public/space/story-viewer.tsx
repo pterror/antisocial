@@ -8,6 +8,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX
 import type { Outcome } from "../../src/actions.ts";
 import { textOf, when, type Thing } from "../things.ts";
 import { Avatar, Time } from "../common.tsx";
+import type { Picture } from "../../src/kinds.ts";
 import { useCommand, type Provide } from "../use-command.ts";
 import { Failed, useFailure } from "../failure.tsx";
 import { dismissed } from "./surface.tsx";
@@ -18,7 +19,7 @@ export const STORY_MS = 5000;
 const HOLD_MS = 220;
 
 export interface StoryGroup {
-  who: { id: string; name: string };
+  who: { id: string; name: string; avatar?: Picture };
   /** What the viewer's header names: the person, or a highlight's name. */
   title: string;
   stories: Thing[];
@@ -29,6 +30,8 @@ export interface StoryViewerProps {
   /** Which group and story to start at. */
   at: { group: number; story: number };
   picture: (item: Thing) => string | null;
+  /** Where a person's picture is served, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   provide: Provide;
   icon: (meaning: string, label?: string) => JSX.Element;
   /** Called with each story as it shows. */
@@ -125,7 +128,7 @@ export function StoryViewer(props: StoryViewerProps) {
               <For each={g()?.stories ?? []}>{(_s, j) => <li data-state={j() < index() ? "done" : j() === index() ? "playing" : "waiting"} />}</For>
             </ol>
             <header class="story-head">
-              <Avatar id={g()?.who.id ?? ""} name={g()?.who.name ?? ""} size={32} />
+              <Avatar id={g()?.who.id ?? ""} name={g()?.who.name ?? ""} size={32} src={g() === undefined ? null : props.avatarOf(g()?.who ?? { id: "" })} />
               <span class="story-name">{g()?.title}</span>
               <span class="story-time">
                 <Time at={when(s)} as="ago" />

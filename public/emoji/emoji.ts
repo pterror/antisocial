@@ -8,6 +8,8 @@ export interface CustomEmoji {
   id: string;
   name: string;
   src: string;
+  /** Who added it, where that's known. */
+  by?: { id: string; name: string };
 }
 
 /** A custom emoji's name: letters, digits, `_` and `-`, as `:name:` is written. */

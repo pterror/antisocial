@@ -7,13 +7,13 @@ import { createComputed, createContext, createSignal, onCleanup, untrack, useCon
 import type { Action, Outcome } from "../src/actions.ts";
 import { createLoaded, type Loaded } from "./space/read.ts";
 import { mediaType } from "./space/attach.tsx";
-import type { Typed } from "../src/kinds.ts";
+import type { Picture, Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing, Version } from "../src/views.ts";
 import type { Previewed } from "../src/preview.ts";
 import type { SearchQuery } from "../src/search.ts";
 import { UI_API, UPDATE_REQUIRED } from "../src/ui-api.ts";
 
-export type { Thing, Typed, Version };
+export type { Picture, Thing, Typed, Version };
 
 export interface Session {
   device: string;
@@ -173,6 +173,8 @@ export const paths = {
   project: (s: Session, fn: string, args: Record<string, string | number>, depth = 1) => `/api/project?${q(s, { fn, depth, ...args })}`,
   blob: (s: Session, scope: string, prop: string, file?: { name: string; download: boolean }) =>
     `/api/blob?${q(s, file === undefined ? { scope, prop } : { scope, prop, name: file.name, download: file.download ? 1 : 0 })}`,
+  /** A picture's own bytes, by hash: the address changes when the picture does, so it can be kept. */
+  picture: (s: Session, p: Picture) => `/api/blob?${q(s, { scope: p.scope, prop: p.prop, blob: p.blob })}`,
 };
 
 export function createThing(s: Accessor<Session>, scope: Accessor<string | null>, depth = 1): Accessor<Loaded<Thing>> {
@@ -305,14 +307,15 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
     backlinks: async (scope: string, rel: string, depth: number) => (await project("backlinks", { scope, rel }, depth)).things,
     graph: (scope: string, kind: string, rel: string) => project("graph", { scope, kind, rel }, 0),
-    page: async (container: string, after: string | undefined, n: number) => {
-      const p = await project("page", after === undefined ? { scope: container, n } : { scope: container, n, after }, 0);
+    /** With `kinds`, only items of those kinds; a page may then hold fewer than `n`. */
+    page: async (container: string, after: string | undefined, n: number, kinds?: readonly string[]) => {
+      const p = await project("page", { scope: container, n, ...(after === undefined ? {} : { after }), ...(kinds === undefined ? {} : { kinds: kinds.join(",") }) }, 0);
       return { ids: p.ids, next: p.next ?? undefined };
     },
     /** Each author's latest mark of `prop` in `scope`, of those claiming a time before `before` (ms) where given. */
     markers: async (scope: string, prop: string, before?: number) => {
       const p = await project("markers", before === undefined ? { scope, prop } : { scope, prop, before }, 0);
-      return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "" }));
+      return p.things.map((t) => ({ id: t.id, name: t.name ?? "", value: p.values?.[t.id] ?? "", ...(t.profile?.avatar === undefined ? {} : { avatar: t.profile.avatar }) }));
     },
     /** Full-text search as this session reads; the server's index is a stand-in until the core has one (src/search.ts). */
     search: async (q: SearchQuery) => {
@@ -337,7 +340,14 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     /** Every version of a prop, oldest first, from the core's op history. */
     edits: async (scope: string, prop: string) => (await project("edits", { scope, prop }, 0)).versions ?? [],
     invite: (scope: string) => inviteTo(s, scope),
+    /** A space's history, newest first, as this session may read it (src/views.ts `audit`). */
+    audit: async (scope: string, n: number) => (await project("audit", { scope, n }, 0)).audit ?? [],
+    /** The node's invites to a space, for its admins, and when its invites are paused until, if they are. */
+    invites: (scope: string) => invitesTo(s, scope),
+    revokeInvite: (scope: string, id: string) => revokeInviteTo(s, scope, id),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
+    /** Where a picture a view names is served. */
+    picture: (p: Picture) => paths.picture(s, p),
     /** Where an attached file is served under its own name, to open or to save. */
     file: (scope: string, prop: string, name: string, download: boolean) => paths.blob(s, scope, prop, { name, download }),
     /** Bytes attached to a thing as `prop`, reporting how much has been sent; every failure is an answer with a reason. */
@@ -388,6 +398,40 @@ function upload(s: Session, scope: string, prop: string, file: Blob, progress: (
     };
     x.send(file);
   });
+}
+
+/** One of the node's invites to a space, as its admins see it. */
+export interface SpaceInvite {
+  id: string;
+  by: { id: string; name: string } | null;
+  made: number;
+  expires: number;
+  uses: number;
+  maxUses: number;
+  state: string;
+}
+
+const NOT_JSON = "The node answered without the invites.";
+
+/** The node's invites to a space, for its admins: each invite, and when its invites are paused until (null if they aren't). */
+export async function invitesTo(s: Session, scope: string): Promise<{ ok: true; invites: SpaceInvite[]; paused: number | null } | Failed> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/invites?${q(s, { scope })}`).then(answer);
+  } catch {
+    return { ok: false, reason: NOT_ANSWERING };
+  }
+  const b = (await res.json().catch(() => null)) as { ok?: boolean; invites?: SpaceInvite[]; paused?: number | null; error?: string } | null;
+  if (b === null) return { ok: false, reason: NOT_JSON };
+  if (!res.ok || b.invites === undefined) return { ok: false, reason: readable(b.error ?? NOT_JSON) };
+  return { ok: true, invites: b.invites, paused: b.paused ?? null };
+}
+
+/** Revokes one of a space's invites, as its admin. */
+export async function revokeInviteTo(s: Session, scope: string, id: string): Promise<{ ok: true } | Failed> {
+  const out = await ask(`/api/invites/revoke?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, id }) });
+  bump();
+  return out.ok ? { ok: true } : out;
 }
 
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
