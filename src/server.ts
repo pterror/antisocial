@@ -45,16 +45,16 @@ export function serveRelay(o: { port: number; data: string | undefined }): Runni
 export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<string, string | undefined> }): Promise<Running> {
   const scenario = await buildWorld();
   const env = o.env ?? process.env;
-  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, page: o.ui.account, env, others: [...scenario.devices.values()] });
-  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const ui = uiRoutes(o.ui, VERSION);
+  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, shell: ui.shell, version: VERSION, env, others: [...scenario.devices.values()] });
+  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const server = Bun.serve({
     port: o.port,
     idleTimeout: 0,
     async fetch(req, server) {
       const url = new URL(req.url);
       if (url.pathname === "/version") return about();
-      return ui(url) ?? (await node.routes.answer(req, server.requestIP(req)?.address ?? "unknown")) ?? answer(req);
+      return ui.answer(url) ?? (await node.routes.answer(req, server.requestIP(req)?.address ?? "unknown")) ?? answer(req);
     },
   });
   console.log(`antisocial-network ${VERSION} demo: http://localhost:${String(server.port)}  (relay at ${scenario.relay.url})`);

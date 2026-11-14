@@ -1,6 +1,7 @@
 /** One prop marked by many people: likes, emoji reactions, votes. */
 import type { JSX } from "preact";
 import { useRef, useState } from "preact/hooks";
+import { useMenu } from "../../menu.ts";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
@@ -58,7 +59,7 @@ export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
 
 function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing }) {
   const { o, n, item } = props;
-  const [picking, setPicking] = useState(false);
+  const picker = useMenu<HTMLButtonElement, HTMLDivElement>();
   const counts = marked(item, o.prop);
   const my = mine(item, o.prop);
   const [celebrating, setCelebrating] = useState<string | number | null>(null);
@@ -118,10 +119,10 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
       ))}
       {o.open && (
         <span class="reaction-add">
-          <button type="button" class="reaction-open" aria-expanded={picking} aria-label="Add reaction" onClick={() => { setPicking(!picking); }}>
+          <button ref={picker.button} type="button" class="reaction-open" aria-haspopup="dialog" aria-expanded={picker.open} aria-label="Add reaction" onClick={picker.toggle}>
             {n.icon("emoji")}
           </button>
-          {picking && <ReactionPicker values={o.values} mine={my} onPick={(v) => { setPicking(false); toggle(item, v); }} />}
+          <ReactionPicker panel={picker.panel} open={picker.open} values={o.values} mine={my} onPick={(v) => { picker.set(false); toggle(item, v); }} />
         </span>
       )}
       {chosen.length > 0 && n.who !== null && (

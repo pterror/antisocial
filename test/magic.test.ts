@@ -77,7 +77,7 @@ test("a magic link signs up, then signs in, and works once", async () => {
   expect((await b.post("magic/request", { address: "Tomek@Example.test " })).body.ok).toBe(true);
   const token = await linkFor("tomek@example.test");
   const landing = await b.request(`/account/magic`);
-  expect(await landing.text()).toBe("<p>sign in</p>");
+  expect(await landing.text()).toBe("<p>the shell</p>");
   expect((await b.post("magic/use", { token })).body).toEqual({ ok: false, reason: "not recognised" });
   // The refused use spent it: the person asks again and gives a name this time.
   await fetch(`${web}/api/v1/messages`, { method: "DELETE" });

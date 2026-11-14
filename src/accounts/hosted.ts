@@ -7,18 +7,22 @@
  *   ORIGIN            the node's origin as browsers see it; default http://localhost:PORT
  *   ACCOUNTS_PEPPER   keys recovery codes and pairwise subjects; random per start if unset
  *   SIGNUPS           invite | open (default invite: a friend group's world is joined by invitation)
- *   INVITES           members | owner: who may make invites to the node (default members)
+ *   INVITES           members | admins | owner: who may make invites to the node (default members)
  *   OIDC_PROVIDERS    JSON list of providers to sign in with (oidc-client.ts `Provider`)
  *   OIDC_CLIENTS      JSON list of apps that sign in with this node: {id, name, secret?, redirectUris}
- *   SMTP              host:port of a mail server taking unauthenticated mail (a local sink)
+ *   SMTP              host:port of the mail server; SMTP_TLS, SMTP_USER, SMTP_PASSWORD as settings.ts says
  *   MAIL_FROM         sender address; default accounts@ the origin's host
  *   TRUST_PROXY       "1" to take the client address from X-Forwarded-For's last hop
+ *
+ * Every setting but ORIGIN, ACCOUNTS_PEPPER and TRUST_PROXY can instead be set in the node's settings
+ * page; one set here is read-only there.
  */
 import { perform } from "../actions.ts";
 import { beingOf, Device } from "../device.ts";
 import type { InviteOptions } from "./accounts.ts";
 import { accountRoutes, type AccountRoutes } from "./http.ts";
 import { memoryStore } from "./store.ts";
+import { NodeSettings, operatorSettings } from "./settings.ts";
 import { sendSmtp } from "./smtp.ts";
 import { digest, secret } from "./tokens.ts";
 import type { Client } from "./provider.ts";
@@ -31,13 +35,6 @@ export interface Hosted {
   setupLink: () => Promise<string | null>;
   /** An invite link made as `by` (null: the operator), with no check of who may: the caller's. */
   inviteLink: (by: string | null, o: InviteOptions) => Promise<string>;
-}
-
-function list(v: string | undefined, what: string): unknown[] {
-  if (v === undefined || v === "") return [];
-  const parsed: unknown = JSON.parse(v);
-  if (!Array.isArray(parsed)) throw new Error(`${what} must be a JSON list`);
-  return parsed;
 }
 
 function provider(v: unknown): Provider {
@@ -60,22 +57,24 @@ function client(v: unknown): Client {
   return { id: o.id, name: typeof o.name === "string" ? o.name : o.id, secretDigest: typeof o.secret === "string" ? digest(o.secret) : null, redirectUris: o.redirectUris.filter((u): u is string => typeof u === "string") };
 }
 
-/** `others`: the node's other devices, whose beings may make invites whose grants are made through them. */
-export async function hosted(o: { relay: string; origin: string; page: { html: string; js: string; css: string }; env: Record<string, string | undefined>; now?: () => number; others?: Device[] }): Promise<Hosted> {
+/**
+ * `others`: the node's other devices, whose beings may make invites whose grants are made through them.
+ * `shell`: the UI's page, which the account pages' addresses answer with.
+ */
+export async function hosted(o: { relay: string; origin: string; shell: () => Response; version: string; env: Record<string, string | undefined>; now?: () => number; others?: Device[] }): Promise<Hosted> {
   const device = new Device("this node");
   await device.connect(o.relay);
   const env = o.env;
-  const smtp = env.SMTP;
-  const [host, port] = (smtp ?? "").split(":");
   const pepper = env.ACCOUNTS_PEPPER ?? secret();
+  const store = memoryStore();
+  const settings = new NodeSettings({ load: store.settings, save: store.putSettings, operator: operatorSettings(env, { provider, client }), defaultFrom: `accounts@${new URL(o.origin).hostname}` });
   const routes = accountRoutes({
     origin: o.origin,
     name: "antisocial",
-    store: memoryStore(),
+    store,
     pepper,
     now: o.now ?? Date.now,
-    signups: env.SIGNUPS === "open" ? "open" : "invite",
-    invites: env.INVITES === "owner" ? "owner" : "members",
+    settings,
     makeBeing: async (name) => {
       const being = beingOf(device.makeBeing(name));
       await device.settle();
@@ -90,10 +89,12 @@ export async function hosted(o: { relay: string; origin: string; page: { html: s
       await holder.settle();
       return r.ok ? { ok: true } : r;
     },
-    providers: list(env.OIDC_PROVIDERS, "OIDC_PROVIDERS").map(provider),
-    clients: list(env.OIDC_CLIENTS, "OIDC_CLIENTS").map(client),
-    send: (mail) => (smtp === undefined ? Promise.reject(new Error("no SMTP configured")) : sendSmtp({ host: host ?? "localhost", port: Number(port) }, mail)),
-    from: env.MAIL_FROM ?? `accounts@${new URL(o.origin).hostname}`,
+    send: sendSmtp,
+    nameOf: (being) => {
+      const name = device.world.state(being)?.props.name;
+      return typeof name === "string" ? name : null;
+    },
+    version: o.version,
     clientOf: (req, peer) => {
       if (env.TRUST_PROXY === "1") {
         const hops = (req.headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim()).filter((h) => h !== "");
@@ -102,7 +103,7 @@ export async function hosted(o: { relay: string; origin: string; page: { html: s
       }
       return peer;
     },
-    page: o.page,
+    shell: o.shell,
   });
   return {
     device,

@@ -1,6 +1,7 @@
 /** Reposting and quoting an item into your own posts. */
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import { useMenu } from "../../menu.ts";
 import { say } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
@@ -34,14 +35,14 @@ export function repost(o: RepostOptions, n: RepostNeeds) {
 
 function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
   const { n, item } = props;
-  const [menu, setMenu] = useState(false);
+  const menu = useMenu<HTMLButtonElement, HTMLSpanElement>();
   const [quoting, setQuoting] = useState(false);
   const [text, setText] = useState("");
   const posts = n.posts();
   if (posts === null) return null;
   const repost = (quote: string) => n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
   const send = async (d: Drafts | null) => {
-    setMenu(false);
+    menu.set(false);
     setQuoting(false);
     if (d === null) await repost("");
     else await sendDraft(d.text, repost);
@@ -49,22 +50,24 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
   const count = item.refs?.reposts ?? 0;
   return (
     <span class="repost">
-      <button type="button" class="repost-open" aria-haspopup="menu" aria-expanded={menu} aria-label="Repost" onClick={() => { setMenu(!menu); }}>
+      <button ref={menu.button} type="button" class="repost-open" aria-haspopup="menu" aria-expanded={menu.open} aria-label="Repost" onClick={menu.toggle}>
         {n.icon("repost")}
         <span class="repost-count">{count > 0 ? count : ""}</span>
       </button>
-      {menu && (
-        <span class="repost-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => void send(null)}>
-            Repost
-          </button>
-          {props.o.quote && (
-            <button type="button" role="menuitem" onClick={() => { setQuoting(true); setMenu(false); }}>
-              Quote
+      <span ref={menu.panel} class="repost-menu" popover="manual" role="menu" tabIndex={-1}>
+        {menu.open && (
+          <>
+            <button type="button" role="menuitem" onClick={() => void send(null)}>
+              Repost
             </button>
-          )}
-        </span>
-      )}
+            {props.o.quote && (
+              <button type="button" role="menuitem" onClick={() => { setQuoting(true); menu.set(false); }}>
+                Quote
+              </button>
+            )}
+          </>
+        )}
+      </span>
       {quoting && <Writer commands={n.editor} label="Add a comment" value={text} onChange={setText} onSend={(d) => void send(d)} enter="newline" submit="Quote" autofocus />}
     </span>
   );

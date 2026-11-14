@@ -7,7 +7,9 @@ import { useEffect, useState } from "preact/hooks";
 import { announce, onNotice, onUpdateRequired, useLoad, useThing, watch, type Devices, type Session } from "./api.ts";
 import { APP_COMMANDS } from "./app-commands.ts";
 import { commandSet } from "./commands.ts";
-import { Browser, newBrowser, type BrowserState } from "./browser.tsx";
+import { Browser, browserAt, keptBrowser, newBrowser, type BrowserState } from "./browser.tsx";
+import { arrive, realHistory } from "./real-history.ts";
+import { addressOf } from "./urls.ts";
 import { Show, Skeleton } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
 import { usePrefs } from "./sites.tsx";
@@ -42,14 +44,24 @@ function App() {
   }, []);
   useEffect(() => {
     if (devices.state !== "ready" || device !== "") return;
-    const first = devices.value.devices[0];
-    if (!first) return;
-    setDevice(first.device);
-    setAs(first.beings[0]?.id ?? "");
-    watch(first.device);
+    const saved = kept();
+    const chosen = devices.value.devices.find((d) => d.device === saved?.device) ?? devices.value.devices[0];
+    if (!chosen) return;
+    const persona = chosen.beings.find((b) => b.id === saved?.as) ?? chosen.beings[0];
+    const map = new Map<string, BrowserState>(Object.entries(saved?.browsers ?? {}).map(([k, v]) => [k, keptBrowser(v)]));
+    const real = realHistory(window);
+    map.set(chosen.device, arrive(map.get(chosen.device) ?? null, real.current(), addressOf(new URL(location.href)), browserAt, (b, a) => browserWith(b, a)));
+    setBrowsers(map);
+    setDevice(chosen.device);
+    setAs(persona?.id ?? "");
+    watch(chosen.device);
   }, [devices, device]);
+  useEffect(() => {
+    if (device === "") return;
+    keep({ device, as, browsers: Object.fromEntries(browsers) });
+  }, [device, as, browsers]);
   if (devices.state !== "ready" || device === "" || as === "") return <Skeleton />;
-  const state = browsers.get(device) ?? newBrowser();
+  const state = browsers.get(device) ?? emptyFor(device);
   const switchDevice = (name: string) => {
     // The persona changes with the device in one step: no request goes out as someone the new device holds no key for.
     setAs(devices.value.devices.find((d) => d.device === name)?.beings[0]?.id ?? "");
@@ -162,4 +174,48 @@ function installed(worker: ServiceWorker | null): Promise<ServiceWorker | null> 
     worker.addEventListener("statechange", settle);
     settle();
   });
+}
+
+/** What the shell keeps for this real tab's session, so a reload comes back where it was. */
+interface Kept {
+  device: string;
+  as: string;
+  browsers: Record<string, BrowserState>;
+}
+
+const KEPT = "antisocial:shell";
+
+function kept(): Kept | null {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
+    return typeof v === "object" && v !== null && "browsers" in v ? (v as Kept) : null;
+  } catch {
+    return null;
+  }
+}
+
+function keep(k: Kept): void {
+  try {
+    sessionStorage.setItem(KEPT, JSON.stringify(k));
+  } catch {
+    // Without storage a reload starts from the address alone.
+  }
+}
+
+/** The browser a device switched to for the first time opens with. */
+const fresh = new Map<string, BrowserState>();
+function emptyFor(device: string): BrowserState {
+  let b = fresh.get(device);
+  if (!b) {
+    b = newBrowser();
+    fresh.set(device, b);
+  }
+  return b;
+}
+
+/** A browser with `address` opened in a new tab after the active one, and that tab active. */
+function browserWith(b: BrowserState, address: string): BrowserState {
+  const next = browserAt(address);
+  const i = b.tabs.findIndex((t) => t.id === b.active);
+  return { ...b, tabs: [...b.tabs.slice(0, i + 1), ...next.tabs, ...b.tabs.slice(i + 1)], active: next.active };
 }

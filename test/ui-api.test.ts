@@ -24,7 +24,7 @@ test("the page and the service worker name the same content-addressed assets, an
   const serviceWorker = await Bun.file(new URL("../public/pwa/sw.js", import.meta.url)).text();
   const files = { appJs: "app", indexHtml: `<link href="/chrome.css"><link href="/space.css" data-space-css><script src="/app.js"></script>`, chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker };
   const routes = uiRoutes(files, "1.0.0");
-  const get = async (path: string) => routes(new URL(`http://x${path}`))?.text() ?? null;
+  const get = async (path: string) => routes.answer(new URL(`http://x${path}`))?.text() ?? null;
   const page = (await get("/")) ?? "";
   const named = [...page.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1] ?? "");
   expect(named.every((p) => /^\/(app|chrome|space)\.[0-9a-z]+\.(js|css)$/.test(p))).toBe(true);
@@ -35,8 +35,8 @@ test("the page and the service worker name the same content-addressed assets, an
   expect(sw).not.toMatch(/__(BUILD|SHELL|INDEX)__/);
   const index = /INDEX = "([^"]+)"/.exec(sw)?.[1] ?? "";
   expect(await get(index)).toBe(page);
-  expect(routes(new URL("http://x/app.js"))).toBeNull();
+  expect(routes.answer(new URL("http://x/app.js"))).toBeNull();
   // A different build is a different worker and different names.
   const other = uiRoutes({ ...files, appJs: "app 2" }, "1.0.0");
-  expect(await other(new URL("http://x/sw.js"))?.text()).not.toBe(sw);
+  expect(await other.answer(new URL("http://x/sw.js"))?.text()).not.toBe(sw);
 });

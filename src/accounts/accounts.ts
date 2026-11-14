@@ -19,6 +19,7 @@
 import { LIFETIME } from "./lifetimes.ts";
 import { digest, secret } from "./tokens.ts";
 import type { AccountStore, Claim, Invite, Method, Session } from "./store.ts";
+import type { Signups, WhoInvites } from "./settings.ts";
 
 export { DAY, LIFETIME } from "./lifetimes.ts";
 
@@ -31,10 +32,8 @@ export interface AccountsNeeds {
   makeBeing: (name: string) => Promise<string>;
   /** Grants a role as a being, through whichever device on the node holds its key. */
   grant: Grant;
-  /** Whether anyone may sign up, or only with an invite (or the setup link). */
-  signups: "open" | "invite";
-  /** Who may make invites to the node itself: any account, or only the owner's. */
-  invites: "members" | "owner";
+  /** Whether anyone may sign up or only with an invite (or the setup link), and who may make invites to the node; read at each use. */
+  policy: () => Promise<{ signups: Signups; invites: WhoInvites }>;
 }
 
 /** What a signup comes in by, besides its method: nothing, an invite, or the setup link. */
@@ -68,8 +67,8 @@ export class Accounts {
     return this.n.store;
   }
 
-  get signups(): AccountsNeeds["signups"] {
-    return this.n.signups;
+  async signups(): Promise<Signups> {
+    return (await this.n.policy()).signups;
   }
 
   /** A new setup link's token, cancelling any before it; null once the node has an owner. */
@@ -81,7 +80,7 @@ export class Accounts {
   /** A new account with its first method and one being, named by the person. */
   async signUp(first: Method, claims: Claim[], name: string, entry: Entry): Promise<Signed> {
     const now = this.n.now();
-    if (this.n.signups === "invite" && entry.invite === null && entry.setup === null) return { ok: false, reason: "this node signs up by invite only" };
+    if ((await this.n.policy()).signups === "invite" && entry.invite === null && entry.setup === null) return { ok: false, reason: "this node signs up by invite only" };
     for (const c of claims) if (await this.n.store.claimed(c)) return { ok: false, reason: "that is already linked to an account" };
     const id = secret(16);
     const setup = entry.setup === null ? null : setupKey(entry.setup);
@@ -181,6 +180,23 @@ export class Accounts {
     return (await this.n.store.owner()) === live.session.account;
   }
 
+  /** The owner, or an account the owner made an admin: who may change the node's settings. */
+  async isAdmin(live: Live): Promise<boolean> {
+    return (await this.isOwner(live)) || (await this.n.store.admins()).includes(live.session.account);
+  }
+
+  async mayInvite(live: Live): Promise<boolean> {
+    const { invites } = await this.n.policy();
+    return invites === "members" || (invites === "admins" ? await this.isAdmin(live) : await this.isOwner(live));
+  }
+
+  /** Revokes any invite to the node, whoever made it; for the node's admins. */
+  async revokeById(live: Live, key: string): Promise<void> {
+    if (!(await this.isAdmin(live))) throw new AccountError("only the node's owner and admins manage its invites");
+    if (!key.startsWith("invite:") || (await this.n.store.invite(key)) === null) throw new AccountError("no such invite");
+    await this.n.store.revokeInvite(key);
+  }
+
   private fresh(live: Live): void {
     if (this.n.now() - live.session.authAt > LIFETIME.fresh) throw new AccountError("sign in again to change how you sign in");
   }
@@ -202,7 +218,7 @@ export class Accounts {
   /** An invite to the node from one of the session's beings, if the node lets this account make one. */
   async invite(live: Live, as: string, o: Omit<InviteOptions, "to">): Promise<string> {
     if (!(await this.mayActAs(live, as))) throw new AccountError("you can't invite as that being");
-    if (this.n.invites === "owner" && !(await this.isOwner(live))) throw new AccountError("only the node's owner makes invites here");
+    if (!(await this.mayInvite(live))) throw new AccountError((await this.n.policy()).invites === "owner" ? "only the node's owner makes invites here" : "only the node's owner and admins make invites here");
     return this.mint(as, { ...o, to: null });
   }
 
@@ -214,7 +230,7 @@ export class Accounts {
   async mint(by: string | null, o: InviteOptions): Promise<string> {
     if (!(o.lasts > 0) || !Number.isInteger(o.maxUses) || o.maxUses < 1) throw new AccountError("an invite needs a positive lifetime and use limit");
     const token = secret();
-    await this.n.store.putInvite(inviteKey(token), { by, to: o.to, expires: this.n.now() + o.lasts, uses: 0, maxUses: o.maxUses, grants: o.grants, revoked: false });
+    await this.n.store.putInvite(inviteKey(token), { by, to: o.to, expires: this.n.now() + o.lasts, uses: 0, maxUses: o.maxUses, grants: o.grants, revoked: false, made: this.n.now() });
     return token;
   }
 

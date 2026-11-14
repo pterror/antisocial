@@ -33,7 +33,8 @@ export interface Provider {
 }
 
 export interface OidcClientNeeds {
-  providers: Provider[];
+  /** Read on every flow, so a provider added, changed or removed takes effect at once. */
+  providers: () => Promise<Provider[]>;
   /** Where the provider sends people back: `${callback}/${provider.id}`. */
   callback: string;
   now: () => number;
@@ -58,8 +59,8 @@ export class OidcClient {
 
   constructor(private readonly n: OidcClientNeeds) {}
 
-  private provider(id: string): Provider {
-    const p = this.n.providers.find((x) => x.id === id);
+  private async provider(id: string): Promise<Provider> {
+    const p = (await this.n.providers()).find((x) => x.id === id);
     if (!p) throw new OidcError("no such provider");
     return p;
   }
@@ -70,20 +71,33 @@ export class OidcClient {
     return p.insecure === true ? { [oauth.allowInsecureRequests]: true } : {};
   }
 
+  /** Cached by id and issuer, so a provider whose issuer is changed is discovered again. */
   private server(p: Provider): Promise<oauth.AuthorizationServer> {
-    let found = this.discovered.get(p.id);
+    const key = `${p.id}\n${p.issuer}`;
+    let found = this.discovered.get(key);
     if (!found) {
       const issuer = new URL(p.issuer);
       found = oauth.discoveryRequest(issuer, { algorithm: "oidc", ...this.options(p) }).then((r) => oauth.processDiscoveryResponse(issuer, r));
-      found.catch(() => this.discovered.delete(p.id));
-      this.discovered.set(p.id, found);
+      found.catch(() => this.discovered.delete(key));
+      this.discovered.set(key, found);
     }
     return found;
   }
 
+  /** Whether the provider's discovery document can be fetched and has what a sign-in needs; why not, in plain words. */
+  async check(p: Provider): Promise<{ ok: true } | { ok: false; reason: string }> {
+    try {
+      const as = await this.server(p);
+      if (as.authorization_endpoint === undefined || as.token_endpoint === undefined) return { ok: false, reason: `${p.issuer} doesn't say where to sign in or where to get tokens.` };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: `Couldn't read ${p.issuer}/.well-known/openid-configuration: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
   /** Where to send the browser, and the cookie value that binds the flow to it. */
   async start(providerId: string, purpose: Purpose): Promise<{ redirect: string; browser: string }> {
-    const p = this.provider(providerId);
+    const p = await this.provider(providerId);
     const as = await this.server(p);
     if (as.authorization_endpoint === undefined) throw new OidcError("provider has no authorization endpoint");
     const verifier = oauth.generateRandomCodeVerifier();
@@ -113,7 +127,7 @@ export class OidcClient {
     const flow = (await this.n.takeOnce(`oidc:${state}`, this.n.now())) as Flow | null;
     if (flow?.provider !== providerId) throw new OidcError("sign-in flow unknown, used or expired");
     if (browser === null || !sameText(digest(browser), flow.browser)) throw new OidcError("this sign-in was started in another browser");
-    const p = this.provider(providerId);
+    const p = await this.provider(providerId);
     const as = await this.server(p);
     const client: oauth.Client = { client_id: p.clientId };
     const auth = p.clientSecret === null ? oauth.None() : oauth.ClientSecretBasic(p.clientSecret);

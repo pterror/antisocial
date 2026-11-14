@@ -1,6 +1,6 @@
 /** The tools on a message under the pointer: react, reply, start a thread. */
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useMenu } from "../../menu.ts";
 import { mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker } from "../picker.tsx";
@@ -35,10 +35,10 @@ export function itemTools(o: ItemToolsOptions, n: ItemToolsNeeds) {
 
 function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
   const { o, n, item } = props;
-  const [picking, setPicking] = useState(false);
+  const picker = useMenu<HTMLButtonElement, HTMLDivElement>();
   const r = n.reacting;
   return (
-    <menu class="message-tools" aria-label="Message actions" data-open={picking ? "" : undefined}>
+    <menu class="message-tools" aria-label="Message actions" data-open={picker.open ? "" : undefined}>
       {o.react && r !== null && (
         <>
           {r.values.slice(0, 3).map((v) => (
@@ -49,10 +49,10 @@ function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
             </li>
           ))}
           <li class="item-tool-anchor">
-            <button type="button" class="item-tool" data-tool="react" aria-expanded={picking} onClick={() => { setPicking(!picking); }}>
+            <button ref={picker.button} type="button" class="item-tool" data-tool="react" aria-haspopup="dialog" aria-expanded={picker.open} onClick={picker.toggle}>
               {n.icon("emoji", "Add reaction")}
             </button>
-            {picking && <ReactionPicker values={r.values} mine={mine(item, r.prop)} onPick={(v) => { setPicking(false); r.toggle(item, v); }} />}
+            <ReactionPicker panel={picker.panel} open={picker.open} values={r.values} mine={mine(item, r.prop)} onPick={(v) => { picker.set(false); r.toggle(item, v); }} />
           </li>
         </>
       )}

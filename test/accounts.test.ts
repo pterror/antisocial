@@ -97,7 +97,7 @@ test("invites: single and multi-use, expiry, use limit, revocation, and the role
 
   // The first account on an invite-only node here comes by an invite put straight into the store.
   const { digest } = await import("../src/accounts/tokens.ts");
-  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: clock.now() + DAY, uses: 0, maxUses: 1, grants: [], revoked: false });
+  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: clock.now() + DAY, uses: 0, maxUses: 1, grants: [], revoked: false, made: 0 });
   const priya = new Browser(node);
   const up = await withDeviceKey(priya, await deviceKey(), { signup: { name: "priya", invite: "seed" } });
   expect(up.body.ok).toBe(true);
@@ -133,7 +133,7 @@ test("invites: single and multi-use, expiry, use limit, revocation, and the role
 test("signing in with a key already linked uses no invite", async () => {
   const { node } = await start({ SIGNUPS: "invite" });
   const { digest } = await import("../src/accounts/tokens.ts");
-  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: Date.now() + DAY, uses: 0, maxUses: 2, grants: [], revoked: false });
+  await node.routes.accounts.store.putInvite(`invite:${digest("seed")}`, { by: null, to: null, expires: Date.now() + DAY, uses: 0, maxUses: 2, grants: [], revoked: false, made: 0 });
   const key = await deviceKey();
   expect((await withDeviceKey(new Browser(node), key, { signup: { name: "a", invite: "seed" } })).body.ok).toBe(true);
   const store = node.routes.accounts.store;

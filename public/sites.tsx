@@ -27,7 +27,7 @@ import { useSettled } from "./space/read.ts";
 import { href, siteOf, toUrl, type Route } from "./urls.ts";
 import type { MotionSetting } from "./motion/motion.ts";
 
-type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" }>;
+type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" } | { app: "account" } | { app: "node" }>;
 
 /** Which space a route shows, before anything is loaded: an id, or one of the viewer's own places. */
 type Where = { id: string | null } | { mine: "follows" | "notes" | "self" } | { first: string };

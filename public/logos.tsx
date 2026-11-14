@@ -6,7 +6,7 @@
  */
 import type { JSX } from "preact";
 
-export type SiteMark = "quipline" | "roomful" | "threadhouse" | "photoloop" | "jotter" | "rummage";
+export type SiteMark = "quipline" | "roomful" | "threadhouse" | "photoloop" | "jotter" | "rummage" | "node";
 
 /** Each mark's colours: its ground and its figure. */
 export const MARK_COLOURS: Readonly<Record<SiteMark, { ground: string; figure: string }>> = {
@@ -16,6 +16,7 @@ export const MARK_COLOURS: Readonly<Record<SiteMark, { ground: string; figure: s
   photoloop: { ground: "#c2185b", figure: "#ffffff" },
   jotter: { ground: "#2e7d4f", figure: "#ffffff" },
   rummage: { ground: "transparent", figure: "#2c2340" },
+  node: { ground: "#5c6370", figure: "#ffffff" },
 };
 
 /** The figure of each mark, in figure colour on the ground. */
@@ -66,6 +67,15 @@ function figure(mark: SiteMark, ink: string, ground: string): JSX.Element {
           <path d="M7 4.5h7l4 4V19a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 19z" fill={ink} />
           <path d="M14 4.5v4h4" fill="none" stroke={ground} stroke-width="1.4" />
           <path d="M9.5 12.5h5M9.5 15.5h3" stroke={ground} stroke-width="1.6" fill="none" />
+        </g>
+      );
+    case "node":
+      // A house on a line: the node, the place an account lives.
+      return (
+        <g fill="none" stroke={ink} stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 11.5 12 6.5l6 5V18H6z" />
+          <path d="M10.5 18v-3.5h3V18" />
+          <path d="M4 20h16" />
         </g>
       );
     case "rummage":

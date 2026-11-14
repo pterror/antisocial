@@ -12,23 +12,23 @@ import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
 const out = process.env.OUT ?? "screenshots";
-/** A port in 8800-8899 nothing else listens on. */
-async function freePort(): Promise<number> {
-  for (;;) {
-    const p = 8800 + Math.floor(Math.random() * 100);
-    try {
-      const s = Bun.serve({ port: p, fetch: () => new Response() });
-      await s.stop(true);
-      return p;
-    } catch {
-      // taken; try another
-    }
-  }
+/** A port nothing on this machine is listening on now. */
+function freePort(): number {
+  const s = Bun.serve({ port: 0, fetch: () => new Response() });
+  const p = s.port ?? 0;
+  void s.stop(true);
+  return p;
 }
-const port = await freePort();
+const port = process.env.BROWSE_PORT === undefined ? freePort() : Number(process.env.BROWSE_PORT);
 const base = `http://localhost:${String(port)}`;
 
-const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "inherit" });
+// The node starts with no mail server, so the click-through can set one up from its settings page.
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["SMTP", "SMTP_TLS", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"].includes(k)));
+const server = Bun.spawn(["bun", "run", "src/cli.ts", "demo"], { env: { ...env, PORT: String(port), ADMIN_SOCKET: `${env.XDG_RUNTIME_DIR ?? "/tmp"}/antisocial-browse-${String(port)}.sock` }, stdout: "pipe", stderr: "inherit" });
+const mailSmtp = freePort();
+const mailWebPort = freePort();
+const mailWeb = `http://127.0.0.1:${String(mailWebPort)}`;
+const mailpit = Bun.spawn(["mailpit", "--smtp", `127.0.0.1:${String(mailSmtp)}`, "--listen", `127.0.0.1:${String(mailWebPort)}`, "--database", ""], { stdout: "ignore", stderr: "ignore" });
 const ready = async () => {
   for (let i = 0; i < 150; i++) {
     try {
@@ -204,7 +204,7 @@ async function typeSource(page: Page, css: string): Promise<void> {
 }
 
 const stopped: { page: Page | null } = { page: null };
-const expected = { updateRequired: false };
+const expected = { updateRequired: false, mailRefused: false };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
@@ -218,8 +218,8 @@ async function main(): Promise<void> {
   page.on("request", (r) => requests.push(r.url()));
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
   page.on("console", (m) => {
-    // The 426 the last step answers on purpose is logged by the browser itself.
-    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426"))) problems.push(`console: ${m.text()}`);
+    // The 426 and 503 that steps answer on purpose are logged by the browser itself.
+    if (m.type() === "error" && !(expected.updateRequired && m.text().includes("status of 426")) && !(expected.mailRefused && m.text().includes("status of 503"))) problems.push(`console: ${m.text()}`);
   });
   await page.goto(base);
   await waitDeep(page, `.item`);
@@ -664,7 +664,7 @@ async function main(): Promise<void> {
   await page.click('[data-icon-set="phosphor"] .menu-icons-move:nth-of-type(2)');
   await page.click('[data-icon-set="phosphor"] .menu-icons-move:nth-of-type(2)');
   await page.waitForFunction(() => document.querySelector(".nav-btn[title^='Back'] .icon")?.getAttribute("data-set") === "lucide", { timeout: 6000 }).catch(() => undefined);
-  await page.mouse.move(5, 400);
+  await page.keyboard.press("Escape");
 
   // Vertical tabs, from the profile menu's settings.
   await page.click("[data-profile-button]");
@@ -913,7 +913,8 @@ async function main(): Promise<void> {
       else void cdp.send("Fetch.continueRequest", { requestId: e.requestId }).catch(() => undefined);
     });
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/view*" }, { urlPattern: "*/api/project*" }] });
-    const reloaded = page.waitForNavigation({ timeout: 8000 }).then(() => true, () => false);
+    // A request for the document itself: the history API's same-document navigations make none.
+    const reloaded = page.waitForRequest((r) => r.isNavigationRequest() && r.frame() === page.mainFrame(), { timeout: 8000 }).then(() => true, () => false);
     for (const tab of await page.$$("[data-tab]")) await tab.click();
     const ok = await reloaded;
     await cdp.send("Fetch.disable");
@@ -940,7 +941,7 @@ async function main(): Promise<void> {
   await asPersona(page, "priya ✿");
   await address(page, "roomful.chat");
   await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
-  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
   await expectText(page, "welcome to the pond", "the server opens for an invite");
   // As a chat platform has it: the server's menu, then "Invite people".
   await clickDeep(page, ".space-menu-open");
@@ -949,29 +950,137 @@ async function main(): Promise<void> {
   const inviteLink = await page.evaluate(() => (deepAll(".space-invite-link")[0] as HTMLInputElement | undefined)?.value ?? "");
   await shot(page, "31-invite-people");
 
-  // The profile menu's account link goes to the sign-in page, which says the node is invite-only.
+  // Every menu opens on a press and stays open with the pointer gone, until Escape.
+  const isOpen = (sel: string) => page.evaluate((s) => deepAll(s).some((e) => e.matches(":popover-open")), sel);
+  const staysOpen = async (what: string, open: () => Promise<void>, panel: string) => {
+    await open();
+    await Bun.sleep(300);
+    await check(`${what} opens on a press`, await isOpen(panel));
+    await page.mouse.move(700, 880);
+    await page.mouse.move(2, 600);
+    await Bun.sleep(500);
+    await check(`${what} stays open when the pointer leaves`, await isOpen(panel));
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await check(`${what} closes on Escape`, !(await isOpen(panel)));
+  };
+  await staysOpen("the profile menu", () => page.click("[data-profile-button]"), ".browser-menu");
+  await staysOpen("site information", () => page.click("[data-site-info]"), ".site-info");
+  await page.waitForFunction(() => deepAll(".item").length > 0, { timeout: 8000 });
+  await staysOpen("the reaction picker", () => clickDeep(page, ".reaction-open"), ".reaction-picker");
   await page.click("[data-profile-button]");
-  await Promise.all([page.waitForNavigation(), page.click('[data-menu="account"]')]);
-  await check("the shell's account link opens /account", new URL(page.url()).pathname === "/account");
-  await page.waitForSelector(".invite-only:not([hidden])", { timeout: 8000 });
+  await Bun.sleep(300);
+  await page.mouse.click(700, 500);
+  await Bun.sleep(300);
+  await check("the profile menu closes on a press outside", !(await isOpen(".browser-menu")));
+
+  // Real URLs: each address is the page's own, Back and Forward are the real browser's, and a reload stays.
+  await address(page, "quipline.social");
+  await waitDeep(page, ".item");
+  await check("a site's address is the real URL", new URL(page.url()).pathname === "/quipline.social");
+  await staysOpen("the repost menu", () => clickDeep(page, ".repost-open"), ".repost-menu");
+  await address(page, "threadhouse.forum");
+  await check("navigating pushes a real history entry", new URL(page.url()).pathname === "/threadhouse.forum");
+  await page.goBack();
+  await Bun.sleep(800);
+  await check("the real Back goes back in the tab", (await activeUrl(page)) === "https://quipline.social/");
+  await page.goForward();
+  await Bun.sleep(800);
+  await check("the real Forward goes forward in the tab", (await activeUrl(page)) === "https://threadhouse.forum/");
+  await page.click('.nav-btn[title^="Back"]');
+  await Bun.sleep(800);
+  await check("the shell's Back moves the real history too", new URL(page.url()).pathname === "/quipline.social");
+  const tabsBefore = await tabCount(page);
+  await page.reload();
+  await page.waitForSelector(".omni-input", { timeout: 15000 });
+  await Bun.sleep(800);
+  await check("a reload keeps the tab and its address", (await activeUrl(page)) === "https://quipline.social/" && (await tabCount(page)) === tabsBefore);
+  await page.goForward();
+  await Bun.sleep(800);
+  await check("Forward still works after a reload", (await activeUrl(page)) === "https://threadhouse.forum/");
+  const linked = await fresh();
+  await linked.goto(`${base}/threadhouse.forum/`);
+  await linked.waitForSelector(".omni-input", { timeout: 15000 });
+  await Bun.sleep(800);
+  await check("a deep link in a fresh browser opens the shell with that tab", (await activeUrl(linked)) === "https://threadhouse.forum/" && (await tabCount(linked)) === 1);
+  await shot(linked, "36-deep-link");
+  await linked.close();
+
+  // The profile menu's account link opens the node's account page in a tab of the shell.
+  const tabsNow = await tabCount(page);
+  await page.click("[data-profile-button]");
+  await page.click('[data-menu="account"]');
+  await page.waitForSelector(".account[data-state]", { timeout: 8000 });
+  await check("Account and sign-in opens in a tab of the shell", new URL(page.url()).pathname === "/account" && (await tabCount(page)) === tabsNow + 1 && (await activeUrl(page)) === `${base}/account`);
+  await page.waitForSelector(".invite-only", { timeout: 8000 });
   await shot(page, "32-account-signed-out");
+
+  // Asking for a sign-in link while the node has no mail server says so in the form, and where to fix it.
+  // The browser logs the 503 itself.
+  expected.mailRefused = true;
+  await page.type('form[data-do="magic"] input[name=address]', "someone@example.test");
+  await page.click('form[data-do="magic"] button');
+  await page.waitForFunction(() => document.querySelector('form[data-do="magic"] .account-said[data-state="bad"]')?.textContent.includes("no mail server") === true, { timeout: 8000 }).then(
+    () => check("a sign-in link that can't be sent says why in the form", true),
+    () => check("a sign-in link that can't be sent says why in the form", false),
+  );
+  await check("the error says where an admin fixes it", (await page.$eval('form[data-do="magic"] .account-said', (e) => e.textContent)).includes("Node settings → Email"));
+  await shot(page, "37-no-mail-server");
 
   // The setup link the node printed: a name, and the owner's account exists.
   const setupLink = /Set up this node: open (\S+)/.exec(printed)?.[1];
   await check("the node printed a setup link at start", setupLink !== undefined);
   const owner = await fresh();
   await owner.goto(setupLink ?? base);
-  await owner.waitForSelector(".join:not([hidden])", { timeout: 8000 });
+  await owner.waitForSelector('.account[data-state="join"]', { timeout: 15000 });
   await expectText(owner, "Set up this node", "the setup link opens the owner's signup");
   await owner.type(".join-form input[name=name]", "the owner");
   await owner.click(".join-form button");
-  await expectText(owner, "this node is yours", "the setup link makes the owner");
+  await expectText(owner, "This node is yours", "the setup link makes the owner");
   await expectText(owner, "This node holds your key", "the account page says the node holds the key");
+  await check("the setup token leaves the address once used", new URL(owner.url()).hash === "");
   await shot(owner, "33-owner-set-up");
+
+  // The owner sets up email in the node's settings, and a test email arrives.
+  await owner.click('[data-link="node-settings"]');
+  await owner.waitForSelector(".node-settings", { timeout: 8000 });
+  await owner.waitForSelector('[data-node-section="email"]', { timeout: 8000 });
+  await owner.click('[data-node-section="email"]');
+  await owner.waitForSelector('.node-settings[data-section="email"] input[name=host]', { timeout: 8000 });
+  await check("node settings have their own address", new URL(owner.url()).pathname === "/account/node/email");
+  await owner.type("input[name=host]", "127.0.0.1");
+  await owner.type("input[name=port]", String(mailSmtp));
+  await owner.click('input[name=tls][value="none"]');
+  await owner.click('[data-do="save-smtp"]');
+  await expectText(owner, "Saved.", "SMTP is saved from the settings page");
+  await owner.type('form[data-do="test-email"] input[name=to]', "owner@example.test");
+  await owner.click('form[data-do="test-email"] button');
+  await expectText(owner, "Sent. Check owner@example.test", "the test email is sent");
+  const arrived = await (async () => {
+    for (let i = 0; i < 30; i++) {
+      const list = (await (await fetch(`${mailWeb}/api/v1/messages`)).json()) as { messages: { To: { Address: string }[]; Subject: string }[] };
+      if (list.messages.some((m) => m.Subject === "A test from this node" && m.To.some((t) => t.Address === "owner@example.test"))) return true;
+      await Bun.sleep(200);
+    }
+    return false;
+  })();
+  await check("the test email arrives at the mail server", arrived);
+  await shot(owner, "38-node-email");
+  await owner.click('[data-node-section="members"]');
+  await owner.waitForSelector('[data-member="the owner"]', { timeout: 8000 });
+  await check("the members list has the owner", (await owner.$eval('[data-member="the owner"]', (r) => r.textContent)).includes("Owner"));
+  await owner.click('[data-node-section="invites"]');
+  await owner.waitForSelector('[data-invite-state="live"]', { timeout: 8000 });
+  await shot(owner, "39-node-invites");
   await owner.close();
+
+  // With email set up, the same form now sends the link.
+  await page.click('form[data-do="magic"] button');
+  await expectText(page, "a link is on its way", "a sign-in link is sent once email is set up");
+
   const reused = await fresh();
   await reused.goto(setupLink ?? base);
-  await reused.waitForSelector(".join:not([hidden])", { timeout: 8000 });
+  await reused.waitForSelector('.account[data-state="join"]', { timeout: 15000 });
   await reused.type(".join-form input[name=name]", "too late");
   await reused.click(".join-form button");
   await expectText(reused, "no longer good", "a used setup link is refused");
@@ -984,8 +1093,11 @@ async function main(): Promise<void> {
   await shot(friend, "34-invited");
   await friend.type(".join-form input[name=name]", "a friend");
   await friend.click(".join-form button");
-  await expectText(friend, "welcome", "an invite link makes a working account with only a name");
-  await check("joining offers adding a passkey afterwards", (await friend.$('[data-link="passkey"]')) !== null && !(await friend.$eval(".mine", (s) => (s as HTMLElement).hidden)));
+  await expectText(friend, "Welcome", "an invite link makes a working account with only a name");
+  await friend.waitForSelector('.account[data-state="in"] [data-link="passkey"]', { timeout: 8000 }).then(
+    () => check("joining offers adding a passkey afterwards", true),
+    () => check("joining offers adding a passkey afterwards", false),
+  );
   await shot(friend, "35-joined");
   await friend.close();
   await browser.close();
@@ -998,6 +1110,7 @@ try {
   await stopped.page?.screenshot({ path: `${out}/99-stopped.png` });
 } finally {
   server.kill();
+  mailpit.kill();
 }
 // Every frame across a server switch, a channel switch and a post: never "Loading", never a navigation of another width.
 const frames = Bun.spawn(["bun", "run", "scripts/frames.ts"], { env: { ...process.env, OUT: out }, stdout: "inherit", stderr: "inherit" });

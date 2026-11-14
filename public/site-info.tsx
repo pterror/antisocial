@@ -4,13 +4,13 @@
  * a row with nothing behind it is left out, not drawn empty.
  */
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { cell, dismiss, focusWhen, popover } from "@pterror/interact-list";
+import { useEffect, useState } from "preact/hooks";
+import { useMenu } from "./menu.ts";
 import type { Devices, Session } from "./api.ts";
 import type { CommandDef, Commands } from "./commands.ts";
 import { setOwnerStyle, usePrefs } from "./sites.tsx";
 import { Logo } from "./logos.tsx";
-import type { Site } from "./urls.ts";
+import { nodeSite, type Site } from "./urls.ts";
 import { useCommand } from "./use-command.ts";
 
 export const siteInfoCommands: readonly CommandDef[] = [
@@ -27,85 +27,76 @@ export type SiteStyleSlot = (props: { site: Site; s: Session }) => ComponentChil
 /** What `/account/api/me` answers, as far as this reads it. */
 interface Me {
   signedIn: boolean;
-  beings?: string[];
+  names?: string[];
 }
 
-function useNodeFacts(open: boolean): { version: string | null; me: Me | null } {
+function useNodeFacts(open: boolean): { version: string | null; me: Me | null; unreachable: boolean } {
   const [version, setVersion] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   useEffect(() => {
     if (!open) return;
     let live = true;
     void fetch("/version")
       .then((r) => r.json() as Promise<{ version?: string }>)
-      .then((v) => { if (live) setVersion(v.version ?? null); }, () => undefined);
+      .then((v) => { if (live) { setVersion(v.version ?? null); setUnreachable(false); } }, () => { if (live) setUnreachable(true); });
     void fetch("/account/api/me")
       .then((r) => r.json() as Promise<Me>)
-      .then((m) => { if (live) setMe(m); }, () => undefined);
+      .then((m) => { if (live) setMe(m); }, () => { if (live) setUnreachable(true); });
     return () => {
       live = false;
     };
   }, [open]);
-  return { version, me };
+  return { version, me, unreachable };
 }
 
 export function SiteInfo(props: { site: Site; s: Session; devices: Devices; commands: Commands; open: (url: string) => void; style?: SiteStyleSlot }) {
   const { site, s } = props;
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const open = useMemo(() => cell(false), []);
-  const [shown, setShown] = useState(false);
+  const menu = useMenu<HTMLButtonElement, HTMLDivElement>();
+  const shown = menu.open;
   const prefs = usePrefs(s);
   const ownerStyle = !prefs.plain.includes(site.host);
-  const { version, me } = useNodeFacts(shown);
-
-  useEffect(() => {
-    const element = panel.current;
-    const anchor = button.current;
-    if (!element || !anchor) return;
-    const stops = [
-      open.watch(() => { setShown(open.get()); }),
-      popover({ element, anchor, open }),
-      focusWhen({ element, when: open }),
-      dismiss({ elements: [element, anchor], to: open.set }),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [open]);
+  const { version, me, unreachable } = useNodeFacts(shown);
 
   const { provide } = props.commands;
-  useCommand(provide, "site.info", () => { open.set(!open.get()); });
+  useCommand(provide, "site.info", menu.toggle);
   useCommand(provide, "site.ownerStyle", () => void setOwnerStyle(s, prefs, site.host, !ownerStyle), () => prefs.ready);
 
-  const names = (me?.beings ?? []).map((id) => props.devices.directory.find((d) => d.id === id)?.name ?? id);
+  const names = me?.names ?? [];
+  const account = nodeSite().home;
   return (
     <>
       <button
-        ref={button}
+        ref={menu.button}
         type="button"
         class="omni-lock"
         title="Site information"
         aria-haspopup="dialog"
         aria-expanded={shown}
         data-site-info
-        onClick={() => { open.set(!open.get()); }}
+        onClick={menu.toggle}
       >
         🔒
       </button>
-      <div ref={panel} class="site-info" role="dialog" aria-label={`About ${site.name}`} tabIndex={-1}>
+      <div ref={menu.panel} class="site-info" popover="manual" role="dialog" aria-label={`About ${site.name}`} tabIndex={-1}>
         <div class="site-info-head">
           <span class="favicon"><Logo mark={site.mark} size={16} /></span>
           <span class="site-info-name">{site.name}</span>
           <span class="site-info-host">{site.host}</span>
         </div>
         <div class="site-info-row" data-row="connection">
-          Connection: this node{version === null ? "" : ` · version ${version}`}
+          {unreachable ? <span role="alert">This node isn't answering, so what's below may be out of date.</span> : `Connection: this node${version === null ? "" : ` · version ${version}`}`}
         </div>
         {me?.signedIn === true && (
           <div class="site-info-row" data-row="account">
             <span>Your account here{names.length > 0 ? `: ${names.join(", ")}` : ""}</span>
-            <a href="/account">Manage</a>
+            <a href={account} onClick={(e) => { e.preventDefault(); menu.set(false); props.open(account); }}>Manage</a>
+          </div>
+        )}
+        {me?.signedIn === false && (
+          <div class="site-info-row" data-row="sign-in">
+            <span>Not signed in on this node</span>
+            <a href={account} onClick={(e) => { e.preventDefault(); menu.set(false); props.open(account); }}>Sign in</a>
           </div>
         )}
         {prefs.ready && (
@@ -122,7 +113,7 @@ export function SiteInfo(props: { site: Site; s: Session; devices: Devices; comm
             href={site.settings}
             onClick={(e) => {
               e.preventDefault();
-              open.set(false);
+              menu.set(false);
               if (site.settings !== undefined) props.open(site.settings);
             }}
           >
