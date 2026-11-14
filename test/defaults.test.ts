@@ -108,7 +108,7 @@ test("the operator's socket: a setup link while there's no owner, then invites t
 test("an invite to a space: only its admins make one; it makes an account with just a name and grants membership, or joins an existing account", async () => {
   const scenario = await buildWorld();
   const c = clock();
-  const node = await hosted({ relay: scenario.relay.url, origin: ORIGIN, page: { html: "", js: "", css: "" }, env: { ACCOUNTS_PEPPER: "p" }, now: c.now, others: [...scenario.devices.values()] });
+  const node = await hosted({ relay: scenario.relay.url, origin: ORIGIN, shell: () => new Response(""), version: "test", env: { ACCOUNTS_PEPPER: "p" }, now: c.now, others: [...scenario.devices.values()] });
   after.push(async () => {
     for (const d of scenario.devices.values()) d.close();
     node.device.close();

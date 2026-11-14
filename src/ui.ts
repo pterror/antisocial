@@ -11,7 +11,6 @@ export interface UiFiles {
   spaceCss: string;
   manifest: string;
   serviceWorker: string;
-  account: { html: string; js: string; css: string };
 }
 
 const root = new URL("..", import.meta.url).pathname;
@@ -45,7 +44,6 @@ export async function buildUi(): Promise<UiFiles> {
     spaceCss: await text("public/space.css"),
     manifest: await text("public/pwa/manifest.webmanifest"),
     serviceWorker: await text("public/pwa/sw.js"),
-    account: { html: await text("public/account/index.html"), js: await bundleApp(false, "public/account/page.ts"), css: await text("public/account/page.css") },
   };
 }
 
@@ -55,7 +53,7 @@ export async function buildUi(): Promise<UiFiles> {
  * build exactly; the worker is given the build's hash, so a new build is a new worker (see
  * public/pwa/sw.js).
  */
-export function uiRoutes(ui: Omit<UiFiles, "account">, version: string): (url: URL) => Response | null {
+export function uiRoutes(ui: UiFiles, version: string): { answer: (url: URL) => Response | null; shell: () => Response } {
   const hash = (s: string) => Bun.hash(s).toString(36);
   const app = `/app.${hash(ui.appJs)}.js`;
   const chrome = `/chrome.${hash(ui.chromeCss)}.css`;
@@ -67,10 +65,10 @@ export function uiRoutes(ui: Omit<UiFiles, "account">, version: string): (url: U
   const sw = ui.serviceWorker.replaceAll("__BUILD__", build).replaceAll("__SHELL__", JSON.stringify(shell)).replaceAll("__INDEX__", indexPath);
   const typed = (body: string, type: string, cache = "no-cache") => new Response(body, { headers: { "content-type": type, "cache-control": cache } });
   const immutable = "public, max-age=31536000, immutable";
-  return (url) => {
+  const page = () => typed(index, "text/html; charset=utf-8");
+  const answer = (url: URL): Response | null => {
+    if (isShellPath(url.pathname)) return page();
     switch (url.pathname) {
-      case "/":
-        return typed(index, "text/html; charset=utf-8");
       case indexPath:
         return typed(index, "text/html; charset=utf-8", immutable);
       case app:
@@ -91,4 +89,16 @@ export function uiRoutes(ui: Omit<UiFiles, "account">, version: string): (url: U
         return null;
     }
   };
+  return { answer, shell: page };
+}
+
+/**
+ * The addresses the shell answers for, so a tab's address reloads into it: `/`, and any path whose
+ * first segment names a site's host (it has a dot: `/murmur.social/@id`) or a browser page
+ * (`/about:keys`). The node's own pages (`/account…`) are answered by the account routes.
+ */
+export function isShellPath(path: string): boolean {
+  if (path === "/") return true;
+  const first = decodeURIComponent(path.split("/")[1] ?? "");
+  return first.startsWith("about:") || (first.includes(".") && !/\.(js|css|html|json|webmanifest|ico|png|svg)$/.test(first));
 }

@@ -17,12 +17,13 @@ import { Accounts, AccountError, LIFETIME, type AccountsNeeds, type Entry } from
 import { deviceKeyChallenge, proveDeviceKey, type DeviceKeyNeeds } from "./device-key.ts";
 import { memoryLimiter, type Limiter } from "./limit.ts";
 import { requestLink, useLink, type LinkPurpose, type MagicNeeds } from "./magic.ts";
-import { OidcClient, OidcError, type Provider } from "./oidc-client.ts";
+import { OidcClient, OidcError } from "./oidc-client.ts";
 import { authenticationOptions, finishAuthentication, finishRegistration, registrationOptions, type PasskeyNeeds } from "./passkeys.ts";
-import { NodeProvider, ProviderError, type Client } from "./provider.ts";
+import { NodeProvider, ProviderError } from "./provider.ts";
+import type { Change, NodeSettings, Smtp } from "./settings.ts";
 import { makeCodes, spendCode, type RecoveryNeeds } from "./recovery.ts";
-import type { AccountStore, Method } from "./store.ts";
-import type { Mail } from "./smtp.ts";
+import type { AccountStore, Invite, Method } from "./store.ts";
+import { SmtpError, type Mail } from "./smtp.ts";
 import { digest } from "./tokens.ts";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 
@@ -33,17 +34,19 @@ export interface AccountsConfig {
   store: AccountStore;
   pepper: string;
   now: () => number;
-  signups: AccountsNeeds["signups"];
-  invites: AccountsNeeds["invites"];
   makeBeing: AccountsNeeds["makeBeing"];
   grant: AccountsNeeds["grant"];
-  providers: Provider[];
-  clients: Client[];
-  send: (mail: Mail) => Promise<void>;
-  from: string;
+  /** Signups, invites, mail, providers and apps, read at each use. */
+  settings: NodeSettings;
+  /** Sends over the mail server the settings name; rejects with an `SmtpError` in plain words. */
+  send: (server: Smtp, mail: Mail) => Promise<void>;
   /** Who's asking, for rate limits: the peer address, or a trusted proxy's word for it. */
   clientOf: (req: Request, peer: string) => string;
-  page: { html: string; js: string; css: string };
+  /** The shell, answered for the account pages' own addresses, which open in it as a tab. */
+  shell: () => Response;
+  /** A being's name as the node's device holds it, for the members list. */
+  nameOf: (being: string) => string | null;
+  version: string;
   limits?: { perClient?: Limiter; recovery?: Limiter; perAddress?: Limiter };
 }
 
@@ -107,7 +110,16 @@ function shown(m: Method): Record<string, unknown> {
 export function accountRoutes(c: AccountsConfig): AccountRoutes {
   const secure = c.origin.startsWith("https:");
   const store = c.store;
-  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, signups: c.signups, invites: c.invites });
+  const policy = async () => {
+    const e = await c.settings.effective();
+    return { signups: e.signups, invites: e.invites };
+  };
+  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, policy });
+  const mail = async (m: Omit<Mail, "from">): Promise<void> => {
+    const smtp = (await c.settings.effective()).smtp;
+    if (smtp === null) throw new SmtpError(NO_MAIL);
+    await c.send(smtp, { ...m, from: smtp.from });
+  };
   const perClient = c.limits?.perClient ?? memoryLimiter({ burst: 30, every: 2000 });
   const recoveryLimit = c.limits?.recovery ?? memoryLimiter({ burst: 5, every: 60_000 });
   const rp = { id: new URL(c.origin).hostname, name: c.name, origin: c.origin };
@@ -116,19 +128,25 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
   const recovery: RecoveryNeeds = { pepper: c.pepper, now: c.now, takeClaim: store.takeClaim };
   const magic: MagicNeeds = {
     origin: c.origin,
-    from: c.from,
     now: c.now,
-    send: c.send,
+    send: mail,
     putOnce: store.putOnce,
     takeOnce: store.takeOnce,
     perAddress: c.limits?.perAddress ?? memoryLimiter({ burst: 3, every: 5 * 60_000 }),
     perClient,
-    failed: (e) => {
-      console.error("sending a sign-in link failed:", e instanceof Error ? e.message : e);
-    },
   };
-  const oidc = new OidcClient({ providers: c.providers, callback: `${c.origin}/account/oidc/callback`, now: c.now, putOnce: store.putOnce, takeOnce: store.takeOnce });
-  const provider = new NodeProvider({ issuer: c.origin, pepper: c.pepper, clients: c.clients, now: c.now, store });
+  const oidc = new OidcClient({ providers: async () => (await c.settings.effective()).providers, callback: `${c.origin}/account/oidc/callback`, now: c.now, putOnce: store.putOnce, takeOnce: store.takeOnce });
+  const provider = new NodeProvider({ issuer: c.origin, pepper: c.pepper, clients: async () => (await c.settings.effective()).clients, now: c.now, store });
+  const needAdmin = async (req: Request) => {
+    const l = await needLive(req);
+    if (!(await accounts.isAdmin(l))) throw new Refused("only the node's owner and admins can change its settings", 403);
+    return l;
+  };
+  const describeInvite = (key: string, i: Invite) => {
+    const now = c.now();
+    const state = i.revoked ? "revoked" : now >= i.expires ? "expired" : i.uses >= i.maxUses ? "used up" : "live";
+    return { id: key, to: i.to, by: i.by === null ? null : (c.nameOf(i.by) ?? i.by), made: i.made, expires: i.expires, uses: i.uses, maxUses: i.maxUses, state };
+  };
 
   const sessionCookie = (token: string) => `as_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${String(LIFETIME.session / 1000)}${secure ? "; Secure" : ""}`;
   const clearSession = `as_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? "; Secure" : ""}`;
@@ -204,7 +222,9 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         const l = await live(req);
         const purpose: LinkPurpose = l && b.link === true ? { do: "link", account: l.session.account } : { do: "sign-in" };
         const r = await requestLink(magic, str(b, "address"), client, purpose);
-        return r.ok ? json({ ok: true, said: "If that address can get mail from us, a link is on its way." }) : json({ ok: false, reason: "that isn't an email address" }, 400);
+        if (r.ok) return json({ ok: true, said: "If that address can get mail from us, a link is on its way." });
+        if (r.bad === "address") return json({ ok: false, reason: "That isn't an email address." }, 400);
+        return json({ ok: false, reason: `The link couldn't be sent. ${r.why}`, fix: "email" }, 503);
       }
       case "magic/use": {
         const r = await useLink(magic, str(b, "token"));
@@ -243,6 +263,60 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       case "invite/revoke":
         await accounts.revokeInvite(await needLive(req), str(b, "token"));
         return json({ ok: true });
+      case "node/settings":
+        await needAdmin(req);
+        return json({ ok: true, settings: await c.settings.shown(), origin: c.origin, version: c.version, update: null });
+      case "node/change": {
+        await needAdmin(req);
+        const r = await c.settings.change(b.change as Change);
+        return json(r, r.ok ? 200 : 400);
+      }
+      case "node/smtp/test": {
+        await needAdmin(req);
+        const to = str(b, "to").trim();
+        try {
+          await mail({ to, subject: "A test from this node", text: `This node can send email. It was sent from the node's settings page at ${c.origin}.` });
+          return json({ ok: true });
+        } catch (e) {
+          if (e instanceof SmtpError) return json({ ok: false, reason: e.message }, 502);
+          throw e;
+        }
+      }
+      case "node/provider/test": {
+        await needAdmin(req);
+        const p = (await c.settings.effective()).providers.find((x) => x.id === str(b, "id"));
+        if (!p) return json({ ok: false, reason: "There's no such provider; save it first." }, 404);
+        const r = await oidc.check(p);
+        return json(r, r.ok ? 200 : 502);
+      }
+      case "node/invites": {
+        await needAdmin(req);
+        return json({ ok: true, invites: (await store.invites()).map((x) => describeInvite(x.key, x.invite)) });
+      }
+      case "node/invite/revoke":
+        await accounts.revokeById(await needLive(req), str(b, "id"));
+        return json({ ok: true });
+      case "node/members": {
+        await needAdmin(req);
+        const owner = await store.owner();
+        const admins = new Set(await store.admins());
+        const all = await store.accounts();
+        return json({
+          ok: true,
+          members: all
+            .sort((x, y) => x.created - y.created)
+            .map((a) => ({ id: a.id, joined: a.created, names: a.beings.map((being) => c.nameOf(being) ?? being), role: a.id === owner ? "owner" : admins.has(a.id) ? "admin" : "member" })),
+        });
+      }
+      case "node/admin": {
+        const l = await needLive(req);
+        if (!(await accounts.isOwner(l))) throw new Refused("only the node's owner makes or removes admins", 403);
+        const account = str(b, "account");
+        if (account === l.session.account) throw new Refused("the owner is always an admin");
+        if ((await store.account(account)) === null) throw new Refused("no such member", 404);
+        await store.setAdmin(account, b.admin === true);
+        return json({ ok: true });
+      }
       default:
         return json({ error: "not found" }, 404);
     }
@@ -250,25 +324,30 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
 
   const me = async (req: Request): Promise<Response> => {
     const l = await live(req);
-    const providers = c.providers.map((p) => ({ id: p.id, name: p.name }));
-    if (!l) return json({ signedIn: false, providers, signups: accounts.signups });
+    const e = await c.settings.effective();
+    const providers = e.providers.map((p) => ({ id: p.id, name: p.name }));
+    const mailer = e.smtp !== null;
+    if (!l) return json({ signedIn: false, providers, signups: e.signups, mail: mailer });
     const a = await store.account(l.session.account);
     return json({
       signedIn: true,
       providers,
-      signups: accounts.signups,
+      signups: e.signups,
+      mail: mailer,
       custody: "node",
       owner: await accounts.isOwner(l),
-      mayInvite: c.invites === "members" || (await accounts.isOwner(l)),
+      admin: await accounts.isAdmin(l),
+      mayInvite: await accounts.mayInvite(l),
+      names: (a?.beings ?? []).map((being) => c.nameOf(being) ?? being),
       beings: a?.beings ?? [],
       methods: (await store.methods(l.session.account)).map(shown),
       session: { method: l.session.method, expires: l.session.expires, idleUntil: l.session.idleUntil },
     });
   };
 
-  const consent = (asked: Extract<ReturnType<NodeProvider["ask"]>, { ok: true }>, query: string) =>
+  const consent = (asked: Extract<Awaited<ReturnType<NodeProvider["ask"]>>, { ok: true }>, query: string) =>
     new Response(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in to ${escape(asked.client.name)}</title><link rel="stylesheet" href="/account/page.css"><main class="account"><h1>Sign in to ${escape(asked.client.name)}?</h1><p>${escape(asked.client.name)} will get an id for you that only it uses. It gets no name and no email.</p><form method="post" action="/oauth/authorize?${escape(query)}"><button name="decision" value="allow">Continue</button> <button name="decision" value="deny">Cancel</button></form></main>`,
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in to ${escape(asked.client.name)}</title><style>${CONSENT_CSS}</style><main class="account"><h1>Sign in to ${escape(asked.client.name)}?</h1><p>${escape(asked.client.name)} will get an id for you that only it uses. It gets no name and no email.</p><form method="post" action="/oauth/authorize?${escape(query)}"><button name="decision" value="allow">Continue</button> <button name="decision" value="deny">Cancel</button></form></main>`,
       { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'" } },
     );
 
@@ -279,7 +358,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       case "/oauth/jwks":
         return json(await provider.jwks());
       case "/oauth/authorize": {
-        const asked = provider.ask(url.searchParams);
+        const asked = await provider.ask(url.searchParams);
         if (!asked.ok) return asked.redirect === null ? json({ error: asked.error }, 400) : Response.redirect(asked.redirect, 302);
         const l = await live(req);
         if (!l) return Response.redirect(`${c.origin}/account?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
@@ -329,7 +408,14 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       const l = await live(req);
       const purpose = l && url.searchParams.get("link") === "1" ? { do: "link" as const, account: l.session.account } : { do: "sign-in" as const };
       const name = url.searchParams.get("name");
-      const { redirect, browser } = await oidc.start(start[1], purpose);
+      let started: Awaited<ReturnType<OidcClient["start"]>>;
+      try {
+        started = await oidc.start(start[1], purpose);
+      } catch (e) {
+        if (e instanceof OidcError) return Response.redirect(`${c.origin}/account#error=${encodeURIComponent(`Signing in with that provider can't start: ${e.message}`)}`, 302);
+        throw e;
+      }
+      const { redirect, browser } = started;
       await store.putOnce(`oidc-signup:${digest(browser)}`, { name, invite: url.searchParams.get("invite"), setup: url.searchParams.get("setup") }, c.now() + LIFETIME.oidcFlow);
       return new Response(null, { status: 302, headers: { location: redirect, "set-cookie": `as_flow=${browser}; HttpOnly; SameSite=Lax; Path=/account/oidc/callback; Max-Age=600${secure ? "; Secure" : ""}`, "cache-control": "no-store" } });
     }
@@ -369,9 +455,12 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       const o = await oauth(req, url);
       if (o) return o;
       if (url.pathname.startsWith("/account/oidc/")) return await oidcRoutes(req, url);
-      if (url.pathname === "/account" || url.pathname === "/account/magic") return new Response(c.page.html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer" } });
-      if (url.pathname === "/account/page.css") return new Response(c.page.css, { headers: { "content-type": "text/css" } });
-      if (url.pathname === "/account/page.js") return new Response(c.page.js, { headers: { "content-type": "text/javascript" } });
+      if (req.method === "GET" && isAccountPage(url.pathname)) {
+        const page = c.shell();
+        const headers = new Headers(page.headers);
+        for (const [k, v] of Object.entries(PAGE_HEADERS)) headers.set(k, v);
+        return new Response(page.body, { status: page.status, headers });
+      }
       if (url.pathname === "/account/api/me") return await me(req);
       if (!url.pathname.startsWith("/account/api/")) return null;
       if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -406,3 +495,16 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
 function escape(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => `&#${String(ch.charCodeAt(0))};`);
 }
+
+const NO_MAIL = "This node has no mail server set up, so it can't send email.";
+
+/** The account pages' addresses, which the shell draws as the node's account site. */
+export function isAccountPage(path: string): boolean {
+  return path === "/account" || path === "/account/magic" || path === "/account/node" || path.startsWith("/account/node/");
+}
+
+/** Invite and magic-link tokens arrive in these pages' fragments; none of them may be framed. */
+const PAGE_HEADERS = { "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer" };
+
+const CONSENT_CSS =
+  "body{margin:0;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText;color-scheme:light dark}.account{max-width:26rem;margin:3rem auto;padding:0 16px;display:grid;gap:1rem}.account h1{margin:0;font-size:1.25rem}.account button{font:inherit;padding:.55rem .9rem;border-radius:999px;border:1px solid GrayText;cursor:pointer}";

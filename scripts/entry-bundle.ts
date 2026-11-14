@@ -9,5 +9,4 @@ await main(process.argv.slice(2), {
   spaceCss: await ui("space.css"),
   manifest: await ui("manifest.webmanifest"),
   serviceWorker: await ui("sw.js"),
-  account: { html: await ui("account.html"), js: await ui("account.js"), css: await ui("account.css") },
 });

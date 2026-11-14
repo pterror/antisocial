@@ -46,6 +46,7 @@ export interface Invite {
   maxUses: number;
   grants: { scope: string; role: string; until: number | null }[];
   revoked: boolean;
+  made: number;
 }
 
 export type InviteUse = { ok: true; invite: Invite } | { ok: false; reason: "unknown" | "expired" | "used up" | "revoked" };
@@ -100,6 +101,22 @@ export interface AccountStore {
   claimSetup: (key: string, account: string) => Promise<boolean>;
   /** Undoes a claim whose signup then failed: no owner again, and `key` live again unless another link replaced it. */
   releaseSetup: (key: string, account: string) => Promise<void>;
+
+  /**
+   * Listings for the node's settings page. These are scans of every account or invite, unlike
+   * everything above; a sharded store would keep them as index ranges.
+   */
+  accounts: () => Promise<Account[]>;
+  /** Every invite with its key, newest first. */
+  invites: () => Promise<{ key: string; invite: Invite }[]>;
+
+  /** Accounts the owner made admins of the node; the owner isn't listed. */
+  admins: () => Promise<string[]>;
+  setAdmin: (account: string, admin: boolean) => Promise<void>;
+
+  /** The node's settings as changed in its settings page; null until the first change. */
+  settings: () => Promise<unknown>;
+  putSettings: (value: unknown) => Promise<void>;
 }
 
 export function memoryStore(): AccountStore {
@@ -114,6 +131,8 @@ export function memoryStore(): AccountStore {
   const records = new Map<string, { value: unknown; expires: number }>();
   let owner: string | null = null;
   let setup: string | null = null;
+  const admins = new Set<string>();
+  let settings: unknown = null;
 
   const claim = (account: string, method: string, keys: Claim[]): boolean => {
     if (keys.some((k) => claims.has(k))) return false;
@@ -269,6 +288,28 @@ export function memoryStore(): AccountStore {
         owner = null;
         setup ??= key;
       }
+      return Promise.resolve();
+    },
+
+    accounts() {
+      return Promise.resolve([...accounts.values()].map((a) => ({ ...a, beings: [...a.beings] })));
+    },
+    invites() {
+      return Promise.resolve([...invites.entries()].map(([key, i]) => ({ key, invite: { ...i, grants: [...i.grants] } })).sort((a, b) => b.invite.made - a.invite.made));
+    },
+    admins() {
+      return Promise.resolve([...admins]);
+    },
+    setAdmin(account, admin) {
+      if (admin) admins.add(account);
+      else admins.delete(account);
+      return Promise.resolve();
+    },
+    settings() {
+      return Promise.resolve(settings === null ? null : structuredClone(settings));
+    },
+    putSettings(value) {
+      settings = structuredClone(value);
       return Promise.resolve();
     },
   };

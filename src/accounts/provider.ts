@@ -33,7 +33,8 @@ export interface Client {
 export interface ProviderNeeds {
   issuer: string;
   pepper: string;
-  clients: Client[];
+  /** Read on every request, so a client added or removed takes effect at once. */
+  clients: () => Promise<Client[]>;
   now: () => number;
   store: Pick<AccountStore, "putOnce" | "takeOnce" | "put" | "get" | "drop" | "account">;
 }
@@ -109,8 +110,8 @@ export class NodeProvider {
   }
 
   /** Checks an authorization request before anyone is asked to consent. */
-  ask(q: URLSearchParams): Asked {
-    const client = this.n.clients.find((c) => c.id === q.get("client_id"));
+  async ask(q: URLSearchParams): Promise<Asked> {
+    const client = (await this.n.clients()).find((c) => c.id === q.get("client_id"));
     const redirectUri = q.get("redirect_uri");
     if (!client) return { ok: false, error: "unknown client", redirect: null };
     if (redirectUri === null || !client.redirectUris.includes(redirectUri)) return { ok: false, error: "redirect_uri isn't registered for this client", redirect: null };
@@ -144,7 +145,7 @@ export class NodeProvider {
     return u.href;
   }
 
-  private authenticate(form: URLSearchParams, authorization: string | null): Client {
+  private async authenticate(form: URLSearchParams, authorization: string | null): Promise<Client> {
     let id = form.get("client_id");
     let given = form.get("client_secret");
     if (authorization?.startsWith("Basic ") === true) {
@@ -152,14 +153,14 @@ export class NodeProvider {
       id = decodeURIComponent(user ?? "");
       given = decodeURIComponent(pass ?? "");
     }
-    const client = this.n.clients.find((c) => c.id === id);
+    const client = (await this.n.clients()).find((c) => c.id === id);
     if (!client) throw new ProviderError("invalid_client", "unknown client", 401);
     if (client.secretDigest !== null && (given === null || !sameText(digest(given), client.secretDigest))) throw new ProviderError("invalid_client", "wrong client secret", 401);
     return client;
   }
 
   async token(form: URLSearchParams, authorization: string | null): Promise<Record<string, unknown>> {
-    const client = this.authenticate(form, authorization);
+    const client = await this.authenticate(form, authorization);
     if (form.get("grant_type") !== "authorization_code") throw new ProviderError("unsupported_grant_type", "only authorization_code");
     const code = form.get("code") ?? "";
     const codeKey = digest(code);
@@ -218,7 +219,7 @@ export class NodeProvider {
 
   /** RFC 7009: the answer is the same whether or not the token existed. */
   async revoke(form: URLSearchParams, authorization: string | null): Promise<void> {
-    const client = this.authenticate(form, authorization);
+    const client = await this.authenticate(form, authorization);
     const key = `access:${digest(form.get("token") ?? "")}`;
     const a = (await this.n.store.get(key, this.n.now())) as Access | null;
     if (a?.client === client.id) await this.n.store.drop(key);
