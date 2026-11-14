@@ -78,25 +78,25 @@ export interface ProfilePicturesNeeds extends PictureNeeds {
 
 /**
  * One's own banner and avatar as a profile shows them, each with the control that changes it, as
- * Edit profile has them. `pictures`: which can be changed here; `crop`: whether a chosen picture is
- * cropped to its shape first.
+ * Edit profile has them. `pictures`: which can be changed here; `removable`: which of those can be
+ * removed; `crop`: whether a chosen picture is cropped to its shape first.
  */
-export function ProfilePictures(props: { me: Identity; pictures: readonly ProfilePicture[]; crop: boolean; size: number; n: ProfilePicturesNeeds }) {
+export function ProfilePictures(props: { me: Identity; pictures: readonly ProfilePicture[]; removable: readonly ProfilePicture[]; crop: boolean; size: number; n: ProfilePicturesNeeds }) {
   const into = () => ensureProfile(props.n.act, props.me);
   const url = (p: Picture | undefined) => (p === undefined ? null : props.n.picture(p));
-  const own = (p: Picture | undefined) => p?.scope === props.me.profile;
+  const own = (prop: ProfilePicture) => props.removable.includes(prop) && props.me[prop]?.scope === props.me.profile;
   const banner = () => <Banner class="profile-banner" colour={bannerColour(props.me)} src={url(props.me.bannerImage)} />;
   const avatar = () => <Avatar id={props.me.id} name={props.me.name} size={props.size} src={url(props.me.avatar)} />;
   return (
     <div class="profile-pictures">
       <Show when={props.pictures.includes("bannerImage")} fallback={banner()}>
-        <PictureChooser label="Change banner" prop="bannerImage" aspect={props.crop ? 3 : null} own={own(props.me.bannerImage)} into={into} n={props.n}>
+        <PictureChooser label="Change banner" prop="bannerImage" aspect={props.crop ? 3 : null} own={own("bannerImage")} into={into} n={props.n}>
           {banner()}
         </PictureChooser>
       </Show>
       <div class="profile-head">
         <Show when={props.pictures.includes("avatar")} fallback={avatar()}>
-          <PictureChooser label="Change avatar" prop="avatar" aspect={props.crop ? 1 : null} round own={own(props.me.avatar)} into={into} n={props.n}>
+          <PictureChooser label="Change avatar" prop="avatar" aspect={props.crop ? 1 : null} round own={own("avatar")} into={into} n={props.n}>
             {avatar()}
           </PictureChooser>
         </Show>

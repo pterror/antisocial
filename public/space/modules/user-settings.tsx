@@ -19,12 +19,15 @@ export interface UserSettingsOptions {
   density: string;
   /** The profile's pictures changed under Profiles; none, and there's no such section. */
   pictures: ProfilePicture[];
+  removable: ProfilePicture[];
   crop: boolean;
 }
 
 export const userSettingsOptions = options({
   density: opt.text("roomful.density"),
   pictures: opt.choices(PROFILE_PICTURES, [...PROFILE_PICTURES]),
+  /** Which of those can be removed, back to the site's default. */
+  removable: opt.choices(PROFILE_PICTURES, [...PROFILE_PICTURES]),
   crop: opt.bool(true),
 });
 
@@ -97,7 +100,7 @@ function Settings(props: { o: UserSettingsOptions; n: UserSettingsNeeds }) {
             <Ready load={t()}>
               {(being) => <Show when={identityOf(being)}>{(p) => (
                 <section class="settings-profile-preview">
-                  <ProfilePictures me={p()} pictures={o.pictures} crop={o.crop} size={80} n={n} />
+                  <ProfilePictures me={p()} pictures={o.pictures} removable={o.removable} crop={o.crop} size={80} n={n} />
                   <p class="settings-profile-name">{p().name}</p>
                 </section>
               )}</Show>}

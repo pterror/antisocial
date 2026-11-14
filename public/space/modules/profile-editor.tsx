@@ -12,6 +12,8 @@ export const profileEditorOptions = options({
   /** Which of the profile's pictures can be changed here: Quipline's banner and avatar, Photoloop's photo. */
   pictures: opt.choices(PROFILE_PICTURES, [...PROFILE_PICTURES]),
   /** Whether a chosen picture is cropped to its shape before it's sent. */
+  /** Which of those can be removed, back to the site's default. */
+  removable: opt.choices(PROFILE_PICTURES, [...PROFILE_PICTURES]),
   crop: opt.bool(true),
 });
 
@@ -57,7 +59,7 @@ function Editor(props: { o: ProfileEditorOptions; n: ProfileEditorNeeds }) {
           <Show when={identityOf(being)}>
             {(p) => (
               <>
-                <ProfilePictures me={p()} pictures={o.pictures} crop={o.crop} size={112} n={n} />
+                <ProfilePictures me={p()} pictures={o.pictures} removable={o.removable} crop={o.crop} size={112} n={n} />
                 <IdentityForm me={p()} act={n.act} fields={["name", "bio", "pronouns", "handle", "banner"]} />
                 <Presenters me={p()} n={n} />
                 <Show when={n.editLook()}>

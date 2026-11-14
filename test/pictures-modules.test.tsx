@@ -201,7 +201,7 @@ test("Edit profile's pictures make the profile first where there's none, once fo
     picture: url,
   };
   const me = { id: "gloria", profile: null, name: "Gloria", handle: null, pronouns: "", bio: "", banner: null, since: 0 };
-  const host = draw(() => <ProfilePictures me={me} pictures={["avatar", "bannerImage"]} crop={false} size={112} n={n} />);
+  const host = draw(() => <ProfilePictures me={me} pictures={["avatar", "bannerImage"]} removable={["avatar", "bannerImage"]} crop={false} size={112} n={n} />);
   expect(host.querySelectorAll(".picture-remove").length).toBe(0);
   const [banner, avatar] = [...host.querySelectorAll<HTMLInputElement>(".picture-input")];
   choose(banner ?? null, new File(["b"], "b.png", { type: "image/png" }));
@@ -211,7 +211,7 @@ test("Edit profile's pictures make the profile first where there's none, once fo
   expect(sent.sort()).toEqual(["avatar → new-profile", "bannerImage → new-profile"]);
 
   const withPictures = { ...me, id: "dae", profile: "dae-profile", avatar: pic("dae-profile"), bannerImage: pic("someone-elses", "bannerImage") };
-  const mine = draw(() => <ProfilePictures me={withPictures} pictures={["avatar", "bannerImage"]} crop={false} size={112} n={n} />);
+  const mine = draw(() => <ProfilePictures me={withPictures} pictures={["avatar", "bannerImage"]} removable={["avatar", "bannerImage"]} crop={false} size={112} n={n} />);
   expect([...mine.querySelectorAll(".picture-chooser")].map((c) => [c.getAttribute("data-prop"), c.querySelector(".picture-remove") !== null])).toEqual([["bannerImage", false], ["avatar", true]]);
   mine.querySelector<HTMLButtonElement>(".picture-remove")?.click();
   await settled();
