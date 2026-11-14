@@ -84,6 +84,8 @@ import { customIn, decodeEmoji, emoji, emojiSuggest } from "./modules/emoji.tsx"
 import type { CustomEmoji } from "../emoji/emoji.ts";
 import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
+import { decodePublish, publish } from "./modules/publish.tsx";
+import { decodeFollow, follow } from "./modules/follow.tsx";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
 import { toUrl } from "../urls.ts";
 
@@ -443,6 +445,8 @@ export const MODULES: Table = {
   mentions: Mentions,
   emoji: Emoji,
   "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
+  publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
+  follow: module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo() }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),

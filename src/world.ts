@@ -113,12 +113,12 @@ export async function buildWorld(port = 0, relayOptions: Omit<RelayOptions, "por
 
 /**
  * Priya's announcement channel in pond people, and Dae's own server with a channel to follow it into.
- * A channel is an announcement channel by naming a container of follow records (`followers`) that
- * anyone may add to; a program holding a being the channel grants `broadcast` posts its copies.
+ * A channel is an announcement channel by naming a container of follow records (`followers`), not an
+ * item of the channel, that anyone may add to; a program holding a being the channel grants `broadcast` posts its copies.
  */
 async function announcements(d: { phone: Device; laptop: Device; tablet: Device }, b: { priya: string; tomek: string; dae: string }, server: string): Promise<{ key: string; id: string; name: string; knownTo: Device[] }[]> {
   const news = await made(d.phone, b.priya, make("place.channel", { in: server, name: "announcements", props: { topic: "news from the pond. only priya posts here" }, readers: [`read@${server}`], writers: [b.priya], admins: [`mod@${server}`] }));
-  const followers = await made(d.phone, b.priya, make("followers", { in: news, name: "pond people 🐸 #announcements", readers: [`read@${news}`], writers: ["*"] }));
+  const followers = await made(d.phone, b.priya, make("followers", { name: "pond people 🐸 #announcements", readers: [`read@${news}`], writers: ["*"] }));
   await must(d.phone, b.priya, { do: "set", scope: news, prop: "followers", value: followers });
   const opened = await made(d.phone, b.priya, say(news, "the pond is officially open for the season 🐸 be kind to the frogs", { openTo: server, props: { published: ago(60 * 30) } }));
   await must(d.phone, b.priya, { do: "relate", scope: news, rel: "publishes", to: opened });

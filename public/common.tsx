@@ -86,7 +86,7 @@ export function Empty(props: { children: JSX.Element }) {
   return <p class="empty">{props.children}</p>;
 }
 
-export function owner(t: Thing): { id: string; name: string; handle?: string } {
+export function owner(t: Thing): { id: string; name: string; handle?: string; tag?: string } {
   return t.owner ?? { id: "", name: "someone" };
 }
 

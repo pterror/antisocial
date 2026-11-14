@@ -1488,6 +1488,41 @@ async function main(): Promise<void> {
   await settledMotion(page);
   await shot(page, "59-roomful-forwarded");
 
+  // Roomful: an announcement channel. Publish under one's own message, Follow in the header, and a published message arriving in a following server as the program's copy.
+  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("announcements"))?.click(); });
+  await waitDeep(page, ".publish-done");
+  await check("an announcement channel is marked in the channel list", (await deepCount(page, ".channel[aria-current] .glyph, .channel[aria-current] svg")) > 0 && (await deepCount(page, ".publish-done")) === 2);
+  await check("one's own unpublished message offers Publish", (await deepCount(page, ".publish-button")) === 1);
+  await settledMotion(page);
+  await shot(page, "85-roomful-announcement-channel");
+  await clickDeep(page, ".follow");
+  await waitDeep(page, ".follow-dialog select");
+  await page.evaluate(() => {
+    const select = deepAll(".follow-dialog select")[0] as HTMLSelectElement | undefined;
+    const option = [...(select?.options ?? [])].find((o) => o.textContent.includes("pond"));
+    if (select && option) { select.value = option.value; select.dispatchEvent(new Event("change", { bubbles: true })); }
+  });
+  await page.waitForFunction(() => ((deepAll(".follow-dialog select")[1] as HTMLSelectElement | undefined)?.options.length ?? 0) > 1, { timeout: 6000 });
+  await check("the follow dialog offers channels the viewer manages", await page.evaluate(() => [...((deepAll(".follow-dialog select")[1] as HTMLSelectElement | undefined)?.options ?? [])].some((o) => o.textContent.includes("#general"))));
+  await check("the source sees how many channels follow it", await page.evaluate(() => deepAll(".follow-count")[0]?.textContent.includes("1") === true));
+  await shot(page, "85a-roomful-follow-dialog");
+  await page.keyboard.press("Escape");
+  await clickDeep(page, ".publish-button");
+  await waitDeep(page, ".confirm .confirm-yes");
+  await clickDeep(page, ".confirm .confirm-yes");
+  await page.waitForFunction(() => deepAll(".publish-done").length === 3, { timeout: 6000 }).then(() => check("Publish marks the message published", true), () => check("Publish marks the message published", false));
+  await asDevice(page, "dae's tablet");
+  await address(page, "roomful.chat");
+  await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("drawing club") === true), { timeout: 8000 });
+  await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("drawing club") === true)?.click(); });
+  await waitDeep(page, ".channel");
+  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("pond-news"))?.click(); });
+  await page.waitForFunction(() => deepAll(".byline-tag").length >= 2, { timeout: 8000 }).then(() => check("published messages arrive in the following channel by the program's being, tagged", true), () => check("published messages arrive in the following channel by the program's being, tagged", false));
+  await check("the copy is named for its source", await page.evaluate(() => deepAll(".byline-name").some((e) => e.textContent.includes("#announcements"))));
+  await settledMotion(page);
+  await shot(page, "85b-roomful-followed-copy");
+  await asDevice(page, "priya's phone");
+
   // Photoloop: a person's profile as a picture grid, a post opened over it.
   await address(page, "photoloop.pics");
   await waitDeep(page, ".byline-name");

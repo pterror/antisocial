@@ -42,6 +42,8 @@ import { whoToFollowOptions } from "./modules/who-to-follow.tsx";
 import { profileOptions } from "./modules/profile.tsx";
 import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
+import { publishOptions } from "./modules/publish.tsx";
+import { followOptions } from "./modules/follow.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
 import { postFlairOptions } from "./modules/post-flair.tsx";
 import { galleryOptions } from "./modules/gallery.tsx";
@@ -84,6 +86,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; in the layout, the space's emoji settings.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
+  publish: d("Publish", "In a place others follow, sends an item to them: the place relates to it, which only its writers may do; a published item says so.", "item", publishOptions.fields),
+  follow: d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
   provenance: d("Where it came from", "On a copy, where it came from and when, for those who may read that, with a way to the original for its own readers.", "item", provenanceOptions.fields),
   feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),
   sort: d("Sort", "Choosing the order the feed is shown in.", "layout", sortOptions.fields),

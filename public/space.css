@@ -1106,3 +1106,31 @@ button.edited:hover { text-decoration: underline; }
 /* A site's own illustration over a page that has nothing yet (--empty-art, from the site's frame). */
 :is(.space-items, .space-main, .space-inbox) :is(.empty, .notifications-empty, .gallery-empty, .saved-empty):not(.closed)::before { content: ""; display: block; inline-size: min(220px, 60%); aspect-ratio: 4 / 3; margin: 8px auto 16px; background: var(--empty-art, none) center / contain no-repeat; }
 :is(.notifications-empty, .gallery-empty, .saved-empty, .space-items > .empty) { text-align: center; }
+
+/* Announcement channels: Follow in the header, its dialog, Publish under one's own messages, and the tag by a program's name. */
+.follow { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: calc(var(--radius) * .5); background: var(--surface-2); color: var(--text); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.follow:hover { background: color-mix(in oklch, var(--accent) 22%, var(--surface-2)); }
+.follow-body { display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); text-align: start; }
+.follow-mark { justify-self: center; display: grid; place-items: center; inline-size: 56px; block-size: 56px; border-radius: 50%; background: color-mix(in oklch, var(--accent) 20%, var(--surface-2)); color: var(--accent); font-size: 1.6em; }
+.follow-body h2 { margin: 0; font-size: 1.25em; text-align: center; }
+.follow-note { margin: 0; color: var(--text-quiet); text-align: center; }
+.follow-field { display: grid; gap: 6px; }
+.follow-field-label { color: var(--text-quiet); font-size: .75em; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.follow-field select { padding: 9px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .4); background: var(--bg); color: var(--text); font: inherit; }
+.follow-done { margin: 0; color: var(--good); }
+.follow-none { margin: 0; color: var(--text-quiet); }
+.follow-mine h3 { margin: 4px 0; color: var(--text-quiet); font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.follow-mine ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.follow-mine li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); }
+.follow-mine-space { color: var(--text-quiet); }
+.follow-stop { border: 0; background: none; color: var(--bad); font: inherit; font-weight: 600; cursor: pointer; }
+.follow-count { margin: 0; color: var(--text-quiet); font-size: .85em; }
+.follow-body footer { display: flex; justify-content: flex-end; gap: 8px; margin: 4px -24px -24px; padding: 14px 24px; background: var(--surface-2); }
+.publish { display: inline-flex; align-items: center; gap: 6px; margin-block-start: 4px; }
+.publish-button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .4); background: transparent; color: var(--text); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.publish-button:hover { border-color: var(--accent); color: var(--accent); }
+.publish-done { color: var(--text-quiet); font-size: .8em; }
+.byline-tag { display: inline-block; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-text); font-size: .62em; font-weight: 700; letter-spacing: .02em; line-height: 1.5; vertical-align: .15em; }
+.follow-body footer .primary { background: var(--accent); color: var(--accent-text); }
+.follow-body footer .secondary { color: var(--text); }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header .title-name { flex: none; white-space: nowrap; }
