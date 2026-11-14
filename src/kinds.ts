@@ -29,6 +29,21 @@ export interface Look {
   style: string;
 }
 
+/**
+ * A file attached to an item: declared in the item's `attachments` prop when it's made, its bytes
+ * attached afterwards as the blob prop `prop`. Until they are, it's declared but not `ready`.
+ */
+export interface Attachment {
+  prop: string;
+  name: string;
+  type: string;
+  /** In bytes, as its uploader declared. */
+  size: number;
+  /** Words standing for an image or video, for whoever can't see it. */
+  alt: string;
+  ready: boolean;
+}
+
 export interface ListEntry {
   title: string;
   where: string;
@@ -53,7 +68,7 @@ export function profileFields(props: Record<string, Json>): ProfileFields {
 
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; published: number | null; replyTo: string | null }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
@@ -108,7 +123,9 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "message": {
       const image = blobRef(props.image);
       if (image === "bad") return bad("its image isn't a blob reference");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo) };
+      const attachments = attachmentsOf(props);
+      if (attachments === null) return bad("its attachments aren't a list of files");
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo) };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -148,6 +165,19 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props) };
     }
   }
+}
+
+function attachmentsOf(props: Record<string, Json>): Attachment[] | null {
+  const raw = props.attachments;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return null;
+  const out: Attachment[] = [];
+  for (const a of raw) {
+    if (!isObj(a) || typeof a.prop !== "string" || a.prop === "" || typeof a.name !== "string") return null;
+    const ref = blobRef(props[a.prop]);
+    out.push({ prop: a.prop, name: a.name, type: str(a.type) ?? "application/octet-stream", size: typeof a.size === "number" ? a.size : 0, alt: str(a.alt) ?? "", ready: ref !== null && ref !== "bad" });
+  }
+  return out;
 }
 
 function lookOf(props: Record<string, Json>): Look {

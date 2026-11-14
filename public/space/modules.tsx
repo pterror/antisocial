@@ -34,6 +34,9 @@ import { createAsker, type Asker } from "../confirm.tsx";
 import { MEMBERSHIP } from "../../src/membership.ts";
 import { decodeLinks, links } from "./modules/links.tsx";
 import { media } from "./modules/media.tsx";
+import { attachments, decodeAttachments } from "./modules/attachments.tsx";
+import { decodeEdit, edit } from "./modules/edit.tsx";
+import { decodeLinkPreview, linkPreview } from "./modules/link-preview.tsx";
 import { decodeMembers, members } from "./modules/members.tsx";
 import { decodeModerators, moderators } from "./modules/moderators.tsx";
 import { personCard } from "./modules/person-card.tsx";
@@ -302,6 +305,7 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   close: () => { app.open.set(null); },
   suggest: suggestOf(app, of),
   icon: iconOf(app),
+  upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
 }) });
 
 export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
@@ -422,6 +426,9 @@ export const MODULES: Table = {
     return media(o, { blob: app.world.blob, activate: liking === undefined ? null : (oneValue(liking, { act: app.world.act })?.set ?? null) });
   } }),
   embeds: module({ decode: none, make: (o, app) => embeds(o, { act: app.world.act, me: app.world.me }) }),
+  attachments: module({ decode: decodeAttachments, make: (o, app) => attachments(o, { file: (item, prop, name, download) => app.world.file(item, prop, name, download), icon: iconOf(app) }) }),
+  edit: module({ decode: decodeEdit, make: (o, app) => edit(o, { act: app.world.act, me: app.world.me, edits: app.world.edits, changes: app.world.changes, editing: app.editing, editor: app.editor, icon: iconOf(app) }) }),
+  "link-preview": module({ decode: decodeLinkPreview, make: (o, app) => linkPreview(o, { preview: app.world.preview, image: app.world.previewImage }) }),
   pins: module({ decode: none, make: (o, app) => pins(o, { shown: () => app.shown, icon: iconOf(app) }) }),
   members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of) }) }),
   "person-card": PersonCard,

@@ -198,7 +198,14 @@ const r = (name: string, dir: Direction, children: Node[], extra: { size?: numbe
 const postItem = (actions: Node[]) =>
   r("item", "column", [
     r("context", "row", [m("included-by", { verb: "reposted" })]),
-    r("post", "row", [r("side", "column", [m("avatar")], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false })]), r("body", "column", [m("media"), m("quote"), m("mentions", { roles: false, broadcast: [] })]), r("foot", "row", actions)])]),
+    r("post", "row", [
+      r("side", "column", [m("avatar")], { size: 40 }),
+      r("content", "column", [
+        r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 })]),
+        r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
+        r("foot", "row", actions),
+      ]),
+    ]),
   ]);
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, tools on hover. */
@@ -209,12 +216,12 @@ const messageItem = r("item", "column", [
     r("content", "column", [
       r("context", "row", [m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins")]),
-      r("body", "column", [m("embeds")]),
+      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("attachments"), m("link-preview", { max: 5 }), m("embeds")]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", [m("thread", { show: "panel", depth: 1 })]),
     ]),
   ]),
-  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("share-to", { label: "Forward" })], { size: 0 }),
+  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" })], { size: 0 }),
 ]);
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
@@ -224,7 +231,7 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true })])]),
+      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       r("aside", "column", [m("thread-panel"), m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
     ]),
@@ -255,11 +262,11 @@ export const PRESETS = {
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [
         r("header", "column", [m("title", { text: "Home" })]),
-        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", into: "own" })]),
+        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", into: "own", attach: "media", attachMax: 4, alt: true })]),
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
       ], { size: 600 }),
       r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" }), m("emoji", { most: 0 })]),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog", attach: "media", attachMax: 4, alt: true }), m("emoji", { most: 0 })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
@@ -270,7 +277,7 @@ export const PRESETS = {
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [r("header", "column", [m("profile")]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 }),
       r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" }), m("emoji", { most: 0 })]),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog", attach: "media", attachMax: 4, alt: true }), m("emoji", { most: 0 })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
@@ -304,14 +311,14 @@ export const PRESETS = {
       r("body", "row", [
         r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
         r("main", "column", [
-          r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post" })])]),
+          r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post", attach: "media", attachMax: 20, alt: true })])]),
           r("items", "column", [m("feed", { source: "items", order: "hot", empty: "No posts yet." })]),
         ]),
         r("aside", "column", [m("about"), m("moderators")], { size: 312 }),
       ]),
       r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" })]), r("title", "column", [m("heading")]), r("body", "column", [m("quote")]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" })]), r("title", "column", [m("heading")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -322,10 +329,10 @@ export const PRESETS = {
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
     ]),
     item: r("item", "column", [
-      r("head", "row", [m("byline", { time: "ago", avatar: true })]),
-      r("photo", "column", [m("media")]),
+      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" })]),
+      r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
       r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" })]),
-      r("body", "column", []),
+      r("body", "column", [m("edit", { part: "mark", marker: "none" })]),
       r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
     ]),
   },

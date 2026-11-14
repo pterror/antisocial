@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { adminSocket, serveAdmin } from "./accounts/admin.ts";
 import { hosted } from "./accounts/hosted.ts";
 import { api } from "./http.ts";
+import { makePreviews } from "./preview.ts";
 import { PROTOCOL } from "./protocol.ts";
 import { startRelay } from "./relay.ts";
 import { notifyReady } from "./notify.ts";
@@ -51,7 +52,10 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
   const env = o.env ?? process.env;
   const ui = uiRoutes(o.ui, VERSION);
   const node = await hosted({ relay: scenario.relay.url, ...(o.data === undefined ? {} : { data: join(o.data, "accounts") }), origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, shell: ui.shell, version: VERSION, env, others: [...scenario.devices.values()] });
-  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
+  // PREVIEWS=off: no link previews (the only outbound calls the node makes). PREVIEW_PRIVATE=1 lets them reach private addresses and PREVIEW_HOSTS (comma-separated) limits them to those hosts, for a local test server.
+  const previewHosts = env.PREVIEW_HOSTS?.split(",").map((h) => h.trim()).filter((h) => h !== "");
+  const previews = env.PREVIEWS === "off" ? {} : { previews: makePreviews({ allowPrivate: env.PREVIEW_PRIVATE === "1", ...(previewHosts === undefined ? {} : { hosts: previewHosts }) }) };
+  const answer = api({ ...scenario, ...previews, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const server = Bun.serve({
     port: o.port,
     idleTimeout: 0,

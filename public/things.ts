@@ -78,6 +78,6 @@ export function when(t: Thing): number {
  * board entries are inclusions.
  */
 export function inclusion(t: Thing): string | null {
-  if (textOf(t) !== "" || (t.typed?.kind === "message" && t.typed.image !== null)) return null;
+  if (textOf(t) !== "" || (t.typed?.kind === "message" && (t.typed.image !== null || t.typed.attachments.length > 0))) return null;
   return t.relations?.find((r) => r.rel === "includes")?.to.id ?? null;
 }

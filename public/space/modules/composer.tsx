@@ -16,6 +16,7 @@ import { sendDraft } from "../draft.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import { Modal } from "../surface.tsx";
 import type { Drafts } from "../writer.tsx";
+import { createTray, type Accepts, type UploadNeeds } from "../attach.tsx";
 
 export interface ComposerOptions {
   enter: "submit" | "newline";
@@ -35,6 +36,11 @@ export interface ComposerOptions {
   surface: "inline" | "dialog";
   /** Where what's written goes: what the space shows, or the viewer's own posts. */
   into: "shown" | "own";
+  /** Which files can go with it, how many, how large each may be (bytes; none: as large as the node takes), and whether images take a description. */
+  attach: Accepts;
+  attachMax: number;
+  attachBytes: number | null;
+  alt: boolean;
 }
 
 export const composerOptions = options({
@@ -48,6 +54,10 @@ export const composerOptions = options({
   tools: opt.choice(["auto", "on", "off"] as const, "auto"),
   surface: opt.choice(["inline", "dialog"] as const, "inline"),
   into: opt.choice(["shown", "own"] as const, "shown"),
+  attach: opt.choice(["none", "media", "files"] as const, "none"),
+  attachMax: opt.int(10),
+  attachBytes: opt.intOrNone(),
+  alt: opt.bool(false),
 });
 
 export const decodeComposer = (o: Obj): ComposerOptions => composerOptions.decode(o);
@@ -81,6 +91,8 @@ export interface ComposerNeeds {
   isOpen: () => boolean;
   close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Attaches a file's bytes to an item made here, reporting progress. */
+  upload: UploadNeeds["upload"];
 }
 
 export function composer(o: ComposerOptions, n: ComposerNeeds) {
@@ -107,6 +119,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   const [open, setOpen] = createSignal(o.collapsed === null);
   const [mention, setMention] = createSignal(true);
   const posting = useFailure();
+  const tray = o.attach === "none" ? null : createTray({ accepts: o.attach, max: o.attachMax, maxBytes: o.attachBytes, alt: o.alt }, { upload: n.upload, icon: n.icon });
   const answering = () => (o.replies ? n.replying.get() : null);
   const read = createRead(n.changes, n.thing, () => {
     const a = answering();
@@ -124,10 +137,15 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     const space = n.space();
     const replyTo = answering();
     const sentTitle = d.title?.take() ?? "";
-    const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { replyTo, replyMention: mention() }) };
-    const ok = await sendDraft(d.text, (body) =>
-      posting.attempt(n.act(say(into, body.trim(), { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra }))),
-    );
+    const files = tray?.declared() ?? [];
+    const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { replyTo, replyMention: mention() }), ...(files.length === 0 ? {} : { attachments: files }) };
+    let made: string | undefined;
+    const ok = await sendDraft(d.text, async (body) => {
+      const out = await posting.attempt(n.act(say(into, body.trim(), { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra })));
+      if (out.ok) made = out.made;
+      return out;
+    });
+    if (made !== undefined) tray?.sendInto(made);
     if (!ok) d.title?.putBack(sentTitle);
     else if (replyTo !== null) n.replying.set(null);
     if (ok && o.collapsed !== null) setOpen(false);
@@ -177,8 +195,11 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
                 autofocus={o.surface === "dialog"}
                 tools={o.tools === "auto" ? o.enter === "newline" : o.tools === "on"}
                 suggest={n.suggest}
+                more={tray?.any() === true}
+                bar={tray?.Choose()}
               />
             </div>
+            {tray?.View()}
             <Failed reason={posting.failed()} />
           </div>
         </Show>

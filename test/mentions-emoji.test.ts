@@ -5,7 +5,7 @@ import { customIn, emoji, emojiOptions, emojiSuggest } from "../public/space/mod
 import { findEmoji } from "../public/emoji/emoji.ts";
 import type { Thing } from "../public/things.ts";
 
-const message = (text: string): Thing => ({ id: "m", held: true, kind: "message", owner: { id: "them", name: "them" }, typed: { kind: "message", text, title: null, image: null, published: null, replyTo: null } });
+const message = (text: string): Thing => ({ id: "m", held: true, kind: "message", owner: { id: "them", name: "them" }, typed: { kind: "message", text, title: null, image: null, attachments: [], published: null, replyTo: null } });
 const read = (text: string) => (from: number, to: number) => text.slice(from, to);
 const o = mentionsOptions.decode({});
 

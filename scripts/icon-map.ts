@@ -45,6 +45,7 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   "emoji-add": { lucide: "smile-plus", tabler: "outline/mood-plus", material: "add_reaction" },
   gift: { lucide: "gift", tabler: "outline/gift", phosphor: "regular/gift", material: "redeem", remix: "gift-line" },
   gif: { tabler: "outline/gif", phosphor: "regular/gif", material: "gif", remix: "file-gif-line" },
+  download: { lucide: "download", tabler: "outline/download", phosphor: "regular/download-simple", material: "download", remix: "download-line" },
   upload: { lucide: "upload", tabler: "outline/upload", phosphor: "regular/upload-simple", material: "upload", remix: "upload-line" },
   "chevron-down": { lucide: "chevron-down", tabler: "outline/chevron-down", phosphor: "regular/caret-down", material: "keyboard_arrow_down", remix: "arrow-down-s-line" },
   "chevron-up": { lucide: "chevron-up", tabler: "outline/chevron-up", phosphor: "regular/caret-up", material: "keyboard_arrow_up", remix: "arrow-up-s-line" },

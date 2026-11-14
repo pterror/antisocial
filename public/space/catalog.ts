@@ -20,6 +20,9 @@ import { membersOptions } from "./modules/members.tsx";
 import { moderatorsOptions } from "./modules/moderators.tsx";
 import { reactionsOptions } from "./modules/reactions.tsx";
 import { repostOptions } from "./modules/repost.tsx";
+import { attachmentsOptions } from "./modules/attachments.tsx";
+import { editOptions } from "./modules/edit.tsx";
+import { linkPreviewOptions } from "./modules/link-preview.tsx";
 import { includedByOptions } from "./modules/included-by.tsx";
 import { moderationOptions } from "./modules/moderation.tsx";
 import { trendsOptions } from "./modules/trends.tsx";
@@ -88,6 +91,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "included-by": d("Included by", "Who reposted or shared an item, over it, where it's drawn in their place.", "item", includedByOptions.fields),
   media: d("Image", "An item's picture.", "item"),
   embeds: d("Embeds", "Games and lists posted into an item.", "item"),
+  attachments: d("Attachments", "The files an item carries: pictures and video in place, other files to download.", "item", attachmentsOptions.fields),
+  edit: d("Editing", "Changing the words of what one wrote, a mark that it was changed, and its earlier versions.", "item", editOptions.fields),
+  "link-preview": d("Link preview", "A card for each link in an item, with the page's title, words and picture, read by the node.", "item", linkPreviewOptions.fields),
   pins: d("Pinned mark", "Marks the items the space pins.", "item"),
   members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),

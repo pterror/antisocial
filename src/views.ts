@@ -41,6 +41,8 @@ export interface Thing {
   refs?: Record<string, number>;
   /** For a being: how it is shown wherever no space shows it otherwise. */
   profile?: Profile;
+  /** For each prop set again after the thing was made: when it last was (ms since the epoch), and how many times. */
+  edited?: Record<string, { at: number; times: number }>;
 }
 
 /** How a being is shown somewhere: the fields of the profiles it presents there, and which profile gave them. */
@@ -327,6 +329,8 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   Object.assign(thing, marksOf(device, reader, id));
   thing.refs = refsTo(device, id);
   if (s.kind === "being") thing.profile = profileOf(device, reader, id, null);
+  const edited = editedProps(device, id);
+  if (edited !== null) thing.edited = edited;
   if (depth < 2) return thing;
   thing.relations = s.relations.map((r) => ({ rel: r.rel, to: named(device, reader, r.to), pinned: r.at !== null }));
   thing.roles = Object.entries(s.roles).map(([p, roles]) => ({ principal: { id: p, name: principalName(device, p, reader) }, roles }));
@@ -397,6 +401,50 @@ export interface Projection {
   profiles?: Record<string, Profile>;
   /** For trends: the terms many people are writing about, most first. */
   trends?: import("./search.ts").Trend[];
+  /** For edits: each version of the prop, oldest first. */
+  versions?: Version[];
+}
+
+/** A prop's value as one op left it. */
+export interface Version {
+  value: Json;
+  by: Named;
+  at: number;
+}
+
+/** The `set` ops on a thing, oldest first, each with the prop it set. */
+const setOps = (device: Device, id: string): { prop: string; value: Json | undefined; by: string; at: number }[] =>
+  device.world
+    .opsOf(id)
+    .flatMap((op) => (op.verb === "set" && typeof op.args.prop === "string" ? [{ prop: op.args.prop, value: op.args.value, by: op.as ?? op.author, at: op.at }] : []))
+    .sort((a, b) => a.at - b.at);
+
+/** Props set after the thing was made, each with when it last was and how many times; null when none was. The ops are read only when the history has a `set`. */
+function editedProps(device: Device, id: string): Record<string, { at: number; times: number }> | null {
+  if (!(device.world.state(id)?.history ?? []).some((h) => h.verb === "set")) return null;
+  const out: Record<string, { at: number; times: number }> = {};
+  for (const op of setOps(device, id)) {
+    out[op.prop] = { at: op.at, times: (out[op.prop]?.times ?? 0) + 1 };
+  }
+  return out;
+}
+
+/**
+ * Every version of `prop` of `id` as `reader` may see it, oldest first: the value it was made with,
+ * then each value an op set, by whoever's op it was. From the core's own op history; nothing else
+ * keeps versions.
+ */
+export function edits(device: Device, reader: Identity, id: string, prop: string): Version[] {
+  const s = device.world.state(id);
+  if (!s?.ready || !readable(device, reader, id)) return [];
+  const ops = device.world.opsOf(id);
+  const genesis = ops.find((op) => op.verb === "genesis");
+  const made = genesis?.args.props;
+  const first = typeof made === "object" && made !== null && !Array.isArray(made) ? made[prop] : undefined;
+  const out: Version[] = [];
+  if (genesis !== undefined && first !== undefined) out.push({ value: first, by: named(device, reader, s.owner), at: genesis.at });
+  for (const op of setOps(device, id)) if (op.prop === prop && op.value !== undefined) out.push({ value: op.value, by: named(device, reader, op.by), at: op.at });
+  return out;
 }
 
 /** How many relations held things have to `id`, by relation. */
