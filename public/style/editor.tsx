@@ -19,6 +19,7 @@ import { modifierHeld } from "@pterror/interact-keybinds";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sanitise } from "../../src/owner-css.ts";
 import { Editor, type EditorCommands } from "../text/editor.tsx";
+import { Failed, useFailure, type Answered } from "../failure.tsx";
 import { Canvas, boxOf, measure, type Box, type Corner, type Measure, type Modifiers } from "./canvas.tsx";
 import { Choice } from "./controls.tsx";
 import type { SheetEdit } from "./edit.ts";
@@ -46,8 +47,7 @@ export interface LookEditorProps {
   root: ShadowRoot | null;
   /** Draws `css` as the sheet, live; null when editing ends, to draw what's published again. */
   preview: (css: string | null) => void;
-  /** Publishes `css`; true once it is. */
-  publish: (css: string) => Promise<boolean>;
+  publish: (css: string) => Promise<Answered>;
   commands: EditorCommands;
   title: string;
   onClose: () => void;
@@ -93,8 +93,9 @@ export function LookEditor(props: LookEditorProps) {
   useEffect(() => {
     setPublished(props.published);
   }, [props.published]);
-  const [busy, setBusy] = useState<"publishing" | "failed" | null>(null);
-  const status: Status = busy ?? (text === published ? "published" : "draft");
+  const [publishing, setPublishing] = useState(false);
+  const publish = useFailure();
+  const status: Status = publishing ? "publishing" : publish.failed !== null ? "failed" : text === published ? "published" : "draft";
 
   const [view, setView] = useState<View>("theme");
   const [picking, setPicking] = useState(props.root !== null);
@@ -152,7 +153,7 @@ export function LookEditor(props: LookEditorProps) {
 
   const change = (next: string, group?: string) => {
     hist.change(next, group);
-    if (busy === "failed") setBusy(null);
+    publish.clear();
   };
   const end = () => {
     hist.close();
@@ -164,13 +165,13 @@ export function LookEditor(props: LookEditorProps) {
   };
   const doPublish = async () => {
     const t = hist.get().present;
-    setBusy("publishing");
-    const ok = await props.publish(t);
-    if (ok) {
+    setPublishing(true);
+    const out = await publish.attempt(props.publish(t));
+    if (out.ok) {
       setPublished(t);
       hist.published(t);
     }
-    setBusy(ok ? null : "failed");
+    setPublishing(false);
   };
 
   // Undo, redo and publish from anywhere in the editor or the page, but not from someone else's text field.
@@ -322,11 +323,12 @@ export function LookEditor(props: LookEditorProps) {
       </header>
       <div class="look-publish">
         <output class="style-status look-status" data-state={status}>
-          {status === "published" ? "Published" : status === "publishing" ? "Publishing…" : status === "failed" ? "Not published: try again" : "Draft: only you see this"}
+          {status === "published" ? "Published" : status === "publishing" ? "Publishing…" : status === "failed" ? "Not published" : "Draft: only you see this"}
         </output>
         <button type="button" class="look-publish-button" disabled={status === "published" || status === "publishing"} onClick={() => void doPublish()}>
           Publish
         </button>
+        <Failed reason={publish.failed} />
       </div>
       <div class="look-modes">
         <Choice<View>

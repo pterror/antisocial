@@ -38,6 +38,11 @@ class BadRequest extends Error {}
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
+/** The endpoints a person acts through. Every failure they answer is `{ ok: false, reason }`, as a refusal is; the read endpoints answer `{ error }`. */
+const ACTIONS = new Set(["/api/act", "/api/invite", "/api/remove-member", "/api/meet"]);
+
+const failure = (url: URL, message: string, status: number): Response => json(ACTIONS.has(url.pathname) ? { ok: false, reason: message } : { error: message }, status);
+
 function param(url: URL, k: string): string {
   const v = url.searchParams.get(k);
   if (v === null || v === "") throw new BadRequest(`missing ${k}`);
@@ -162,7 +167,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
     const named = url.searchParams.get("device");
     if (hosted !== undefined && named !== null && named === hosted.device.name) {
       const as = url.searchParams.get("as");
-      if (as === null || url.pathname === "/api/meet" || !(await hosted.mayActAs(req, as))) return json({ error: "sign in as that being first" }, 403);
+      if (as === null || url.pathname === "/api/meet" || !(await hosted.mayActAs(req, as))) return failure(url, "sign in as that being first", 403);
     }
     switch (url.pathname) {
       case "/api/devices":
@@ -195,15 +200,15 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": type, "cache-control": "max-age=3600" } });
       }
       case "/api/act": {
-        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        if (req.method !== "POST") return failure(url, "POST only", 405);
         const device = deviceFrom(url);
         const as = param(url, "as");
         if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
         return json(await perform(device, as, parseAction(await req.json())));
       }
       case "/api/invite": {
-        if (req.method !== "POST") return json({ error: "POST only" }, 405);
-        if (served.hosted === undefined) return json({ error: "this node makes no invites" }, 404);
+        if (req.method !== "POST") return failure(url, "POST only", 405);
+        if (served.hosted === undefined) return failure(url, "this node makes no invites", 404);
         const device = deviceFrom(url);
         const as = param(url, "as");
         if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
@@ -221,7 +226,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
       }
       case "/api/remove-member": {
-        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        if (req.method !== "POST") return failure(url, "POST only", 405);
         const device = deviceFrom(url);
         const as = param(url, "as");
         if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
@@ -237,7 +242,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         return json({ ok: true, kept: device.world.state(scope)?.roles[member] ?? [] });
       }
       case "/api/meet": {
-        if (req.method !== "POST") return json({ error: "POST only" }, 405);
+        if (req.method !== "POST") return failure(url, "POST only", 405);
         const a = deviceFrom(url);
         const other = served.devices.get(param(url, "with"));
         if (!other) throw new BadRequest("no such device to meet");
@@ -277,9 +282,9 @@ export function api(served: Served): (req: Request) => Promise<Response> {
     try {
       return await route(req, url);
     } catch (e) {
-      if (e instanceof BadRequest || e instanceof ActionError || e instanceof DeviceError || e instanceof LinkError || e instanceof SyntaxError) return json({ error: e.message }, 400);
+      if (e instanceof BadRequest || e instanceof ActionError || e instanceof DeviceError || e instanceof LinkError || e instanceof SyntaxError) return failure(url, e.message, 400);
       console.error(e);
-      return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+      return failure(url, e instanceof Error ? e.message : String(e), 500);
     }
   };
 }

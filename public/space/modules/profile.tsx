@@ -7,6 +7,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
 import { useRead } from "../read.ts";
 import { Avatar, handle } from "../../common.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 import { bannerColour, identityOf } from "../identity.tsx";
 
 /** A profile shows the being's own posts. */
@@ -111,14 +112,17 @@ function Follow(props: { n: ProfileNeeds; follows: string; posts: string }) {
   const { n } = props;
   const f = useRead(n.changes, n.thing, [props.follows, 2]);
   const following = f.state === "ready" && (f.value.relations ?? []).some((r) => r.rel === "follows" && r.to.id === props.posts);
+  const changing = useFailure();
+  const change = async () => {
+    const out = await n.act({ do: following ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts });
+    return !out.ok || following ? out : n.act({ do: "fetch", scope: props.posts });
+  };
   return (
-    <button
-      type="button"
-      class="profile-follow"
-      aria-pressed={following}
-      onClick={() => void n.act({ do: following ? "unrelate" : "relate", scope: props.follows, rel: "follows", to: props.posts }).then(() => (following ? undefined : n.act({ do: "fetch", scope: props.posts })))}
-    >
-      <span class="profile-follow-label">{following ? "Following" : "Follow"}</span>
-    </button>
+    <>
+      <button type="button" class="profile-follow" aria-pressed={following} onClick={() => void changing.attempt(change())}>
+        <span class="profile-follow-label">{following ? "Following" : "Follow"}</span>
+      </button>
+      <Failed reason={changing.failed} />
+    </>
   );
 }

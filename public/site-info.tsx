@@ -12,6 +12,7 @@ import { setOwnerStyle, usePrefs } from "./sites.tsx";
 import { Logo } from "./logos.tsx";
 import { nodeSite, type Site } from "./urls.ts";
 import { useCommand } from "./use-command.ts";
+import { Failed, useFailure } from "./failure.tsx";
 
 export const siteInfoCommands: readonly CommandDef[] = [
   { id: "site.info", label: "Site information", category: "Browser", keys: ["$mod+i"] },
@@ -57,10 +58,13 @@ export function SiteInfo(props: { site: Site; s: Session; devices: Devices; comm
   const prefs = usePrefs(s);
   const ownerStyle = !prefs.plain.includes(site.host);
   const { version, me, unreachable } = useNodeFacts(shown);
+  const styling = useFailure();
+  const flipOwnerStyle = () => styling.attempt(setOwnerStyle(s, prefs, site.host, !ownerStyle));
 
   const { provide } = props.commands;
   useCommand(provide, "site.info", menu.toggle);
-  useCommand(provide, "site.ownerStyle", () => void setOwnerStyle(s, prefs, site.host, !ownerStyle), () => prefs.ready);
+  // The key has no control on screen, so a failure opens the panel that says it.
+  useCommand(provide, "site.ownerStyle", () => void flipOwnerStyle().then((o) => { if (!o.ok) menu.set(true); }), () => prefs.ready);
 
   const names = me?.names ?? [];
   const account = nodeSite().home;
@@ -101,8 +105,9 @@ export function SiteInfo(props: { site: Site; s: Session; devices: Devices; comm
         )}
         {prefs.ready && (
           <label class="site-info-row" data-row="owner-style">
-            <input type="checkbox" checked={ownerStyle} onChange={() => void setOwnerStyle(s, prefs, site.host, !ownerStyle)} />
+            <input type="checkbox" checked={ownerStyle} onChange={() => void flipOwnerStyle()} />
             Owners' styles on {site.name}
+            <Failed reason={styling.failed} />
           </label>
         )}
         {props.style !== undefined && <section class="site-info-slot" data-slot="site-style">{props.style({ site, s })}</section>}

@@ -7,7 +7,7 @@
  */
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import type { Json } from "../src/actions.ts";
+import type { Json, Outcome } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
 import { act, useProjection, useThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
@@ -140,19 +140,21 @@ export function usePrefs(s: Session): Prefs {
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<Outcome> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
-    if (!made.ok || made.made === undefined) return false;
+    if (!made.ok) return made;
+    if (made.made === undefined) return { ok: false, reason: "The node made no place for your preferences." };
     id = made.made;
-    if (!(await act(s, { do: "set", scope: s.as, prop: "prefs", value: id })).ok) return false;
+    const linked = await act(s, { do: "set", scope: s.as, prop: "prefs", value: id });
+    if (!linked.ok) return linked;
   }
-  return (await act(s, { do: "set", scope: id, prop, value })).ok;
+  return act(s, { do: "set", scope: id, prop, value });
 }
 
 /** Turns the owners' styles on every space of the site at `host` on or off for the viewer. */
-export function setOwnerStyle(s: Session, prefs: Prefs, host: string, on: boolean): Promise<boolean> {
+export function setOwnerStyle(s: Session, prefs: Prefs, host: string, on: boolean): Promise<Outcome> {
   const rest = prefs.plain.filter((h) => h !== host);
   return setPref(s, prefs.id, "plain", on ? rest : [...rest, host]);
 }
@@ -236,7 +238,7 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
             page={p.page === "profile-of" ? (space.id === s.as ? "profile" : null) : p.page}
             links={p.links(space.id, s.as)}
             settings={prefs.settings}
-            setSetting={(key, value) => void setPref(s, prefs.id, "settings", { ...prefs.settings, [key]: value })}
+            setSetting={(key, value) => setPref(s, prefs.id, "settings", { ...prefs.settings, [key]: value })}
             here={props.here}
             tools={{ editLook: mine ? () => { setEditing("look"); } : null, editLayout: mine ? () => { setEditing("layout"); } : null }}
             icon={props.icon}
@@ -254,7 +256,7 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
             draftKey={`space:${space.id}`}
             preview={setPreview}
             title={`${titleOf(space)}'s look`}
-            publish={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
+            publish={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css })}
             onClose={() => { setEditing(null); }}
           />
         )}
@@ -283,7 +285,7 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
             preview={setDraft}
             save={(mode, c) =>
               mode === "everyone"
-                ? act(s, { do: "set", scope: space.id, prop: "composition", value: encodeComposition(c) }).then((o) => o.ok)
+                ? act(s, { do: "set", scope: space.id, prop: "composition", value: encodeComposition(c) })
                 : setPref(s, prefs.id, "patches", { ...prefs.patches, [space.id]: encodeComposition(c) })
             }
             reset={prefs.patches[space.id] === undefined ? null : () => setPref(s, prefs.id, "patches", Object.fromEntries(Object.entries(prefs.patches).filter(([k]) => k !== space.id)))}

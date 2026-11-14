@@ -14,6 +14,7 @@ import { TitleContext } from "./title.ts";
 import { addressOf, KEYS_PAGE, NEW_TAB, nodeOrigin, nodeSite, parseUrl, realPath, redirected, resolveTyped, setNavigator, siteOf, SITES, type GoOptions, type Route } from "./urls.ts";
 import { realHistory, traverse } from "./real-history.ts";
 import { useMenu } from "./menu.ts";
+import { Failed, useFailure } from "./failure.tsx";
 import { AccountPage } from "./account/page.tsx";
 import { NodeSettingsPage } from "./account/node.tsx";
 import type { Commands } from "./commands.ts";
@@ -891,9 +892,10 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
 }
 
 
-/** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. */
+/** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. `chosen` is told once a choice is saved. */
 function ThemeChoice(props: { s: Session; chosen: () => void }) {
   const prefs = usePrefs(props.s);
+  const saving = useFailure();
   if (!prefs.ready) return null;
   const current = THEMES.find((t) => t.css === prefs.theme);
   return (
@@ -901,7 +903,7 @@ function ThemeChoice(props: { s: Session; chosen: () => void }) {
       <legend class="menu-label">Theme</legend>
       {THEMES.map((t) => (
         <label key={t.name} class="menu-row">
-          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => { props.chosen(); void setPref(props.s, prefs.id, "theme", t.css); }} /> {t.name}
+          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => void saving.attempt(setPref(props.s, prefs.id, "theme", t.css)).then((o) => { if (o.ok) props.chosen(); })} /> {t.name}
         </label>
       ))}
       {current === undefined && (
@@ -909,6 +911,7 @@ function ThemeChoice(props: { s: Session; chosen: () => void }) {
           <input type="radio" name="theme" checked disabled /> Your own
         </label>
       )}
+      <Failed reason={saving.failed} />
     </fieldset>
   );
 }
@@ -916,9 +919,10 @@ function ThemeChoice(props: { s: Session; chosen: () => void }) {
 /** The viewer's icon sets in fallback order: an icon the first set lacks comes from the next one listed. */
 function IconChoice(props: { s: Session; icon: IconFn }) {
   const prefs = usePrefs(props.s);
+  const saving = useFailure();
   if (!prefs.ready) return null;
   const order = decodeOrder(prefs.icons);
-  const save = (next: readonly SetName[]) => void setPref(props.s, prefs.id, "icons", [...next]);
+  const save = (next: readonly SetName[]) => void saving.attempt(setPref(props.s, prefs.id, "icons", [...next]));
   const move = (i: number, by: number) => {
     const next = [...order];
     const [set] = next.splice(i, 1);
@@ -954,6 +958,7 @@ function IconChoice(props: { s: Session; icon: IconFn }) {
           {props.icon("add")} Use {s.label} last
         </button>
       ))}
+      <Failed reason={saving.failed} />
     </fieldset>
   );
 }
@@ -963,15 +968,17 @@ const MOTION_LABELS: Record<MotionSetting, string> = { system: "As the system sa
 /** How much the page moves for this viewer: as their system asks, reduced, or full. */
 function MotionChoice(props: { s: Session }) {
   const prefs = usePrefs(props.s);
+  const saving = useFailure();
   if (!prefs.ready) return null;
   return (
     <fieldset class="menu-themes">
       <legend class="menu-label">Motion</legend>
       {MOTION_SETTINGS.map((m) => (
         <label key={m} class="menu-row">
-          <input type="radio" name="motion" data-motion-setting={m} checked={prefs.motion === m} onChange={() => void setPref(props.s, prefs.id, "motion", m)} /> {MOTION_LABELS[m]}
+          <input type="radio" name="motion" data-motion-setting={m} checked={prefs.motion === m} onChange={() => void saving.attempt(setPref(props.s, prefs.id, "motion", m))} /> {MOTION_LABELS[m]}
         </label>
       ))}
+      <Failed reason={saving.failed} />
     </fieldset>
   );
 }

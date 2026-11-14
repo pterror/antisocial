@@ -4,6 +4,7 @@ import { textOf, titleOf, type Thing } from "../../things.ts";
 import { Empty, Show } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface LinksOptions {
   rel: string;
@@ -36,6 +37,7 @@ function Links(props: { o: LinksOptions; n: LinksNeeds }) {
   const page = n.shown();
   const back = useRead(n.changes, n.backlinks, page === null ? null : [page.id, o.rel, 1]);
   const pages = useRead(n.changes, n.held, ["page", 0]);
+  const linking = useFailure();
   if (page === null || page.typed?.kind !== "page") return null;
   const outgoing = (page.relations ?? []).filter((r) => r.rel === o.rel);
   const tags = (page.relations ?? []).filter((r) => r.rel === "tagged");
@@ -60,7 +62,7 @@ function Links(props: { o: LinksOptions; n: LinksNeeds }) {
           </li>
         ))}
         <li>
-          <select class="links-add" aria-label="Link a page" value="" onChange={(e) => { const to = e.currentTarget.value; if (to !== "") void n.act({ do: "relate", scope: page.id, rel: o.rel, to }); }}>
+          <select class="links-add" aria-label="Link a page" value="" onChange={(e) => { const to = e.currentTarget.value; if (to !== "") void linking.attempt(n.act({ do: "relate", scope: page.id, rel: o.rel, to })); }}>
             <option value="">Link a page…</option>
             {pages.state === "ready" &&
               pages.value
@@ -71,6 +73,7 @@ function Links(props: { o: LinksOptions; n: LinksNeeds }) {
                   </option>
                 ))}
           </select>
+          <Failed reason={linking.failed} />
         </li>
       </ul>
       <h2 class="links-label">Linked references</h2>

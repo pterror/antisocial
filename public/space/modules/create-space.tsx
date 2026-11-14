@@ -5,6 +5,7 @@ import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface CreateSpaceOptions {
   kind: string;
@@ -40,11 +41,12 @@ function Create(props: { o: CreateSpaceOptions; n: CreateSpaceNeeds }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
+  const making = useFailure();
   const submit = async () => {
     if (name.trim() === "") return;
-    const made = await n.act(make(o.kind, { props: { name: name.trim(), topic: topic.trim() } }));
+    const made = await making.attempt(n.act(make(o.kind, { props: { name: name.trim(), topic: topic.trim() } })));
     if (!made.ok || made.made === undefined) return;
-    if (o.child !== null) await n.act(make(o.child, { in: made.made, props: { name: o.childName, topic: "" }, readers: [`read@${made.made}`], writers: [`write@${made.made}`] }));
+    if (o.child !== null && !(await making.attempt(n.act(make(o.child, { in: made.made, props: { name: o.childName, topic: "" }, readers: [`read@${made.made}`], writers: [`write@${made.made}`] })))).ok) return;
     setOpen(false);
     n.goTo(made.made);
   };
@@ -74,6 +76,7 @@ function Create(props: { o: CreateSpaceOptions; n: CreateSpaceNeeds }) {
                 <textarea name="topic" value={topic} onInput={(e) => { setTopic(e.currentTarget.value); }} />
               </label>
             )}
+            <Failed reason={making.failed} />
             <footer>
               <button type="button" onClick={() => { setOpen(false); }}>
                 Back

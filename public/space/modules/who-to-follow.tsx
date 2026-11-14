@@ -3,6 +3,7 @@ import type { JSX } from "preact";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
@@ -41,13 +42,18 @@ function Who(props: { o: WhoToFollowOptions; n: WhoToFollowNeeds }) {
   const follows = n.follows();
   const beings = useRead(n.changes, n.held, ["being", 0]);
   const mine = useRead(n.changes, n.thing, follows === null ? null : [follows, 2]);
+  const following = useFailure();
+  const follow = async (into: string, posts: string) => {
+    const out = await n.act({ do: "relate", scope: into, rel: "follows", to: posts });
+    return out.ok ? n.act({ do: "fetch", scope: posts }) : out;
+  };
   if (beings.state !== "ready" || follows === null || mine.state !== "ready") return null;
   const followed = new Set((mine.value.relations ?? []).filter((r) => r.rel === "follows").map((r) => r.to.id));
   const people = beings.value
     .map((b) => ({ b, p: identityOf(b), posts: b.typed?.kind === "being" ? b.typed.posts : null }))
     .filter((x) => x.p !== null && x.b.id !== n.me() && x.posts !== null && !followed.has(x.posts))
     .slice(0, o.count);
-  if (people.length === 0) return null;
+  if (people.length === 0) return following.failed === null ? null : <Failed reason={following.failed} />;
   return (
     <section class="who-to-follow card" aria-label={o.label}>
       <h2 class="card-title">{o.label}</h2>
@@ -62,13 +68,14 @@ function Who(props: { o: WhoToFollowOptions; n: WhoToFollowNeeds }) {
                   <span class="who-to-follow-handle">{handle({ id: b.id, handle: p.handle })}</span>
                 </span>
               </a>
-              <button type="button" class="follow" onClick={() => void n.act({ do: "relate", scope: follows, rel: "follows", to: posts }).then(() => n.act({ do: "fetch", scope: posts }))}>
+              <button type="button" class="follow" onClick={() => void following.attempt(follow(follows, posts))}>
                 Follow
               </button>
             </li>
           ),
         )}
       </ul>
+      <Failed reason={following.failed} />
     </section>
   );
 }

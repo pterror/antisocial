@@ -9,6 +9,7 @@ import { beingsIn, titleOf, type Thing } from "../../things.ts";
 import { Avatar } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { Modal } from "../surface.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface SpaceSettingsOptions {
   /** What the space is called on this site ("Server", "Community"). */
@@ -54,7 +55,9 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
   const [section, setSection] = useState<Section>("overview");
   const space = n.space();
   const topic = space.typed?.kind === "place" ? space.typed.topic : "";
-  const set = (prop: string, value: string) => void n.act({ do: "set", scope: space.id, prop, value });
+  const naming = useFailure();
+  const describing = useFailure();
+  const granting = useFailure();
   const holders = beingsIn(space).filter((h) => !h.name.includes("(not here)"));
   const sections: [Section, string][] = [["overview", "Overview"], ["roles", "Roles"], ["look", "Appearance"], ["developer", "Developer"]];
   const open = (fn: (() => void) | null) => {
@@ -81,11 +84,13 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
             <h1>{o.noun} overview</h1>
             <label class="identity-field">
               <span class="identity-label">{o.noun} name</span>
-              <input value={titleOf(space)} onChange={(e) => { set("name", e.currentTarget.value); }} />
+              <input value={titleOf(space)} onChange={(e) => void naming.attempt(n.act({ do: "set", scope: space.id, prop: "name", value: e.currentTarget.value }))} />
+              <Failed reason={naming.failed} />
             </label>
             <label class="identity-field">
               <span class="identity-label">Description</span>
-              <textarea rows={3} value={topic} onChange={(e) => { set("topic", e.currentTarget.value); }} />
+              <textarea rows={3} value={topic} onChange={(e) => void describing.attempt(n.act({ do: "set", scope: space.id, prop: "topic", value: e.currentTarget.value }))} />
+              <Failed reason={describing.failed} />
             </label>
           </>
         )}
@@ -114,7 +119,7 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
                           type="checkbox"
                           aria-label={`${h.name}: ${o.roles[role] ?? role}`}
                           checked={h.roles.includes(role)}
-                          onChange={(e) => void n.act(e.currentTarget.checked ? { do: "grant", scope: space.id, principal: h.id, role, until: null } : { do: "revoke", scope: space.id, principal: h.id, role, deny: false })}
+                          onChange={(e) => void granting.attempt(n.act(e.currentTarget.checked ? { do: "grant", scope: space.id, principal: h.id, role, until: null } : { do: "revoke", scope: space.id, principal: h.id, role, deny: false }))}
                         />
                       </td>
                     ))}
@@ -122,6 +127,7 @@ function Settings(props: { o: SpaceSettingsOptions; n: SpaceSettingsNeeds }) {
                 ))}
               </tbody>
             </table>
+            <Failed reason={granting.failed} />
           </>
         )}
         {section === "look" && (

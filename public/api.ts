@@ -177,19 +177,66 @@ export function onNotice(fn: Notify): void {
   notify = fn;
 }
 
-/** Show a notice, as a refusal is shown. */
+/** Show a notice that no one's action caused, such as an update being ready. */
 export function announce(message: string): void {
   notify(message);
 }
 
-/** Send a generic action as the session's being. Refusals are shown, not thrown. */
+export const NOT_ANSWERING = "This node isn't answering. Check your connection, then try again.";
+
+/**
+ * A refusal as the person who acted reads it: the core's and the node's reasons in plain words, and
+ * any other reason as a sentence.
+ */
+export function readable(reason: string): string {
+  const needs = /^needs (\S+)$/.exec(reason)?.[1];
+  if (needs !== undefined) return `You aren't allowed to do that here: it takes ${needs === "admin" ? "an admin" : `${needs} access`}, which you don't have.`;
+  if (reason === "banned") return "You're banned from this.";
+  if (/doesn't hold scope|doesn't hold the container/.test(reason)) return "This device doesn't have that yet, so it can't change it. Try again once it has loaded.";
+  if (reason.includes("holds no key for")) return "This device can't act as that persona.";
+  if (reason === "waiting for something it depends on") return "That's waiting for something it depends on to arrive. Try again in a moment.";
+  if (reason === "sign in as that being first") return "Sign in on this node as that persona first.";
+  const s = reason.trim();
+  if (s === "") return "That didn't work, and the node didn't say why.";
+  const sentence = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+}
+
+export interface Failed {
+  ok: false;
+  reason: string;
+}
+
+/** A JSON request whose every failure, the node not answering included, is an answer with a readable reason. */
+async function ask(path: string, init: RequestInit): Promise<{ ok: true; body: Record<string, unknown> } | Failed> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    return { ok: false, reason: NOT_ANSWERING };
+  }
+  if (res.status === UPDATE_REQUIRED) {
+    updateRequired();
+    return { ok: false, reason: "This page is older than its node and is updating now. Try again once it has." };
+  }
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return { ok: false, reason: `The node answered ${`${String(res.status)} ${res.statusText}`.trim()} instead of what was asked.` };
+  }
+  const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  if (res.ok && b.ok !== false) return { ok: true, body: b };
+  const reason = typeof b.reason === "string" ? b.reason : typeof b.error === "string" ? b.error : `That didn't work (${String(res.status)})`;
+  return { ok: false, reason: readable(reason) };
+}
+
+/** Send a generic action as the session's being. Every failure is answered with a readable reason, never thrown. */
 export async function act(s: Session, action: Action): Promise<Outcome> {
-  const res = await fetch(`/api/act?${q(s, {})}`, { method: "POST", body: JSON.stringify(action) }).then(answer);
-  const body = (await res.json()) as Outcome | { error: string };
-  const out: Outcome = "error" in body ? { ok: false, reason: body.error } : body;
-  if (!out.ok) notify(out.reason);
+  const out = await ask(`/api/act?${q(s, {})}`, { method: "POST", body: JSON.stringify(action) });
   bump();
-  return out;
+  if (!out.ok) return out;
+  return typeof out.body.made === "string" ? { ok: true, made: out.body.made } : { ok: true };
 }
 
 /** Load everything on screen again, as a reload would. */
@@ -269,18 +316,18 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
 export type World = ReturnType<typeof world>;
 
 /** Takes a member's membership of a space away (a kick), as the session's being; the core decides whether it may. */
-export async function removeFrom(s: Session, scope: string, member: string): Promise<{ ok: true; kept: string[] } | { ok: false; reason: string }> {
-  const res = await fetch(`/api/remove-member?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, member }) }).then(answer);
-  const body = (await res.json()) as { ok?: boolean; kept?: string[]; reason?: string; error?: string };
+export async function removeFrom(s: Session, scope: string, member: string): Promise<{ ok: true; kept: string[] } | Failed> {
+  const out = await ask(`/api/remove-member?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, member }) });
   bump();
-  if (body.ok === true) return { ok: true, kept: body.kept ?? [] };
-  return { ok: false, reason: body.reason ?? body.error ?? "couldn't remove them" };
+  if (!out.ok) return out;
+  const kept = out.body.kept;
+  return { ok: true, kept: Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : [] };
 }
 
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
-export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | { ok: false; reason: string }> {
-  const res = await fetch(`/api/invite?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope }) }).then(answer);
-  const body = (await res.json()) as { ok?: boolean; link?: string; lasts?: number; reason?: string; error?: string };
-  if (body.ok === true && typeof body.link === "string") return { ok: true, link: body.link, lasts: body.lasts ?? 0 };
-  return { ok: false, reason: body.reason ?? body.error ?? "couldn't make an invite" };
+export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | Failed> {
+  const out = await ask(`/api/invite?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope }) });
+  if (!out.ok) return out;
+  const { link, lasts } = out.body;
+  return typeof link === "string" ? { ok: true, link, lasts: typeof lasts === "number" ? lasts : 0 } : { ok: false, reason: "The node answered without an invite link." };
 }

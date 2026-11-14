@@ -10,6 +10,7 @@ import type { EditorCommands } from "../../text/editor.tsx";
 import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
 import { sendDraft } from "../draft.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 import type { Drafts } from "../writer.tsx";
 
 export const threadPanelCommands = [{ id: "panel.close", label: "Close panel", category: "General", keys: ["Escape"], typing: true, paletteHidden: true }] as const;
@@ -38,13 +39,14 @@ function ThreadPanel(props: { n: ThreadPanelNeeds }) {
   const panel = n.panel.get();
   const t = useRead(n.changes, n.thing, panel === null ? null : [panel, 2]);
   const [text, setText] = useState("");
+  const replying = useFailure();
   useCommand(n.provide, "panel.close", () => { n.panel.set(null); }, () => n.panel.get() !== null);
   if (panel === null) return null;
   const space = n.space();
   const to = space.typed?.kind === "place" ? space.id : null;
   const send = async (on: string, d: Drafts) => {
     if (text.trim() === "") return;
-    await sendDraft(d.text, (body) => n.act(say(on, body.trim(), to === null ? {} : { openTo: to })));
+    await sendDraft(d.text, (body) => replying.attempt(n.act(say(on, body.trim(), to === null ? {} : { openTo: to }))));
   };
   return (
     <aside class="thread-panel" aria-label="Thread" data-surface="panel">
@@ -64,6 +66,7 @@ function ThreadPanel(props: { n: ThreadPanelNeeds }) {
               ))}
             </ol>
             <Writer commands={n.editor} label="Reply…" value={text} onChange={setText} onSend={(d) => void send(root.id, d)} enter="submit" submit="Send" />
+            <Failed reason={replying.failed} />
           </>
         )}
       </Show>

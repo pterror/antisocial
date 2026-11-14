@@ -6,6 +6,7 @@
 import type { JSX } from "preact";
 import { useContext, useMemo, useState } from "preact/hooks";
 import type { Json } from "../../src/actions.ts";
+import type { Answered } from "../failure.tsx";
 import type { SearchFilters } from "../../src/search.ts";
 import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
 import { FirstReadsContext, useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
@@ -97,7 +98,7 @@ export interface App {
   /** What the viewer searched for in this view, if anything. */
   query: Cell<{ text: string; filters: SearchFilters } | null>;
   /** The viewer's own setting by key, kept in their prefs. */
-  setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => void };
+  setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
   here: Here;
   tools: Tools;
   icon: IconFn;
@@ -236,7 +237,7 @@ export interface ComposedProps {
   focus: string | null;
   links: Links;
   settings: Readonly<Record<string, Json>>;
-  setSetting: (key: string, value: Json) => void;
+  setSetting: (key: string, value: Json) => Promise<Answered>;
   here: Here;
   tools: Tools;
   icon: IconFn;
@@ -285,7 +286,7 @@ export function Composed(props: ComposedProps) {
     open: { get: () => open, set: setOpen },
     replying: { get: () => replying, set: setReplying },
     query: { get: () => query, set: setQuery },
-    setting: (key) => ({ get: () => props.settings[key], set: (v) => { props.setSetting(key, v); } }),
+    setting: (key) => ({ get: () => props.settings[key], set: (v) => props.setSetting(key, v) }),
     here: props.here,
     tools: props.tools,
     icon: props.icon,

@@ -6,6 +6,7 @@ import { useState } from "preact/hooks";
 import type { Action, Outcome } from "../../src/actions.ts";
 import { hueOf } from "../common.tsx";
 import type { Thing } from "../things.ts";
+import { Failed, useFailure } from "../failure.tsx";
 
 export interface Identity {
   id: string;
@@ -33,15 +34,21 @@ const COLOURS = ["#5865f2", "#e8590c", "#2f9e44", "#c2255c", "#1971c2", "#6741d9
 export function IdentityForm(props: { me: Identity; act: (a: Action) => Promise<Outcome>; fields: readonly ("name" | "handle" | "pronouns" | "bio" | "banner")[] }) {
   const { me } = props;
   const [saved, setSaved] = useState<string | null>(null);
-  const set = (prop: string, value: string) =>
-    void props.act({ do: "set", scope: me.id, prop, value }).then((o) => {
+  const [tried, setTried] = useState<string | null>(null);
+  const saving = useFailure();
+  const set = (prop: string, value: string) => {
+    setTried(prop);
+    void saving.attempt(props.act({ do: "set", scope: me.id, prop, value })).then((o) => {
       setSaved(o.ok ? prop : null);
     });
+  };
+  const failed = (prop: string) => (tried === prop ? <Failed reason={saving.failed} /> : null);
   const text = (prop: "name" | "handle" | "pronouns", label: string, value: string, hint?: string) => (
     <label class="identity-field" data-field={prop}>
       <span class="identity-label">{label}</span>
       <input value={value} maxLength={prop === "handle" ? 32 : 50} onChange={(e) => { set(prop, prop === "handle" ? e.currentTarget.value.toLowerCase().replace(/[^a-z0-9._]/g, "") : e.currentTarget.value); }} />
       {hint !== undefined && <span class="identity-hint">{hint}</span>}
+      {failed(prop)}
     </label>
   );
   return (
@@ -53,6 +60,7 @@ export function IdentityForm(props: { me: Identity; act: (a: Action) => Promise<
         <label class="identity-field" data-field="bio">
           <span class="identity-label">Bio</span>
           <textarea rows={3} maxLength={190} value={me.bio} onChange={(e) => { set("bio", e.currentTarget.value); }} />
+          {failed("bio")}
         </label>
       )}
       {props.fields.includes("banner") && (
@@ -63,6 +71,7 @@ export function IdentityForm(props: { me: Identity; act: (a: Action) => Promise<
               <input type="radio" name="banner" checked={me.banner === c} onChange={() => { set("banner", c); }} aria-label={c} />
             </label>
           ))}
+          {failed("banner")}
         </fieldset>
       )}
       <p class="identity-status" role="status">

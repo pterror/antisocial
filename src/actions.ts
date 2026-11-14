@@ -243,6 +243,12 @@ function loroChange(v: unknown): LoroChange {
   throw new ActionError("a change must name a map, list, movableList or counter");
 }
 
+function base64(o: Obj, k: string): string {
+  const v = str(o, k);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(v) || v.length % 4 !== 0) throw new ActionError(`${k} must be base64`);
+  return v;
+}
+
 function until(o: Obj): number | null {
   return optional(o, "until", null, int);
 }
@@ -280,7 +286,7 @@ export function parseAction(v: unknown): Action {
       return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), changes: changes.map(loroChange) };
     }
     case "attach":
-      return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), base64: str(o, "base64"), type: str(o, "type") };
+      return { do: kind, scope: str(o, "scope"), prop: str(o, "prop"), base64: base64(o, "base64"), type: str(o, "type") };
     case "copy":
       return { do: kind, scope: str(o, "scope"), in: optional<string | null>(o, "in", null, str) };
     case "verb":

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Json } from "../../src/actions.ts";
 import { isRegion, type Composition, type Direction, type Node } from "../../src/composition.ts";
 import type { IconFn } from "../icons/icons.tsx";
+import { Failed, useFailure, type Answered } from "../failure.tsx";
 import type { Described } from "../space/catalog.ts";
 import type { Problem } from "../space/compose.tsx";
 import type { Field } from "../space/options.ts";
@@ -34,9 +35,9 @@ export interface LayoutEditorProps {
   title: string;
   /** Draws `c` in the space now; null when editing ends. */
   preview: (c: Composition | null) => void;
-  save: (mode: Mode, c: Composition) => Promise<boolean>;
+  save: (mode: Mode, c: Composition) => Promise<Answered>;
   /** Drops the viewer's own composition, where they have one. */
-  reset: (() => Promise<boolean>) | null;
+  reset: (() => Promise<Answered>) | null;
   icon: IconFn;
   onClose: () => void;
 }
@@ -120,6 +121,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
   const [drag, setDrag] = useState<{ from: Path; start: { x: number; y: number }; moved: boolean; drop: Drop | null } | null>(null);
   const [mode, setMode] = useState<Mode>(props.modes[0] ?? "mine");
   const [status, setStatus] = useState("");
+  const saving = useFailure();
   const now = history.now;
   const problems = useMemo(() => props.check(now), [now]);
   const boxesRef = useRef(boxes);
@@ -129,6 +131,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
     if (next === now) return;
     setHistory({ past: [...history.past, now], now: next, future: [] });
     setStatus("");
+    saving.clear();
   };
   const undo = () => {
     const prev = history.past[history.past.length - 1];
@@ -281,7 +284,8 @@ export function LayoutEditor(props: LayoutEditorProps) {
   const selectedNode = selected === null ? null : nodeAt(now, selected);
   const save = async (m: Mode) => {
     setStatus("Saving…");
-    setStatus((await props.save(m, now)) ? (m === "everyone" ? "Published for everyone" : "Saved for you") : "Couldn't save");
+    const out = await saving.attempt(props.save(m, now));
+    setStatus(out.ok ? (m === "everyone" ? "Published for everyone" : "Saved for you") : "Couldn't save");
   };
 
   return (
@@ -358,8 +362,9 @@ export function LayoutEditor(props: LayoutEditorProps) {
       <Outline c={now} catalog={catalog} selected={selected} problems={problemPaths} onSelect={setSelected} onMove={(from, to, index) => { change(move(now, from, to, index)); }} allowed={allowedFor} />
       <footer class="tool-panel-foot layout-save">
         <span class="layout-status" role="status">{status}</span>
+        <Failed reason={saving.failed} />
         {props.reset !== null && mode === "mine" && (
-          <button type="button" data-save="reset" onClick={() => void props.reset?.().then((ok) => { setStatus(ok ? "Back to the space's own" : "Couldn't reset"); })}>
+          <button type="button" data-save="reset" onClick={() => { if (props.reset !== null) void saving.attempt(props.reset()).then((o) => { setStatus(o.ok ? "Back to the space's own" : "Couldn't reset"); }); }}>
             Use the space's own
           </button>
         )}

@@ -2,6 +2,7 @@
 import type { JSX } from "preact";
 import type { Json } from "../../../src/actions.ts";
 import { opt, options, type Obj } from "../options.ts";
+import { Failed, useFailure, type Answered } from "../../failure.tsx";
 
 export interface ToggleOptions {
   /** The viewer's setting it flips; a region with the same `toggle` follows it. */
@@ -19,19 +20,24 @@ export const toggleOptions = options({
 export const decodeToggle = (o: Obj): ToggleOptions => toggleOptions.decode(o);
 
 export interface ToggleNeeds {
-  setting: { get: () => Json | undefined; set: (v: Json) => void };
+  setting: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 export function toggle(o: ToggleOptions, n: ToggleNeeds) {
-  return {
-    draw: () => {
-      const on = n.setting.get() !== false;
-      return (
-        <button type="button" class="toggle" data-setting={o.setting} aria-pressed={on} title={`${on ? "Hide" : "Show"} ${o.label}`} onClick={() => { n.setting.set(!on); }}>
-          {n.icon(o.icon, `${on ? "Hide" : "Show"} ${o.label}`)}
-        </button>
-      );
-    },
-  };
+  return { draw: () => <Toggle o={o} n={n} /> };
+}
+
+function Toggle(props: { o: ToggleOptions; n: ToggleNeeds }) {
+  const { o, n } = props;
+  const saving = useFailure();
+  const on = n.setting.get() !== false;
+  return (
+    <>
+      <button type="button" class="toggle" data-setting={o.setting} aria-pressed={on} title={`${on ? "Hide" : "Show"} ${o.label}`} onClick={() => void saving.attempt(n.setting.set(!on))}>
+        {n.icon(o.icon, `${on ? "Hide" : "Show"} ${o.label}`)}
+      </button>
+      <Failed reason={saving.failed} />
+    </>
+  );
 }

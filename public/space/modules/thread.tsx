@@ -11,6 +11,7 @@ import type { EditorCommands } from "../../text/editor.tsx";
 import { useRead } from "../read.ts";
 import { Writer } from "../writer.tsx";
 import { sendDraft } from "../draft.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 import type { Drafts } from "../writer.tsx";
 
 export interface ThreadOptions {
@@ -111,10 +112,16 @@ function ReplyLoader(props: { n: ThreadNeeds; id: string; depth: number }) {
 
 function ReplyBox(props: { n: ThreadNeeds; on: string; openTo: string | null; onDone: () => void; autofocus: boolean }) {
   const [text, setText] = useState("");
+  const replying = useFailure();
   const send = async (d: Drafts) => {
     if (text.trim() === "") return;
-    if (await sendDraft(d.text, (body) => props.n.act(say(props.on, body.trim(), props.openTo === null ? {} : { openTo: props.openTo })))) props.onDone();
+    if (await sendDraft(d.text, (body) => replying.attempt(props.n.act(say(props.on, body.trim(), props.openTo === null ? {} : { openTo: props.openTo }))))) props.onDone();
   };
-  return <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={(d) => void send(d)} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />;
+  return (
+    <>
+      <Writer commands={props.n.editor} label="Reply" value={text} onChange={setText} onSend={(d) => void send(d)} enter={props.n.enter} submit="Reply" autofocus={props.autofocus} />
+      <Failed reason={replying.failed} />
+    </>
+  );
 }
 

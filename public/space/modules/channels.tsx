@@ -10,6 +10,7 @@ import { opt, options, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
 import { useRead } from "../read.ts";
 import { Modal } from "../surface.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface ChannelsOptions {
   kind: string;
@@ -104,11 +105,12 @@ function NewConversation(props: { o: ChannelsOptions; n: ChannelsNeeds; onClose:
   const { o, n } = props;
   const beings = useRead(n.changes, n.held, ["being", 0]);
   const [picked, setPicked] = useState<string[]>([]);
+  const starting = useFailure();
   const me = n.me();
   const people = beings.state === "ready" ? beings.value.filter((b) => b.id !== me && b.typed?.kind === "being") : [];
   const start = async () => {
     const all = [me, ...picked];
-    const made = await n.act(make(o.kind, { props: { name: "" }, readers: picked, writers: all }));
+    const made = await starting.attempt(n.act(make(o.kind, { props: { name: "" }, readers: picked, writers: all })));
     if (!made.ok || made.made === undefined) return;
     props.onClose();
     n.go(n.linkTo(made.made));
@@ -132,6 +134,7 @@ function NewConversation(props: { o: ChannelsOptions; n: ChannelsNeeds; onClose:
         })}
       </ul>
       <footer>
+        <Failed reason={starting.failed} />
         <button type="submit" class="primary" disabled={picked.length === 0} onClick={() => void start()}>
           Create DM
         </button>

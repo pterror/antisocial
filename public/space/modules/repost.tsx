@@ -9,6 +9,7 @@ import { opt, options, type Obj } from "../options.ts";
 import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 import { sendDraft } from "../draft.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 import type { Drafts } from "../writer.tsx";
 
 export interface RepostOptions {
@@ -38,14 +39,14 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
   const menu = useMenu<HTMLButtonElement, HTMLSpanElement>();
   const [quoting, setQuoting] = useState(false);
   const [text, setText] = useState("");
+  const reposting = useFailure();
   const posts = n.posts();
   if (posts === null) return null;
-  const repost = (quote: string) => n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] }));
+  const repost = (quote: string) => reposting.attempt(n.act(say(posts, quote, { openTo: posts, writers: [`read@${posts}`], relations: [{ rel: "reposts", to: item.id }] })));
   const send = async (d: Drafts | null) => {
     menu.set(false);
-    setQuoting(false);
     if (d === null) await repost("");
-    else await sendDraft(d.text, repost);
+    else if (await sendDraft(d.text, repost)) setQuoting(false);
   };
   const count = item.refs?.reposts ?? 0;
   return (
@@ -69,6 +70,7 @@ function Repost(props: { o: RepostOptions; n: RepostNeeds; item: Thing }) {
         )}
       </span>
       {quoting && <Writer commands={n.editor} label="Add a comment" value={text} onChange={setText} onSend={(d) => void send(d)} enter="newline" submit="Quote" autofocus />}
+      <Failed reason={reposting.failed} />
     </span>
   );
 }

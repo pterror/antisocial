@@ -6,6 +6,7 @@ import { titleOf, type Thing } from "../../things.ts";
 import { Show } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { useRead } from "../read.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface TreeOptions {
   kinds: string[];
@@ -72,6 +73,7 @@ function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: numb
 function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
   const { n } = props;
   const vault = n.space();
+  const making = useFailure();
   return (
     <nav class="tree" aria-label="Pages">
       <a class="tree-home" href={n.linkToSpace(vault.id)} aria-current={n.shown() === null ? "page" : undefined}>
@@ -87,10 +89,11 @@ function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
       <button
         type="button"
         class="tree-new"
-        onClick={() => void n.act(make("page", { in: vault.id, props: { title: "Untitled" }, readers: [`read@${vault.id}`] })).then((o) => { if (o.ok && o.made !== undefined) n.go(n.linkTo(o.made)); })}
+        onClick={() => void making.attempt(n.act(make("page", { in: vault.id, props: { title: "Untitled" }, readers: [`read@${vault.id}`] }))).then((o) => { if (o.ok && o.made !== undefined) n.go(n.linkTo(o.made)); })}
       >
         New page
       </button>
+      <Failed reason={making.failed} />
     </nav>
   );
 }

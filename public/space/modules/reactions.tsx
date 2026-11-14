@@ -8,6 +8,7 @@ import { marked, mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker } from "../picker.tsx";
 import { fromEvent, type From } from "../surface.tsx";
+import { attempt, Failed, useFailure } from "../../failure.tsx";
 
 export interface ReactionsOptions {
   prop: string;
@@ -36,21 +37,24 @@ export interface ReactionsNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
+/** Where an item's marking failed, so its reactions say it whichever control marked it (a button, the like key, a tool). */
+const markedAt = (item: Thing, prop: string) => `reactions:${item.id}:${prop}`;
+
 /** Where only one value is offered, marking an item with it, and toggling it. */
 export function oneValue(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): { set: (item: Thing) => void; toggle: (item: Thing) => void } | null {
   const v = o.values.length === 1 ? o.values[0] : undefined;
   if (v === undefined) return null;
   const clear = typeof v === "number" ? 0 : "";
   return {
-    set: (item) => void n.act(mark(item.id, o.prop, v)),
-    toggle: (item) => void n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v)),
+    set: (item) => void attempt(markedAt(item, o.prop), n.act(mark(item.id, o.prop, v))),
+    toggle: (item) => void attempt(markedAt(item, o.prop), n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v))),
   };
 }
 
 /** Marking an item with any of the offered values, or taking one's mark back: for other modules that offer reacting. */
 export function reacting(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): { values: readonly (string | number)[]; toggle: (item: Thing, v: string | number) => void } {
   const clear = typeof o.values[0] === "number" ? 0 : "";
-  return { values: o.values, toggle: (item, v) => void n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v)) };
+  return { values: o.values, toggle: (item, v) => void attempt(markedAt(item, o.prop), n.act(mark(item.id, o.prop, mine(item, o.prop) === v ? clear : v))) };
 }
 
 export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
@@ -60,6 +64,7 @@ export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
 function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing }) {
   const { o, n, item } = props;
   const picker = useMenu<HTMLButtonElement, HTMLDivElement>();
+  const marking = useFailure(markedAt(item, o.prop));
   const counts = marked(item, o.prop);
   const my = mine(item, o.prop);
   const [celebrating, setCelebrating] = useState<string | number | null>(null);
@@ -78,6 +83,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
           </button>
         ))}
         <Count class="reactions-score" as="output" value={counts.sum} />
+        <Failed reason={marking.failed} />
       </div>
     );
   }
@@ -91,12 +97,13 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
           {pressed ? n.icon("liked") : n.icon("like")}
           <Count class="reaction-count" value={k} hideZero />
         </button>
+        <Failed reason={marking.failed} />
       </div>
     );
   }
   // With a fixed set offered as buttons, values nobody chose are shown only on the picker; with none chosen, nothing is drawn (reacting starts from the item's tools).
   const chosen = Object.entries(counts.byValue).filter(([, k]) => k > 0);
-  if (chosen.length === 0) return null;
+  if (chosen.length === 0) return marking.failed === null ? null : <div class="reactions" data-show="count"><Failed reason={marking.failed} /></div>;
   return (
     <div class="reactions" data-show="count">
       {chosen.map(([v, k]) => (
@@ -130,6 +137,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
           {n.icon("more")}
         </button>
       )}
+      <Failed reason={marking.failed} />
     </div>
   );
 }

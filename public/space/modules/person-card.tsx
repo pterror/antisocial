@@ -11,6 +11,7 @@ import { Avatar, handle, Show } from "../../common.tsx";
 import { bannerColour, identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
 import { Popout, type From } from "../surface.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface PersonCardNeeds {
   /** Tells when answers already given may be out of date. */
@@ -102,6 +103,7 @@ function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
   const { n } = props;
   const chats = useRead(n.changes, n.held, ["place.chat", 2]);
   const [text, setText] = useState("");
+  const sending = useFailure();
   if (chats.state !== "ready") return null;
   const me = n.me();
   const dm = chats.value.find((c) => {
@@ -110,6 +112,7 @@ function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
   });
   if (dm === undefined) return null;
   return (
+    <>
     <input
       class="person-message"
       placeholder={`Message @${props.name}`}
@@ -118,7 +121,7 @@ function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
       onInput={(e) => { setText(e.currentTarget.value); }}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || text.trim() === "") return;
-        void n.act(say(dm.id, text.trim(), { openTo: dm.id })).then((o) => {
+        void sending.attempt(n.act(say(dm.id, text.trim(), { openTo: dm.id }))).then((o) => {
           if (!o.ok) return;
           setText("");
           n.close();
@@ -126,5 +129,7 @@ function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
         });
       }}
     />
+    <Failed reason={sending.failed} />
+    </>
   );
 }

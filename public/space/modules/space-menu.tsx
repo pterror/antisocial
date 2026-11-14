@@ -5,6 +5,7 @@ import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { titleOf, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface SpaceMenuOptions {
   /** The kind of space "Create channel" makes inside this one. */
@@ -39,9 +40,10 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
   const { o, n } = props;
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
+  const creating = useFailure();
   const space = n.space();
   const create = (name: string) =>
-    void n.act(make(o.child, { in: space.id, props: { name, topic: "" }, readers: [`read@${space.id}`], writers: [`write@${space.id}`], admins: [`mod@${space.id}`] })).then((out) => {
+    void creating.attempt(n.act(make(o.child, { in: space.id, props: { name, topic: "" }, readers: [`read@${space.id}`], writers: [`write@${space.id}`], admins: [`mod@${space.id}`] }))).then((out) => {
       if (out.ok && out.made !== undefined) n.goTo(out.made);
     });
   return (
@@ -96,6 +98,7 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
           </label>
         </form>
       )}
+      <Failed reason={creating.failed} />
     </header>
   );
 }

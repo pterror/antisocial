@@ -11,6 +11,7 @@ import { Show } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { IdentityForm, identityOf } from "../identity.tsx";
 import { useRead } from "../read.ts";
+import { Failed, useFailure, type Answered } from "../../failure.tsx";
 import { Modal } from "../surface.tsx";
 
 export interface UserSettingsOptions {
@@ -32,7 +33,7 @@ export interface UserSettingsNeeds {
   me: () => string;
   isOpen: () => boolean;
   close: () => void;
-  density: { get: () => Json | undefined; set: (v: Json) => void };
+  density: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -44,6 +45,7 @@ function Settings(props: { n: UserSettingsNeeds }) {
   const { n } = props;
   const [section, setSection] = useState<"account" | "appearance">("account");
   const t = useRead(n.changes, n.thing, [n.me(), 0]);
+  const saving = useFailure();
   const density = n.density.get() === "compact" ? "compact" : "cozy";
   return (
     <Modal label="User settings" class="settings-layer" onClose={n.close}>
@@ -75,9 +77,10 @@ function Settings(props: { n: UserSettingsNeeds }) {
               <legend>Message display</legend>
               {(["cozy", "compact"] as const).map((d) => (
                 <label key={d}>
-                  <input type="radio" name="density" checked={density === d} onChange={() => { n.density.set(d); }} /> {d === "cozy" ? "Cozy" : "Compact"}
+                  <input type="radio" name="density" checked={density === d} onChange={() => void saving.attempt(n.density.set(d))} /> {d === "cozy" ? "Cozy" : "Compact"}
                 </label>
               ))}
+              <Failed reason={saving.failed} />
             </fieldset>
           </>
         )}

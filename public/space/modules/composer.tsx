@@ -14,6 +14,7 @@ import type { EditorCommands } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
 import { useRead } from "../read.ts";
 import { sendDraft } from "../draft.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 import type { Drafts } from "../writer.tsx";
 
 export interface ComposerOptions {
@@ -82,6 +83,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   const [focusKey, setFocusKey] = useState(0);
   const [open, setOpen] = useState(o.collapsed === null);
   const [mention, setMention] = useState(true);
+  const posting = useFailure();
   const answering = o.replies ? n.replying.get() : null;
   const read = useRead(n.changes, n.thing, answering === null ? null : [answering, 0]);
   const answered = read.state === "ready" ? read.value : null;
@@ -101,7 +103,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     const sentTitle = d.title?.take() ?? "";
     const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(answering === null ? {} : { replyTo: answering, replyMention: mention }) };
     const ok = await sendDraft(d.text, (body) =>
-      n.act(say(into, body.trim(), { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra })),
+      posting.attempt(n.act(say(into, body.trim(), { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra }))),
     );
     if (!ok) d.title?.putBack(sentTitle);
     else if (answering !== null) n.replying.set(null);
@@ -140,6 +142,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
           focusKey={focusKey + (answering === null ? 0 : 1000)}
         />
       </div>
+      <Failed reason={posting.failed} />
     </div>
   );
 }

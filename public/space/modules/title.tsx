@@ -4,6 +4,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { nameIn } from "../people.ts";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface TitleOptions {
   /** A fixed heading instead of the space's name. */
@@ -33,6 +34,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
   const { o, n } = props;
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const renaming = useFailure();
   useLayoutEffect(() => {
     if (editing) field.current?.select();
   }, [editing]);
@@ -63,7 +65,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
             if (e.key !== "Enter") return;
             const value = e.currentTarget.value.trim();
             setEditing(false);
-            void n.act({ do: "set", scope: t.id, prop: "name", value });
+            void renaming.attempt(n.act({ do: "set", scope: t.id, prop: "name", value }));
           }}
         />
       ) : o.rename ? (
@@ -76,6 +78,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
         </h1>
       )}
       {topic !== "" && <p class="title-topic">{topic}</p>}
+      <Failed reason={renaming.failed} />
     </header>
   );
 }
