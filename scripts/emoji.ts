@@ -28,8 +28,8 @@ const COMPONENTS = 2;
  * that are emoji by default (👍), which would make them other strings than the ones people type.
  */
 function presented(s: string): string {
-  const cps = [...s];
-  return cps.length === 2 && cps[1] === "\uFE0F" && /^\p{Emoji_Presentation}$/u.test(cps[0] ?? "") ? (cps[0] ?? s) : s;
+  const base = s.endsWith("\uFE0F") ? s.slice(0, -1) : null;
+  return base !== null && /^\p{Emoji_Presentation}$/u.test(base) ? base : s;
 }
 
 export async function generate(): Promise<string> {
