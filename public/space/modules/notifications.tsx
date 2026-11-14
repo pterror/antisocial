@@ -9,7 +9,7 @@
  * what's unread; a tab whose list isn't handed is left out.
  */
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
-import type { Json, Outcome } from "../../../src/actions.ts";
+import type { Json } from "../../../src/actions.ts";
 import type { Notice } from "../../../src/notifications.ts";
 import { Avatar } from "../../common.tsx";
 import type { Picture } from "../../../src/kinds.ts";
@@ -56,6 +56,7 @@ const WORDS: Json = {
   "rel/follows": "followed you",
   "rel/includes": "reposted your post",
   "rel/reposts": "quoted your post",
+  "rel/member": "added you to a list",
   rel: "linked to your post",
   "mention/you": "mentioned you",
   "mention/role": "mentioned a role you have",
@@ -82,8 +83,12 @@ export const notificationsOptions = options({
   empty: opt.text("Nothing yet. When someone replies, mentions or follows you, it shows here."),
   /** Headings by age, newest first; none draws one list. */
   sections: opt.json([], sectionsOf),
-  /** Causes whose rows offer to follow whoever caused them, where the viewer doesn't yet ("Follow back"). */
+  /** Causes whose rows carry the follow button for whoever caused them ("Follow back"). */
   follow: opt.texts([]),
+  /** Causes whose rows from someone whose request the viewer hasn't answered are left to the list of requests. */
+  requests: opt.texts([]),
+  /** Lists other parts bring drawn above the rows of every tab, by name (`follow-requests`); one not handed is left out. */
+  above: opt.texts([]),
   /** Draw the picture of the post a row is about, at its end. */
   pictures: opt.bool(false),
 });
@@ -105,9 +110,12 @@ export interface NotificationsNeeds {
   lists: (name: string) => (() => JSX.Element) | null;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
-  /** Whether the viewer follows a being, and following one; where the site can follow. */
-  following?: (being: string) => Promise<boolean>;
-  follow?: (being: string) => Promise<Outcome>;
+  /** The site's button following a person (Follow back, Following), where it follows people. */
+  follow?: (who: { id: string; name: string }) => JSX.Element;
+  /** Whether someone's follow is a request the viewer hasn't answered: its rows are left to the list of requests. */
+  pending?: (by: string) => boolean;
+  /** A person's page, where the site has one. */
+  person?: (id: string) => string | null;
   /** The picture of an item, if it has one. */
   picture?: (item: Thing) => string | null;
 }
@@ -183,9 +191,14 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
   });
   const shown = () => {
     const t = tabs[tab()];
-    const all = readyValue(read())?.notices ?? [];
+    const asked = (x: Notice) => n.pending?.(x.by) === true && x.causes.some((c) => prefixOf(c, o.requests) !== undefined);
+    const all = (readyValue(read())?.notices ?? []).filter((x) => !asked(x));
     return t === undefined ? all : all.filter((x) => x.causes.some((c) => prefixOf(c, t.causes) !== undefined));
   };
+  const above = o.above.flatMap((name) => {
+    const draw = n.lists(name);
+    return draw === null ? [] : [draw];
+  });
   const thingOf = (id: string) => readyValue(read())?.things.find((t) => t.id === id);
   /** Who caused a notice is the owner of what caused it, as the answer viewed it. */
   const whoOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner ?? { id: by, name: "Someone" };
@@ -206,6 +219,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
           </div>
         </Show>
       </header>
+      <For each={above}>{(draw) => draw()}</For>
       <Show when={listOf()} keyed>{(draw) => draw()}</Show>
       <Show when={listOf() === null && read().state !== "loading"} fallback={listOf() === null ? <span class="loading" /> : null}>
         <Show when={shown().length > 0} fallback={<p class="empty notifications-empty">{o.empty}</p>}>
@@ -254,26 +268,29 @@ const iconFor = (o: NotificationsOptions, n: Notice | undefined): string => {
   return "dot";
 };
 
-/** A notice drawn as a line: who, what they did, when, and what it was about. `nameOf` names who did it. */
+/** A notice drawn as a line: who, what they did, when, and what it was about. `nameOf` names who did it. A follow leads to whoever followed, with the site's follow button for them. */
 function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string; avatarOf: (by: string) => string | null }) {
   const first = () => props.row[0];
+  const follows = () => first()?.causes.some((c) => prefixOf(c, props.o.follow) !== undefined) === true;
   const about = createRead(props.n.changes, props.n.thing, () => {
     const a = first()?.about;
-    return a === null || a === undefined ? null : [a, 0];
+    return a === null || a === undefined || follows() ? null : [a, 0];
   });
   const people = () => [...new Set(props.row.map((x) => x.by))];
   const name = (id: string | undefined) => <strong class="notification-who">{id === undefined ? "Someone" : props.nameOf(id)}</strong>;
-  const followBack = () => {
-    const f = first();
-    return f?.causes.some((c) => prefixOf(c, props.o.follow) !== undefined) === true ? f.by : null;
-  };
   const picture = () => {
     const a = readyValue(about());
     return props.o.pictures && a !== null ? (props.n.picture?.(a) ?? null) : null;
   };
+  const href = () => {
+    const f = first();
+    if (f === undefined) return undefined;
+    if (follows()) return props.n.person?.(f.by) ?? undefined;
+    return f.about === null ? undefined : props.n.linkTo(f.about);
+  };
   return (
     <>
-    <a class="notification-line" href={first()?.about === null || first()?.about === undefined ? undefined : props.n.linkTo(first()?.about ?? "")}>
+    <a class="notification-line" href={href()}>
       <span class="notification-icon"><CauseIcon n={props.n} meaning={iconFor(props.o, first())} /></span>
       <span class="notification-avatars">
         <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} src={props.avatarOf(by)} />}</For>
@@ -289,23 +306,8 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Noti
       <Show when={readyValue(about())}>{(a) => <span class="notification-about">{textOf(a())}</span>}</Show>
       <Show when={picture()}>{(src) => <img class="notification-picture" src={src()} alt="" loading="lazy" />}</Show>
     </a>
-    <Show when={followBack()}>{(by) => <FollowBack n={props.n} by={by()} />}</Show>
+    <Show when={follows() && people().length === 1 ? first()?.by : undefined}>{(by) => <span class="notification-follow">{props.n.follow?.({ id: by(), name: props.nameOf(by()) })}</span>}</Show>
     </>
-  );
-}
-
-/** Follow, for whoever followed the viewer, until the viewer does; nothing where the site can't follow. */
-function FollowBack(props: { n: NotificationsNeeds; by: string }) {
-  const { n } = props;
-  const read = createRead(n.changes, async (by: string) => (n.following === undefined ? null : await n.following(by)), () => [props.by]);
-  const following = useFailure();
-  return (
-    <Show when={n.follow !== undefined && readyValue(read()) !== null}>
-      <button type="button" class="notification-follow follow" aria-pressed={readyValue(read()) === true} disabled={readyValue(read()) === true} onClick={() => { const f = n.follow; if (f !== undefined) void following.attempt(f(props.by)); }}>
-        {readyValue(read()) === true ? "Following" : "Follow back"}
-      </button>
-      <Failed reason={following.failed()} />
-    </Show>
   );
 }
 

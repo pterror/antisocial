@@ -85,8 +85,22 @@ function relatedAt(s: State): number {
   return s.history.filter((h) => h.verb === "relate").at(-1)?.at ?? s.history[0]?.at ?? 0;
 }
 
-/** Notices for `reader`'s being, newest first, at most `n`. `settings` is their `notify` map; `defaults` what they hear where it says nothing. */
-export function notices(device: Device, reader: Identity, o: { n: number; settings: Readonly<Record<string, readonly string[]>>; defaults: readonly string[]; /** Kinds of place a notice must have happened in (a site's own); none for anywhere. */ within?: readonly string[] }): Notice[] {
+/**
+ * Whom a notice is heard from, by its causes' most particular key in `from` (the being's `notify.from`
+ * setting): `everyone`, `none`, or a relation the being's follows place relates to them by (those it
+ * follows); a cause `from` names nothing above is heard from everyone.
+ */
+export function heardFrom(device: Device, me: string, from: Readonly<Record<string, string>>, n: Pick<Notice, "by" | "causes">): boolean {
+  const key = n.causes.flatMap((c) => Object.keys(from).filter((k) => k === "*" || c === k || c.startsWith(`${k}/`))).sort((a, b) => b.length - a.length)[0];
+  const who = key === undefined ? "everyone" : (from[key] ?? "everyone");
+  if (who === "everyone") return true;
+  if (who === "none") return false;
+  const follows = device.world.state(me)?.props.follows;
+  return typeof follows === "string" && (device.world.state(follows)?.relations ?? []).some((r) => r.rel === who && r.to === n.by);
+}
+
+/** Notices for `reader`'s being, newest first, at most `n`. `settings` is their `notify` map; `defaults` what they hear where it says nothing; `from` whom each cause is heard from (`heardFrom`). */
+export function notices(device: Device, reader: Identity, o: { n: number; settings: Readonly<Record<string, readonly string[]>>; defaults: readonly string[]; /** Kinds of place a notice must have happened in (a site's own); none for anywhere. */ within?: readonly string[]; from?: Readonly<Record<string, string>> }): Notice[] {
   const me = beingOf(reader);
   const world = device.world;
   const proof = world.proveSession(reader.key);
@@ -98,7 +112,8 @@ export function notices(device: Device, reader: Identity, o: { n: number; settin
     if (had === undefined) found.set(n.item, { ...n, places: [] });
     else had.causes = [...new Set([...had.causes, ...n.causes])];
   };
-  const mine = index.ownedBy(me);
+  // The being itself is one of its things (its owner is its key, not itself): what relates to it, a follow, is about it.
+  const mine = [me, ...index.ownedBy(me)];
   for (const thing of mine) {
     const parent = world.state(thing)?.kind ?? "";
     // Newest first: an author's later mark of a prop takes the place of their earlier ones.
@@ -144,7 +159,7 @@ export function notices(device: Device, reader: Identity, o: { n: number; settin
   };
   const { quiet } = quieted(device, me);
   return [...found.values()]
-    .filter((n) => !quiet.has(n.by) && heard(n.causes, allowedFor(n)))
+    .filter((n) => !quiet.has(n.by) && heard(n.causes, allowedFor(n)) && heardFrom(device, me, o.from ?? {}, n))
     .sort((a, b) => b.at - a.at || (a.item < b.item ? -1 : 1))
     .map((n) => ({ ...n, places: [...new Set([...(n.about === null ? [] : [n.about]), ...index.chain(n.item)].map((c) => world.state(c)?.kind ?? "").filter((k) => k !== ""))] }))
     .filter((n) => o.within === undefined || o.within.length === 0 || n.places.some((k) => o.within?.includes(k) === true))

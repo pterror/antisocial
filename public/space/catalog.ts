@@ -51,6 +51,9 @@ import { shareToOptions } from "./modules/share-to.tsx";
 import { provenanceOptions } from "./modules/provenance.tsx";
 import { publishOptions } from "./modules/publish.tsx";
 import { followOptions } from "./modules/follow.tsx";
+import { followingOptions } from "./modules/following.tsx";
+import { listsOptions } from "./modules/lists.tsx";
+import { notifyFromOptions } from "./modules/notify-from.tsx";
 import { exportDataOptions } from "./modules/export-data.tsx";
 import { mentionsOptions } from "./modules/mentions.tsx";
 import { labelsOptions } from "./modules/labels.tsx";
@@ -126,7 +129,11 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   events: d("Events", "The space's scheduled events: how many are coming, the list with who's interested, and making one in steps.", "layout", eventsOptions.fields),
   highlights: d("Highlights", "Stories a person keeps on their profile, by reference, each set opening in the story viewer; their owner makes new ones.", "layout", highlightsOptions.fields),
   publish: d("Publish", "In a place others follow, sends an item to them: the place relates to it, which only its writers may do; a published item says so.", "item", publishOptions.fields),
-  follow: d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
+  "follow-into": d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
+  follow: d("Follow into (earlier name)", "Follow into, by the name it had first: following the shown place into a place of the viewer's own.", "layout", followOptions.fields),
+  following: d("Following", "Following a person or a place: the viewer's follows relate to it, read by the follow button, counts, suggestions, notices and feeds alike. In the layout, the button for the person shown, the viewer's follow requests, or whether their account is private.", "layout", followingOptions.fields),
+  lists: d("Lists", "Lists of people the viewer makes, public or private, each a feed of its members' posts: the viewer's lists with a way to make one, a list's header, or adding a person to lists from the menu on them.", "layout", listsOptions.fields),
+  "notify-from": d("Notifications from", "Whom the viewer hears each kind of notice from: off, only people they follow, or everyone.", "layout", notifyFromOptions.fields),
   "export-data": d("Download your data", "An archive of what the viewer made, read through the API as them, to save as a zip; offered as a section of their settings.", "layout", exportDataOptions.fields),
   provenance: d("Where it came from", "On a copy, where it came from and when, for those who may read that, with a way to the original for its own readers.", "item", provenanceOptions.fields),
   feed: d("Feed", "The items: a channel's messages, a timeline, a community's posts.", "layout", feedOptions.fields),

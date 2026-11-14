@@ -382,15 +382,21 @@ const ROOMFUL_CHANNEL_TYPES: Obj[] = [
   { label: "Announcement", description: "Important updates for people in and out of the server", icon: "announce", writers: ["mod@{space}"], followers: { name: "{space} #{name}", readers: ["read@{channel}"], writers: ["*"] } },
 ];
 
+/**
+ * Discord's friends, where no conversation is open: both relate to each other by `friends` (AG-21's
+ * two relations); one side alone is a request, accepted by relating back.
+ */
+const ROOMFUL_FRIENDS = m("following", { rel: "friends", part: "friends", places: [], friends: "Friends", all: "All", pending: "Pending", add: "Add Friend", allHeading: "All friends — {n}", pendingHeading: "Pending — {n}", addNote: "You can add friends with their Roomful username.", send: "Send Friend Request", sent: "Success! Your friend request to {name} was sent.", notFound: "Hm, didn't work. Double check that the username is correct.", incoming: "Incoming Friend Request", outgoing: "Outgoing Friend Request", accept: "Accept", ignore: "Ignore", cancelRequest: "Cancel", message: "Message", remove: "Remove Friend" });
+
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
 const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm", homeCounts: ["place.chat"] }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
 
-/** A chat's main column: the header, the conversation, search results, `beside` it, and the side column with `aside` over the member list. */
-const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], aside: Node[], kinds: string[]): Region =>
+/** A chat's main column: the header, the conversation (with `home` first, for when none is open), search results, `beside` it, and the side column with `aside` over the member list. */
+const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], aside: Node[], kinds: string[], home: Node[] = []): Region =>
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
+      r("conversation", "column", [...home, r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       ...beside,
       r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
@@ -433,36 +439,55 @@ const THREADHOUSE_AUDIT: Obj[] = [
   { action: "sticky", label: "Sticky post", verb: "relate", on: "space", rel: "pins", text: "{by} stickied a post: {target}" },
 ];
 
-/** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */
-const QUIPLINE_PLACES = ["posts", "follows"];
-const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES }), m("account")];
+/**
+ * Quipline's pages: the site's navigation, the page's main column, and the side column with search
+ * beside them. Its notices are of what happens on its posts and to its people (a follow is of the
+ * person), of the causes X tells of.
+ */
+const QUIPLINE_PLACES = ["posts", "follows", "being"];
+const QUIPLINE_HEARD = ["born", "rel/follows", "rel/includes", "rel/reposts", "rel/member", "mention"];
+const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES, heard: QUIPLINE_HEARD, more: ["lists", "settings"], labels: { settings: "Settings and privacy" } }), m("account")];
+/** X's follow: Following says Unfollow under the pointer and asks first; a protected account's follow is Pending until approved. */
+const QUIPLINE_FOLLOWS = { places: ["posts"], follow: "Follow", following: "Following", back: "Follow back", requested: "Pending", unfollow: "Unfollow", ask: "Unfollow {name}?", cancel: "Cancel your follow request to {name}?", requests: "Follower requests", confirm: "Accept", decline: "Decline", privacy: "Protect your posts", privacyNote: "When selected, your posts and other account information are only visible to people who follow you." };
+const QUIPLINE_FOLLOWING = m("following", QUIPLINE_FOLLOWS);
+/** X's Lists: people whose posts make a timeline of their own, public or private. */
+const QUIPLINE_LISTS = { places: ["posts"], title: "Your Lists", create: "Create a new List", add: "Pick a List", entry: "Add/remove {name} from Lists", private: "Make private", done: "Create", empty: "You haven't created or followed any Lists. When you do, they'll show up here.", members: "{n} Members" };
 const POST_COMPOSER = { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", attach: "media", attachMax: 4, alt: true };
 const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")]): Region =>
   r("space", "row", [
     r("nav", "column", QUIPLINE_NAV, { size: 260 }),
     main,
     r("aside", "column", aside, { size: 350 }),
-    r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 })]),
+    r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 }), QUIPLINE_FOLLOWING, m("confirm"), m("lists", { ...QUIPLINE_LISTS, part: "dialog" })]),
   ]);
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
 const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
 
 /** Photoloop's navigation rail; its Notifications slides a panel out beside it. */
 const PHOTO_NOTICES = "photoloop.notifications";
+/** Instagram's follow: a person is followed through their pictures; a private account's approved followers are granted their pictures and stories. */
+const PHOTO_FOLLOWS = { places: ["gallery"], grants: ["gallery", "stories"], follow: "Follow", following: "Following", back: "Follow Back", requested: "Requested", ask: "Unfollow {name}?", requests: "Follow requests", confirm: "Confirm", decline: "Delete", privacy: "Private account", privacyNote: "When your account is public, your profile and posts can be seen by anyone. When your account is private, only the followers you approve can see what you share, including your photos and your stories." };
+const PHOTO_FOLLOWING = m("following", PHOTO_FOLLOWS);
+/** Instagram's notification settings: per kind of notice, off, from those you follow, or from everyone. */
+const PHOTO_FROM = [{ label: "Off", from: "none" }, { label: "From profiles I follow", from: "follows" }, { label: "From everyone", from: "everyone" }];
+const PHOTO_HEARD = ["born", "rel/follows", "rel/includes", "mention"];
 /** Instagram's Notifications panel: by age, follow back, each post's picture. */
 const PHOTO_NOTIFICATIONS = r("notices", "column", [m("notifications", {
   title: "Notifications",
   tabs: [{ label: "All", causes: ["*"] }],
-  defaults: ["*"],
-  within: ["gallery"],
+  defaults: PHOTO_HEARD,
+  within: ["gallery", "being"],
   shown: [],
   sections: [{ label: "This week", days: 7 }, { label: "This month", days: 30 }, { label: "Earlier" }],
   follow: ["rel/follows"],
+  grouped: ["born/message/mark", "rel/includes"],
+  requests: ["rel/follows"],
+  above: ["follow-requests"],
   pictures: true,
   words: { "born/message/message": "commented on your post.", "born/message/mark/like": "liked your post.", "rel/follows": "started following you.", "mention/you": "mentioned you in a comment.", born: "commented on your post.", rel: "shared your post." },
   empty: "Activity on your posts. When someone likes or comments on one of your posts, you'll see it here.",
 })], { toggle: PHOTO_NOTICES, hidden: true });
-const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery"], panels: { notifications: PHOTO_NOTICES } }), PHOTO_NOTIFICATIONS], { size: 245 });
+const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery", "being"], heard: PHOTO_HEARD, panels: { notifications: PHOTO_NOTICES }, more: ["settings"] }), PHOTO_NOTIFICATIONS], { size: 245 });
 /** Instagram's Restrict, Mute and Block over the primitives. */
 const PHOTOLOOP_PERSON = [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }];
 /** A post on a photo site: who, the picture, its actions, the caption, comments. */
@@ -495,13 +520,13 @@ export const PRESETS = {
   /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
-    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet.", closed: "These posts are protected", closedNote: "Only approved followers can see these posts. To request access, click Follow." })])], { size: 600 })),
     item: QUIP,
   },
   /** What concerns the viewer (quipline.social/notifications). */
   notifications: {
     preset: "notifications",
-    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["*"], within: QUIPLINE_PLACES })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: QUIPLINE_HEARD, within: QUIPLINE_PLACES, requests: ["rel/follows"], above: ["follow-requests"] })])], { size: 600 })),
     item: QUIP,
   },
   /**
@@ -525,6 +550,25 @@ export const PRESETS = {
       ], { size: 600 }),
       [m("who-to-follow")],
     ),
+    item: QUIP,
+  },
+  /** The viewer's lists, and a list's timeline (quipline.social/i/lists[/<list>]). */
+  lists: {
+    preset: "lists",
+    layout: quipline(r("main", "column", [r("header", "column", [m("lists", { ...QUIPLINE_LISTS, part: "index" }), m("lists", { ...QUIPLINE_LISTS, part: "header" })]), r("items", "column", [m("feed", { source: "list", order: "newest", empty: "Posts from the people on this List show up here." })])], { size: 600 })),
+    item: QUIP,
+  },
+  /**
+   * Settings and privacy (quipline.social/settings): protecting one's posts, follower requests, and
+   * whom notifications come from, as one column where X has a list of sections beside the one open.
+   */
+  settings: {
+    preset: "settings",
+    layout: quipline(r("main", "column", [
+      r("header", "column", [m("title", { text: "Settings" })]),
+      r("audience", "column", [m("following", { ...QUIPLINE_FOLLOWS, part: "privacy" }), m("following", { ...QUIPLINE_FOLLOWS, part: "requests" })]),
+      r("filters", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Notifications from", cause: "*", choices: [{ label: "Everyone", from: "everyone" }, { label: "Only people you follow", from: "follows" }] }] })]),
+    ], { size: 600 })),
     item: QUIP,
   },
   /** The viewer's saved posts (quipline.social/i/bookmarks). */
@@ -558,7 +602,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [m("space-menu"), m("events"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
-      chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}", readers: ["admin@{source}"] }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
+      chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow-into", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}", readers: ["admin@{source}"] }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
       { ...chatOverlay, children: [...chatOverlay.children, m("create-channel", { types: ROOMFUL_CHANNEL_TYPES })] },
     ]),
     item: chatItem(DISCORD_THREADS),
@@ -569,7 +613,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       rail,
       r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown", [], [m("thread-panel")], ["message", "notice"]),
+      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown", [], [m("thread-panel")], ["message", "notice"], [ROOMFUL_FRIENDS]),
       chatOverlay,
     ]),
     item: chatItem([m("thread", { show: "panel", depth: 1 })]),
@@ -602,9 +646,9 @@ export const PRESETS = {
     preset: "photos",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
-      r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
-      r("overlay", "stack", [m("post-modal"), m("emoji", { most: 0 })]),
+      r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "followed", order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
+      r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you", count: 5 })], { size: 320 }),
+      r("overlay", "stack", [m("post-modal"), m("emoji", { most: 0 }), PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
   },
@@ -613,8 +657,22 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
-      r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4", closed: "This account is private", closedNote: "Follow to see their photos and videos." })])], { size: 935 }),
+      r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 }), PHOTO_FOLLOWING, m("confirm")]),
+    ]),
+    item: PHOTO,
+  },
+  /** The viewer's settings on a photo site: whether the account is private, and whom notices come from (photoloop.pics/accounts/settings/). */
+  "photo-settings": {
+    preset: "photo-settings",
+    layout: r("space", "row", [
+      PHOTO_NAV,
+      r("main", "column", [
+        r("header", "column", [m("title", { text: "Settings" })]),
+        r("privacy", "column", [m("title", { text: "Account privacy" }), m("following", { ...PHOTO_FOLLOWS, part: "privacy" })]),
+        r("notifications", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Likes", cause: "born/message/mark/like", choices: PHOTO_FROM }, { label: "Comments", cause: "born/message/message", choices: PHOTO_FROM }, { label: "New followers", cause: "rel/follows", choices: [{ label: "Off", from: "none" }, { label: "From everyone", from: "everyone" }] }] })]),
+      ], { size: 600 }),
+      r("overlay", "stack", [PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
   },

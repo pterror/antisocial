@@ -1,9 +1,10 @@
 /**
  * A site's own navigation: its pages, by name, each with its icon, and the site's main action. An
  * entry may instead show or hide a panel (a region with the same `toggle`), as Instagram's
- * Notifications slides out beside the navigation.
+ * Notifications slides out beside the navigation. More may open a menu of further pages.
  */
 import { For, Show, type JSX } from "solid-js";
+import { createMenu } from "../../menu.ts";
 import type { Json } from "../../../src/actions.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -14,8 +15,14 @@ export interface SiteNavOptions {
   /** The label of the main action (a big button under the pages), if any. */
   action: string | null;
   notices: string[];
+  /** The causes the Notifications entry counts where the viewer set nothing (as `notifications`' `defaults`). */
+  heard: string[];
   /** Entries that show or hide a panel rather than lead to a page: the viewer's setting each flips, by the entry's name. */
   panels: Readonly<Record<string, string>>;
+  /** Pages More opens as a menu, by name; none: More leads to its own page, where the site has one. */
+  more: string[];
+  /** What a page is called here where it isn't its usual name, by name. */
+  labels: Readonly<Record<string, string>>;
 }
 
 const panelsOf = (v: Json | undefined): Record<string, string> => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {});
@@ -25,7 +32,10 @@ export const siteNavOptions = options({
   action: opt.textOrNone(),
   /** Kinds of place whose notices the Notifications entry counts (the site's own); none for every place. */
   notices: opt.texts([]),
+  heard: opt.texts(["*"]),
   panels: opt.json({}, panelsOf),
+  more: opt.texts([]),
+  labels: opt.json({}, panelsOf),
 });
 
 export const decodeSiteNav = (o: Obj): SiteNavOptions => siteNavOptions.decode(o);
@@ -40,6 +50,8 @@ const PAGES: Readonly<Record<string, { label: string; icon: string }>> = {
   profile: { label: "Profile", icon: "profile" },
   more: { label: "More", icon: "more" },
   create: { label: "Create", icon: "plus-circle" },
+  lists: { label: "Lists", icon: "list" },
+  settings: { label: "Settings", icon: "settings" },
 };
 
 export interface SiteNavNeeds {
@@ -82,6 +94,35 @@ function PanelEntry(props: { n: SiteNavNeeds; name: string; label: string; icon:
   );
 }
 
+/** More, opening a menu of the pages it lists that the site has. */
+function MoreMenu(props: { o: SiteNavOptions; n: SiteNavNeeds; label: string; icon: () => JSX.Element }) {
+  const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
+  const entries = () => props.o.more.flatMap((name) => {
+    const to = props.n.linkTo(name);
+    return to === null ? [] : [{ name, to, label: props.o.labels[name] ?? PAGES[name]?.label ?? name }];
+  });
+  return (
+    <>
+      <button ref={menu.button} type="button" class="site-nav-item" data-page="more" aria-haspopup="menu" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
+        {props.icon()}
+        <span class="site-nav-label">{props.label}</span>
+      </button>
+      <div ref={menu.panel} class="site-nav-more" popover="manual" role="menu" aria-label={props.label}>
+        <Show when={menu.open()}>
+          <For each={entries()}>
+            {(e) => (
+              <a class="site-nav-more-item" role="menuitem" data-page={e.name} href={e.to} onClick={() => { menu.set(false); }}>
+                {props.n.icon(PAGES[e.name]?.icon ?? "dot")}
+                <span>{e.label}</span>
+              </a>
+            )}
+          </For>
+        </Show>
+      </div>
+    </>
+  );
+}
+
 function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
   const { o, n } = props;
   return (
@@ -92,9 +133,10 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
       <ul>
         <For each={o.items}>
           {(name) => {
-            const label = PAGES[name]?.label ?? name;
+            const label = o.labels[name] ?? PAGES[name]?.label ?? name;
             const icon = () => n.icon(PAGES[name]?.icon ?? "dot");
             const panel = o.panels[name];
+            if (name === "more" && o.more.length > 0) return <li><MoreMenu o={o} n={n} label={label} icon={icon} /></li>;
             if (panel !== undefined && n.setting !== undefined) return <li><PanelEntry n={n} name={name} label={label} icon={icon} cell={n.setting(panel)} /></li>;
             return (
               <li>

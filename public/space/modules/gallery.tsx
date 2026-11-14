@@ -7,6 +7,7 @@ import { For, Show, type JSX } from "solid-js";
 import { marked, textOf, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
+import { ClosedHere } from "../../common.tsx";
 
 export const galleryOptions = options({
   columns: opt.int(3),
@@ -15,6 +16,9 @@ export const galleryOptions = options({
   /** The prop whose marks are counted on a tile (likes). */
   prop: opt.text("like"),
   empty: opt.text("No posts yet."),
+  /** Said in place of the grid where the viewer may not read the place shown, and under it. */
+  closed: opt.text("This account is private"),
+  closedNote: opt.text(""),
 });
 
 export type GalleryOptions = ReturnType<typeof galleryOptions.decode>;
@@ -47,6 +51,7 @@ function Gallery(props: { o: GalleryOptions; n: GalleryNeeds }) {
   });
   const list = () => galleryItems(readyValue(read()) ?? []);
   return (
+    <Show when={n.shown()?.held !== false} fallback={<ClosedHere text={o.closed} note={o.closedNote} />}>
     <Show when={list().length > 0} fallback={<Show when={read().state !== "loading"}><p class="empty gallery-empty">{o.empty}</p></Show>}>
       <ul class="gallery" style={{ "--gallery-columns": String(o.columns), "--tile-shape": o.shape }}>
         <For each={list()}>
@@ -69,6 +74,7 @@ function Gallery(props: { o: GalleryOptions; n: GalleryNeeds }) {
           )}
         </For>
       </ul>
+    </Show>
     </Show>
   );
 }

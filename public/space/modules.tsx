@@ -99,9 +99,15 @@ import { decodeHighlights, highlights } from "./modules/highlights.tsx";
 import { make, say } from "../../src/inputs.ts";
 import { decodePublish, publish } from "./modules/publish.tsx";
 import { decodeFollow, follow } from "./modules/follow.tsx";
+import { createCounts, createFollowed, createRequests, decodeFollowing, FollowButton, followedKey, following, FollowRequests, readAcross, type FollowingNeeds, type FollowingOptions } from "./modules/following.tsx";
+import type { FeedOptions, FeedSource } from "./modules/feed.tsx";
+import { decodeLists, listKey, lists } from "./modules/lists.tsx";
+import { decodeNotifyFrom, notifyFrom } from "./modules/notify-from.tsx";
+import { placeOf } from "./modules/following.tsx";
+import type { World } from "../api.ts";
 import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
 import type { ExportApi } from "../../src/export.ts";
-import { beingsIn, titleOf, type Thing } from "../things.ts";
+import { beingsIn, messages, titleOf, type Thing } from "../things.ts";
 import { placePicture } from "./people.ts";
 import { createReadState, decodeUnreads, unreads, unreadsCommands, unreadsList, type ReadState } from "./modules/unreads.tsx";
 import { decodeTyping, typing, typingSender } from "./modules/typing.tsx";
@@ -533,9 +539,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
   return feed(o, {
     changes: app.world.changes,
     thing: app.world.thing,
-    followed: app.world.followed,
-    items: app.world.items,
-    held: app.world.held,
+    source: sourceOf(app, of, o),
     page: app.world.page,
     things: app.world.things,
     provide: app.provide,
@@ -572,9 +576,9 @@ const placeName = (app: App) => (place: Thing): string => {
 const SEEN = "notify.seen";
 
 /** How many notices came since the viewer last looked, read once per space drawn, where something shows the count. */
-const badgeOf = (app: App, wanted: boolean, within: readonly string[]): ((name: string) => number) => {
+const badgeOf = (app: App, wanted: boolean, within: readonly string[], heard: readonly string[]): ((name: string) => number) => {
   if (!wanted) return () => 0;
-  const loaded = createRead(app.world.changes, app.world.notices, () => [JSON.stringify(["*"]), JSON.stringify(within), 60]);
+  const loaded = createRead(app.world.changes, app.world.notices, () => [JSON.stringify(heard), JSON.stringify(within), 60]);
   return (name) => (name === "notifications" ? unseen(readyValue(loaded())?.notices ?? [], app.setting(SEEN).get()) : 0);
 };
 
@@ -612,28 +616,129 @@ const pictureOf = (app: App) => (item: Thing): string | null => {
   return a === undefined ? null : app.world.blob(item.id, a.prop);
 };
 
-/** Whether the viewer follows a being (their follows relate to its posts), and following it, as who-to-follow does. */
-const following = (app: App) => {
-  const postsOf = async (being: string) => {
-    const b = await app.world.thing(being, 0);
-    return b.typed?.kind === "being" ? b.typed.posts : null;
-  };
+/* --- Following: one relation read by the button, counts, suggestions, notices and feeds of every site. --- */
+
+/** Following as the composition's `following` entry says; without one, following people through their posts. */
+const followingOf = (of: Of): FollowingOptions => of(Following) ?? decodeFollowing({});
+
+/** The person whose space is shown, where it's a person's and not the viewer's. */
+const shownPerson = (app: App): { id: string; name: string } | null => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: titleOf(app.space) } : null);
+
+/** Things by their ids joined with spaces, one function per world so answers are kept between the parts that ask. */
+const joinedReads = new WeakMap<World, (joined: string, depth: number) => Promise<Thing[]>>();
+const thingsJoinedOf = (app: App): ((joined: string, depth: number) => Promise<Thing[]>) => {
+  const w = app.world;
+  let read = joinedReads.get(w);
+  if (read === undefined) {
+    read = (joined, depth) => w.things(joined.split(" "), depth);
+    joinedReads.set(w, read);
+  }
+  return read;
+};
+
+const followingNeedsOf = new WeakMap<App, FollowingNeeds>();
+const followingNeeds = (app: App, of: Of): FollowingNeeds => {
+  let n = followingNeedsOf.get(app);
+  if (n === undefined) {
+    n = {
+      changes: app.world.changes,
+      thing: app.world.thing,
+      things: thingsJoinedOf(app),
+      backlinks: app.world.backlinks,
+      act: app.world.act,
+      me: app.world.me,
+      mine: () => app.me.follows,
+      shown: () => shownPerson(app),
+      placeOpen: () => app.shown !== null,
+      find: async (text) => {
+        const hit = text === "" ? undefined : (await app.world.search({ text: text.replace(/^@/, ""), filters: { kinds: ["being"] }, sort: "relevance", n: 1 })).hits[0];
+        const shownAs = hit?.thing.profile?.name ?? "";
+        return hit === undefined ? null : { id: hit.id, name: shownAs === "" ? (hit.thing.name ?? "") : shownAs };
+      },
+      message: async (who) => {
+        const made = await conversationWith(app, who);
+        if (made.ok) app.go(app.links.sub(made.chat));
+        return made.ok ? { ok: true } : made;
+      },
+      confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q),
+      setting: app.setting,
+      person: (id) => app.links.person(id),
+      avatarOf: avatarOf(app, of),
+      icon: iconOf(app),
+    };
+    followingNeedsOf.set(app, n);
+  }
+  return n;
+};
+
+/** The site's follow button for one person, for every part that offers to follow. */
+const followButton = (app: App, of: Of) => (who: { id: string; name: string }) => <FollowButton o={followingOf(of)} n={followingNeeds(app, of)} who={who.id} name={who.name} />;
+
+/** Reads of the newest items across what something relates to, one function per world so a feed drawn again has its answer at once. */
+const acrossReads = new WeakMap<World, (key: string, depth: number) => Promise<Thing[]>>();
+const acrossOf = (app: App): ((key: string, depth: number) => Promise<Thing[]>) => {
+  const w = app.world;
+  let read = acrossReads.get(w);
+  if (read === undefined) {
+    read = readAcross(w.across);
+    acrossReads.set(w, read);
+  }
+  return read;
+};
+
+/** Every held container of a kind's messages, one read per world. */
+const heldReads = new WeakMap<World, (kind: string, depth: number) => Promise<Thing[]>>();
+const heldMessagesOf = (app: App): ((kind: string, depth: number) => Promise<Thing[]>) => {
+  const w = app.world;
+  let read = heldReads.get(w);
+  if (read === undefined) {
+    read = async (kind, depth) => (await w.held(kind, depth)).flatMap(messages);
+    heldReads.set(w, read);
+  }
+  return read;
+};
+
+/** The source a feed's `source` option names: what's shown, what the viewer follows as the composition's following says, every held container of a kind, or one a part of the composition brings (the list shown, from `lists`). */
+const sourceOf = (app: App, of: Of, o: FeedOptions): FeedSource => {
+  if (o.source === "list") {
+    const l = of(Lists) ?? decodeLists({});
+    return {
+      read: acrossOf(app),
+      ask: () => {
+        const key = listKey(l, app.space);
+        return key === null ? null : { key, container: null };
+      },
+    };
+  }
+  if (o.source === "followed") {
+    const f = followingOf(of);
+    return { read: acrossOf(app), ask: () => ({ key: followedKey(f, app.me.follows, app.me.id), container: null }) };
+  }
+  if (o.source === "held") return { read: heldMessagesOf(app), ask: () => ({ key: o.kinds[0] ?? "", container: null }) };
   return {
-    following: async (being: string) => {
-      const into = app.me.follows;
-      const posts = await postsOf(being);
-      if (into === null || posts === null) return false;
-      return ((await app.world.thing(into, 1)).relations ?? []).some((r) => r.rel === "follows" && r.to.id === posts);
-    },
-    follow: async (being: string): Promise<Outcome> => {
-      const into = app.me.follows;
-      const posts = await postsOf(being);
-      if (into === null || posts === null) return { ok: false, reason: "There's nothing of theirs to follow." };
-      const out = await app.world.act({ do: "relate", scope: into, rel: "follows", to: posts });
-      return out.ok ? app.world.act({ do: "fetch", scope: posts }) : out;
+    read: app.world.items,
+    ask: () => {
+      const s = app.shown;
+      return s === null ? null : { key: s.id, container: s.id };
     },
   };
 };
+
+export const Following = module({ decode: decodeFollowing, make: (o, app, of) => following(o, followingNeeds(app, of)) });
+
+export const Lists = module({ decode: decodeLists, make: (o, app) => lists(o, {
+  changes: app.world.changes,
+  thing: app.world.thing,
+  act: app.world.act,
+  me: app.world.me,
+  mine: () => placeOf(myBeing(app)(), "lists"),
+  space: () => app.space,
+  adding: () => (openFor(app, "lists") === null ? null : shownPerson(app)),
+  close: () => { app.open.set(null); },
+  linkTo: (id) => app.links.sub(id),
+  go: app.go,
+  icon: iconOf(app),
+}) });
 
 /** The items of what's shown, in the gallery's order, read once per space drawn for the modal to step through. */
 const amongReads = new WeakMap<App, () => readonly string[]>();
@@ -752,24 +857,27 @@ const myStatus = (app: App, of: Of) => {
   };
 };
 
-/**
- * Writing to one person about one of their things (a story): in the conversation the viewer has with
- * them alone, made first where there's none. The message answers the thing (`replyTo`).
- */
-const answerPrivately = (app: App) => async (to: string, about: Thing, text: string): Promise<Outcome> => {
+/** The conversation the viewer has with one person alone, made first where there's none. */
+const conversationWith = async (app: App, to: string): Promise<{ ok: true; chat: string } | { ok: false; reason: string }> => {
   const me = app.me.id;
   const chats = await app.world.held("place.chat", 2);
   const alone = chats.find((c) => {
     const people = beingsIn(c).map((b) => b.id);
     return people.length === 2 && people.includes(me) && people.includes(to);
   });
-  let chat = alone?.id;
-  if (chat === undefined) {
-    const made = await app.world.act(make("place.chat", { props: { name: "" }, readers: [to], writers: [me, to] }));
-    if (!made.ok || made.made === undefined) return made.ok ? { ok: false, reason: "the conversation wasn't made" } : made;
-    chat = made.made;
-  }
-  return app.world.act(say(chat, text, { openTo: chat, props: { replyTo: about.id } }));
+  if (alone !== undefined) return { ok: true, chat: alone.id };
+  const made = await app.world.act(make("place.chat", { props: { name: "" }, readers: [to], writers: [me, to] }));
+  if (!made.ok) return made;
+  return made.made === undefined ? { ok: false, reason: "the conversation wasn't made" } : { ok: true, chat: made.made };
+};
+
+/**
+ * Writing to one person about one of their things (a story): in the conversation the viewer has with
+ * them alone, made first where there's none. The message answers the thing (`replyTo`).
+ */
+const answerPrivately = (app: App) => async (to: string, about: Thing, text: string): Promise<Outcome> => {
+  const c = await conversationWith(app, to);
+  return c.ok ? app.world.act(say(c.chat, text, { openTo: c.chat, props: { replyTo: about.id } })) : c;
 };
 const PostModal = module({ decode: none, make: (_o, app) => postModal(_o, {
   changes: app.world.changes,
@@ -813,6 +921,7 @@ const placeMarkOf = (of: Of) => (place: Thing): string | null => {
   const c = of(Channels);
   return c === undefined ? null : channelIcon(c, place);
 };
+const FollowInto = module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, space: () => app.space, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
 
 export const MODULES: Table = {
   unreads: Unreads,
@@ -838,6 +947,7 @@ export const MODULES: Table = {
     shownPerson: () => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: app.space.name ?? "" } : null),
     setting: app.setting,
     restricted: () => (myBeing(app)()?.relations ?? []).filter((r) => r.rel === "restricts").map((r) => r.to.id),
+    personMore: (who) => of.all(Lists).filter((l) => l.part === "dialog").slice(0, 1).map((l) => ({ label: l.entry.replaceAll("{name}", who.name), run: () => { app.open.set({ what: "lists", id: who.id, from: null }); return Promise.resolve({ ok: true as const }); } })),
     places: myPlaces(app),
     act: app.world.act,
     more: (() => {
@@ -854,7 +964,24 @@ export const MODULES: Table = {
   notifications: module({ decode: decodeNotifications, make: (o, app, of) => {
     const u = of(Unreads);
     const unreadDraw = u === undefined ? null : unreadsList(u, { changes: app.world.changes, state: readStateOf(app), items: app.world.items, placeName: placeName(app), linkTo: (id) => app.links.sub(id), drawItem: app.drawItem, icon: iconOf(app) });
-    return notifications(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app), ...following(app), picture: pictureOf(app), lists: (name) => (name === "unreads" ? unreadDraw : null) });
+    const f = followingOf(of);
+    const requests = createRequests(f, followingNeeds(app, of));
+    const requestsDraw = () => <FollowRequests o={f} n={followingNeeds(app, of)} />;
+    return notifications(o, {
+      avatarOf: avatarOf(app, of),
+      changes: app.world.changes,
+      notices: app.world.notices,
+      thing: app.world.thing,
+      seen: app.setting(SEEN),
+      drawItem: app.drawItem,
+      linkTo: (id) => app.links.focus(id),
+      icon: iconOf(app),
+      follow: followButton(app, of),
+      pending: (by) => requests.list().some((r) => r.id === by),
+      person: (id) => app.links.person(id),
+      picture: pictureOf(app),
+      lists: (name) => (name === "unreads" ? unreadDraw : name === "follow-requests" ? requestsDraw : null),
+    });
   } }),
   "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), mutes: app.setting("notify.mute"), now: Date.now, space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,
@@ -873,7 +1000,12 @@ export const MODULES: Table = {
     icon: iconOf(app),
   }) }),
   publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
-  follow: module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, space: () => app.space, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) }),
+  // Discord's announcement follow; `follow` is its earlier name.
+  "follow-into": FollowInto,
+  follow: FollowInto,
+  following: Following,
+  lists: Lists,
+  "notify-from": module({ decode: decodeNotifyFrom, make: (o, app) => notifyFrom(o, { setting: app.setting("notify.from") }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app, of) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo(), pictureOf: placePictureOf(app, of), unreads: unreadCounts(app, of) }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
@@ -886,14 +1018,11 @@ export const MODULES: Table = {
   profile: module({ decode: decodeProfile, target: profileTarget, make: (o, app, of) => profile(o, {
     avatarOf: avatarOf(app, of),
     picture: app.world.picture,
-    changes: app.world.changes,
-    thing: app.world.thing,
-    backlinks: app.world.backlinks,
-    act: app.world.act,
     me: app.world.me,
     space: () => app.space,
     shown: () => app.shown,
-    follows: () => app.me.follows,
+    follow: followButton(app, of),
+    counts: (who) => createCounts(followingOf(of), followingNeeds(app, of), who),
     tab: app.tab,
     edit: () => { if (of(ProfileEditor) !== undefined) opener(app, "edit-profile")(app.me.id); },
     back: () => app.links.named("home"),
@@ -995,9 +1124,9 @@ export const MODULES: Table = {
     provide: app.provide,
     icon: iconOf(app),
   }) }),
-  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications"), o.notices), icon: iconOf(app), setting: app.setting }) }),
+  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications"), o.notices, o.heard), icon: iconOf(app), setting: app.setting }) }),
   account: module({ decode: decodeAccount, make: (o, app, of) => account(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, accounts: () => app.here.beings, switchTo: (id) => { app.here.switchTo(id); }, icon: iconOf(app) }) }),
-  "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app, of) => whoToFollow(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),
+  "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app, of) => whoToFollow(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, held: app.world.held, me: app.world.me, followed: createFollowed(followingOf(of), followingNeeds(app, of)), follow: followButton(app, of), person: (id) => app.links.person(id) }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id), linkToSpace: (id) => app.links.space(id) }) }),
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
   document: module({ decode: decodeDocument, make: (o, app, of) => {

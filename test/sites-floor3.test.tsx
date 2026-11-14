@@ -182,7 +182,7 @@ test("a reply count says what the options word, opens its item over the page whe
   expect(iconOnly.querySelector('[data-icon="comment"]')).not.toBeNull();
 });
 
-test("notices go under headings by age, with Follow back for a follow and the picture of the post", async () => {
+test("notices go under headings by age, with the site's follow button for a follow, leading to who followed, and the picture of the post", async () => {
   const day = 86_400_000;
   const now = 100 * day;
   const at = (days: number, item: string, causes: string[], about: string | null = "post"): Notice => ({ item, by: "tomek", at: now - days * day, about, causes, places: ["gallery"] });
@@ -190,8 +190,6 @@ test("notices go under headings by age, with Follow back for a follow and the pi
   const rows = [at(1, "a", ["born/message/mark/like"]), at(10, "b", ["rel/follows"]), at(40, "c", ["born/message/message"])].map((x) => ({ notices: [x] }));
   expect(sectioned(sections, rows, now).map((s) => [s.label, s.rows.length])).toEqual([["This week", 1], ["This month", 1], ["Earlier", 1]]);
   expect(sectioned([], rows, now)).toEqual([{ label: null, rows }]);
-  const follows: string[] = [];
-  const [following, setFollowing] = createSignal(false);
   const changed = new Set<() => void>();
   const o = decodeNotifications({ sections: [{ label: "This week", days: 7 }, { label: "Earlier" }], shown: [], follow: ["rel/follows"], pictures: true, tabs: [{ label: "All", causes: ["*"] }] });
   const answer = { notices: [{ ...at(0, "f", ["rel/follows"], null), at: Date.now() - 1000 }, { ...at(0, "l", ["born/message/mark/like"]), at: Date.now() - 2000 }], things: [] };
@@ -204,8 +202,8 @@ test("notices go under headings by age, with Follow back for a follow and the pi
     drawItem: () => <span />,
     linkTo: (id) => `/p/${id}`,
     icon,
-    following: () => Promise.resolve(following()),
-    follow: (being) => { follows.push(being); setFollowing(true); for (const l of changed) l(); return Promise.resolve({ ok: true as const }); },
+    follow: (who) => <button type="button" class="following-button" data-who={who.id}>Follow back</button>,
+    person: (id) => `/u/${id}`,
     picture: (t) => `/blob/${t.id}`,
     lists: () => null,
   }).draw());
@@ -213,12 +211,8 @@ test("notices go under headings by age, with Follow back for a follow and the pi
   expect(host.querySelector(".notifications-section-title")?.textContent).toBe("This week");
   expect(host.querySelector(".notifications-tabs")).toBeNull();
   expect(host.querySelector<HTMLImageElement>(".notification-picture")?.getAttribute("src")).toBe("/blob/post");
-  const button = host.querySelector<HTMLButtonElement>(".notification-follow");
-  expect(button?.textContent).toBe("Follow back");
-  button?.click();
-  await settled();
-  expect(follows).toEqual(["tomek"]);
-  expect(host.querySelector(".notification-follow")?.textContent).toBe("Following");
+  expect(host.querySelector(".notification-follow .following-button")?.getAttribute("data-who")).toBe("tomek");
+  expect(host.querySelector('[data-cause="rel/follows"] .notification-line')?.getAttribute("href")).toBe("/u/tomek");
 });
 
 test("a nav entry with a panel flips the viewer's setting the panel's region follows, instead of leading to a page", async () => {

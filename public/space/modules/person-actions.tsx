@@ -70,6 +70,8 @@ export interface PersonActionsNeeds {
   act: (action: Action) => Promise<Outcome>;
   /** What other parts offer in an item's menu (pinning it), drawn before the actions on its author; the menu is offered on the viewer's own items when there are any. */
   more: (item: Thing) => readonly { label: string; run: () => Promise<Outcome> }[];
+  /** What other parts offer in the menu on the person shown (adding them to lists), drawn before the actions. */
+  personMore: (who: { id: string; name: string }) => readonly { label: string; run: () => Promise<Outcome> }[];
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -103,7 +105,7 @@ export async function run(b: Bundle, n: PersonActionsNeeds, who: string, undo: b
 
 export function personActions(o: PersonActionsOptions, n: PersonActionsNeeds) {
   return {
-    draw: () => <Show when={n.shownPerson()}>{(p) => <Menu o={o} n={n} who={p()} more={[]} />}</Show>,
+    draw: () => <Show when={n.shownPerson()}>{(p) => <Menu o={o} n={n} who={p()} more={n.personMore(p())} />}</Show>,
     item: (item: Thing, depth: number) => {
       const by = item.owner;
       if (depth > 0 || by === undefined) return null;

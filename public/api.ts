@@ -338,7 +338,8 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     things: (ids: readonly string[], depth: number) => current<Thing[]>(reads.now, `/api/things?${q(s, { depth, ids: ids.join(",") })}`),
     held: async (kind: string, depth: number) => (await project("held", { kind }, depth)).things,
     items: async (scope: string, depth: number) => (await project("items", { scope }, depth)).things,
-    followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
+    /** The newest `n` items across what `scope` relates to by `rel` and `also`, a being read as its `places` (src/views.ts `feed`). */
+    across: async (scope: string, rel: string, places: readonly string[], also: readonly string[], n: number, depth: number) => (await project("feed", { scope, rel, places: places.join(","), also: also.join(","), n }, depth)).things,
     backlinks: async (scope: string, rel: string, depth: number) => (await project("backlinks", { scope, rel }, depth)).things,
     graph: (scope: string, kind: string, rel: string) => project("graph", { scope, kind, rel }, 0),
     /** With `kinds`, only items of those kinds; a page may then hold fewer than `n`. */

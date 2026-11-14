@@ -44,6 +44,7 @@ const { thread, decodeThread } = await import("../public/space/modules/thread.ts
 const { repost } = await import("../public/space/modules/repost.tsx");
 const { profile, decodeProfile } = await import("../public/space/modules/profile.tsx");
 const { whoToFollow, decodeWhoToFollow } = await import("../public/space/modules/who-to-follow.tsx");
+const { FollowButton, decodeFollowing } = await import("../public/space/modules/following.tsx");
 const { title, decodeTitle } = await import("../public/space/modules/title.tsx");
 const { links } = await import("../public/space/modules/links.tsx");
 const { tree, decodeTree } = await import("../public/space/modules/tree.tsx");
@@ -211,19 +212,22 @@ for (const how of ["refuses", "down"] as const) {
     node(how);
     const wren = being("wren", "wren-posts");
     const follows: Thing = { id: "my-follows", held: true, relations: [] };
-    const made = profile(decodeProfile({}), { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon, avatarOf: () => null, picture: () => "" });
+    const o = decodeFollowing({});
+    const n = { changes: none, thing: (id: string) => Promise.resolve(id === "my-follows" ? follows : wren), things: (joined: string) => Promise.resolve(joined.split(" ").map((id) => ({ id, held: true }))), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", mine: () => "my-follows", shown: () => null, placeOpen: () => false, find: () => Promise.resolve(null), message: () => Promise.resolve({ ok: true as const }), confirm: null, setting: () => ({ get: () => undefined, set: () => Promise.resolve({ ok: true as const }) }), person: () => null, avatarOf: () => null, icon };
+    const button = (who: { id: string; name: string }) => <FollowButton o={o} n={n} who={who.id} name={who.name} />;
+    const made = profile(decodeProfile({}), { me: () => "me", space: () => wren, shown: () => null, follow: button, counts: () => ({ following: () => 0, followers: () => 0 }), tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon, avatarOf: () => null, picture: () => "" });
     const host = await draw(() => made.draw());
     await answered();
-    await click(host.querySelector(".profile-follow"));
+    await click(host.querySelector(".following-button"));
     await answered();
     expect(said(host.querySelector(".profile-head"))).toBe(reason);
-    expect(host.querySelector(".profile-follow")?.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector(".following-button")?.getAttribute("data-state")).toBe("follow");
     undraw(host);
 
-    const suggest = whoToFollow(decodeWhoToFollow({}), { changes: none, thing: () => Promise.resolve(follows), held: () => Promise.resolve([wren]), act: w.act, me: () => "me", follows: () => "my-follows", person: () => null, icon, avatarOf: () => null });
+    const suggest = whoToFollow(decodeWhoToFollow({}), { changes: none, held: () => Promise.resolve([wren]), me: () => "me", followed: () => [], follow: button, person: () => null, avatarOf: () => null });
     const card = await draw(() => suggest.draw());
     await answered();
-    await click(card.querySelector(".follow"));
+    await click(card.querySelector(".following-button"));
     await answered();
     expect(said(card.querySelector(".who-to-follow"))).toBe(reason);
     undraw(card);

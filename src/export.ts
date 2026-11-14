@@ -55,7 +55,7 @@ export interface ExportOptions {
   progress?: (looked: number) => void;
 }
 
-export const EXPORT_PLACES = ["place.server", "place.channel", "place.chat", "community", "posts", "follows", "stories", "gallery", "vault", "journal", "database", "followers"] as const;
+export const EXPORT_PLACES = ["place.server", "place.channel", "place.chat", "community", "posts", "follows", "stories", "gallery", "vault", "journal", "database", "followers", "lists"] as const;
 
 export interface Archive {
   files: { path: string; bytes: Uint8Array }[];
@@ -124,6 +124,8 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
           const own = t.typed[p];
           if (t.id === being && own !== null) add(own, null, next);
         }
+        const lists = t.props?.lists;
+        if (t.id === being && typeof lists === "string") add(lists, null, next);
         for (const r of t.relations ?? []) if (t.id === being && r.rel === "presents") add(r.to.id, null, next);
         const inside = t.more === true ? await api.items(t.id) : (t.contains ?? []);
         for (const c of inside) add(c.id, t.id, next);

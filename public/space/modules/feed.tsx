@@ -1,8 +1,8 @@
 /** What the space holds, as a list, and one item opened on its own. */
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
-import { messages, when, type Thing } from "../../things.ts";
+import { when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
-import { Closed, Empty, owner, Ready } from "../../common.tsx";
+import { Closed, ClosedHere, Empty, owner, Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
 import { sorted } from "../order.ts";
@@ -11,8 +11,8 @@ import { Windowed, type WindowedMotion } from "../windowed.tsx";
 type Order = "newest" | "oldest" | "hot" | "top" | "active";
 
 export interface FeedOptions {
-  /** Where items come from: the shown container, the containers the viewer follows, or every held one of a kind. */
-  source: "items" | "followed" | "held";
+  /** Which source the app hands the feed, by name: `items` (the shown container's), `followed`, `held` (every held container of the first of `kinds`), or one a part of the composition brings (`list`). The feed itself reads only the source it's handed. */
+  source: string;
   kinds: string[];
   order: Order;
   /** Draw consecutive items by one author as a group. */
@@ -22,16 +22,21 @@ export interface FeedOptions {
   empty: string;
   /** Draw a container's items in time order as a windowed list; otherwise always whole (a grid a stylesheet lays out). */
   windowed: boolean;
+  /** Said in place of the items where the viewer may not read the place shown, and under it. */
+  closed: string;
+  closedNote: string;
 }
 
 export const feedOptions = options({
-  source: opt.choice(["items", "followed", "held"] as const, "items"),
+  source: opt.text("items"),
   kinds: opt.texts(["message"]),
   order: opt.choice(["newest", "oldest", "hot", "top", "active"] as const, "newest"),
   group: opt.bool(false),
   keys: opt.bool(false),
   empty: opt.text("Nothing here yet."),
   windowed: opt.bool(true),
+  closed: opt.text("This isn't shared with you."),
+  closedNote: opt.text(""),
 });
 
 export const decodeFeed = (o: Obj): FeedOptions => feedOptions.decode(o);
@@ -43,24 +48,31 @@ export const feedCommands = [
   { id: "feed.reply", label: "Reply to post", category: "Timeline", keys: ["r"] },
 ] as const;
 
+/**
+ * Where a feed's items come from: a read, and what to ask it now. A source is a value the app hands
+ * the feed (what's shown, what's followed, a list's people), so a new kind of source is a new value,
+ * not a change here. `read` is the same function for as long as the feed lives, so an answer kept for
+ * a key is drawn at once when it's asked again.
+ */
+export interface FeedSource {
+  read: (key: string, depth: number) => Promise<Thing[]>;
+  /** What to ask, and the container whose own items those are where they're one container's (paged when drawn in time order); null asks nothing. */
+  ask: () => { key: string; container: string | null } | null;
+}
+
 export interface FeedNeeds {
   /** Tells when answers already given may be out of date. */
   changes: (listener: () => void) => () => void;
   /** A thing with what it contains, `depth` levels down. */
   thing: (id: string, depth: number) => Promise<Thing>;
-  /** The newest `n` items in the containers a follows container relates to. */
-  followed: (follows: string, n: number, depth: number) => Promise<Thing[]>;
-  /** A container's own items. */
-  items: (container: string, depth: number) => Promise<Thing[]>;
-  /** Every held thing of a kind. */
-  held: (kind: string, depth: number) => Promise<Thing[]>;
+  source: FeedSource;
   /** Up to `n` item ids in `container` of `kinds` after the cursor `after` (from the newest when none), and the cursor of the page after; a page may hold fewer than `n`. */
   page: (container: string, after: string | undefined, n: number, kinds: readonly string[]) => Promise<{ ids: readonly string[]; next: string | undefined }>;
   things: (ids: readonly string[], depth: number) => Promise<Thing[]>;
   provide: Provide;
   go: (url: string) => void;
-  /** The viewer's own posts and follows containers. */
-  mine: () => { id: string; posts: string | null; follows: string | null };
+  /** The viewer, whose own items a list marks. */
+  mine: () => { id: string };
   shown: () => Thing | null;
   focus: () => string | null;
   order: () => Order;
@@ -94,11 +106,14 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   /** The windowed list's container and direction, or null when the feed is drawn whole. */
   const windowed = createMemo(() => {
     const order = n.order();
-    const shown = n.shown();
-    return shown !== null && o.windowed && o.source === "items" && (order === "newest" || order === "oldest") && n.only() === null && n.keep() === null ? `${shown.id} ${order}` : null;
+    const container = n.source.ask()?.container ?? null;
+    return container !== null && o.windowed && (order === "newest" || order === "oldest") && n.only() === null && n.keep() === null ? `${container} ${order}` : null;
   });
   return (
     <Switch fallback={<WholeFeed o={o} n={n} />}>
+      <Match when={n.shown()?.held === false}>
+        <ClosedHere text={o.closed} note={o.closedNote} />
+      </Match>
       <Match when={n.focus()} keyed>
         {(focus) => <Focused n={n} id={focus} />}
       </Match>
@@ -112,26 +127,13 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   );
 }
 
+/** The source's items of the kinds shown: the feed's own kinds for one container's items, messages for a merge. */
 function feedItems(o: FeedOptions, n: FeedNeeds): () => Thing[] {
-  const followed = createRead(n.changes, n.followed, () => {
-    const follows = n.mine().follows;
-    return o.source === "followed" && follows !== null ? [follows, 50, 2] as const : null;
+  const read = createRead(n.changes, n.source.read, () => {
+    const a = n.source.ask();
+    return a === null ? null : ([a.key, 2] as const);
   });
-  const own = createRead(n.changes, n.items, () => {
-    const posts = n.mine().posts;
-    return o.source === "followed" && posts !== null ? [posts, 2] as const : null;
-  });
-  const held = createRead(n.changes, n.held, () => (o.source === "held" ? [o.kinds[0] ?? "", 2] as const : null));
-  const inside = createRead(n.changes, n.items, () => {
-    const container = n.shown()?.id ?? null;
-    return o.source === "items" && container !== null ? [container, 2] as const : null;
-  });
-  const ready = (l: () => import("../read.ts").Loaded<Thing[]>) => readyValue(l()) ?? [];
-  return () => {
-    if (o.source === "followed") return shownOf([...ready(followed), ...ready(own)], ["message"]);
-    if (o.source === "held") return shownOf(ready(held).flatMap(messages), ["message"]);
-    return shownOf(ready(inside), o.kinds);
-  };
+  return () => shownOf(readyValue(read()) ?? [], n.source.ask()?.container === null ? ["message"] : o.kinds);
 }
 
 function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
@@ -162,7 +164,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
     if (p) n.go(n.linkTo(p.id));
   }, () => o.keys && selected() !== undefined);
   return (
-    <Show when={n.shown() !== null}>
+    <Show when={n.shown() !== null && n.source.ask() !== null}>
       <Show when={list().length > 0} fallback={<Empty>{o.empty}</Empty>}>
         <ol ref={listEl} class="items" role="feed" aria-label="Items" data-order={order()} data-from={order() === "oldest" ? "end" : undefined}>
           <For each={list()}>

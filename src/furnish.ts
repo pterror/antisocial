@@ -143,13 +143,29 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     [b.tomek, [b.priya, b.dae, b.wren]],
     [b.dae, [b.priya, b.tomek, b.wren]],
   ];
+  // A follow is of the person, as the follow button makes it: the relation, and the invite telling them of it, which their device takes up.
   for (const [me, them] of followGraph) {
     for (const t of them) {
       await fetch(me, t);
       await fetch(me, posts.get(t));
-      await run(me, { do: "relate", scope: follows.get(me), rel: "follows", to: posts.get(t) });
+      await run(me, { do: "relate", scope: follows.get(me), rel: "follows", to: t });
+      await run(me, { do: "invite", target: follows.get(me), recipient: t, roles: ["read"] });
+      await fetch(t, follows.get(me));
     }
   }
+
+  // On Roomful, priya and tomek are friends, each relating to the other; dae asked priya, who hasn't answered.
+  for (const [me, them] of [[b.priya, b.tomek], [b.tomek, b.priya], [b.dae, b.priya]] as const) {
+    await run(me, { do: "relate", scope: follows.get(me), rel: "friends", to: them });
+    await run(me, { do: "invite", target: follows.get(me), recipient: them, roles: ["read"] });
+    await fetch(them, follows.get(me));
+  }
+
+  // Priya keeps a public list of two of them, whose posts make a timeline of its own.
+  const lists = await by(b.priya, make("lists", { readers: ["*"] }));
+  await run(b.priya, { do: "set", scope: b.priya, prop: "lists", value: lists });
+  const pondList = await by(b.priya, make("people-list", { in: lists, props: { name: "pond people", description: "frogs, herons and the people who count them" }, readers: ["*"] }));
+  for (const t of [b.tomek, b.dae]) await run(b.priya, { do: "relate", scope: pondList, rel: "member", to: t });
 
   // Followers may reply to a post: readers of the posts container may put things in it.
   const post = (being: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
@@ -305,7 +321,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   ];
   const galleries = new Map<string, string>();
   for (const [being, pics] of shots) {
-    const gallery = await by(being, make("gallery", { name: "photos", readers: friends.filter((f) => f !== being) }));
+    // Dae's account is public, as an artist's is; Tomek's is private, so only those he approved see it.
+    const gallery = await by(being, make("gallery", { name: "photos", readers: being === b.dae ? ["*"] : friends.filter((f) => f !== being) }));
     galleries.set(being, gallery);
     await run(being, { do: "set", scope: being, prop: "gallery", value: gallery });
     for (const [minutesAgo, hue, shape, caption] of pics) {

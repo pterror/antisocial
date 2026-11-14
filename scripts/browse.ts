@@ -2531,8 +2531,267 @@ async function main(): Promise<void> {
   await settledMotion(page);
   await shot(page, "76b-roomful-emoji");
   await page.keyboard.press("Escape");
+  await graphSteps(page);
   await browser.close();
 }
+
+
+/**
+ * Round 21's social graph (r21-graph-*): following as one floor capability on Photoloop and Quipline.
+ * Every step that follows someone or changes a setting undoes it before the next.
+ */
+async function graphSteps(page: Page): Promise<void> {
+  /** Looks through `device`, wherever the steps before left the page. */
+  const toDevice = async (device: string) => {
+    await page.click("[data-profile-button]");
+    const there = await page.$(`[data-device="${device}"]`);
+    if (there === null) {
+      await page.keyboard.press("Escape");
+      await Bun.sleep(200);
+    } else {
+      await there.click();
+      await Bun.sleep(800);
+    }
+  };
+  const answerYes = async () => {
+    await waitDeep(page, ".confirm .confirm-yes");
+    await clickDeep(page, ".confirm .confirm-yes");
+  };
+  /** Clicks `sel` once it's drawn: a list can be drawn again by an answer arriving between finding it and clicking. */
+  const clickDrawn = async (sel: string) => {
+    await page.waitForFunction((s) => deepAll(s).some((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"), { timeout: 8000, polling: 100 }, sel);
+    await clickDeep(page, sel);
+  };
+  const waited = (what: string, fn: () => boolean) => page.waitForFunction(fn, { timeout: 8000 }).then(() => check(what, true), () => check(what, false));
+  /** The demo's beings and their places, and an act as one of them through the same API any program uses, for undoing what a step's other side did. */
+  const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+  const who = (name: string) => {
+    for (const d of devices.devices) for (const b of d.beings) if (b.name.startsWith(name)) return { device: d.device, as: b.id };
+    throw new Error(`no demo device holds ${name}`);
+  };
+  const q = (w: { device: string; as: string }, extra: Record<string, string> = {}) => new URLSearchParams({ device: w.device, as: w.as, api: String(UI_API.speaks), ...extra }).toString();
+  const act = async (w: { device: string; as: string }, body: object) => (await (await fetch(`${base}/api/act?${q(w)}`, { method: "POST", body: JSON.stringify(body) })).json()) as { ok: boolean; reason?: string };
+  const placesOf = async (w: { device: string; as: string }, of: { device: string; as: string }) => ((await (await fetch(`${base}/api/view?${q(w, { scope: of.as, depth: "0" })}`)).json()) as { props?: Record<string, unknown> }).props ?? {};
+  const [wren, tomek] = [who("wren"), who("tomek")];
+
+  // Photoloop, as wren: dae and tomek followed her and she follows neither, so their rows say Follow Back.
+  await toDevice("priya's phone");
+  await asPersona(page, "wren 🕯️");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, '.site-nav-item[data-page="notifications"]');
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waitDeep(page, '.space-notices[data-shown="true"] .notification-follow .following-button');
+  await check("Photoloop's notifications say who started following, each with Follow Back", (await page.evaluate(() => deepAll('.space-notices [data-cause="rel/follows"]').filter((r) => r.textContent.includes("started following you.") && r.textContent.includes("Follow Back")).length)) === 2);
+  await shot(page, "r21-graph-01-photoloop-follow-back");
+  // Dae's account is public: Follow Back follows at once.
+  await page.evaluate(() => { deepAll('.space-notices [data-cause="rel/follows"]').find((r) => r.textContent.includes("dae"))?.querySelector<HTMLElement>(".following-button")?.click(); });
+  await waited("Follow Back on a public account follows at once: the row says Following", () => deepAll('.space-notices [data-cause="rel/follows"]').some((r) => r.textContent.includes("dae") && r.querySelector('.following-button[data-state="following"]') !== null));
+  // Tomek's is private: it's a request until he approves it.
+  await page.evaluate(() => { deepAll('.space-notices [data-cause="rel/follows"]').find((r) => r.textContent.includes("tomek"))?.querySelector<HTMLElement>(".following-button")?.click(); });
+  await waited("Follow Back on a private account asks: the row says Requested", () => deepAll('.space-notices [data-cause="rel/follows"]').some((r) => r.textContent.includes("tomek") && r.querySelector('.following-button[data-state="requested"]') !== null));
+  await shot(page, "r21-graph-02-photoloop-followed-back-and-requested");
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waited("Photoloop's home feed is from whom the viewer follows: dae's photos, not tomek's yet", () => deepAll("article.item").some((a) => a.textContent.includes("heron study")) && !deepAll("article.item").some((a) => a.textContent.includes("pond, 6am")));
+  await check("Suggested for you offers whom she doesn't follow yet", (await deepCount(page, ".who-to-follow .following-button")) > 0);
+  await shot(page, "r21-graph-03-photoloop-home-from-follows");
+
+  // Tomek sees her request at the top of his notifications, and confirms it.
+  await toDevice("tomek's laptop");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, '.site-nav-item[data-page="notifications"]');
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waitDeep(page, ".space-notices .follow-requests-open");
+  await check("a private account's requests are a line above the notices, not a follow row", (await page.evaluate(() => deepAll(".space-notices .follow-requests-who")[0]?.textContent ?? "")).includes("wren") && !(await page.evaluate(() => deepAll('.space-notices [data-cause="rel/follows"]').some((r) => r.textContent.includes("wren")))));
+  await clickDrawn(".space-notices .follow-requests-open");
+  await waitDeep(page, ".space-notices .follow-request-confirm");
+  await shot(page, "r21-graph-04-photoloop-follow-requests");
+  await clickDrawn(".space-notices .follow-request-confirm");
+  await waited("Confirm approves: the request leaves the list", () => deepAll(".space-notices .follow-request").length === 0);
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+
+  // Wren, approved, follows tomek: his photos are in her feed, and his profile says Following.
+  await toDevice("priya's phone");
+  await asPersona(page, "wren 🕯️");
+  await address(page, "photoloop.pics");
+  await waited("approved, tomek's photos are in her feed", () => deepAll("article.item").some((a) => a.textContent.includes("pond, 6am")));
+  await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("tomek"))?.click(); });
+  await waitDeep(page, '.profile-head .following-button[data-state="following"]');
+  await check("his profile counts followers and following, Instagram's way round", (await page.evaluate(() => deepAll(".profile-count").map((c) => c.dataset.count))).join() === "followers,following");
+  await shot(page, "r21-graph-05-photoloop-profile-following");
+  // Undo: unfollow both from their profiles (asked first), and tomek takes back the read his Confirm granted.
+  await clickDrawn('.profile-head .following-button[data-state="following"]');
+  await answerYes();
+  await waited("Unfollow, asked first, takes the follow back; he still follows her, so it says Follow Back", () => deepAll('.profile-head .following-button[data-state="back"]').length > 0);
+  const tomeks = await placesOf(tomek, tomek);
+  for (const p of ["gallery", "stories"]) {
+    const scope = tomeks[p];
+    if (typeof scope === "string") await check(`tomek's ${p} is taken back from wren`, (await act(tomek, { do: "revoke", scope, principal: wren.as, role: "read", deny: false })).ok);
+  }
+  await page.evaluate(() => { deepAll(".site-nav-item").find((a) => a.dataset.page === "home")?.click(); });
+  await page.waitForFunction(() => deepAll(".byline-name").some((e) => e.textContent.includes("dae")), { timeout: 8000 });
+  await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
+  await waitDeep(page, '.profile-head .following-button[data-state="following"]');
+  await clickDrawn('.profile-head .following-button[data-state="following"]');
+  await answerYes();
+  await waited("and dae's, back to Follow Back", () => deepAll('.profile-head .following-button[data-state="back"]').length > 0);
+  await asPersona(page, "priya ✿");
+
+  // Quipline, as Gloria, who follows no one yet: Follow on wren's public profile makes her follows, and Following says Unfollow under the pointer.
+  await toDevice("Gloria's computer");
+  await address(page, "quipline.social");
+  await waitDeep(page, ".who-to-follow .following-button");
+  await page.evaluate(() => { deepAll(".who-to-follow-who").find((a) => a.textContent.includes("wren"))?.click(); });
+  await waitDeep(page, '.profile-head .following-button[data-state="follow"]');
+  const followersOf = () => page.evaluate(() => Number(deepAll('.profile-count[data-count="followers"] b')[0]?.textContent ?? "NaN"));
+  const before = await followersOf();
+  await clickDrawn('.profile-head .following-button[data-state="follow"]');
+  await waitDeep(page, '.profile-head .following-button[data-state="following"]');
+  const box = await page.evaluate(() => { const r = deepAll(".profile-head .following-button")[0]?.getBoundingClientRect(); return r === undefined ? null : { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (box !== null) await page.mouse.move(box.x, box.y);
+  await Bun.sleep(300);
+  await check("X's Following says Unfollow under the pointer", await page.evaluate(() => { const u = deepAll(".profile-head .following-unfollow")[0]; return u !== undefined && getComputedStyle(u).display !== "none"; }));
+  await check("and her followers count went up by one", (await followersOf()) === before + 1);
+  await shot(page, "r21-graph-06-quipline-following-unfollow");
+  await clickDrawn('.profile-head .following-button[data-state="following"]');
+  await answerYes();
+  await waited("unfollowing on Quipline asks first, then says Follow", () => deepAll('.profile-head .following-button[data-state="follow"]').length > 0);
+  await page.mouse.move(5, 5);
+  // Quipline's Lists, as priya: More opens a menu with Lists and Settings and privacy.
+  await toDevice("priya's phone");
+  await asPersona(page, "priya ✿");
+  await address(page, "quipline.social");
+  await clickDrawn('.site-nav-item[data-page="more"]');
+  await waitDeep(page, '.site-nav-more-item[data-page="lists"]');
+  await check("More opens a menu of Lists and Settings and privacy", (await page.evaluate(() => deepAll(".site-nav-more-item").map((a) => a.textContent.trim()))).join("|") === "Lists|Settings and privacy");
+  await shot(page, "r21-graph-07-quipline-more-menu");
+  await clickDeep(page, '.site-nav-more-item[data-page="lists"]');
+  await waitDeep(page, ".lists-item .lists-link");
+  await check("Your Lists has her list, with its members counted", (await page.evaluate(() => deepAll(".lists-item")[0]?.textContent ?? "")).includes("pond people") && (await page.evaluate(() => deepAll(".lists-item")[0]?.textContent ?? "")).includes("2 Members"));
+  await shot(page, "r21-graph-08-quipline-lists");
+  await clickDeep(page, ".lists-new");
+  await waitDeep(page, ".lists-make-form input");
+  await shot(page, "r21-graph-09-quipline-list-create");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => deepAll(".lists-make-form").length === 0, { timeout: 6000 });
+  await clickDeep(page, ".lists-item .lists-link");
+  await waitDeep(page, ".list-header");
+  await waited("a list's timeline is its members' posts, not hers", () => deepAll("article.item").some((a) => a.textContent.includes("ELEVEN frogs")) && !deepAll("article.item").some((a) => a.textContent.includes("deleted my last social media app")));
+  await shot(page, "r21-graph-10-quipline-list-timeline");
+  const listUrl = await activeUrl(page);
+  // Adding wren from the menu on her profile puts her posts in the list; taking her off undoes it.
+  await address(page, "quipline.social");
+  await page.waitForFunction(() => deepAll(".who-to-follow-who").some((e) => e.textContent.includes("wren")), { timeout: 8000 });
+  await page.evaluate(() => { deepAll(".who-to-follow-who").find((e) => e.textContent.includes("wren"))?.click(); });
+  await waitDeep(page, ".space-header > .person-actions .person-actions-open");
+  await clickDeep(page, ".space-header > .person-actions .person-actions-open");
+  await clickText(page, ".person-actions-menu .person-action", "from Lists");
+  await waitDeep(page, ".lists-dialog .lists-pick input");
+  await clickDeep(page, ".lists-dialog .lists-pick input");
+  await waited("checking a list adds her to it", () => (deepAll(".lists-dialog .lists-count")[0]?.textContent ?? "").includes("3 Members"));
+  await shot(page, "r21-graph-11-quipline-add-to-list");
+  await clickDeep(page, ".lists-dialog-done");
+  await address(page, listUrl.replace(/^https:\/\//, ""));
+  await waited("and her posts are in the list's timeline", () => deepAll("article.item").some((a) => a.textContent.includes("lamp went out")));
+  await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("wren"))?.click(); });
+  await waitDeep(page, ".space-header > .person-actions .person-actions-open");
+  await clickDeep(page, ".space-header > .person-actions .person-actions-open");
+  await clickText(page, ".person-actions-menu .person-action", "from Lists");
+  await waitDeep(page, ".lists-dialog .lists-pick input");
+  await clickDeep(page, ".lists-dialog .lists-pick input");
+  await waited("unchecking takes her off again", () => (deepAll(".lists-dialog .lists-count")[0]?.textContent ?? "").includes("2 Members"));
+  await clickDeep(page, ".lists-dialog-done");
+
+  // Settings and privacy, as wren, whose posts anyone may read: Protect your posts, and back.
+  await asPersona(page, "wren 🕯️");
+  await address(page, "quipline.social/settings");
+  await waitDeep(page, ".following-privacy-switch");
+  await check("her account starts public", !(await page.evaluate(() => (deepAll(".following-privacy-switch")[0] as HTMLInputElement | undefined)?.checked ?? true)));
+  await clickDeep(page, ".following-privacy-switch");
+  await waited("Protect your posts takes anyone's read away, keeping her followers'", () => (deepAll(".following-privacy-switch")[0] as HTMLInputElement | undefined)?.checked === true);
+  await shot(page, "r21-graph-12-quipline-protect-posts");
+  await clickDeep(page, ".following-privacy-switch");
+  await waited("and unprotecting makes them public again", () => (deepAll(".following-privacy-switch")[0] as HTMLInputElement | undefined)?.checked === false);
+  await asPersona(page, "priya ✿");
+
+  // Gloria asks to follow tomek, whose posts only those he chose may read: Pending, a request in his settings, and taken back.
+  await toDevice("Gloria's computer");
+  await address(page, "quipline.social");
+  await page.evaluate(() => { deepAll(".who-to-follow-who").find((a) => a.textContent.includes("tomek"))?.click(); });
+  await waitDeep(page, '.profile-head .following-button[data-state="follow"]');
+  await clickDrawn('.profile-head .following-button[data-state="follow"]');
+  await waitDeep(page, '.profile-head .following-button[data-state="requested"]');
+  await check("a protected account's follow says Pending", (await page.evaluate(() => deepAll(".profile-head .following-button")[0]?.textContent ?? "")) === "Pending");
+  await shot(page, "r21-graph-13-quipline-pending");
+  await toDevice("tomek's laptop");
+  await address(page, "quipline.social/settings");
+  await waitDeep(page, ".follow-requests-open");
+  await clickDrawn(".follow-requests-open");
+  await waitDeep(page, '.follow-request[data-who] .follow-request-confirm');
+  await check("his settings list Gloria's request with Accept and Decline", (await page.evaluate(() => deepAll(".follow-request")[0]?.textContent ?? "")).includes("Gloria") && (await page.evaluate(() => deepAll(".follow-request-confirm")[0]?.textContent)) === "Accept");
+  await shot(page, "r21-graph-14-quipline-follower-requests");
+  await toDevice("Gloria's computer");
+  await waitDeep(page, '.profile-head .following-button[data-state="requested"]');
+  await clickDrawn('.profile-head .following-button[data-state="requested"]');
+  await answerYes();
+  await waited("taking the request back says Follow again", () => deepAll('.profile-head .following-button[data-state="follow"]').length > 0);
+
+  // Photoloop's settings, as tomek: his account is private; likes from those he follows only, then from everyone again.
+  await toDevice("tomek's laptop");
+  await address(page, "photoloop.pics");
+  await clickDrawn('.site-nav-item[data-page="more"]');
+  await waitDeep(page, '.site-nav-more-item[data-page="settings"]');
+  await clickDeep(page, '.site-nav-more-item[data-page="settings"]');
+  await waitDeep(page, '.notify-from-row[data-cause="born/message/mark/like"] input[value="follows"]');
+  await check("Account privacy shows his account is private", await page.evaluate(() => (deepAll(".following-privacy-switch")[0] as HTMLInputElement | undefined)?.checked === true));
+  await clickDeep(page, '.notify-from-row[data-cause="born/message/mark/like"] input[value="follows"]');
+  await waited("Likes: From profiles I follow is kept", () => (deepAll('.notify-from-row[data-cause="born/message/mark/like"] input[value="follows"]')[0] as HTMLInputElement | undefined)?.checked === true);
+  await shot(page, "r21-graph-15-photoloop-settings");
+  await clickDeep(page, '.notify-from-row[data-cause="born/message/mark/like"] input[value="everyone"]');
+  await waited("and back to From everyone", () => (deepAll('.notify-from-row[data-cause="born/message/mark/like"] input[value="everyone"]')[0] as HTMLInputElement | undefined)?.checked === true);
+  // Roomful's friends, as priya, where no conversation is open: tomek is a friend, dae's request waits.
+  await toDevice("priya's phone");
+  await asPersona(page, "priya ✿");
+  await address(page, "roomful.chat/channels/@me");
+  await waitDeep(page, ".friends .friend");
+  await check("All lists her friends: tomek, both relating to each other", (await page.evaluate(() => deepAll(".friends .friend").map((f) => f.textContent))).some((t) => t.includes("tomek")));
+  await shot(page, "r21-graph-16-roomful-friends");
+  await clickText(page, ".friends-tab", "Pending");
+  await waitDeep(page, ".friend .friend-accept");
+  await check("Pending has dae's incoming request", (await page.evaluate(() => deepAll(".friend")[0]?.textContent ?? "")).includes("Incoming Friend Request"));
+  await shot(page, "r21-graph-17-roomful-friend-requests");
+  await clickDrawn(".friend .friend-accept");
+  await clickText(page, ".friends-tab", "All");
+  await waited("accepting relates back: dae is a friend", () => deepAll(".friends .friend").some((f) => f.textContent.includes("dae")));
+  // Undo: remove dae again, which ignores her half; then take her off priya's ignored list, as before.
+  await page.evaluate(() => { deepAll(".friends .friend").find((f) => f.textContent.includes("dae"))?.querySelector<HTMLElement>(".friend-remove")?.click(); });
+  await waited("removing takes priya's half back", () => !deepAll(".friends .friend").some((f) => f.textContent.includes("dae")));
+  {
+    const priya = who("priya");
+    const me = (await (await fetch(`${base}/api/view?${q(priya, { scope: priya.as, depth: "0" })}`)).json()) as { props?: Record<string, unknown> };
+    const prefs = me.props?.prefs;
+    if (typeof prefs === "string") {
+      const p = (await (await fetch(`${base}/api/view?${q(priya, { scope: prefs, depth: "0" })}`)).json()) as { props?: { settings?: Record<string, unknown> } };
+      const settings = { ...(p.props?.settings ?? {}) };
+      delete settings["friends.declined"];
+      await check("her ignored list is put back as it was", (await act(priya, { do: "set", scope: prefs, prop: "settings", value: settings })).ok);
+    }
+  }
+  // Add Friend by username: a request, then cancelled from Pending.
+  await clickText(page, ".friends-tab", "Add Friend");
+  await waitDeep(page, ".friends-add input");
+  await page.evaluate(() => { (deepAll(".friends-add input")[0] as HTMLInputElement | undefined)?.focus(); });
+  await page.keyboard.type("lighthousegirl");
+  await clickDrawn(".friends-add .primary");
+  await waited("a friend request by username says it was sent", () => (deepAll(".friends-add-said")[0]?.textContent ?? "").startsWith("Success!"));
+  await shot(page, "r21-graph-18-roomful-add-friend");
+  await clickText(page, ".friends-tab", "Pending");
+  await page.waitForFunction(() => deepAll(".friend").some((f) => f.textContent.includes("Outgoing Friend Request")), { timeout: 8000 });
+  await page.evaluate(() => { deepAll(".friend").find((f) => f.textContent.includes("Outgoing Friend Request"))?.querySelector<HTMLElement>(".friend-cancel")?.click(); });
+  await waited("cancelling takes the request back", () => !deepAll(".friend").some((f) => f.textContent.includes("Outgoing Friend Request")));
+  await toDevice("priya's phone");
+}
+
+
 
 try {
   await main();
