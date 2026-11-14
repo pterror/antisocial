@@ -44,6 +44,8 @@ export type Typed =
   | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; banner: string | null; pronouns: string; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
+  /** A member's own fields for one space, over their being's: a nickname in a server, a flair in a community. */
+  | { kind: "overlay"; of: string; fields: Record<string, string> }
   | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
@@ -99,6 +101,11 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     }
     case "being":
       return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), banner: str(props.banner), pronouns: str(props.pronouns) ?? "", look: lookOf(props) };
+    case "overlay": {
+      const of = str(props.of);
+      if (of === null) return bad("an overlay names the space it's for (`of`)");
+      return { kind: "overlay", of, fields: Object.fromEntries(Object.entries(props).filter((e): e is [string, string] => e[0] !== "of" && typeof e[1] === "string")) };
+    }
     case "prefs": {
       const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
       const motion = props.motion === "reduced" || props.motion === "full" ? props.motion : "system";

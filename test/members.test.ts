@@ -175,9 +175,14 @@ test("a kick revokes membership through the core; one the core refuses comes bac
   const answer = api(scenario);
   const entry = (k: string) => scenario.directory.entries.find((e) => e.key === k)?.id ?? "";
   const [server, priya, tomek, dae] = [entry("server"), entry("priya"), entry("tomek"), entry("dae")];
+  // A kick is the moderation module's revoke-membership: write, then read, each an act the core judges.
   const kick = async (device: string, as: string, member: string) => {
-    const r = await answer(new Request(`${ORIGIN}/api/remove-member?device=${encodeURIComponent(device)}&as=${encodeURIComponent(as)}`, { method: "POST", body: JSON.stringify({ scope: server, member }) }));
-    return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    for (const role of ["write", "read"]) {
+      const r = await answer(new Request(`${ORIGIN}/api/act?device=${encodeURIComponent(device)}&as=${encodeURIComponent(as)}`, { method: "POST", body: JSON.stringify({ do: "revoke", scope: server, principal: member, role, deny: false }) }));
+      const body = (await r.json()) as Record<string, unknown>;
+      if (!r.ok || body.ok === false) return { status: r.status, body };
+    }
+    return { status: 200, body: { ok: true } };
   };
   const laptop = scenario.devices.get("tomek's laptop");
   if (laptop === undefined) throw new Error("tomek's laptop");
@@ -185,10 +190,11 @@ test("a kick revokes membership through the core; one the core refuses comes bac
 
   // Tomek is a member, not an admin: the core refuses his revoke, and says why.
   const refused = await kick("tomek's laptop", tomek, dae);
-  expect(refused.status).toBe(403);
+  expect(refused.body.ok).toBe(false);
   expect(String(refused.body.reason)).toContain("admin");
 
-  expect(await kick("priya's phone", priya, tomek)).toEqual({ status: 200, body: { ok: true, kept: [] } });
+  expect(await kick("priya's phone", priya, tomek)).toEqual({ status: 200, body: { ok: true } });
+  expect(scenario.devices.get("priya's phone")?.world.state(server)?.roles[tomek] ?? []).toEqual([]);
   await laptop.settle();
   expect(await laptop.fetch(server, laptop.identity(tomek))).toBe(false);
 });

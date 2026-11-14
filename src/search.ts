@@ -264,6 +264,38 @@ class Index {
     const more = start >= 0 && start + q.n < hits.length;
     return { hits: page, next: more && last ? encodeCursor(last) : null };
   }
+
+  /**
+   * What many people are writing about lately, as `reader` reads it: each tag (`#word`) and each
+   * longer word written by more than one author in posts made since `since` (ms), ranked by how many
+   * authors wrote it, then how many posts. A stand-in, as search is, for what the core's index and
+   * trusted counts would answer (CF3, CF14).
+   */
+  trends(reader: Identity, since: number, n: number): Trend[] {
+    this.refresh();
+    const proof = this.device.world.proveSession(reader.key);
+    const terms = new Map<string, { authors: Set<string>; posts: number; tag: boolean }>();
+    for (const d of this.byKind.get("message") ?? []) {
+      const doc = this.docs.get(d);
+      if (doc === undefined || doc.at < since) continue;
+      if (!this.device.world.canRead(d, proof) || this.device.world.belongsIn(d) === false) continue;
+      const tags = new Set((doc.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1).toLowerCase()));
+      for (const word of new Set([...doc.tokens.keys(), ...tags])) {
+        const tag = tags.has(word);
+        if (!tag && (word.length < LONG_WORD || COMMON.has(word))) continue;
+        const t = terms.get(word) ?? { authors: new Set(), posts: 0, tag };
+        t.authors.add(doc.owner);
+        t.posts++;
+        t.tag ||= tag;
+        terms.set(word, t);
+      }
+    }
+    return [...terms]
+      .filter(([, t]) => t.tag || t.authors.size > 1)
+      .sort(([a, x], [b, y]) => y.authors.size - x.authors.size || y.posts - x.posts || (a < b ? -1 : 1))
+      .slice(0, n)
+      .map(([term, t]) => ({ term: t.tag ? `#${term}` : term, posts: t.posts }));
+  }
 }
 
 function snippet(text: string, words: string[]): string {
@@ -288,6 +320,22 @@ function decodeCursor(c: string): { score: number; id: string } | null {
 }
 
 const indexes = new WeakMap<Device, Index>();
+
+/** Words too short to be a topic on their own, and the commonest longer ones, which trends leave out. */
+const LONG_WORD = 5;
+const COMMON = new Set(["about", "after", "again", "being", "could", "every", "first", "going", "great", "really", "should", "still", "their", "there", "these", "thing", "things", "think", "those", "today", "where", "which", "while", "would", "youre"]);
+
+export interface Trend {
+  term: string;
+  posts: number;
+}
+
+/** What many people are writing about since `since`, as `reader` reads it. */
+export function trends(device: Device, reader: Identity, since: number, n: number): Trend[] {
+  let index = indexes.get(device);
+  if (!index) indexes.set(device, (index = new Index(device)));
+  return index.trends(reader, since, n);
+}
 
 /** Searches what `device` holds, as `reader`. `score` gives an item's tally for the `top` sort. */
 export function search(device: Device, reader: Identity, q: SearchQuery, score: (id: string) => number): SearchAnswer {

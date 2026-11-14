@@ -745,7 +745,7 @@ dialog.story-viewer[open] { animation: motion-fade-in var(--motion-base) var(--m
 [data-presence="online"]::after { animation: motion-presence calc(var(--motion-slow) * 6) var(--motion-ease-exit) infinite; }
 
 /* Chat rows: a run of messages close together, groups apart, a dated line between days. */
-.day-divider { display: none; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--text-quiet); font-size: .75em; font-weight: 600; }
+.day-divider { display: none; flex: 1 1 auto; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--text-quiet); font-size: .75em; font-weight: 600; }
 .day-divider::before, .day-divider::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
 li[data-day-start] .day-divider { display: flex; }
 li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
@@ -768,3 +768,34 @@ li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
 :where(.space[data-composition="photos"]) .item-photo { margin-block: 8px; }
 :where(.space[data-composition="photos"]) .item-comments .composer { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; padding: 8px 0 0; background: transparent; }
 .reaction > .reaction-count, .reaction > .reaction-value { pointer-events: none; }
+
+/* A question asked before an action goes ahead (public/confirm.tsx), over everything in the space. */
+.confirm-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: rgb(0 0 0 / .45); }
+.confirm { inline-size: min(420px, calc(100% - 32px)); padding: calc(var(--gap) * 1.5); border-radius: calc(var(--radius) * 1.2); background: var(--surface); color: var(--text); box-shadow: 0 12px 40px var(--shadow-ink); }
+.confirm-title { font-size: 1.15em; }
+.confirm-body { margin-block: 8px 18px; color: var(--text-quiet); }
+.confirm-actions { display: flex; justify-content: end; gap: 8px; }
+.confirm-actions button { padding: 8px 16px; border: 0; border-radius: calc(var(--radius) * .6); font-weight: 600; }
+.confirm-no { background: transparent; }
+.confirm-yes { background: var(--accent); color: var(--accent-text); }
+.confirm[data-grave] .confirm-yes { background: var(--bad); color: #fff; }
+.remove-people-list li { display: flex; align-items: center; gap: 8px; }
+.remove-people-list li > span { flex: 1; }
+
+/* What people are writing about lately (trends). */
+.trends { margin-block: var(--gap); padding-block: calc(var(--gap) * .75); border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.2); background: var(--surface); }
+.trends-title { padding: 0 var(--gap) 6px; font-size: 1.2em; }
+.trend-link { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; padding: 8px var(--gap); color: inherit; text-decoration: none; }
+.trend-link:hover { background: var(--surface-2); }
+.trend-rank { grid-row: span 2; color: var(--text-quiet); font-size: .85em; }
+.trend-term { font-weight: 700; }
+.trend-count { color: var(--text-quiet); font-size: .85em; }
+
+/* A member's own profile in one space (space-profile). */
+.space-profile { display: grid; gap: var(--gap); min-inline-size: min(380px, 80vw); padding: calc(var(--gap) * 1.5); }
+.space-profile-space { color: var(--text-quiet); font-weight: 500; }
+.space-profile-note { color: var(--text-quiet); font-size: .9em; }
+.remove-people-body { display: grid; gap: 10px; min-inline-size: min(420px, 80vw); padding: calc(var(--gap) * 1.5); }
+.remove-people-list { display: grid; gap: 6px; }
+.remove-people-list button { padding: 4px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .6); background: var(--surface-2); }
+.remove-people-list button[data-does~="deny"] { border-color: var(--bad); color: var(--bad); }

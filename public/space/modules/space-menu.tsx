@@ -27,6 +27,8 @@ export interface SpaceMenuNeeds {
   invite: () => (() => void) | null;
   /** Opens removing people from the space, under the same condition as `invite`. */
   removePeople: () => (() => void) | null;
+  /** Opens the viewer's own profile in this space, where the space offers one. */
+  profile: () => (() => void) | null;
   goTo: (sub: string) => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -75,6 +77,15 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
               <li>
                 <button type="button" role="menuitem" data-menu="remove-people" onClick={() => { setOpen(false); remove()(); }}>
                   Remove people {n.icon("members")}
+                </button>
+              </li>
+            )}
+          </Show>
+          <Show when={n.profile()}>
+            {(edit) => (
+              <li>
+                <button type="button" role="menuitem" data-menu="profile" onClick={() => { setOpen(false); edit()(); }}>
+                  Edit your profile here {n.icon("settings")}
                 </button>
               </li>
             )}

@@ -120,8 +120,8 @@ export interface At {
   sub: string | null;
 }
 
-/** The decoded options of another entry in the same composition, by that entry's definition. */
-export type Of = <O>(def: Def<O>) => O | undefined;
+/** The decoded options of another entry in the same composition, by that entry's definition (the first, where it's placed more than once), and of every entry it has. */
+export type Of = (<O>(def: Def<O>) => O | undefined) & { all: <O>(def: Def<O>) => O[] };
 
 /**
  * How the app loads and makes one module. `target`, where a module has it, chooses the container the
@@ -185,7 +185,8 @@ export function load(table: Table, c: Composition): { loaded: Loaded[]; problems
     }
   }
   // Loaded keeps `def` as the object it was loaded by, so an entry found by its def has that def's options.
-  const of: Of = <O,>(def: Def<O>) => loaded.find((l) => l.def === def)?.options as O | undefined;
+  const all = <O,>(def: Def<O>): O[] => loaded.filter((l) => l.def === def).map((l) => l.options as O);
+  const of: Of = Object.assign(<O,>(def: Def<O>) => all(def)[0], { all });
   return { loaded, problems, of };
 }
 

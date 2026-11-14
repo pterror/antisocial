@@ -20,6 +20,9 @@ import { moderatorsOptions } from "./modules/moderators.tsx";
 import { reactionsOptions } from "./modules/reactions.tsx";
 import { repostOptions } from "./modules/repost.tsx";
 import { includedByOptions } from "./modules/included-by.tsx";
+import { moderationOptions } from "./modules/moderation.tsx";
+import { trendsOptions } from "./modules/trends.tsx";
+import { spaceProfileOptions } from "./modules/space-profile.tsx";
 import { siteNavOptions } from "./modules/site-nav.tsx";
 import { sortOptions } from "./modules/sort.tsx";
 import { spaceMenuOptions } from "./modules/space-menu.tsx";
@@ -77,7 +80,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
   "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),
   invite: d("Invite", "A link inviting people to the space, over the page.", "layout"),
-  "remove-people": d("Remove people", "The space's members, each of whom can be removed from it, over the page.", "layout"),
+  moderation: d("Moderation", "The space's members, each with the space's moderation actions (kick, ban…), each a bundle of the core's own acts, over the page.", "layout", moderationOptions.fields),
+  confirm: d("Confirmation", "Asks before an action that opts in goes ahead, over the page.", "layout"),
+  "space-profile": d("Profile here", "A member's own nickname, pronouns or flair for this space, shown in place of their own here only, over the page.", "layout", spaceProfileOptions.fields),
   "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
   "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
   "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),
@@ -95,5 +100,6 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   "message-search": d("Message search", "Searching the messages here, with from:, in:, has:, mentions: and dates.", "layout"),
   "search-panel": d("Search results", "The messages a search found, beside the conversation.", "layout"),
   "search-box": d("Search box", "Searching the site, suggesting people as you type.", "layout"),
+  trends: d("Trending", "What many people are writing about lately, each leading to a search for it.", "layout", trendsOptions.fields),
   "note-search": d("Note search", "Searching every page's words in the vault.", "layout"),
 };

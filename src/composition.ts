@@ -227,7 +227,16 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
     ]),
   ]);
 
-const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"), m("remove-people")]);
+const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"),
+  m("moderation", {
+    actions: [
+      { label: "Kick", does: ["revoke-membership"], ask: "{name} loses access to this server, and can come back with a new invite.", done: "Kicked {name}. A new invite lets them back." },
+      { label: "Ban", does: ["revoke-membership", "deny"], ask: "{name} loses access to this server and can't come back, even with an invite.", done: "Banned {name}." },
+    ],
+  }),
+  m("confirm"),
+  m("space-profile", { title: "Server profile", fields: ["name"] }),
+]);
 
 /**
  * The platforms. Each is a composition and nothing else; the sites at the made-up domains host
@@ -241,11 +250,11 @@ export const PRESETS = {
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [
         r("header", "column", [m("title", { text: "Home" })]),
-        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off" })]),
+        r("lead", "column", [m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", into: "own" })]),
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
       ], { size: 600 }),
-      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor")]),
+      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },
@@ -255,8 +264,8 @@ export const PRESETS = {
     layout: r("space", "row", [
       r("nav", "column", [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post" }), m("account")], { size: 260 }),
       r("main", "column", [r("header", "column", [m("profile")]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 }),
-      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("who-to-follow")], { size: 350 }),
-      r("overlay", "stack", [m("profile-editor")]),
+      r("aside", "column", [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")], { size: 350 }),
+      r("overlay", "stack", [m("profile-editor"), m("composer", { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", surface: "dialog" })]),
     ]),
     item: postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" })]),
   },

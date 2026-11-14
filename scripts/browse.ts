@@ -297,6 +297,18 @@ async function main(): Promise<void> {
   const backUrl = await activeUrl(page);
   await check(`back returns to the timeline (${backUrl})`, backUrl === "https://quipline.social/");
 
+  // The nav's Post button opens a composer over the page; posting from it closes it, the post in the timeline.
+  await clickDeep(page, ".site-nav-action");
+  await waitDeep(page, ".composer-dialog .cm-content");
+  await check("the Post button opens a composer over the page, without a formatting toolbar", (await deepCount(page, ".composer-dialog .editor-tools")) === 0);
+  await clickDeep(page, ".composer-dialog .cm-content");
+  await page.keyboard.type("posted from the nav button");
+  await clickDeep(page, ".composer-dialog .composer-submit");
+  await expectText(page, "posted from the nav button", "a post from the nav's composer appears");
+  await page.waitForFunction(() => deepAll(".composer-dialog").length === 0, { timeout: 5000 }).then(() => check("the composer over the page closes once posted", true), () => check("the composer over the page closes once posted", false));
+  await check("trends say what people are writing about lately", await page.evaluate(() => deepAll(".trends .trend-term").length > 0));
+  await shot(page, "02b-post-dialog-trends");
+
   // The second tab is the chat site: a server, a channel, a message, a thread.
   const tabs = await page.$$("[data-tab]");
   await tabs[1]?.click();
@@ -313,6 +325,19 @@ async function main(): Promise<void> {
   await expectText(page, "and a second one straight after", "a second chat message appears");
   const grouped = await page.waitForFunction(() => deepAll(".items-scroll li[data-grouped]").some((li) => li.textContent.includes("a second one straight after")), { timeout: 5000 }).then(() => true, () => false);
   await check("a message right after one by the same author is grouped with it", grouped);
+  // A nickname for this server only: the space's own profile, shown in place of the being's name here.
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="profile"]');
+  await waitDeep(page, '.space-profile [data-field="name"] input');
+  await clickDeep(page, '.space-profile [data-field="name"] input');
+  await page.keyboard.type("pondmother");
+  await page.keyboard.press("Tab");
+  await shot(page, "03b-server-profile");
+  await page.waitForFunction(() => deepAll(".byline-name").some((e) => e.textContent === "pondmother"), { timeout: 8000 }).then(() => check("a server nickname names its member in messages there", true), () => check("a server nickname names its member in messages there", false));
+  await check("and in the member list", await page.evaluate(() => deepAll(".members .member-name").some((e) => e.textContent === "pondmother")));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => deepAll(".space-profile").length === 0, { timeout: 4000 }).then(() => check("Escape closes the server profile", true), () => check("Escape closes the server profile", false));
+  await clickDeep(page, ".space-trail .composer .cm-content");
   {
     // The answer to a send arrives while the next message is half typed: nothing typed may be lost or joined to the sent one.
     const cdp = await page.createCDPSession();
@@ -1168,6 +1193,9 @@ async function main(): Promise<void> {
   await owner.waitForSelector('[data-member="a friend"] [data-remove-member]', { timeout: 8000 });
   await check("the owner's own row has no Remove", (await owner.$('[data-member="the owner"] [data-remove-member]')) === null);
   await owner.click('[data-member="a friend"] [data-remove-member]');
+  await owner.waitForSelector(".confirm .confirm-yes");
+  await check("removing a member from the node asks first", (await owner.$eval(".confirm-title", (e) => e.textContent)) === "Remove a friend from this node?");
+  await owner.click(".confirm .confirm-yes");
   await expectText(owner, "Removed. They're signed out everywhere", "removing a member from node settings says it's done");
   await owner.waitForFunction(() => document.querySelector('[data-member="a friend"]') === null, { timeout: 8000 }).then(
     () => check("a removed member leaves the members list", true),
@@ -1191,8 +1219,11 @@ async function main(): Promise<void> {
   await clickDeep(page, '[data-menu="remove-people"]');
   await waitDeep(page, '.remove-people-list [data-member="tomek"] button');
   await check("Remove people doesn't offer removing yourself", (await deepCount(page, '.remove-people-list [data-member="priya ✿"]')) === 0);
-  await clickDeep(page, '.remove-people-list [data-member="tomek"] button');
-  await expectText(page, "Removed tomek", "a kick from the server's menu says it's done");
+  await clickDeep(page, '.remove-people-list [data-member="tomek"] button[data-does="revoke-membership"]');
+  await waitDeep(page, ".confirm .confirm-yes");
+  await check("a kick asks first, naming who", (await page.evaluate(() => deepAll(".confirm-title")[0]?.textContent)) === "Kick tomek?");
+  await clickDeep(page, ".confirm .confirm-yes");
+  await expectText(page, "Kicked tomek", "a kick from the server's menu says it's done");
   await page.waitForFunction(() => deepAll('.remove-people-list [data-member="tomek"]').length === 0, { timeout: 8000 }).then(
     () => check("a kicked member leaves the list, the core having revoked their membership", true),
     () => check("a kicked member leaves the list, the core having revoked their membership", false),

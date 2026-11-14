@@ -14,6 +14,7 @@ import { Writer } from "../writer.tsx";
 import { createRead, readyValue } from "../read.ts";
 import { sendDraft } from "../draft.ts";
 import { Failed, useFailure } from "../../failure.tsx";
+import { Modal } from "../surface.tsx";
 import type { Drafts } from "../writer.tsx";
 
 export interface ComposerOptions {
@@ -30,6 +31,10 @@ export interface ComposerOptions {
   collapsed: string | null;
   /** Formatting buttons under the field; `auto`: where Enter is a new line. */
   tools: "auto" | "on" | "off";
+  /** Drawn in place, or as a dialog over the space while it's opened (a site's main Post button opens it). */
+  surface: "inline" | "dialog";
+  /** Where what's written goes: what the space shows, or the viewer's own posts. */
+  into: "shown" | "own";
 }
 
 export const composerOptions = options({
@@ -41,6 +46,8 @@ export const composerOptions = options({
   avatar: opt.bool(false),
   collapsed: opt.textOrNone(),
   tools: opt.choice(["auto", "on", "off"] as const, "auto"),
+  surface: opt.choice(["inline", "dialog"] as const, "inline"),
+  into: opt.choice(["shown", "own"] as const, "shown"),
 });
 
 export const decodeComposer = (o: Obj): ComposerOptions => composerOptions.decode(o);
@@ -68,12 +75,24 @@ export interface ComposerNeeds {
   changes: (listener: () => void) => () => void;
   thing: (id: string, depth: number) => Promise<Thing>;
   me: () => { id: string; name: string };
+  /** Whether a dialog composer is open, and closing it. */
+  isOpen: () => boolean;
+  close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 export function composer(o: ComposerOptions, n: ComposerNeeds) {
   return {
-    draw: () => <Composer o={o} n={n} into={n.into()} />,
+    draw: () =>
+      o.surface === "dialog" ? (
+        <Show when={n.isOpen()}>
+          <Modal label={o.label} class="composer-dialog" onClose={n.close}>
+            <Composer o={o} n={n} into={n.posts()} />
+          </Modal>
+        </Show>
+      ) : (
+        <Composer o={o} n={n} into={o.into === "own" ? n.posts() : n.into()} />
+      ),
     item: (item: Thing, depth: number) => (depth > 0 ? null : <Composer o={o} n={n} into={item.id} />),
   };
 }
@@ -96,7 +115,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     const a = answered();
     return a === null ? "a message" : owner(a).name;
   };
-  useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && props.into !== null);
+  useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && o.surface === "inline" && props.into !== null);
   const send = async (into: string, d: Drafts) => {
     // A post in someone's own posts is open to their readers; in a shared place, to its writers.
     const own = into === n.posts();
@@ -110,9 +129,10 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     if (!ok) d.title?.putBack(sentTitle);
     else if (replyTo !== null) n.replying.set(null);
     if (ok && o.collapsed !== null) setOpen(false);
+    if (ok && o.surface === "dialog") n.close();
   };
   return (
-    <Show when={props.into !== null && !n.focused() ? props.into : null} keyed>
+    <Show when={props.into !== null && (o.surface === "dialog" || !n.focused()) ? props.into : null} keyed>
       {(into) => (
         <Show
           when={open()}
@@ -152,6 +172,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
                 limit={o.limit}
                 title={o.title ? { value: title(), onChange: setTitle } : null}
                 focusKey={focusKey() + (answering() === null ? 0 : 1000)}
+                autofocus={o.surface === "dialog"}
                 tools={o.tools === "auto" ? o.enter === "newline" : o.tools === "on"}
               />
             </div>

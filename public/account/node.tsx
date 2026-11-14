@@ -10,6 +10,7 @@ import { useTitle } from "../title.ts";
 import { NODE_SECTIONS, toUrl, type NodeSection } from "../urls.ts";
 import { me as askMe, post, type Me } from "./api.ts";
 import { Card, MakeInvite, Said, useOutcome } from "./page.tsx";
+import { createAsker } from "../confirm.tsx";
 
 type Go = (url: string, opts?: { replace?: boolean }) => void;
 
@@ -218,6 +219,7 @@ function removed(a: Record<string, unknown>): string {
 function Members(props: { owner: boolean }) {
   const [list, setList] = createSignal<Member[] | string | null>(null);
   const [out, run] = useOutcome();
+  const asker = createAsker();
   const load = async () => {
     const r = await post("node/members");
     setList(r.ok ? (r.members as Member[]) : r.reason);
@@ -231,6 +233,7 @@ function Members(props: { owner: boolean }) {
   };
   return (
     <Card title="Members" data="members">
+      <asker.Dialog />
       <Show when={list() === null}><p class="loading">Loading…</p></Show>
       <Show when={typeof list() === "string" ? (list() as string) : null}>{(reason) => <p class="account-said" role="alert" data-state="bad">{reason()}</p>}</Show>
       <Show when={members()}>
@@ -263,7 +266,16 @@ function Members(props: { owner: boolean }) {
                     </Show>
                     <td>
                       <Show when={m.role !== "owner" && !m.you && (props.owner || m.role === "member")}>
-                        <button type="button" data-remove-member onClick={() => { run(() => post("node/remove", { account: m.id }), removed, load); }}>
+                        <button
+                          type="button"
+                          data-remove-member
+                          onClick={() => {
+                            const name = m.names[0] ?? "this member";
+                            void asker.ask({ title: `Remove ${name} from this node?`, body: `${name} is signed out everywhere and can't sign in to this account again. What they posted stays.`, yes: "Remove", grave: true }).then((yes) => {
+                              if (yes) run(() => post("node/remove", { account: m.id }), removed, load);
+                            });
+                          }}
+                        >
                           Remove
                         </button>
                       </Show>

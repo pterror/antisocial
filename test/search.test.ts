@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { beingOf } from "../src/device.ts";
 import { make, mark, say } from "../src/inputs.ts";
-import { search, tokens, type SearchQuery } from "../src/search.ts";
+import { search, tokens, trends, type SearchQuery } from "../src/search.ts";
 import { score } from "../src/views.ts";
 import { fetch, net, ok, type Net, type Person } from "./helpers.ts";
 
@@ -94,4 +94,15 @@ test("new items are found after they arrive, without asking for a rebuild", asyn
   await ok(alice, say(channel, "first tadpole spotted"));
   await n.settle();
   expect(texts(bob, q("tadpole"))).toEqual(["first tadpole spotted"]);
+});
+
+test("trends are tags and words more than one author wrote lately, as the reader reads them", async () => {
+  await ok(alice, say(chat, "the #pondwatch begins: frogs everywhere"));
+  await ok(bob, say(chat, "frogs again, frogs forever #pondwatch"));
+  await n.settle();
+  const top = trends(bob.device, bob.who, Date.now() - 86_400_000, 5);
+  expect(top[0]).toEqual({ term: "frogs", posts: 4 });
+  expect(top.map((t) => t.term)).toContain("#pondwatch");
+  expect(top.map((t) => t.term)).not.toContain("count");
+  expect(trends(bob.device, bob.who, Date.now() + 60_000, 5)).toEqual([]);
 });

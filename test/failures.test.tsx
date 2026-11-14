@@ -52,7 +52,7 @@ const { spaceSettings, decodeSpaceSettings } = await import("../public/space/mod
 const { createSpace, decodeCreateSpace } = await import("../public/space/modules/create-space.tsx");
 const { userSettings, decodeUserSettings } = await import("../public/space/modules/user-settings.tsx");
 const { toggle, decodeToggle } = await import("../public/space/modules/toggle.tsx");
-const { removePeople } = await import("../public/space/modules/remove-people.tsx");
+const { moderation, decodeModeration } = await import("../public/space/modules/moderation.tsx");
 const { Embed } = await import("../public/space/embed.tsx");
 const { setPref } = await import("../public/sites.tsx");
 type Thing = import("../public/things.ts").Thing;
@@ -165,7 +165,7 @@ for (const how of ["refuses", "down"] as const) {
 
   test(`a post, put back in the field with why, when the node ${how}`, async () => {
     node(how);
-    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), icon });
+    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, icon });
     const host = await draw(() => made.draw());
     await answered();
     await type(host, "a post");
@@ -367,10 +367,17 @@ for (const how of ["refuses", "down"] as const) {
     undraw(settings);
   });
 
-  test(`removing someone from a space when the node ${how}`, async () => {
-    node(how);
-    const host = await draw(() => removePeople(null, { members: () => [{ id: "dae", name: "dae" }], remove: (m) => api.removeFrom({ device: "phone", as: "me" }, "space", m), name: () => "S", isOpen: () => true, close: () => undefined, icon }).draw());
-    await click(host.querySelector('[data-member="dae"] button'));
+  test(`kicking and banning someone from a space when the node ${how}`, async () => {
+    const sent = node(how);
+    let asked = 0;
+    const o = decodeModeration({ actions: [{ label: "Kick", does: ["revoke-membership"], ask: "{name} goes." }, { label: "Ban", does: ["revoke-membership", "deny"] }] });
+    const host = await draw(() => moderation(o, { members: () => [{ id: "dae", name: "dae", roles: ["read", "write"] }], space: () => "space", act: w.act, rolesOf: () => Promise.resolve(["read", "write"]), confirm: () => { asked++; return Promise.resolve(asked > 1); }, name: () => "S", isOpen: () => true, close: () => undefined, icon }).draw());
+    await click(button(host, "Kick"));
+    await answered();
+    expect(sent.acted).toEqual([]);
+    await click(button(host, "Kick"));
+    await answered();
+    expect(sent.acted).toEqual([{ do: "revoke", scope: "space", principal: "dae", role: "write", deny: false }]);
     await answered();
     expect(said(host.querySelector('[data-member="dae"]'))).toBe(reason);
     expect(host.querySelector(".remove-people-note")).toBeNull();
@@ -393,7 +400,6 @@ test("the node's other answers are read as reasons, never thrown", async () => {
   expect(await w.act({ do: "fetch", scope: "x" })).toEqual({ ok: false, reason: "Missing scope." });
   globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch;
   expect(await api.inviteTo({ device: "phone", as: "me" }, "space")).toEqual({ ok: false, reason: api.NOT_ANSWERING });
-  expect(await api.removeFrom({ device: "phone", as: "me" }, "space", "dae")).toEqual({ ok: false, reason: api.NOT_ANSWERING });
 });
 
 test("only the answer to the latest attempt is said", async () => {

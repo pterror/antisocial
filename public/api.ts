@@ -321,23 +321,15 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
       });
       return { hits, next: p.next ?? null };
     },
+    /** What many people are writing about in the last `days`, from the search stand-in (src/search.ts). */
+    trends: async (days: number, n: number) => (await project("trends", { days, n }, 0)).trends ?? [],
     invite: (scope: string) => inviteTo(s, scope),
-    removeMember: (scope: string, member: string) => removeFrom(s, scope, member),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     act: (action: Action) => act(s, action),
   };
 }
 
 export type World = ReturnType<typeof world>;
-
-/** Takes a member's membership of a space away (a kick), as the session's being; the core decides whether it may. */
-export async function removeFrom(s: Session, scope: string, member: string): Promise<{ ok: true; kept: string[] } | Failed> {
-  const out = await ask(`/api/remove-member?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, member }) });
-  bump();
-  if (!out.ok) return out;
-  const kept = out.body.kept;
-  return { ok: true, kept: Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : [] };
-}
 
 /** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
 export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | Failed> {

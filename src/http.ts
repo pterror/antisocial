@@ -9,7 +9,7 @@ import { UI_API, UPDATE_REQUIRED } from "./ui-api.ts";
 import type { Identity } from "./core.ts";
 import { decode } from "./kinds.ts";
 import { backlinks, chain, feed, graph, here, items, markers, mutual, page, score, tally, view, type Projection } from "./views.ts";
-import { search, type SearchFilters, type SearchSort } from "./search.ts";
+import { search, trends, type SearchFilters, type SearchSort } from "./search.ts";
 import type { Directory } from "./world.ts";
 import type { Hosted } from "./accounts/hosted.ts";
 import { LIFETIME } from "./accounts/lifetimes.ts";
@@ -39,7 +39,7 @@ class BadRequest extends Error {}
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
 /** The endpoints a person acts through. Every failure they answer is `{ ok: false, reason }`, as a refusal is; the read endpoints answer `{ error }`. */
-const ACTIONS = new Set(["/api/act", "/api/invite", "/api/remove-member", "/api/meet"]);
+const ACTIONS = new Set(["/api/act", "/api/invite", "/api/meet"]);
 
 const failure = (url: URL, message: string, status: number): Response => json(ACTIONS.has(url.pathname) ? { ok: false, reason: message } : { error: message }, status);
 
@@ -157,6 +157,8 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const answer = search(device, reader, { text: url.searchParams.get("q") ?? "", filters: filtersFrom(url), sort: sort as SearchSort, n, ...(cursor === null ? {} : { cursor }) }, (id) => score(device, reader, id, "vote") + (tally(device, reader, id, "like")["1"] ?? 0));
         return { ...things(answer.hits.map((h) => h.id)), hits: answer.hits, next: answer.next };
       }
+      case "trends":
+        return { ids: [], things: [], trends: trends(device, reader, Date.now() - whole(url, "days", 7, 365) * 86_400_000, n) };
       default:
         throw new BadRequest(`no projection ${fn}`);
     }
@@ -224,22 +226,6 @@ export function api(served: Served): (req: Request) => Promise<Response> {
           to: typeof name === "string" ? name : null,
         });
         return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
-      }
-      case "/api/remove-member": {
-        if (req.method !== "POST") return failure(url, "POST only", 405);
-        const device = deviceFrom(url);
-        const as = param(url, "as");
-        if (!device.beings.has(as)) throw new BadRequest(`${device.name} holds no key for ${as}`);
-        const b = (await req.json()) as Record<string, unknown>;
-        if (typeof b.scope !== "string" || typeof b.member !== "string") throw new BadRequest("missing scope or member");
-        const { scope, member } = b;
-        // Write goes first, so a refusal partway leaves them able to read at most.
-        for (const role of [...MEMBERSHIP].reverse()) {
-          const r = await perform(device, as, { do: "revoke", scope, principal: member, role, deny: false });
-          if (!r.ok) return json({ ok: false, reason: r.reason }, 403);
-        }
-        await device.settle();
-        return json({ ok: true, kept: device.world.state(scope)?.roles[member] ?? [] });
       }
       case "/api/meet": {
         if (req.method !== "POST") return failure(url, "POST only", 405);

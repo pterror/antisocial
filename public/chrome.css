@@ -629,3 +629,14 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); bord
 .node-facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0; }
 .node-facts dt { color: var(--text-quiet); }
 .node-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The same question on the node's own pages, outside any space (space.css has it inside them). */
+.confirm-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: rgb(0 0 0 / .45); }
+.confirm { inline-size: min(420px, calc(100% - 32px)); padding: calc(var(--gap) * 1.5); border-radius: calc(var(--radius) * 1.2); background: var(--surface); color: var(--text); box-shadow: 0 12px 40px var(--shadow-ink); }
+.confirm-title { font-size: 1.15em; }
+.confirm-body { margin-block: 8px 18px; color: var(--text-quiet); }
+.confirm-actions { display: flex; justify-content: end; gap: 8px; }
+.confirm-actions button { padding: 8px 16px; border: 0; border-radius: calc(var(--radius) * .6); font-weight: 600; }
+.confirm-no { background: transparent; }
+.confirm-yes { background: var(--accent); color: var(--accent-text); }
+.confirm[data-grave] .confirm-yes { background: var(--bad); color: #fff; }

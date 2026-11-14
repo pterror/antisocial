@@ -22,17 +22,32 @@ export function fromEvent(e: Event): From | null {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 
-/** Closes on Escape or a press outside `box`, and gives focus back to what had it when it goes. */
-function dismissed(box: HTMLElement, onClose: () => void): void {
-  const back = document.activeElement;
+/** The surfaces open now, in the order they opened. */
+const open: HTMLElement[] = [];
+
+/**
+ * Closes on Escape or a press outside `box`, and gives focus back to what had it when it goes. Only
+ * the surface opened last closes so: a press on a surface over it (a question it asked) leaves it open.
+ */
+/** The element with focus, inside whichever shadow roots hold it: the document's own names only their host. */
+function focused(): Element | null {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at;
+}
+
+export function dismissed(box: HTMLElement, onClose: () => void): void {
+  const back = focused();
+  open.push(box);
   const stop = dismiss({
     elements: [box],
     to: (v) => {
-      if (!v) onClose();
+      if (!v && open.at(-1) === box) onClose();
     },
   });
   onCleanup(() => {
     stop();
+    open.splice(open.indexOf(box), 1);
     if (back instanceof HTMLElement) back.focus();
   });
 }

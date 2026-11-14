@@ -330,6 +330,8 @@ export interface Projection {
   next?: string | null;
   /** For a search: each hit, in the order of `ids`. */
   hits?: import("./search.ts").SearchHit[];
+  /** For trends: the terms many people are writing about, most first. */
+  trends?: import("./search.ts").Trend[];
 }
 
 /** How many relations held things have to `id`, by relation. */

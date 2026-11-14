@@ -22,6 +22,8 @@ export interface MembersNeeds {
   space: () => Thing;
   shown: () => Thing | null;
   person: (id: string, from: From | null) => void;
+  /** The name the space shows a person by: their own, or one they gave themselves there. */
+  nameOf: (who: { id: string; name: string }) => string;
 }
 
 export function members(o: MembersOptions, n: MembersNeeds) {
@@ -57,7 +59,7 @@ function Members(props: { o: MembersOptions; n: MembersNeeds }) {
                     <li>
                       <button type="button" class="member" data-member={m.name} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
                         <Avatar id={m.id} name={m.name} size={32} />
-                        <span class="member-name">{m.name}</span>
+                        <span class="member-name">{n.nameOf(m)}</span>
                       </button>
                     </li>
                   )}

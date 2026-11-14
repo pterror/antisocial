@@ -27,6 +27,8 @@ export interface BylineNeeds {
   linkTo: (item: string) => string;
   /** Shows a person: their card, or their page. */
   person: (id: string, from: From | null) => void;
+  /** The name the space shows a person by: their own, or one they gave themselves there. */
+  nameOf: (who: { id: string; name: string }) => string;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -44,7 +46,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
         </button>
       </Show>
       <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
-        {o.prefix === "" ? who().name : `${o.prefix}${who().handle ?? who().name}`}
+        {o.prefix === "" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
       </button>
       <Show when={o.handle}>
         <span class="byline-handle">{handle(who())}</span>
