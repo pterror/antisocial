@@ -88,8 +88,8 @@ export async function deviceKey(): Promise<{ pair: CryptoKeyPair; publicKey: Jso
 }
 
 /** Signs up (or in) with a device key; answers what the node said. */
-export async function withDeviceKey(b: Browser, key: Awaited<ReturnType<typeof deviceKey>>, extra: object = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+export async function withDeviceKey(b: Browser, key: Awaited<ReturnType<typeof deviceKey>>, extra: object = {}, origin = ORIGIN): Promise<{ status: number; body: Record<string, unknown> }> {
   const { body } = await b.post("device-key/challenge", {});
   const challenge = String(body.challenge);
-  return b.post("device-key", { publicKey: key.publicKey, challenge, signature: await key.sign(challenge), ...extra });
+  return b.post("device-key", { publicKey: key.publicKey, challenge, signature: await key.sign(challenge, origin), ...extra });
 }
