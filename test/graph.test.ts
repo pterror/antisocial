@@ -7,8 +7,8 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { perform as performAction, type Action } from "../src/actions.ts";
-import { make, say } from "../src/inputs.ts";
-import { notices } from "../src/notifications.ts";
+import { make, mark, say } from "../src/inputs.ts";
+import { heardFrom, notices } from "../src/notifications.ts";
 import { backlinks, feed, items } from "../src/views.ts";
 import { fetch, net, ok, refused, type Net, type Person } from "./helpers.ts";
 
@@ -90,4 +90,28 @@ test("a private account's places refuse a follower until the account grants them
   expect(items(ben.device, ben.who, of(cy).gallery)).toContain(secret);
   // Public again: anyone reads it.
   await ok(cy, { do: "grant", scope: of(cy).gallery, principal: "*", role: "read", until: null });
+});
+
+test("whom notices are heard from: from those followed only, off, or everyone, by the most particular cause set", async () => {
+  const post = await ok(ana, say(of(ana).posts, "a post to like", { openTo: of(ana).posts, writers: [`read@${of(ana).posts}`] }));
+  await n.settle();
+  for (const p of [ben, cy]) {
+    await fetch(p, post);
+    await ok(p, mark(post, "like", 1));
+  }
+  await n.settle();
+  for (const p of [ben, cy]) {
+    const inbox = ana.device.world.inboxOf(ana.id);
+    if (inbox !== undefined) await fetch(ana, inbox);
+    await fetch(ana, of(p).follows);
+  }
+  await fetch(ana, post);
+  const likers = (from: Record<string, string>) => notices(ana.device, ana.who, { n: 20, settings: {}, defaults: ["born/message/mark/like"], from }).map((x) => x.by).sort();
+  expect(likers({})).toEqual([ben.id, cy.id].sort());
+  // Ana follows ben (from the first test), and no longer cy.
+  await ok(ana, { do: "unrelate", scope: of(ana).follows, rel: "follows", to: cy.id });
+  expect(likers({ "born/message/mark/like": "follows" })).toEqual([ben.id]);
+  expect(likers({ "*": "follows", born: "everyone" })).toEqual([ben.id, cy.id].sort());
+  expect(likers({ "born/message/mark/like": "none" })).toEqual([]);
+  expect(heardFrom(ana.device, ana.id, { "*": "none" }, { by: ben.id, causes: ["rel/follows"] })).toBe(false);
 });

@@ -51,7 +51,7 @@ function plan(r: SiteRoute): Plan {
     focus: (id) => href("post", id),
     up: () => href("home"),
     person: (id) => href("profile", id),
-    named: (name) => (name === "home" ? href("home") : name === "profile" ? href("profile", me) : name === "explore" || name === "notifications" || name === "messages" || name === "bookmarks" ? toUrl({ app: "quipline", page: name, sub: null }) : null),
+    named: (name) => (name === "home" ? href("home") : name === "profile" ? href("profile", me) : name === "explore" || name === "notifications" || name === "messages" || name === "bookmarks" || name === "lists" || name === "settings" ? toUrl({ app: "quipline", page: name, sub: null }) : null),
   });
   switch (r.app) {
     case "home":
@@ -61,10 +61,12 @@ function plan(r: SiteRoute): Plan {
     case "profile":
       return { preset: "profile", mark: "quipline", where: { id: r.id }, sub: null, focus: null, page: "profile-of", links: quipline, title: (t) => `${titleOf(t)} / Quipline` };
     case "quipline": {
-      const titles = { explore: "Explore", notifications: "Notifications", messages: "Messages", bookmarks: "Bookmarks" } as const;
+      const titles = { explore: "Explore", notifications: "Notifications", messages: "Messages", bookmarks: "Bookmarks", lists: "Lists", settings: "Settings" } as const;
       const page = r.page;
-      // Messages lead to a conversation within the page; every other link leads where it does on Quipline.
-      const links: Plan["links"] = (space, me) => ({ ...quipline(space, me), sub: (id) => (page === "messages" ? toUrl({ app: "quipline", page, sub: id }) : href("profile", id)) });
+      // Messages lead to a conversation within the page, and Lists to a list; every other link leads where it does on Quipline.
+      const links: Plan["links"] = (space, me) => ({ ...quipline(space, me), sub: (id) => (page === "messages" || page === "lists" ? toUrl({ app: "quipline", page, sub: id }) : href("profile", id)) });
+      // A list is the space its page shows.
+      if (page === "lists" && r.sub !== null) return { preset: page, mark: "quipline", where: { id: r.sub }, sub: null, focus: null, page, links, title: (t) => `${titleOf(t)} / Quipline` };
       return { preset: page, mark: "quipline", where: { mine: "self" }, sub: r.sub, focus: null, page, links, title: () => `${titles[page]} / Quipline` };
     }
     case "chat": {
@@ -98,8 +100,9 @@ function plan(r: SiteRoute): Plan {
         focus: () => toUrl({ app: "photos", who: null }),
         up: () => toUrl({ app: "photos", who: r.who }),
         person: (id) => toUrl({ app: "photos", who: id }),
-        named: (name) => (name === "home" ? toUrl({ app: "photos", who: null }) : name === "profile" ? toUrl({ app: "photos", who: me }) : null),
+        named: (name) => (name === "home" ? toUrl({ app: "photos", who: null }) : name === "profile" ? toUrl({ app: "photos", who: me }) : name === "settings" ? toUrl({ app: "photos", who: null, page: "settings" }) : null),
       });
+      if (r.page === "settings") return { preset: "photo-settings", mark: "photoloop", where: { mine: "self" }, sub: null, focus: null, page: "settings", links: photoloop, title: () => "Settings • Photoloop" };
       return r.who === null
         ? { preset: "photos", mark: "photoloop", where: { mine: "self" }, sub: null, focus: null, page: "home", links: photoloop, title: () => "Photoloop" }
         : { preset: "photo-profile", mark: "photoloop", where: { id: r.who }, sub: null, focus: null, page: "profile-of", links: photoloop, title: (t) => `${titleOf(t)} • Photoloop photos` };

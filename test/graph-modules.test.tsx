@@ -64,7 +64,7 @@ function world(things: Record<string, Thing>, links: Record<string, Thing[]> = {
     n: (extra: Partial<FollowingNeeds> = {}): FollowingNeeds => ({
       changes: (l) => { listeners.add(l); return () => listeners.delete(l); },
       thing: (id) => Promise.resolve(get(id)),
-      things: (ids) => Promise.resolve(ids.map(get)),
+      things: (joined) => Promise.resolve(joined.split(" ").map(get)),
       backlinks: (id) => Promise.resolve(links[id] ?? []),
       act: (a) => {
         acted.push(a);
@@ -283,4 +283,120 @@ test("notices: lists other parts bring are drawn above the rows, and a pending r
   expect(host.querySelectorAll(".requests-here").length).toBe(1);
   expect(host.querySelectorAll(".notification").length).toBe(1);
   expect(host.querySelector(".notification-who")?.textContent).toBe("tomek");
+});
+
+const { lists, decodeLists, listKey, makeList } = await import("../public/space/modules/lists.tsx");
+const { notifyFrom, decodeNotifyFrom, chosen } = await import("../public/space/modules/notify-from.tsx");
+const { siteNav, decodeSiteNav } = await import("../public/space/modules/site-nav.tsx");
+type ListsNeeds = import("../public/space/modules/lists.tsx").ListsNeeds;
+
+const list = (id: string, name: string, members: string[], open = true): Thing => ({ id, held: true, kind: "people-list", name, props: { name, description: "" }, relations: members.map((m) => ({ rel: "member", to: { id: m, name: m }, pinned: false })), roles: open ? [role("*", ["read"])] : [role("me", ["admin"])] });
+
+function listsWorld(place: Thing | null, space: Thing, adding: { id: string; name: string } | null = null) {
+  const acted: Action[] = [];
+  const went: string[] = [];
+  const n: ListsNeeds = {
+    changes: () => () => undefined,
+    thing: (id) => Promise.resolve(id === place?.id ? place : { id, held: false }),
+    act: (a) => {
+      acted.push(a);
+      return Promise.resolve(a.do === "make" ? { ok: true, made: a.kind === "lists" ? "my-lists" : "new-list" } : { ok: true });
+    },
+    me: () => "me",
+    mine: () => place?.id ?? null,
+    space: () => space,
+    adding: () => adding,
+    close: () => undefined,
+    linkTo: (id) => `/i/lists/${id}`,
+    go: (url) => went.push(url),
+    icon,
+  };
+  return { n, acted, went };
+}
+
+test("lists: the viewer's lists with their members counted and the private ones marked; a list's header; its feed key", async () => {
+  const place: Thing = { id: "my-lists", held: true, contains: [list("l1", "pond people", ["tomek", "dae"]), list("l2", "secret", ["wren"], false)] };
+  const o = decodeLists({ members: "{n} Members" });
+  const w = listsWorld(place, being("me"));
+  const host = draw(() => lists(o, w.n).draw());
+  await settled();
+  expect([...host.querySelectorAll(".lists-item")].map((li) => li.textContent)).toEqual(["pond people2 Members", "secret1 Members"]);
+  expect(host.querySelectorAll(".lists-private").length).toBe(1);
+  expect(host.querySelector(".lists-link")?.getAttribute("href")).toBe("/i/lists/l1");
+  const header = draw(() => lists(decodeLists({ part: "header" }), listsWorld(place, list("l1", "pond people", ["tomek", "dae"])).n).draw());
+  expect(header.querySelector(".list-name")?.textContent).toBe("pond people");
+  expect(header.querySelector(".list-count")?.textContent).toBe("2 Members");
+  expect(listKey(o, list("l1", "x", []))).toBe(JSON.stringify(["l1", "member", ["posts"], []]));
+  expect(listKey(o, being("me"))).toBeNull();
+});
+
+test("making a list makes the viewer's lists place first, named on their being, then a list anyone or only they may read", async () => {
+  const w = listsWorld(null, being("me"));
+  expect((await makeList(w.n, "frogs", "", true)).ok).toBe(true);
+  expect(w.acted).toEqual([
+    { do: "make", kind: "lists", in: null, props: {}, relations: [], readers: ["*"], writers: [], admins: [], until: null },
+    { do: "set", scope: "me", prop: "lists", value: "my-lists" },
+    { do: "make", kind: "people-list", in: "my-lists", props: { name: "frogs", description: "" }, relations: [], readers: [], writers: [], admins: [], until: null },
+  ]);
+});
+
+test("the lists dialog adds the person to a list and takes them off", async () => {
+  const place: Thing = { id: "my-lists", held: true, contains: [list("l1", "pond people", ["tomek"])] };
+  const w = listsWorld(place, being("wren"), { id: "wren", name: "wren" });
+  const host = draw(() => lists(decodeLists({ part: "dialog", add: "Pick a List" }), w.n).draw());
+  await settled();
+  expect(document.querySelector(".lists-dialog h2")?.textContent).toBe("Pick a List");
+  const box = document.querySelector<HTMLInputElement>(".lists-dialog .lists-pick input");
+  expect(box?.checked).toBe(false);
+  box?.click();
+  await settled();
+  expect(w.acted).toEqual([{ do: "relate", scope: "l1", rel: "member", to: "wren" }]);
+  host.remove();
+});
+
+test("notifications from: each cause's choice is kept in the viewer's notify.from, a cause not set heard from everyone", async () => {
+  const [v, setV] = createSignal<Json | undefined>(undefined);
+  const o = decodeNotifyFrom({ rows: [{ label: "Likes", cause: "born/message/mark/like", choices: [{ label: "Off", from: "none" }, { label: "From profiles I follow", from: "follows" }, { label: "From everyone", from: "everyone" }] }] });
+  const host = draw(() => notifyFrom(o, { setting: { get: v, set: (x) => { setV(() => x); return Promise.resolve({ ok: true }); } } }).draw());
+  expect(host.querySelector<HTMLInputElement>('input[value="everyone"]')?.checked).toBe(true);
+  host.querySelector<HTMLInputElement>('input[value="follows"]')?.click();
+  await settled();
+  expect(v()).toEqual({ "born/message/mark/like": "follows" });
+  expect(chosen(v(), "born/message/message")).toBe("everyone");
+});
+
+test("More opens a menu of the pages it lists that the site has, by the names the site gives them", async () => {
+  const host = draw(() => siteNav(decodeSiteNav({ items: ["home", "more"], more: ["lists", "settings", "nowhere"], labels: { settings: "Settings and privacy" } }), { linkTo: (name) => (name === "nowhere" ? null : `/${name}`), current: () => "home", act: null, logo: () => null, badge: () => 0, icon }).draw());
+  const more = host.querySelector<HTMLButtonElement>('button.site-nav-item[data-page="more"]');
+  expect(more?.getAttribute("aria-haspopup")).toBe("menu");
+  more?.click();
+  await settled();
+  expect([...host.querySelectorAll(".site-nav-more-item")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Lists", "/lists"], ["Settings and privacy", "/settings"]]);
+});
+
+test("a feed over a place the viewer may not read says so, in the site's words", () => {
+  const host = draw(() => feed(decodeFeed({ closed: "These posts are protected", closedNote: "Only approved followers can see these posts." }), {
+    changes: () => () => undefined,
+    thing: (id) => Promise.resolve({ id, held: false }),
+    source: { read: () => Promise.resolve([]), ask: () => ({ key: "p", container: "p" }) },
+    page: () => Promise.resolve({ ids: [], next: undefined }),
+    things: () => Promise.resolve([]),
+    provide: () => () => undefined,
+    go: () => undefined,
+    mine: () => ({ id: "me" }),
+    shown: () => ({ id: "p", held: false }),
+    focus: () => null,
+    order: () => "newest",
+    like: null,
+    linkTo: (id) => id,
+    up: () => "/",
+    only: () => null,
+    keep: () => null,
+    drawItem: () => <span />,
+    motion: { settle: () => undefined } as unknown as import("../public/space/modules/feed.tsx").FeedNeeds["motion"],
+    reached: null,
+    startAt: null,
+  }).draw());
+  expect(host.querySelector(".closed-title")?.textContent).toBe("These posts are protected");
+  expect(host.querySelector(".closed-note")?.textContent).toBe("Only approved followers can see these posts.");
 });

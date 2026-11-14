@@ -154,6 +154,12 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
 
+  // Priya keeps a public list of two of them, whose posts make a timeline of its own.
+  const lists = await by(b.priya, make("lists", { readers: ["*"] }));
+  await run(b.priya, { do: "set", scope: b.priya, prop: "lists", value: lists });
+  const pondList = await by(b.priya, make("people-list", { in: lists, props: { name: "pond people", description: "frogs, herons and the people who count them" }, readers: ["*"] }));
+  for (const t of [b.tomek, b.dae]) await run(b.priya, { do: "relate", scope: pondList, rel: "member", to: t });
+
   // Followers may reply to a post: readers of the posts container may put things in it.
   const post = (being: string, minutesAgo: number, text: string, relations: Relation[] = []) =>
     by(being, say(posts.get(being), text, { openTo: posts.get(being), writers: [`read@${posts.get(being)}`], relations, props: at(minutesAgo) }));

@@ -136,6 +136,14 @@ function notifySettings(device: Device, being: string, now: number): Record<stri
   return heard;
 }
 
+/** Whom a being hears each cause from: its `notify.from` setting (src/notifications.ts `heardFrom`). */
+function notifyFrom(device: Device, being: string): Record<string, string> {
+  const prefs = device.world.state(being)?.props.prefs;
+  const settings = typeof prefs === "string" ? device.world.state(prefs)?.props.settings : undefined;
+  const v = typeof settings === "object" && settings !== null && !Array.isArray(settings) ? settings["notify.from"] : undefined;
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
+}
+
 function depthFrom(url: URL): number {
   return whole(url, "depth", 1, 6);
 }
@@ -202,7 +210,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const within = url.searchParams.get("in");
         const kinds: unknown = within === null ? [] : JSON.parse(within);
         if (!Array.isArray(kinds) || !kinds.every((d): d is string => typeof d === "string")) throw new BadRequest("in must be a list of kinds");
-        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader), Date.now()), defaults, within: kinds });
+        const list = notices(device, reader, { n, settings: notifySettings(device, beingOf(reader), Date.now()), defaults, within: kinds, from: notifyFrom(device, beingOf(reader)) });
         return { ...things(list.map((x) => x.item)), notices: list };
       }
       case "unreads": {

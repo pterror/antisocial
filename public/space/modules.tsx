@@ -99,6 +99,9 @@ import { decodePublish, publish } from "./modules/publish.tsx";
 import { decodeFollow, follow } from "./modules/follow.tsx";
 import { createCounts, createFollowed, createRequests, decodeFollowing, FollowButton, followedKey, following, FollowRequests, readAcross, type FollowingNeeds, type FollowingOptions } from "./modules/following.tsx";
 import type { FeedOptions, FeedSource } from "./modules/feed.tsx";
+import { decodeLists, listKey, lists } from "./modules/lists.tsx";
+import { decodeNotifyFrom, notifyFrom } from "./modules/notify-from.tsx";
+import { placeOf } from "./modules/following.tsx";
 import type { World } from "../api.ts";
 import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
 import type { ExportApi } from "../../src/export.ts";
@@ -612,6 +615,18 @@ const followingOf = (of: Of): FollowingOptions => of(Following) ?? decodeFollowi
 /** The person whose space is shown, where it's a person's and not the viewer's. */
 const shownPerson = (app: App): { id: string; name: string } | null => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: titleOf(app.space) } : null);
 
+/** Things by their ids joined with spaces, one function per world so answers are kept between the parts that ask. */
+const joinedReads = new WeakMap<World, (joined: string, depth: number) => Promise<Thing[]>>();
+const thingsJoinedOf = (app: App): ((joined: string, depth: number) => Promise<Thing[]>) => {
+  const w = app.world;
+  let read = joinedReads.get(w);
+  if (read === undefined) {
+    read = (joined, depth) => w.things(joined.split(" "), depth);
+    joinedReads.set(w, read);
+  }
+  return read;
+};
+
 const followingNeedsOf = new WeakMap<App, FollowingNeeds>();
 const followingNeeds = (app: App, of: Of): FollowingNeeds => {
   let n = followingNeedsOf.get(app);
@@ -619,7 +634,7 @@ const followingNeeds = (app: App, of: Of): FollowingNeeds => {
     n = {
       changes: app.world.changes,
       thing: app.world.thing,
-      things: app.world.things,
+      things: thingsJoinedOf(app),
       backlinks: app.world.backlinks,
       act: app.world.act,
       me: app.world.me,
@@ -663,8 +678,18 @@ const heldMessagesOf = (app: App): ((kind: string, depth: number) => Promise<Thi
   return read;
 };
 
-/** The source a feed's `source` option names: what's shown, what the viewer follows as the composition's following says, or every held container of a kind. */
+/** The source a feed's `source` option names: what's shown, what the viewer follows as the composition's following says, every held container of a kind, or one a part of the composition brings (the list shown, from `lists`). */
 const sourceOf = (app: App, of: Of, o: FeedOptions): FeedSource => {
+  if (o.source === "list") {
+    const l = of(Lists) ?? decodeLists({});
+    return {
+      read: acrossOf(app),
+      ask: () => {
+        const key = listKey(l, app.space);
+        return key === null ? null : { key, container: null };
+      },
+    };
+  }
   if (o.source === "followed") {
     const f = followingOf(of);
     return { read: acrossOf(app), ask: () => ({ key: followedKey(f, app.me.follows, app.me.id), container: null }) };
@@ -680,6 +705,20 @@ const sourceOf = (app: App, of: Of, o: FeedOptions): FeedSource => {
 };
 
 export const Following = module({ decode: decodeFollowing, make: (o, app, of) => following(o, followingNeeds(app, of)) });
+
+export const Lists = module({ decode: decodeLists, make: (o, app) => lists(o, {
+  changes: app.world.changes,
+  thing: app.world.thing,
+  act: app.world.act,
+  me: app.world.me,
+  mine: () => placeOf(myBeing(app)(), "lists"),
+  space: () => app.space,
+  adding: () => (openFor(app, "lists") === null ? null : shownPerson(app)),
+  close: () => { app.open.set(null); },
+  linkTo: (id) => app.links.sub(id),
+  go: app.go,
+  icon: iconOf(app),
+}) });
 
 /** The items of what's shown, in the gallery's order, read once per space drawn for the modal to step through. */
 const amongReads = new WeakMap<App, () => readonly string[]>();
@@ -846,6 +885,7 @@ export const MODULES: Table = {
     shownPerson: () => (app.space.kind === "being" && app.space.id !== app.me.id ? { id: app.space.id, name: app.space.name ?? "" } : null),
     setting: app.setting,
     restricted: () => (myBeing(app)()?.relations ?? []).filter((r) => r.rel === "restricts").map((r) => r.to.id),
+    personMore: (who) => of.all(Lists).filter((l) => l.part === "dialog").slice(0, 1).map((l) => ({ label: l.entry.replaceAll("{name}", who.name), run: () => { app.open.set({ what: "lists", id: who.id, from: null }); return Promise.resolve({ ok: true as const }); } })),
     places: myPlaces(app),
     act: app.world.act,
     more: (() => {
@@ -902,6 +942,8 @@ export const MODULES: Table = {
   "follow-into": FollowInto,
   follow: FollowInto,
   following: Following,
+  lists: Lists,
+  "notify-from": module({ decode: decodeNotifyFrom, make: (o, app) => notifyFrom(o, { setting: app.setting("notify.from") }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
   spaces: module({ decode: decodeSpaces, make: (o, app, of) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo(), picture: app.world.picture, unreads: unreadCounts(app, of) }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),

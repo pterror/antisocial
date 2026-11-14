@@ -56,6 +56,7 @@ const WORDS: Json = {
   "rel/follows": "followed you",
   "rel/includes": "reposted your post",
   "rel/reposts": "quoted your post",
+  "rel/member": "added you to a list",
   rel: "linked to your post",
   "mention/you": "mentioned you",
   "mention/role": "mentioned a role you have",

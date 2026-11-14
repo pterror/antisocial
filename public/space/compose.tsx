@@ -436,11 +436,8 @@ export function Composed(props: ComposedProps) {
     void untrack(data).act({ do: "fetch", scope: s.id });
   });
   const flags = () => Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"));
-  return (
-    <Show when={props.shown === null || props.shown.held} fallback={<Closed what="space" />}>
-      <Regions layout={composition().layout} made={made()} shown={(key, hidden) => (props.settings[key] ?? !hidden) !== false} flags={flags()} preset={composition().preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
-    </Show>
-  );
+  // A shown place the viewer may not read is drawn around: the parts that show its items say it's closed (a private account's profile), the rest of the page stands.
+  return <Regions layout={composition().layout} made={made()} shown={(key, hidden) => (props.settings[key] ?? !hidden) !== false} flags={flags()} preset={composition().preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />;
 }
 
 /** Finds an item drawn in any space on the page, scrolls it into view and marks it for a moment. */

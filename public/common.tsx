@@ -135,6 +135,18 @@ export function Closed(props: { what: string }) {
   return <p class="closed">This {props.what} isn't shared with you.</p>;
 }
 
+/** Where a list's items would be, for a place the viewer may not read: a line, and a note under it where there's one. */
+export function ClosedHere(props: { text: string; note: string }) {
+  return (
+    <div class="closed closed-here">
+      <p class="closed-title">{props.text}</p>
+      <Show when={props.note !== ""}>
+        <p class="closed-note">{props.note}</p>
+      </Show>
+    </div>
+  );
+}
+
 export function Empty(props: { children: JSX.Element }) {
   return <p class="empty">{props.children}</p>;
 }

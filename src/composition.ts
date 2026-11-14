@@ -427,17 +427,20 @@ const THREADHOUSE_AUDIT: Obj[] = [
  * person), of the causes X tells of.
  */
 const QUIPLINE_PLACES = ["posts", "follows", "being"];
-const QUIPLINE_HEARD = ["born", "rel/follows", "rel/includes", "rel/reposts", "mention"];
-const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES, heard: QUIPLINE_HEARD }), m("account")];
+const QUIPLINE_HEARD = ["born", "rel/follows", "rel/includes", "rel/reposts", "rel/member", "mention"];
+const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES, heard: QUIPLINE_HEARD, more: ["lists", "settings"], labels: { settings: "Settings and privacy" } }), m("account")];
 /** X's follow: Following says Unfollow under the pointer and asks first; a protected account's follow is Pending until approved. */
-const QUIPLINE_FOLLOWING = m("following", { places: ["posts"], follow: "Follow", following: "Following", back: "Follow back", requested: "Pending", unfollow: "Unfollow", ask: "Unfollow {name}?", cancel: "Cancel your follow request to {name}?" });
+const QUIPLINE_FOLLOWS = { places: ["posts"], follow: "Follow", following: "Following", back: "Follow back", requested: "Pending", unfollow: "Unfollow", ask: "Unfollow {name}?", cancel: "Cancel your follow request to {name}?", requests: "Follower requests", confirm: "Accept", decline: "Decline", privacy: "Protect your posts", privacyNote: "When selected, your posts and other account information are only visible to people who follow you." };
+const QUIPLINE_FOLLOWING = m("following", QUIPLINE_FOLLOWS);
+/** X's Lists: people whose posts make a timeline of their own, public or private. */
+const QUIPLINE_LISTS = { places: ["posts"], title: "Your Lists", create: "Create a new List", add: "Pick a List", entry: "Add/remove {name} from Lists", private: "Make private", done: "Create", empty: "You haven't created or followed any Lists. When you do, they'll show up here.", members: "{n} Members" };
 const POST_COMPOSER = { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", attach: "media", attachMax: 4, alt: true };
 const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")]): Region =>
   r("space", "row", [
     r("nav", "column", QUIPLINE_NAV, { size: 260 }),
     main,
     r("aside", "column", aside, { size: 350 }),
-    r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 }), QUIPLINE_FOLLOWING, m("confirm")]),
+    r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 }), QUIPLINE_FOLLOWING, m("confirm"), m("lists", { ...QUIPLINE_LISTS, part: "dialog" })]),
   ]);
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
 const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
@@ -445,7 +448,10 @@ const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { q
 /** Photoloop's navigation rail; its Notifications slides a panel out beside it. */
 const PHOTO_NOTICES = "photoloop.notifications";
 /** Instagram's follow: a person is followed through their pictures; a private account's approved followers are granted their pictures and stories. */
-const PHOTO_FOLLOWING = m("following", { places: ["gallery"], grants: ["gallery", "stories"], follow: "Follow", following: "Following", back: "Follow Back", requested: "Requested", ask: "Unfollow {name}?", requests: "Follow requests", confirm: "Confirm", decline: "Delete", privacy: "Private account", privacyNote: "When your account is public, your profile and posts can be seen by anyone. When your account is private, only the followers you approve can see what you share, including your photos and your stories." });
+const PHOTO_FOLLOWS = { places: ["gallery"], grants: ["gallery", "stories"], follow: "Follow", following: "Following", back: "Follow Back", requested: "Requested", ask: "Unfollow {name}?", requests: "Follow requests", confirm: "Confirm", decline: "Delete", privacy: "Private account", privacyNote: "When your account is public, your profile and posts can be seen by anyone. When your account is private, only the followers you approve can see what you share, including your photos and your stories." };
+const PHOTO_FOLLOWING = m("following", PHOTO_FOLLOWS);
+/** Instagram's notification settings: per kind of notice, off, from those you follow, or from everyone. */
+const PHOTO_FROM = [{ label: "Off", from: "none" }, { label: "From profiles I follow", from: "follows" }, { label: "From everyone", from: "everyone" }];
 const PHOTO_HEARD = ["born", "rel/follows", "rel/includes", "mention"];
 /** Instagram's Notifications panel: by age, follow back, each post's picture. */
 const PHOTO_NOTIFICATIONS = r("notices", "column", [m("notifications", {
@@ -463,7 +469,7 @@ const PHOTO_NOTIFICATIONS = r("notices", "column", [m("notifications", {
   words: { "born/message/message": "commented on your post.", "born/message/mark/like": "liked your post.", "rel/follows": "started following you.", "mention/you": "mentioned you in a comment.", born: "commented on your post.", rel: "shared your post." },
   empty: "Activity on your posts. When someone likes or comments on one of your posts, you'll see it here.",
 })], { toggle: PHOTO_NOTICES, hidden: true });
-const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery", "being"], heard: PHOTO_HEARD, panels: { notifications: PHOTO_NOTICES } }), PHOTO_NOTIFICATIONS], { size: 245 });
+const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery", "being"], heard: PHOTO_HEARD, panels: { notifications: PHOTO_NOTICES }, more: ["settings"] }), PHOTO_NOTIFICATIONS], { size: 245 });
 /** Instagram's Restrict, Mute and Block over the primitives. */
 const PHOTOLOOP_PERSON = [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }];
 /** A post on a photo site: who, the picture, its actions, the caption, comments. */
@@ -496,7 +502,7 @@ export const PRESETS = {
   /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
-    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet." })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet.", closed: "These posts are protected", closedNote: "Only approved followers can see these posts. To request access, click Follow." })])], { size: 600 })),
     item: QUIP,
   },
   /** What concerns the viewer (quipline.social/notifications). */
@@ -526,6 +532,25 @@ export const PRESETS = {
       ], { size: 600 }),
       [m("who-to-follow")],
     ),
+    item: QUIP,
+  },
+  /** The viewer's lists, and a list's timeline (quipline.social/i/lists[/<list>]). */
+  lists: {
+    preset: "lists",
+    layout: quipline(r("main", "column", [r("header", "column", [m("lists", { ...QUIPLINE_LISTS, part: "index" }), m("lists", { ...QUIPLINE_LISTS, part: "header" })]), r("items", "column", [m("feed", { source: "list", order: "newest", empty: "Posts from the people on this List show up here." })])], { size: 600 })),
+    item: QUIP,
+  },
+  /**
+   * Settings and privacy (quipline.social/settings): protecting one's posts, follower requests, and
+   * whom notifications come from, as one column where X has a list of sections beside the one open.
+   */
+  settings: {
+    preset: "settings",
+    layout: quipline(r("main", "column", [
+      r("header", "column", [m("title", { text: "Settings" })]),
+      r("audience", "column", [m("following", { ...QUIPLINE_FOLLOWS, part: "privacy" }), m("following", { ...QUIPLINE_FOLLOWS, part: "requests" })]),
+      r("filters", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Notifications from", cause: "*", choices: [{ label: "Everyone", from: "everyone" }, { label: "Only people you follow", from: "follows" }] }] })]),
+    ], { size: 600 })),
     item: QUIP,
   },
   /** The viewer's saved posts (quipline.social/i/bookmarks). */
@@ -614,8 +639,22 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4", closed: "This account is private", closedNote: "Follow to see their photos and videos." })])], { size: 935 }),
       r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 }), PHOTO_FOLLOWING, m("confirm")]),
+    ]),
+    item: PHOTO,
+  },
+  /** The viewer's settings on a photo site: whether the account is private, and whom notices come from (photoloop.pics/accounts/settings/). */
+  "photo-settings": {
+    preset: "photo-settings",
+    layout: r("space", "row", [
+      PHOTO_NAV,
+      r("main", "column", [
+        r("header", "column", [m("title", { text: "Settings" })]),
+        r("privacy", "column", [m("title", { text: "Account privacy" }), m("following", { ...PHOTO_FOLLOWS, part: "privacy" })]),
+        r("notifications", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Likes", cause: "born/message/mark/like", choices: PHOTO_FROM }, { label: "Comments", cause: "born/message/message", choices: PHOTO_FROM }, { label: "New followers", cause: "rel/follows", choices: [{ label: "Off", from: "none" }, { label: "From everyone", from: "everyone" }] }] })]),
+      ], { size: 600 }),
+      r("overlay", "stack", [PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
   },

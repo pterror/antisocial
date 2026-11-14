@@ -12,12 +12,12 @@ export type Route =
   | { app: "home" }
   | { app: "post"; id: string }
   | { app: "profile"; id: string }
-  /** One of Quipline's own pages: Explore, Notifications, Messages (with a conversation), Bookmarks. */
-  | { app: "quipline"; page: "explore" | "notifications" | "messages" | "bookmarks"; sub: string | null }
+  /** One of Quipline's own pages: Explore, Notifications, Messages (with a conversation), Bookmarks, Lists (with a list), Settings. */
+  | { app: "quipline"; page: "explore" | "notifications" | "messages" | "bookmarks" | "lists" | "settings"; sub: string | null }
   | { app: "chat"; server: string | null; channel: string | null }
   | { app: "forum"; forum: string | null; post: string | null }
-  /** Photoloop's home, or a person's profile there (`who`). */
-  | { app: "photos"; who: string | null }
+  /** Photoloop's home, a person's profile there (`who`), or the viewer's settings. */
+  | { app: "photos"; who: string | null; page?: "settings" }
   | { app: "notes"; page: string | null }
   | { app: "search"; q: string | null; tab: string | null }
   | { app: "newtab" }
@@ -89,14 +89,14 @@ export function toUrl(r: Route): string {
     case "profile":
       return `https://quipline.social/@${seg(r.id)}`;
     case "quipline":
-      return r.page === "bookmarks" ? "https://quipline.social/i/bookmarks" : `https://quipline.social/${r.page}${r.sub === null ? "" : `/${seg(r.sub)}`}`;
+      return r.page === "bookmarks" || r.page === "lists" ? `https://quipline.social/i/${r.page}${r.sub === null ? "" : `/${seg(r.sub)}`}` : `https://quipline.social/${r.page}${r.sub === null ? "" : `/${seg(r.sub)}`}`;
     case "chat":
       if (r.server === null) return r.channel === null ? "https://roomful.chat/channels/@me" : `https://roomful.chat/channels/@me/${seg(r.channel)}`;
       return r.channel === null ? `https://roomful.chat/channels/${seg(r.server)}` : `https://roomful.chat/channels/${seg(r.server)}/${seg(r.channel)}`;
     case "forum":
       return r.forum === null ? "https://threadhouse.forum/" : r.post === null ? `https://threadhouse.forum/c/${seg(r.forum)}` : `https://threadhouse.forum/c/${seg(r.forum)}/${seg(r.post)}`;
     case "photos":
-      return r.who === null ? "https://photoloop.pics/" : `https://photoloop.pics/${seg(r.who)}/`;
+      return r.page === "settings" ? "https://photoloop.pics/accounts/settings/" : r.who === null ? "https://photoloop.pics/" : `https://photoloop.pics/${seg(r.who)}/`;
     case "notes":
       return r.page === null ? "https://jotter.notes/" : `https://jotter.notes/${seg(r.page)}`;
     case "search":
@@ -159,9 +159,10 @@ export function parseUrl(url: string): Route {
       if (a === undefined) return { app: "home" };
       if (a === "post" && b !== undefined) return { app: "post", id: b };
       if (a.startsWith("@")) return { app: "profile", id: a.slice(1) };
-      if (a === "explore" || a === "notifications") return { app: "quipline", page: a, sub: null };
+      if (a === "explore" || a === "notifications" || a === "settings") return { app: "quipline", page: a, sub: null };
       if (a === "messages") return { app: "quipline", page: "messages", sub: b ?? null };
       if (a === "i" && b === "bookmarks") return { app: "quipline", page: "bookmarks", sub: null };
+      if (a === "i" && b === "lists") return { app: "quipline", page: "lists", sub: c ?? null };
       break;
     case "roomful.chat":
       if (a === undefined) return { app: "chat", server: null, channel: null };
@@ -174,6 +175,7 @@ export function parseUrl(url: string): Route {
       if (a === "c" && b !== undefined) return { app: "forum", forum: b, post: c ?? null };
       break;
     case "photoloop.pics":
+      if (a === "accounts" && b === "settings") return { app: "photos", who: null, page: "settings" };
       return { app: "photos", who: a ?? null };
     case "jotter.notes":
       return { app: "notes", page: a ?? null };

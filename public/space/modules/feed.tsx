@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
-import { Closed, Empty, owner, Ready } from "../../common.tsx";
+import { Closed, ClosedHere, Empty, owner, Ready } from "../../common.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead, readyValue } from "../read.ts";
 import { sorted } from "../order.ts";
@@ -11,8 +11,8 @@ import { Windowed, type WindowedMotion } from "../windowed.tsx";
 type Order = "newest" | "oldest" | "hot" | "top" | "active";
 
 export interface FeedOptions {
-  /** Where items come from, as the app reads it into the source it hands the feed: the shown container, what the viewer follows, or every held container of the first of `kinds`. */
-  source: "items" | "followed" | "held";
+  /** Which source the app hands the feed, by name: `items` (the shown container's), `followed`, `held` (every held container of the first of `kinds`), or one a part of the composition brings (`list`). The feed itself reads only the source it's handed. */
+  source: string;
   kinds: string[];
   order: Order;
   /** Draw consecutive items by one author as a group. */
@@ -22,16 +22,21 @@ export interface FeedOptions {
   empty: string;
   /** Draw a container's items in time order as a windowed list; otherwise always whole (a grid a stylesheet lays out). */
   windowed: boolean;
+  /** Said in place of the items where the viewer may not read the place shown, and under it. */
+  closed: string;
+  closedNote: string;
 }
 
 export const feedOptions = options({
-  source: opt.choice(["items", "followed", "held"] as const, "items"),
+  source: opt.text("items"),
   kinds: opt.texts(["message"]),
   order: opt.choice(["newest", "oldest", "hot", "top", "active"] as const, "newest"),
   group: opt.bool(false),
   keys: opt.bool(false),
   empty: opt.text("Nothing here yet."),
   windowed: opt.bool(true),
+  closed: opt.text("This isn't shared with you."),
+  closedNote: opt.text(""),
 });
 
 export const decodeFeed = (o: Obj): FeedOptions => feedOptions.decode(o);
@@ -106,6 +111,9 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
   });
   return (
     <Switch fallback={<WholeFeed o={o} n={n} />}>
+      <Match when={n.shown()?.held === false}>
+        <ClosedHere text={o.closed} note={o.closedNote} />
+      </Match>
       <Match when={n.focus()} keyed>
         {(focus) => <Focused n={n} id={focus} />}
       </Match>
@@ -156,7 +164,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
     if (p) n.go(n.linkTo(p.id));
   }, () => o.keys && selected() !== undefined);
   return (
-    <Show when={n.shown() !== null}>
+    <Show when={n.shown() !== null && n.source.ask() !== null}>
       <Show when={list().length > 0} fallback={<Empty>{o.empty}</Empty>}>
         <ol ref={listEl} class="items" role="feed" aria-label="Items" data-order={order()} data-from={order() === "oldest" ? "end" : undefined}>
           <For each={list()}>

@@ -61,7 +61,8 @@ export interface FollowingNeeds {
   changes: (listener: () => void) => () => void;
   /** A thing viewed `depth` levels down (relations and roles from 2). */
   thing: (id: string, depth: number) => Promise<Thing>;
-  things: (ids: readonly string[], depth: number) => Promise<Thing[]>;
+  /** Things by their ids joined with spaces, each viewed `depth` levels down; the same function for as long as the parts live, so an answer is kept between them. */
+  things: (joined: string, depth: number) => Promise<Thing[]>;
   /** What relates to a thing by `rel`, each with its owner. */
   backlinks: (scope: string, rel: string, depth: number) => Promise<Thing[]>;
   act: (action: Action) => Promise<Outcome>;
@@ -153,7 +154,7 @@ export function createFollow(o: FollowingOptions, n: FollowingNeeds, who: () => 
   const toMe = createRead(n.changes, n.backlinks, () => [n.me(), o.rel, 0]);
   const them = createRead(n.changes, n.thing, () => [who(), 0]);
   const places = createMemo(() => o.places.map((p) => placeOf(readyValue(them()), p)).filter((x): x is string => x !== null), [], { equals: (a, b) => a.join() === b.join() });
-  const held = createRead(n.changes, (ids: string, d: number) => n.things(ids.split(" "), d), () => (places().length === 0 ? null : [places().join(" "), 0]));
+  const held = createRead(n.changes, n.things, () => (places().length === 0 ? null : [places().join(" "), 0]));
   const follows = () => followedBy(readyValue(mine()), o.rel).includes(who());
   const readable = () => (readyValue(held()) ?? []).every((t) => t.held);
   const ready = () => (n.mine() === null || readyValue(mine()) !== null) && readyValue(toMe()) !== null && (places().length === 0 || readyValue(held()) !== null);
@@ -214,7 +215,7 @@ export function createCounts(o: FollowingOptions, n: FollowingNeeds, who: () => 
     return f === null ? null : [f, 2];
   });
   const links = createRead(n.changes, n.backlinks, () => [who(), o.rel, 0]);
-  const granting = createRead(n.changes, (ids: string, d: number) => n.things(ids.split(" "), d), () => {
+  const granting = createRead(n.changes, n.things, () => {
     const ids = grantsOf(o).map((p) => placeOf(readyValue(them()), p)).filter((x): x is string => x !== null);
     return ids.length === 0 ? null : [ids.join(" "), 2];
   });
@@ -236,7 +237,7 @@ export function createRequests(o: FollowingOptions, n: FollowingNeeds) {
   const me = createRead(n.changes, n.thing, () => [n.me(), 0]);
   const links = createRead(n.changes, n.backlinks, () => [n.me(), o.rel, 0]);
   const ids = createMemo(() => grantsOf(o).map((p) => placeOf(readyValue(me()), p)).filter((x): x is string => x !== null), [], { equals: (a, b) => a.join() === b.join() });
-  const granting = createRead(n.changes, (joined: string, d: number) => n.things(joined.split(" "), d), () => (ids().length === 0 ? null : [ids().join(" "), 2]));
+  const granting = createRead(n.changes, n.things, () => (ids().length === 0 ? null : [ids().join(" "), 2]));
   const list = createMemo((): Named[] => {
     const places = readyValue(granting()) ?? [];
     if (places.length === 0 || places.some(isPublic)) return [];
@@ -316,7 +317,7 @@ function Privacy(props: { o: FollowingOptions; n: FollowingNeeds }) {
   const { o, n } = props;
   const me = createRead(n.changes, n.thing, () => [n.me(), 0]);
   const ids = createMemo(() => grantsOf(o).map((p) => placeOf(readyValue(me()), p)).filter((x): x is string => x !== null), [], { equals: (a, b) => a.join() === b.join() });
-  const places = createRead(n.changes, (joined: string, d: number) => n.things(joined.split(" "), d), () => (ids().length === 0 ? null : [ids().join(" "), 2]));
+  const places = createRead(n.changes, n.things, () => (ids().length === 0 ? null : [ids().join(" "), 2]));
   const links = createRead(n.changes, n.backlinks, () => [n.me(), o.rel, 0]);
   const known = () => readyValue(places());
   const isPrivate = () => (known() ?? []).every((p) => !isPublic(p));
@@ -350,7 +351,7 @@ export function TakeUp(props: { n: Pick<FollowingNeeds, "changes" | "thing" | "t
   const { n } = props;
   const me = createRead(n.changes, n.thing, () => [n.me(), 2]);
   const invited = createMemo(() => (readyValue(me())?.invitations ?? []).map((t) => t.id), [], { equals: (a, b) => a.join() === b.join() });
-  const held = createRead(n.changes, (ids: string, d: number) => n.things(ids.split(" "), d), () => (invited().length === 0 ? null : [invited().join(" "), 0]));
+  const held = createRead(n.changes, n.things, () => (invited().length === 0 ? null : [invited().join(" "), 0]));
   const asked = new Set<string>();
   const ask = (scope: string) => {
     if (asked.has(scope)) return;
