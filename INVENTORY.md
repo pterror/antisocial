@@ -146,7 +146,8 @@ Checked against the real platforms. *Fixed* ones say how; the rest are open.
 - *Fixed:* "2 replies" floating mid-row: a thread is now a box under the message ("2 replies ›"), on a row of its own.
 - *Fixed:* the empty add-reaction circle under messages with no reactions.
 - *Partly fixed:* addresses. Now Discord's shape, `/channels/<server>/<channel>` and `/channels/@me/<conversation>` (old `/dm/…` and `/<server>/…` addresses still open). Still open: every id is the 43-character key. A readable address needs a short stable id per space. A prefix of the key would mean reading keys, which the rules forbid; an alias table per device would differ between devices, so shared links would break. That needs the core to give spaces a short id, or the user to choose the alias scheme. A display-only name slug is possible once links carry the name; today `links.sub(id)` gets only the id.
-- Open: the day divider's text isn't centred between its lines; no unread markers or mention highlighting; no typing indicator or presence drawn (the motion styles exist).
+- *Fixed (Round 18):* the day divider was drawn as a left column (the item's old fixed grid) and its text wasn't centred; it's now a line across with the date between.
+- Open: no unread markers or mention highlighting; no typing indicator or presence drawn (the motion styles exist).
 
 **Threadhouse**
 - *Fixed:* each card showed its text above its title. The title is now a region of its own between the byline and the text.
@@ -159,7 +160,8 @@ Checked against the real platforms. *Fixed* ones say how; the rest are open.
 - Open: no "N likes" line or "View all N comments"; no save or share actions; no post modal, profile grid or highlights; the stories tray isn't scrollable with arrows.
 
 **Quipline**
-- Open: Explore, Notifications, Messages and Bookmarks are in the nav but have no pages; no view counts, bookmark or share in the action row; the Post button goes home rather than opening a composer over the page; profile addresses are raw keys rather than `@handle` (looking a being up by handle needs an index of handles).
+- *Fixed (Round 18):* reposts were drawn as a quote card (now the original with "X reposted" above); the composer had a markdown toolbar; dates read 11/13/2026 (now "Nov 13"); the Post button went home (now a composer over the page); no trends (now in the side column).
+- Open: Explore, Notifications, Messages and Bookmarks are in the nav but have no pages; no view counts, bookmark or share in the action row; profile addresses are raw keys rather than `@handle` (looking a being up by handle needs an index of handles).
 
 **Jotter**
 - Open: addresses are raw keys rather than a title slug and id (as Notion's are); blocks are separate editors rather than one document; no outline panel; the graph shows on the vault's home rather than as its own view; "Add a block" and the other page buttons look like a form's, not an editor's.

@@ -872,3 +872,92 @@ Tested (`test/restart.test.ts`, `test/formats.test.ts`): a relay process stopped
 ### Back after switching tabs
 
 *Provisional, as the user said:* the real Back after a tab switch switches back to the earlier tab (Round 16's rule). It matches what the real history entries stand for: each is one tab's position, in the order they were visited. This settles Round 16's "Left for the user" 1 for now.
+
+## Round 18 — Solid and the floor
+
+The user asked that the UI move from Preact to Solid through interact's `packages/solid` bridge, that every feature be a general module any site can use (a platform being only a preset composition, module options and a skin, so adding a platform touches no module), that platform actions be bundles of composable primitives rather than one platform's bundle, that each site's default skin have an identity of its own, and that the open defects be fixed. The coordinator relayed the user's standing authorisation for agents to make UI and architecture choices for these prototypes; every choice below marked *provisional* is mine, for the user to confirm. What the coordinator relayed as settled is under "Resolutions relayed by the coordinator", and is recorded as relayed, not as the user's own words, which this round didn't see.
+
+### The migration
+
+- **Compiling.** Solid's JSX is compiled by `babel-preset-solid` (`src/solid-jsx.ts`), a Bun plugin for the bundle (`bundleApp`) and, through `test/preload.ts`, for `bun test`. Bun's own JSX transform makes calls a runtime would diff, which Solid has no runtime for. Babel only removes JSX; Bun strips the types. *Provisional:* events are compiled without Solid's document-level delegation (`delegateEvents: false`), so a module's file runs without a document and handlers are on their elements, which shadow roots need no help with.
+- **Solid's browser build under Bun.** Bun's runtime resolves `solid-js` to Solid's server build by its export conditions, and runtime plugins don't resolve bare specifiers, so the test preload puts the browser build in its place with `mock.module`. The bundle resolves it by the plugin. Both resolve one copy for the app and interact's bridge.
+- **Reads are stores.** `createRead`, `createLoad`, `createThing` and `createProjection` (`public/space/read.ts`, `public/api.ts`) keep each answer in a Solid store and reconcile the next one into it by `id`, so a thing asked again is the same object and only what changed in it is drawn again; this is what lets a whole page re-read on every change without remaking its DOM. Each store gets its own copy of an answer, since reconciling writes into what it holds and answers are shared. An answer already held is there in the same pass that asks, as Round 13 requires. `Ready` (formerly `Show` in `common.tsx`) makes its children again only when the value is another thing.
+- **Modules are made once per composition** (`Composed`), with `App`'s fields as getters over the current props and the view's own cells, so a module that reads the space, what's shown or a cell when it draws sees the latest. Wiring that read app state when modules were made (`space-menu`'s invite and remove entries, `space-settings`' and `profile-editor`'s look and layout tools, the icon function, links, the logo) was made into functions; those Needs are now accessors.
+- **The windowed list** (`public/space/windowed.tsx`): each row is a Solid component made by the bridge's `componentItems`, placed and measured by `render`'s facets as before; its item follows the store as it changes. The `content` facet is no longer needed.
+- **The shadow root**: the host is made in the page's own document. Elements from Solid's templates start in an inert document, whose shadow roots can't adopt the page's stylesheets (the click-through found this as "Sharing constructed stylesheets in multiple documents is not allowed").
+- **Saving fields.** Solid's `onChange` is the native change event, so the page title, a space's name and description, identity fields and settings save once, on commit, not per keystroke (Round 17's open note about `preact/compat`). One rule, `saveField` in `public/failure.tsx`, saves a committed value and puts back what the node holds if the save is refused.
+- **Surfaces stack.** Popouts, modals and the confirmation each close on Escape or an outside press through interact's `dismiss`, but only the one opened last: a press on a question a dialog asked doesn't close the dialog under it. Focus goes back to what had it when the surface opened, found through shadow roots (the document names only a space's host, so focus was lost on close before).
+- **Found while porting, fixed:** a dropped tab is one change (the drag ending and the move), so its settle starts from where it was drawn; a new block takes focus as soon as it's made, not after its order is saved; a block's second save before the first's answer splices from what the first sent (two splices from the same old text made the core refuse "can't edit that text"); device and persona switch in one batch, so no read goes out as a persona the new device doesn't hold (the old code relied on Preact batching the two `setState`s); the icon scanner (`scripts/icons.ts`) finds only literal `icon("…")` calls, so the shell's icon accessor is called through a function named `icon`.
+- The look editor's colour picker drops its hand-made "fitted" anchor for interact's `popover` with `inView`. The layout editor's overlay goes through Solid's `Portal`, which wraps it in one `div` in `<body>`.
+- **Not kept:** `Logo` draws its figure once (nothing changes its mark today). A field that commits a change in the layout editor's inspector rebuilds the inspector, so focus leaves it. The colour picker, when it doesn't fit below its swatch, is moved up into the window rather than flipped above the swatch, so it can cover the swatch.
+
+### interact
+
+Added to interact on `list-gaps`, by its rules (one module, its own shapes, tests, `design.md`): **`inView`** (`packages/list/src/in-view.js`, commits 9079c89 and f635e6d, documented under Case 4). `popover` places its element against its anchor and can't know the element's size; menus near the window's right edge overflowed, and the prototype had two hand-made anchors that guessed a size (300 px). `inView`, beside `popover`, moves a shown element by the least that keeps its layout box (without transforms, so an element still scaled by its opening animation isn't misplaced) a margin inside the window, using its own `margin-left`/`margin-top` only, once everything that heard it open has (a microtask), and before the next frame after a scroll, a resize or a change of its size. `createMenu` (`public/menu.ts`) and the colour picker use it. The prototype's flake input moved to `list-gaps` at 8d91aa0.
+
+### The defects found, fixed
+
+- **Roomful's day dividers drew as a left column.** Cause: `.item` in `space.css` was still a fixed grid (`side head / side body / side foot`) from before Round 13, and beat the generic `[data-dir]` layout, so a message's column of regions put the divider in the side column. Items now lay out by their tree like every other region; the divider is a line across with the date.
+- **Quipline's reposts drew as a quote card.** A repost is now an inclusion (below), drawn as the original with "X reposted" above it. A quote stays a post of one's own with the quoted post inside.
+- **Quipline's composer had a markdown toolbar.** `composer` has a `tools` option (`auto`: where Enter is a new line; `on`; `off`); Quipline's are `off`.
+- **Quipline's dates.** Older than a day reads "Nov 13" (with the year when it isn't this one), as `timeAgo` in `public/things.ts`.
+- **Quipline had no Post button and no trends.** The nav's Post opens a composer over the page (`composer` `surface: "dialog"`); `trends` sits in the side column.
+- **Menus near the right edge overflowed**: `inView`, above.
+- **Text fields saved on every keystroke**: the change event, above.
+
+### Each site's look
+
+- *Provisional:* each site's default look is the Round 15 theme inputs set on the host of every space it draws, `:host([data-site=…])` (the frame names the site), in a cascade layer `site`, so the viewer's theme and an owner's stylesheet, both unlayered, win over it whatever their specificity. Quipline: Manrope, a tangerine accent on warm neutrals, round 16 px corners. Roomful: dark, Nunito, mint on deep green, 12 px. Threadhouse: parchment, Fraunces headings over Inter, violet, 5 px. Photoloop: DM Sans, teal on cool grey, 14 px. Jotter: cream paper, Lora headings over Inter, ink blue, 4 px. None is any platform's palette or type.
+- *Provisional:* the fonts are variable fonts from Fontsource under the SIL Open Font License 1.1 (Manrope, Nunito, Fraunces, Inter, DM Sans, Lora), Latin and Latin Extended subsets only, shipped with the UI under content-addressed names (`src/fonts.ts`, served by `uiRoutes`, cached by the service worker with the shell, copied into the release). Nothing is fetched from elsewhere. Their `@font-face` rules are written into `chrome.css` when it's served, since a font face declared in a shadow root isn't used.
+- **Not done:** an illustration per site. The marks (`public/logos.tsx`) are each site's own, but no site has original artwork of its own beyond its mark (empty states, headers); that is the part of "visual identity" still missing.
+
+### Floor modules built
+
+Each is a general module in the table, wired by hand, used by every preset that has the feature.
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| inclusion (the renderer, `inclusion` in `public/things.ts`) and `included-by` | An item born in a container whose only content is an `includes` reference to another item is drawn as that item, with the including item handed to item parts as `via`; `included-by` says who included it ("tomek reposted"). The included item's own readers decide whether it's seen ("isn't shared with you" otherwise) | timeline, profile (Quipline's reposts) |
+| `confirm` (with `public/confirm.tsx`) | Asks before an action that opts in goes ahead; Cancel, Escape and an outside press answer no. Node settings' member removal asks through the same piece | server |
+| `moderation` (replacing `remove-people`) | The space's members, each with the space's actions; an action is a bundle of primitives named in the composition (`revoke-membership`, `revoke-roles`, `deny`), each one or more of the core's own acts made as the viewer, with an optional question first. Roomful's Kick is `revoke-membership`; its Ban is that and `deny`. The server's `/api/remove-member` (a kick bundled on the node) is gone: a kick is two `revoke` acts through `/api/act` | server |
+| `space-profile` (kind `overlay`) | A member's own fields for one space (nickname, pronouns, flair), a thing the member makes and owns, born in the space so its readers get it; it names only its maker. Bylines and member lists show the nickname there (their `nameOf` Need) | server (Roomful's nickname, from the server menu) |
+| `trends` (with `trends` in `src/search.ts`) | Tags and longer words more than one author wrote lately, as the reader reads them, each leading to a search | timeline, profile |
+| `composer` options `tools`, `surface`, `into` | The formatting toolbar or none; drawn in place or as a dialog the site's main button opens; writing into what's shown or one's own posts | timeline, profile |
+
+Also *provisional:* wiring may ask for every entry of a module (`of.all`), so the nav's Post button opens the dialog composer only where the composition has one. Moderation's and the profile's dialogs keep the `remove-people-*` hooks the stylesheet and click-through use.
+
+Tested: `test/moderation.test.tsx` (each bundle's acts in order, nothing done on a no, what's kept said, an unknown primitive refused at load); `test/overlay.test.ts` (an overlay read by the space's readers names only its maker); `test/search.test.ts` (trends, as the reader reads them); `test/members.test.ts` (a kick as the core's acts, and a refusal's reason); `test/failures.test.tsx` (moderation refused and with the node down); the click-through (the Post button's dialog, trends, a server nickname in bylines and the member list, a kick that asks first, a node removal that asks first).
+
+### Resolutions relayed by the coordinator
+
+The coordinator relayed these as settled by the user's rules (no monolithic bundles; never "a or b" where both are general). They are recorded here as relayed; the user's own words weren't seen this round.
+
+- **AG-22, inclusion.** A container can include a reference to any item, its own or anyone else's, with the item's own permissions still deciding who sees it. Born-in membership stays as it is; inclusion is beside it. Crossposts, announcement follows, quote posts, shared playlists, boards and feeds are bundles over inclusion. Built as floor, above; only reposts use it so far.
+- **Identity.** Not per being or per site: a being carries its profile; any space can carry a per-member overlay of profile fields (Discord's server nickname and avatar, per-community flair); a person can hold many beings, and linking them is optional. Per-site identity is an overlay at the site's spaces. The overlay is built, above (nickname, pronouns, flair; not avatars).
+- **No runners.** In the model there's no difference between a bot and a person: both are beings acting through keys, and who or what holds a key doesn't matter to the model. Bots are beings whose keys a program holds, wherever it runs, with the same identity, roles, invites, permissions and moderation as anyone; a "bot" badge, if shown, is a profile field the being sets. Scheduled sends are a being's own key or a delegated key acting later, the same machinery as any delegation. Expiry and disappearing messages need no actor: readers and replicas enforce them. Feed generators are beings publishing lists by inclusion.
+- **AG-5, deletion** goes to the core: GDPR erasure and COPPA deletion alongside signed history. Nothing is built for it here beyond what the core exposes.
+
+### Waiting on the core
+
+- **Deletion (AG-5):** deleting a post or message for everyone (CMP-08), disappearing messages and view limits in their honest form (PRV-03, PRV-04), retention (PRV-06), account deletion (DAT-02), trash (DAT-06), deleting a space (COM-27), and the content-range primitive of moderation (MOD-07).
+- **Expiry at create** (CF12, `until` on genesis grants ignored): ephemeral items whose end readers and replicas enforce (MED-13 stories' end, PRV-03), temporary bans (MOD-03's "for a time", MOD-04 timeouts), invites' grants made at once.
+- **Narrower delegated grants** (CF10, `self` all or nothing, and `delegate` without attenuation): scheduled sends and reminders by a delegated key (CMP-05, MSG-21, NTF-11), bots and webhooks with only the rights they need (INT-01, INT-02), apps acting for a person (INT-06).
+- **Rights per prop and overwrites** (AG-2, AG-3): moderators who aren't admins, pinning and locking, channel permissions, joining a community without an invite.
+- **The search index and trusted counts** (CF14, CF3): trends and search past one device's stand-in.
+
+### Left for the user
+
+1. Whether the site looks are right (each is mine), and illustrations for them.
+2. Which bundles each platform's moderation offers beyond Roomful's Kick and Ban (Threadhouse's ban and removal reasons, timeouts once expiry works).
+3. Which overlay fields each site offers and where (Roomful's nickname is in the server menu; Threadhouse flair has no control yet).
+4. Whether a kick or ban should also take admin or moderator roles (`revoke-roles` is there to bundle).
+
+### Remaining defects, by looking at every site (see the screenshots)
+
+- Every site: no illustration of its own; avatars are initials on a hue, as before.
+- Roomful: the day divider's lines are faint on the dark look; no unread markers or typing (Round 13's list stands).
+- Quipline: Explore, Notifications, Messages and Bookmarks still have no pages; no view counts, bookmark or share.
+- Threadhouse: Join can't be used (needs per-prop rights); no user pages; flair has no control.
+- Photoloop: no post modal, profile grid or highlights.
+- Jotter: blocks are separate editors; the page buttons look like a form's.
+- The click-through's layout-editor step failed once in about ten runs (the server's settings opened and its Developer section's button was pressed, but the editor didn't appear); it didn't recur, and the cause wasn't found.

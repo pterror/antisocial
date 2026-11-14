@@ -2,7 +2,7 @@
 
 The feature inventory the floor is built against. `INVENTORY.md` is a screen-level survey of five platforms (layouts, profiles, a few actions); this file is organised by **feature**, because composition makes most features a floor: each feature is a general module or a module option available to every site, and a platform is a preset composition, module options and a skin (DECISIONS-PROVISIONAL Rounds 6, 8, 9, 13; `~/git/interact/docs/design.md` lines 5-19).
 
-Written 2026-11-14 on branch `features` from `master` at `8ad12af`. Research and writing only; no code changed.
+Written 2026-11-14 on branch `features` from `master` at `8ad12af`. Research and writing only; no code changed. Updated in Round 18 (branch `solid`): rows IDN-03, MOD-01, MOD-03 and DSC-06 for the modules built, gaps AG-5, AG-6, AG-20 and AG-22 for what the coordinator relayed as settled, and the counts in sections 4 and 5 recounted from the rows.
 
 ## How to read this
 
@@ -108,7 +108,7 @@ The taxonomy is 24 areas: identity and profiles (IDN); social graph and followin
 | --- | --- | --- | --- | --- | --- | --- |
 | IDN-01 | Unique username or handle | @all -IM -AP -ON -KE | DC unique lowercase username (since the discriminator migration); X `@handle`; BS a domain as handle (DNS or `.well-known`), DID stable under it; MA `user@instance`; RD `u/name` fixed for life; TG optional `@username`, collectible usernames bought and sold; WA usernames reserved from mid-2026, with an optional "username key" strangers must enter (2026) [region: gradual]; SG usernames must end in two digits, no directory; MX `@user:server`; ZU none (email per org) | P: `handle` is a being prop, edited in My account (`public/space/identity.tsx`); not unique ("Handles aren't unique: nothing checks", Round 13) | `profile-editor`, `user-settings` | NAME, SID |
 | IDN-02 | Display name | @all | DC global display name plus per-server nickname; SL display name and full name; X, BS, MA free text; TG first and last name | Y: being `name`, shown everywhere (`public/space/identity.tsx`) | `profile-editor` | — |
-| IDN-03 | Per-space identity (nickname, avatar, bio per server) | DC SL MX FB TW | DC per-server nickname (Change Nickname permission), per-server avatar, banner and bio [plan: Nitro for the profile]; SL per-workspace profile; MX per-room display name and avatar (`m.room.member`); FB group nickname alongside anonymous posting (2025); TW per-channel badges | N | `+space-profile` (P) | AG-20 (identity per being or per site is undecided, Round 13); PPR (Manage Nicknames lets a role set someone else's) |
+| IDN-03 | Per-space identity (nickname, avatar, bio per server) | DC SL MX FB TW | DC per-server nickname (Change Nickname permission), per-server avatar, banner and bio [plan: Nitro for the profile]; SL per-workspace profile; MX per-room display name and avatar (`m.room.member`); FB group nickname alongside anonymous posting (2025); TW per-channel badges | P: a member's own nickname, pronouns or flair per space, made and owned by the member (`space-profile.tsx`, kind `overlay`, Round 18); Roomful offers the nickname, shown in bylines and the member list; no per-space avatar or bio | `space-profile` | PPR (Manage Nicknames lets a role set someone else's) |
 | IDN-04 | Profile picture, uploaded | @all -HN | Static everywhere; DC animated [plan: Nitro]; IG ring when a story is live; X, BS crop on upload | N: avatars are drawn from an id and a name; "uploaded avatar and banner images aren't built" (Round 13) | `avatar`, `profile-editor` | BLOB (*has*); the view must say where a being's picture is (Round 13) |
 | IDN-05 | Banner or cover image | DC X BS MA TH RD YT LI FB TW TU NO | DC colour or image [plan: Nitro for image]; X, BS, MA image; NO page cover | P: a banner colour the person picks (`public/space/modules/profile.tsx`); no image | `profile`, `profile-editor` | BLOB |
 | IDN-06 | Bio or about | @social @chat -IM -WA -SG | Length limits differ (X 160, BS 256 graphemes (unverified), DC 190 (unverified)); MA and BS render links and mentions | Y: `bio` (`profile.tsx`, `person-card.tsx`) | `profile`, `person-card` | — |
@@ -376,7 +376,7 @@ Replies differ in three independent ways, each an option rather than a mechanism
 | DSC-03 | Result tabs | X RD IG TT YT BS MA LI FB | X Top, Latest, People, Media, Lists; RD Posts, Communities, Comments, Media, People | Y: `search-results` tabs, each its own kinds, `has`, sort | `search-results` | — |
 | DSC-04 | Matched words highlighted in snippets | @all | Bold matches | P: snippets, no highlighting (Round 13) | `search-results` | IDX |
 | DSC-05 | Recent and saved searches | X IG DC TT YT OB | X saved searches; OB bookmarked searches | N | `search-box` option | A private scope per being |
-| DSC-06 | Trending | X MA BS TT RD TH YT LI | X Trends by place; MA trending tags, posts and links, reviewed by admins; BS trending topics (unverified); YT trending page (status 2025 unverified) | N | `+trends` (P) | IDX, CNT |
+| DSC-06 | Trending | X MA BS TT RD TH YT LI | X Trends by place; MA trending tags, posts and links, reviewed by admins; BS trending topics (unverified); YT trending page (status 2025 unverified) | P: tags and longer words more than one author wrote lately, over the search stand-in (`trends.tsx`, `src/search.ts` `trends`); Quipline's side; no places, review or counts past one device | `trends` | IDX, CNT |
 | DSC-07 | Explore (recommended) | IG TT X PI YT RD LI TH SC FB | IG Explore; TT For You; RD Popular; PI home | N (Quipline's Explore has no page) | `feed` with a ranked source | FEE-02's needs |
 | DSC-08 | Community and server directory | DC RD MX MA TG WA LE | DC Server Discovery (Community servers); MX room directory; MA instance directory; WA channel directory; LE instances and communities | N | `+directory` (P) | IDX; a directory is a scope listing things (findings Round 5) |
 | DSC-09 | Hashtag and tag pages | X IG MA TU TT TH | All items with a tag | N | `+tags` (P), `feed` | IDX |
@@ -440,9 +440,9 @@ No platform's action set is the model. Discord's kick and ban, Reddit's ban and 
 
 | ID | Feature | Who | Variants and options | Proto | Module | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
-| MOD-01 | Revoke membership | @chat @forum FB LI TW YT MA | Remove someone from a space. They keep what they could read before and can come back if anything lets them in (an invite, open joining) | P: Server settings → Roles revokes the roles the `roles` option names (`space-settings.tsx`), not the read and write that make someone a member | `+moderation` (P) | `revoke` (*has*); PPR (a moderator who isn't admin) |
+| MOD-01 | Revoke membership | @chat @forum FB LI TW YT MA | Remove someone from a space. They keep what they could read before and can come back if anything lets them in (an invite, open joining) | Y: the `revoke-membership` primitive of the moderation module, in Roomful's Kick, asking first; each act judged by the core (`moderation.tsx`, Round 18) | `moderation` | `revoke` (*has*); PPR (a moderator who isn't admin) |
 | MOD-02 | Revoke roles | @chat @forum FB LI TW | Take away some roles and leave membership | Y: grant and revoke per role in Server settings → Roles (`space-settings.tsx`) | `space-settings` Roles, `+roles` (P) | HIER (who may revoke whose) |
-| MOD-03 | Deny coming back, for a time | DC RD TG MX LE FB TW MA DI SL ZU | Permanent, or until a date (RD 1-999 days or permanent, unverified range; TG until a date; LE an expiry); DC bans are permanent until lifted | N | `+moderation` (P) | BAN (*has*: deny `*`); whether a deny takes `until` is unverified in the core (grants do) |
+| MOD-03 | Deny coming back, for a time | DC RD TG MX LE FB TW MA DI SL ZU | Permanent, or until a date (RD 1-999 days or permanent, unverified range; TG until a date; LE an expiry); DC bans are permanent until lifted | P: the `deny` primitive, in Roomful's Ban (permanent; no end date) (`moderation.tsx`) | `moderation` | BAN (*has*: deny `*`); whether a deny takes `until` is unverified in the core (grants do) |
 | MOD-04 | Mute or time out | DC TG TW YT FB DI RD MX SL | Stop writing and keep reading, for a time: DC timeout up to 28 days leaves only View Channel and Read Message History; TG restrict each right (messages, media, stickers and GIFs, links, polls, invites, pins) until a date; TW timeout; YT live-chat timeout; FB group mute (unverified durations); DI silence; MX power level below `events_default`; RD modmail mute for 3, 7 or 28 days (unverified) stops one channel (messaging the mods) | N | `+moderation` (P) | OVR (deny some verbs, keep read), a revoke that ends |
 | MOD-05 | Restrict visibility (limit, silence) | MA X RD YT LE | MA limit (formerly silence): posts reach only followers, new follows need approval, hidden from public timelines; X reduced visibility of posts; YT "hide user from channel" | N | `+moderation` (P) | IDX and listings that honour a per-author limit; relays choose (findings Round 11) |
 | MOD-06 | Shadow-limit | RD HN YT IG TW | Items visible only to their author: RD shadowban and spam filter; HN dead posts (others need showdead; vouching can restore); YT held or hidden comments; IG Restrict, comments seen only by their writer | N | `+moderation` (P) | `hides` (*has*) with an exception for the author's own view |
@@ -827,8 +827,8 @@ Every feature above maps to a general module, a module option or a core capabili
 | AG-2 Rights per prop | Anyone who may write a space may set every prop, its `composition` and `style` included (Round 6 finding; Round 13 blocked items 1-4). | PPR in the core: a role that covers some props, or props grouped into child scopes with their own writers. | Discord's Manage Server versus Manage Roles versus Manage Expressions, every "who may change the look", pinning and moderating without full write (30 features name PPR) |
 | AG-3 Overwrites and hierarchy | The core has grants to principals (`role@scope`), and a deny that bans from every role. It has no deny of one verb for one role in one child scope, no inheritance of overwrites from a parent with "sync", no implicit verb dependencies, and no order over roles. Discord's model (section 2.13) can't be written without these. | OVR and HIER in the core: overwrites as allow and deny sets per principal per scope, inherited and resolved in a fixed order, verbs implying others, and positions on roles that govern only who may grant, revoke and act on whom. Or the same as rules as data, once rules can refuse (RULEX). | PRM-02, PRM-03, PRM-07 to PRM-10, THR-12, INT-04, INT-15, RXN-16 |
 | AG-4 Moving items | Items are born in their container and listings never remove (findings Round 23 point 5). A move could be `contains` from the new container plus `hides` in the old (`src/views.ts` reads both), but whether readers of the new container may then read the item through `read@related:contains` without the author agreeing isn't verified in the core. | Verify in the core; if not, a `move` verb the container's moderators hold, judged by the core. | THR-18 (Zulip topic moves, Discourse split and merge) |
-| AG-5 Deletion and erasure | Signed ops are replicated; nothing removes an item from a listing except `hides`, and nothing erases one. Deleting for everyone, disappearing messages, account deletion and retention policies all need it. | (a) tombstones: a removal op that listings honour, keeping the signed history; (b) crypto-shredding: sealed content whose epoch keys are destroyed, so ciphertext stays and can't be read (the core already seals; key deletion isn't built); (c) relays dropping ops on request, which can't bind replicas they don't run. Which one is a privacy decision for the user. | CMP-08, PRV-03, PRV-06, DAT-02, DAT-06, COM-27 |
-| AG-6 Nothing acts on its own | The core runs nothing by itself (findings Round 9). Scheduled sends, reminders, expiry, auto-archive, digests, bots, feed generators, automod actions, crossposting to followers and badges by activity all need something that acts at a time or on an event. | A runner: a being whose key a program holds (on the node, on a device, or both), acting through `via` so history shows it. Where runners live and who may run one for a space are undecided. Expiry that only changes what readers see can instead be a rule over time (rules see `at`). | 40 features name RUN |
+| AG-5 Deletion and erasure | Signed ops are replicated; nothing removes an item from a listing except `hides`, and nothing erases one. Deleting for everyone, disappearing messages, account deletion and retention policies all need it. | (a) tombstones: a removal op that listings honour, keeping the signed history; (b) crypto-shredding: sealed content whose epoch keys are destroyed, so ciphertext stays and can't be read (the core already seals; key deletion isn't built); (c) relays dropping ops on request, which can't bind replicas they don't run. Which one is a privacy decision for the user. **Round 18, relayed by the coordinator:** this goes to the core, GDPR erasure and COPPA deletion alongside signed history; the prototype builds nothing for it beyond what the core exposes. | CMP-08, PRV-03, PRV-06, DAT-02, DAT-06, COM-27 |
+| AG-6 Nothing acts on its own | The core runs nothing by itself (findings Round 9). Scheduled sends, reminders, expiry, auto-archive, digests, bots, feed generators, automod actions, crossposting to followers and badges by activity all need something that acts at a time or on an event. | A runner: a being whose key a program holds (on the node, on a device, or both), acting through `via` so history shows it. Where runners live and who may run one for a space are undecided. Expiry that only changes what readers see can instead be a rule over time (rules see `at`). **Round 18, relayed by the coordinator:** there is no runner as a concept. A bot is a being whose key a program holds, wherever it runs, with the same identity, roles, invites, permissions and moderation as anyone; a scheduled send is a being's own key or a delegated key acting later; expiry needs no actor, readers and replicas enforce it, and waits on the core honouring `until` at create (CF12); a feed generator is a being publishing lists by inclusion (AG-22). Narrower delegated grants are a queued core item (CF10). | 40 features name RUN |
 | AG-7 Real-time media | No media plane in the core or the prototype. Signals carry presence, not audio or video. | A media design (WebRTC with a selective forwarding unit per call, signalling over signals) and keys for it (DAVE uses MLS; the core's membership trees are TreeKEM-like, findings Round 12). | 21 features: every call, voice channel, stage, screen share, live stream |
 | AG-8 Per-field visibility | A being's props are one scope with one set of readers; "visibility per field within one scope still isn't possible" (findings Round 9). | Split the being into scopes per audience (the core's own answer: a private state is a scope of its own, related from the being), which changes where identity props live (and so `src/kinds.ts` `being`). | IDN-08, IDN-22, PRV-12 |
 | AG-9 Counts and views | A device holding 200 of 100,000 likes shows 200 (CF3). Views aren't ops, so nothing counts them. | CF3's checkpointed tally or verifiable count; for views, an aggregate a reader trusts (a counter attested by the relay, in the trusting mode of findings Round 11). | 27 features name CNT, 21 name VIEW |
@@ -842,9 +842,9 @@ Every feature above maps to a general module, a module option or a core capabili
 | AG-17 Rules over content | Rules as data can only set props (findings Round 7); a rule that refuses a message by its words, or a link count, before it's accepted isn't expressible. Automod in a decentralised core is either a relay's choice or a moderator's runner hiding after the fact. | (a) RULEX: rules that refuse an op on its content, run by every replica; (b) a runner that hides (AG-6) with `hides`; (c) relays refusing to serve. Discord's "block" action needs (a). | MOD-15, MOD-20, MOD-21, MOD-27, MSG-20, COM-12 |
 | AG-18 Notifications | Notifications are a derived index of what relates to a being (replies, marks, mentions, follows), plus delivery. The core's reverse relations (CF2; `relatedTo` on the `gaps` branch) give the first; nothing gives delivery, and sealed content can't be summarised by a node that can't read it. | An index per being of incoming relations, and a push edge (Web Push, UnifiedPush) that carries only "something happened" for sealed scopes. | NTF-01 to NTF-12 |
 | AG-19 Taking back a public reader | Following a public container needs no grant, so "remove follower" or "block from seeing my posts" has nothing to revoke. | A deny of `read` for one being on a container readable by `*` (OVR again), knowing it can't stop a copy held elsewhere. | GRA-04, GRA-18 |
-| AG-20 Identity per being or per site | Round 13 left open whether identity is per being or per site. Per-server nicknames, per-community flair and per-workspace profiles need the answer. | (a) per being, with a per-space profile scope related from the membership; (b) per site, a profile record per app. | IDN-03, COM-14 |
+| AG-20 Identity per being or per site | Round 13 left open whether identity is per being or per site. Per-server nicknames, per-community flair and per-workspace profiles need the answer. | (a) per being, with a per-space profile scope related from the membership; (b) per site, a profile record per app. **Round 18, relayed by the coordinator as settled:** both, not one or the other. A being carries its profile; any space can carry a per-member overlay of profile fields (built: `space-profile`, kind `overlay`); a person can hold many beings, linking them optional. Per-site identity is an overlay at the site's spaces. | IDN-03, COM-14 |
 | AG-21 Symmetric relations | Friendship and connections are mutual; a relation is one-way, from the scope that holds it. | Two relations, each in its owner's scope, both required; or one scope both write. Which is the user's choice; it decides what "unfriend" revokes. | GRA-05, GRA-06, IDN-15 |
-| AG-22 Including someone else's item | Crossposting, announcement publishing, quote detaching and forwarding all put an item from one container into another. `copy` makes a new item (losing the author's identity as author); a `contains` relation from the target may or may not extend read to the target's readers (AG-4's open question). Discord does it by a webhook re-posting under the source's name. | Decide between: (a) a reference the target lists and readers fetch from the source (so the source's readers decide); (b) a copy signed by a runner with a link to the original; (c) the author consenting per target. Quote detaching needs the quoting item to honour a list the quoted author keeps. | GRA-11, MSG-19, CMP-14, CMP-17, CMP-18 |
+| AG-22 Including someone else's item | Crossposting, announcement publishing, quote detaching and forwarding all put an item from one container into another. `copy` makes a new item (losing the author's identity as author); a `contains` relation from the target may or may not extend read to the target's readers (AG-4's open question). Discord does it by a webhook re-posting under the source's name. | Decide between: (a) a reference the target lists and readers fetch from the source (so the source's readers decide); (b) a copy signed by a runner with a link to the original; (c) the author consenting per target. Quote detaching needs the quoting item to honour a list the quoted author keeps. **Round 18, relayed by the coordinator as settled:** a container includes a reference to any item, its own or anyone else's, the item's own readers still deciding who sees it; born-in membership stays as it is, and inclusion is beside it. Built as floor: an inclusion is an item born in the container whose only content is an `includes` reference, drawn as the included item with who included it (`inclusion` in `public/things.ts`, `included-by`). Reposts are inclusions; crossposts, announcement follows, quotes, playlists, boards and feeds are bundles over it still to build. | GRA-11, MSG-19, CMP-14, CMP-17, CMP-18 |
 
 **Expressible without a gap**, checked against the same rules:
 
@@ -860,35 +860,35 @@ Each cell is `Y+P/n`: of the n features that platform has in that area, how many
 
 | Platform | IDN | GRA | CMP | MED | RXN | THR | MSG | RT | DSC | FEE | NTF | MOD | PRM | COM | EVT | SHP | CRE | INT | ACC | SET | PRV | DAT | NOT | FED |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| DC | 5+4/19 | 1+1/10 | 2+4/18 | 1+1/8 | 2+1/7 | 0+2/10 | 6+2/20 | 1+0/12 | 1+2/5 | 2+0/4 | 0+0/6 | 1+2/20 | 0+5/17 | 2+7/23 | 0+0/5 | 0+0/1 | 0+0/5 | 2+4/13 | 4+1/11 | 3+0/6 | 2+2/7 | 0+0/3 |  | 0+1/1 |
-| SL | 5+1/10 | 0+0/3 | 2+4/14 | 1+1/7 | 2+1/6 | 0+2/5 | 6+3/22 | 1+1/9 | 1+2/4 | 2+0/2 | 0+0/9 | 1+3/10 | 0+5/12 | 1+4/11 |  |  | 0+0/1 | 1+3/10 | 4+1/9 | 3+0/5 | 1+1/4 | 0+0/3 |  | 1+2/3 |
-| TM | 3+1/6 | 0+0/2 | 2+3/10 | 0+1/4 | 3+1/4 | 0+1/2 | 4+2/11 | 1+1/8 | 1+2/3 | 1+0/1 | 0+0/6 | 1+2/7 | 0+2/6 | 1+0/3 | 0+0/3 |  |  | 1+2/9 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/3 |  | 0+2/2 |
-| ZU | 3+1/7 | 0+0/2 | 2+4/16 | 0+1/3 | 2+0/5 | 0+0/4 | 5+2/16 | 1+0/5 | 1+2/3 | 2+0/2 | 0+0/7 | 1+3/9 | 1+5/12 | 1+4/7 |  |  |  | 2+4/9 | 3+0/4 | 2+0/4 | 1+1/3 | 0+0/3 |  | 3+2/5 |
-| MX | 3+1/8 | 0+0/3 | 2+4/12 | 1+1/4 | 1+1/4 | 0+2/2 | 5+2/12 | 1+0/6 | 1+2/4 | 1+0/1 | 0+0/6 | 1+3/12 | 1+5/11 | 1+6/10 |  |  |  | 2+3/7 | 2+0/3 | 2+0/2 | 1+2/9 | 0+0/2 |  | 3+2/5 |
-| TG | 3+2/10 | 0+1/9 | 2+4/20 | 1+2/14 | 2+1/9 | 0+2/4 | 5+2/23 | 1+0/9 | 1+2/4 | 1+0/2 | 0+0/5 | 1+3/15 | 0+5/10 | 1+5/13 |  | 0+0/5 | 0+0/5 | 3+3/10 | 3+0/5 | 3+0/6 | 2+2/14 | 0+1/3 |  | 0+1/1 |
-| WA | 1+1/5 | 0+1/7 | 2+3/10 | 0+2/11 | 1+1/3 | 0+1/1 | 3+2/15 | 1+0/7 | 1+2/4 | 1+0/1 | 0+0/4 | 1+2/7 | 0+2/4 | 1+3/5 | 0+0/2 | 0+0/4 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+2/16 | 0+0/2 |  | 0+1/1 |
-| SG | 1+1/3 | 0+0/5 | 2+3/9 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/12 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 1+2/5 | 0+1/2 | 0+0/1 |  |  |  |  | 1+0/2 | 1+0/1 | 1+2/15 | 0+0/1 |  | 0+1/1 |
-| MS | 2+1/4 | 0+0/2 | 2+3/10 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/11 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 1+2/7 |  | 0+0/1 |  | 0+0/1 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+1/7 | 0+0/2 |  | 0+1/1 |
-| IM | 1+0/2 | 0+0/2 | 2+3/11 | 1+1/9 | 2+0/2 | 0+1/1 | 3+2/11 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 1+2/3 |  | 0+0/1 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 1+0/2 | 1+1/7 | 0+0/1 |  | 0+1/1 |
-| MM | 2+1/4 | 0+0/3 | 2+3/8 | 0+1/3 | 1+0/1 | 0+2/2 | 4+2/9 | 1+0/2 | 1+2/3 | 1+0/1 | 0+0/3 | 1+3/7 | 1+2/3 | 1+0/2 |  |  |  | 2+4/9 | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 3+3/6 |
-| X | 4+5/16 | 2+1/12 | 4+4/22 | 1+2/9 | 1+1/6 | 2+2/5 | 2+0/3 | 1+0/3 | 2+2/9 | 3+0/10 | 0+0/5 | 0+2/10 |  |  |  | 0+0/2 | 0+0/6 | 2+1/5 | 3+1/9 | 3+0/5 | 2+1/7 | 0+0/3 |  | 0+1/1 |
-| BS | 4+4/14 | 2+1/13 | 4+2/15 | 1+2/8 | 2+0/3 | 2+1/4 | 1+0/2 | 1+0/1 | 2+2/7 | 2+0/11 | 0+0/4 | 0+1/9 |  |  |  |  |  | 2+4/8 | 1+0/5 | 1+0/2 | 2+1/3 | 0+1/3 |  | 1+3/4 |
-| MA | 4+5/14 | 2+2/16 | 4+4/20 | 1+1/5 | 2+0/3 | 2+1/3 | 1+0/1 | 1+0/1 | 2+2/8 | 3+0/8 | 0+0/5 | 0+3/16 | 1+2/3 | 1+0/1 |  |  | 0+0/1 | 2+4/8 | 3+0/6 | 3+0/4 | 1+1/3 | 0+1/4 |  | 3+3/6 |
-| TH | 2+3/8 | 1+1/10 | 4+3/12 | 0+1/4 | 1+0/4 | 2+1/3 | 1+0/1 | 1+0/1 | 1+2/7 | 2+0/5 | 0+0/2 | 0+1/4 |  |  |  |  |  | 1+1/2 | 1+0/3 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+2/2 |
-| RD | 3+3/9 | 1+1/6 | 3+4/14 | 0+1/6 | 1+1/4 | 3+1/6 | 2+0/3 | 1+0/1 | 2+2/10 | 3+2/12 | 0+0/6 | 1+3/23 | 0+3/5 | 2+4/15 |  | 0+0/1 | 0+0/1 | 2+1/6 | 1+0/4 | 2+0/2 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| DI | 2+1/5 | 0+0/2 | 2+3/10 | 0+1/3 | 1+1/3 | 3+1/7 | 0+0/3 | 1+0/1 | 1+2/4 | 2+2/7 | 0+0/5 | 1+3/17 | 1+1/3 | 3+2/11 | 0+0/3 |  |  | 1+2/4 | 1+0/2 | 2+0/2 | 1+1/3 | 0+0/3 |  | 3+3/6 |
-| LE | 2+1/5 | 1+1/6 | 2+2/5 | 0+1/2 | 1+1/2 | 3+1/5 | 0+0/1 | 1+0/1 | 1+2/4 | 2+2/8 | 0+0/2 | 1+3/13 | 1+1/2 | 1+2/4 |  |  |  | 2+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 3+2/5 |
-| HN | 2+1/3 |  | 1+3/5 |  | 1+0/2 | 3+1/4 |  | 1+0/1 | 1+2/3 | 1+1/4 | 0+0/2 | 1+2/8 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| TU | 3+4/9 | 1+2/7 | 5+4/16 | 1+1/4 | 1+0/1 | 2+0/2 |  | 1+0/1 | 1+2/4 | 2+0/5 | 0+0/2 | 1+2/7 |  | 2+0/3 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 3+0/3 | 1+1/4 | 0+0/2 | 0+0/1 | 0+1/1 |
+| DC | 5+5/19 | 1+1/10 | 2+4/18 | 1+1/8 | 2+1/7 | 0+2/10 | 6+2/20 | 1+0/12 | 1+2/5 | 2+0/4 | 0+0/6 | 2+2/20 | 0+5/17 | 2+7/23 | 0+0/5 | 0+0/1 | 0+0/5 | 2+4/13 | 4+1/11 | 3+0/6 | 2+2/7 | 0+0/3 |  | 0+1/1 |
+| SL | 5+2/10 | 0+0/3 | 2+4/14 | 1+1/7 | 2+1/6 | 0+2/5 | 6+3/22 | 1+1/9 | 1+2/4 | 2+0/2 | 0+0/9 | 2+3/10 | 0+5/12 | 1+4/11 |  |  | 0+0/1 | 1+3/10 | 4+1/9 | 3+0/5 | 1+1/4 | 0+0/3 |  | 1+2/3 |
+| TM | 3+1/6 | 0+0/2 | 2+3/10 | 0+1/4 | 3+1/4 | 0+1/2 | 4+2/11 | 1+1/8 | 1+2/3 | 1+0/1 | 0+0/6 | 2+1/7 | 0+2/6 | 1+0/3 | 0+0/3 |  |  | 1+2/9 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/3 |  | 0+2/2 |
+| ZU | 3+1/7 | 0+0/2 | 2+4/16 | 0+1/3 | 2+0/5 | 0+0/4 | 5+2/16 | 1+0/5 | 1+2/3 | 2+0/2 | 0+0/7 | 2+3/9 | 1+5/12 | 1+4/7 |  |  |  | 2+4/9 | 3+0/4 | 2+0/4 | 1+1/3 | 0+0/3 |  | 3+2/5 |
+| MX | 3+2/8 | 0+0/3 | 2+4/12 | 1+1/4 | 1+1/4 | 0+2/2 | 5+2/12 | 1+0/6 | 1+2/4 | 1+0/1 | 0+0/6 | 2+3/12 | 1+5/11 | 1+6/10 |  |  |  | 2+3/7 | 2+0/3 | 2+0/2 | 1+2/9 | 0+0/2 |  | 3+2/5 |
+| TG | 3+2/10 | 0+1/9 | 2+4/20 | 1+2/14 | 2+1/9 | 0+2/4 | 5+2/23 | 1+0/9 | 1+2/4 | 1+0/2 | 0+0/5 | 2+3/15 | 0+5/10 | 1+5/13 |  | 0+0/5 | 0+0/5 | 3+3/10 | 3+0/5 | 3+0/6 | 2+2/14 | 0+1/3 |  | 0+1/1 |
+| WA | 1+1/5 | 0+1/7 | 2+3/10 | 0+2/11 | 1+1/3 | 0+1/1 | 3+2/15 | 1+0/7 | 1+2/4 | 1+0/1 | 0+0/4 | 2+1/7 | 0+2/4 | 1+3/5 | 0+0/2 | 0+0/4 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+2/16 | 0+0/2 |  | 0+1/1 |
+| SG | 1+1/3 | 0+0/5 | 2+3/9 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/12 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/5 | 0+1/2 | 0+0/1 |  |  |  |  | 1+0/2 | 1+0/1 | 1+2/15 | 0+0/1 |  | 0+1/1 |
+| MS | 2+1/4 | 0+0/2 | 2+3/10 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/11 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/7 |  | 0+0/1 |  | 0+0/1 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+1/7 | 0+0/2 |  | 0+1/1 |
+| IM | 1+0/2 | 0+0/2 | 2+3/11 | 1+1/9 | 2+0/2 | 0+1/1 | 3+2/11 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/3 |  | 0+0/1 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 1+0/2 | 1+1/7 | 0+0/1 |  | 0+1/1 |
+| MM | 2+1/4 | 0+0/3 | 2+3/8 | 0+1/3 | 1+0/1 | 0+2/2 | 4+2/9 | 1+0/2 | 1+2/3 | 1+0/1 | 0+0/3 | 2+2/7 | 1+2/3 | 1+0/2 |  |  |  | 2+4/9 | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 3+3/6 |
+| X | 4+5/16 | 2+1/12 | 4+4/22 | 1+2/9 | 1+1/6 | 2+2/5 | 2+0/3 | 1+0/3 | 2+3/9 | 3+0/10 | 0+0/5 | 0+2/10 |  |  |  | 0+0/2 | 0+0/6 | 2+1/5 | 3+1/9 | 3+0/5 | 2+1/7 | 0+0/3 |  | 0+1/1 |
+| BS | 4+4/14 | 2+1/13 | 4+2/15 | 1+2/8 | 2+0/3 | 2+1/4 | 1+0/2 | 1+0/1 | 2+3/7 | 2+0/11 | 0+0/4 | 0+1/9 |  |  |  |  |  | 2+4/8 | 1+0/5 | 1+0/2 | 2+1/3 | 0+1/3 |  | 1+3/4 |
+| MA | 4+5/14 | 2+2/16 | 4+4/20 | 1+1/5 | 2+0/3 | 2+1/3 | 1+0/1 | 1+0/1 | 2+3/8 | 3+0/8 | 0+0/5 | 1+3/16 | 1+2/3 | 1+0/1 |  |  | 0+0/1 | 2+4/8 | 3+0/6 | 3+0/4 | 1+1/3 | 0+1/4 |  | 3+3/6 |
+| TH | 2+3/8 | 1+1/10 | 4+3/12 | 0+1/4 | 1+0/4 | 2+1/3 | 1+0/1 | 1+0/1 | 1+3/7 | 2+0/5 | 0+0/2 | 0+1/4 |  |  |  |  |  | 1+1/2 | 1+0/3 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+2/2 |
+| RD | 3+3/9 | 1+1/6 | 3+4/14 | 0+1/6 | 1+1/4 | 3+1/6 | 2+0/3 | 1+0/1 | 2+3/10 | 3+2/12 | 0+0/6 | 2+3/23 | 0+3/5 | 2+4/15 |  | 0+0/1 | 0+0/1 | 2+1/6 | 1+0/4 | 2+0/2 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| DI | 2+1/5 | 0+0/2 | 2+3/10 | 0+1/3 | 1+1/3 | 3+1/7 | 0+0/3 | 1+0/1 | 1+2/4 | 2+2/7 | 0+0/5 | 2+3/17 | 1+1/3 | 3+2/11 | 0+0/3 |  |  | 1+2/4 | 1+0/2 | 2+0/2 | 1+1/3 | 0+0/3 |  | 3+3/6 |
+| LE | 2+1/5 | 1+1/6 | 2+2/5 | 0+1/2 | 1+1/2 | 3+1/5 | 0+0/1 | 1+0/1 | 1+2/4 | 2+2/8 | 0+0/2 | 2+3/13 | 1+1/2 | 1+2/4 |  |  |  | 2+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 3+2/5 |
+| HN | 2+1/3 |  | 1+3/5 |  | 1+0/2 | 3+1/4 |  | 1+0/1 | 1+2/3 | 1+1/4 | 0+0/2 | 2+1/8 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| TU | 3+4/9 | 1+2/7 | 5+4/16 | 1+1/4 | 1+0/1 | 2+0/2 |  | 1+0/1 | 1+2/4 | 2+0/5 | 0+0/2 | 2+1/7 |  | 2+0/3 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 3+0/3 | 1+1/4 | 0+0/2 | 0+0/1 | 0+1/1 |
 | IG | 4+4/14 | 2+2/16 | 2+3/17 | 0+3/16 | 2+1/9 | 2+1/5 | 2+0/6 | 1+0/5 | 2+2/10 | 2+0/7 | 0+0/5 | 0+2/11 |  |  | 0+0/1 | 0+0/3 | 0+0/6 | 1+0/3 | 2+0/6 | 1+0/2 | 2+1/12 | 0+0/3 |  | 0+1/1 |
-| TT | 4+2/10 | 2+1/10 | 2+3/10 | 0+2/8 | 1+0/6 | 1+0/1 | 1+0/1 | 1+0/3 | 2+2/11 | 1+0/5 | 0+0/2 | 0+1/6 |  |  | 0+0/1 | 0+0/2 | 0+0/4 | 1+0/2 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/2 |  | 0+1/1 |
-| YT | 4+3/12 | 2+2/8 | 1+4/10 | 0+2/5 | 2+1/8 | 2+1/5 | 0+0/1 | 1+0/3 | 2+2/8 | 2+1/9 | 0+0/4 | 0+2/14 | 0+1/1 | 0+0/3 |  | 0+0/2 | 0+0/9 | 1+0/2 | 1+0/3 | 1+0/3 | 1+1/3 | 0+0/2 |  | 0+1/1 |
+| TT | 4+2/10 | 2+1/10 | 2+3/10 | 0+2/8 | 1+0/6 | 1+0/1 | 1+0/1 | 1+0/3 | 2+3/11 | 1+0/5 | 0+0/2 | 0+1/6 |  |  | 0+0/1 | 0+0/2 | 0+0/4 | 1+0/2 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/2 |  | 0+1/1 |
+| YT | 4+3/12 | 2+2/8 | 1+4/10 | 0+2/5 | 2+1/8 | 2+1/5 | 0+0/1 | 1+0/3 | 2+3/8 | 2+1/9 | 0+0/4 | 1+1/14 | 0+1/1 | 0+0/3 |  | 0+0/2 | 0+0/9 | 1+0/2 | 1+0/3 | 1+0/3 | 1+1/3 | 0+0/2 |  | 0+1/1 |
 | PI | 2+2/5 | 1+0/3 | 1+1/4 | 0+2/5 | 1+0/3 | 1+0/1 | 1+0/1 | 1+0/1 | 1+2/6 | 1+0/3 | 0+0/2 | 0+1/4 |  |  |  | 0+0/2 | 0+0/1 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
 | SC | 2+1/5 | 2+0/11 | 1+0/3 | 0+2/10 | 1+0/1 | 1+0/1 | 2+0/4 | 1+0/3 | 1+2/5 | 1+0/3 | 0+0/2 | 0+1/5 |  |  |  | 0+0/2 | 0+0/3 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/9 | 0+0/2 |  | 0+1/1 |
 | BR | 2+1/4 | 0+0/3 | 1+0/2 | 0+0/2 |  | 1+0/1 |  | 1+0/1 | 1+2/3 | 1+0/1 | 0+0/1 | 0+1/4 |  |  |  |  |  |  | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 0+1/1 |
-| TW | 2+2/8 | 1+0/3 | 1+1/5 | 0+1/2 | 0+0/1 | 1+0/1 | 1+0/2 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 1+2/13 | 0+1/2 | 0+1/2 |  |  | 0+0/5 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| FB | 3+4/13 | 2+2/14 | 3+4/17 | 0+2/12 | 3+0/7 | 2+1/6 | 2+0/5 | 1+0/6 | 2+2/6 | 2+0/5 | 0+0/4 | 1+3/15 | 0+3/5 | 1+3/11 | 0+0/6 | 0+0/3 | 0+0/3 | 2+0/4 | 1+0/3 | 1+0/1 | 2+1/9 | 0+0/3 |  | 0+1/1 |
-| LI | 4+5/16 | 2+2/14 | 5+5/16 | 0+2/7 | 3+0/6 | 1+0/1 | 2+0/3 | 1+0/6 | 2+2/6 | 2+0/4 | 0+0/4 | 1+2/7 | 0+1/1 | 1+2/5 | 0+0/4 | 0+0/1 | 0+0/3 | 1+0/3 | 1+0/4 | 1+0/1 | 2+1/6 | 0+0/3 |  | 0+1/1 |
+| TW | 2+3/8 | 1+0/3 | 1+1/5 | 0+1/2 | 0+0/1 | 1+0/1 | 1+0/2 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 2+2/13 | 0+1/2 | 0+1/2 |  |  | 0+0/5 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| FB | 3+5/13 | 2+2/14 | 3+4/17 | 0+2/12 | 3+0/7 | 2+1/6 | 2+0/5 | 1+0/6 | 2+2/6 | 2+0/5 | 0+0/4 | 2+3/15 | 0+3/5 | 1+3/11 | 0+0/6 | 0+0/3 | 0+0/3 | 2+0/4 | 1+0/3 | 1+0/1 | 2+1/9 | 0+0/3 |  | 0+1/1 |
+| LI | 4+5/16 | 2+2/14 | 5+5/16 | 0+2/7 | 3+0/6 | 1+0/1 | 2+0/3 | 1+0/6 | 2+3/6 | 2+0/4 | 0+0/4 | 2+1/7 | 0+1/1 | 1+2/5 | 0+0/4 | 0+0/1 | 0+0/3 | 1+0/3 | 1+0/4 | 1+0/1 | 2+1/6 | 0+0/3 |  | 0+1/1 |
 | NO | 1+2/4 |  | 1+3/7 | 2+1/5 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/2 | 0+0/1 | 0+2/3 | 1+1/3 | 0+0/1 |  | 0+0/1 | 1+3/7 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/5 | 3+10/32 | 0+3/3 |
 | OB | 1+1/3 |  | 1+3/7 | 1+1/4 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/1 |  |  |  |  |  | 0+0/1 | 1+2/4 | 3+0/4 | 4+0/4 | 1+1/2 | 0+1/5 | 4+12/29 | 0+1/1 |
 | LS | 1+1/3 |  | 1+3/7 | 1+1/4 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+1/2 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/3 | 3+11/23 | 0+1/1 |
@@ -912,15 +912,15 @@ Area codes: IDN Identity and profiles, GRA Social graph and following, CMP Posti
 
 ## 5. Counts
 
-Generated from the tables in section 2 (each row is one feature; rows whose Who is `—` are left out). **446 features**: the prototype has **62 fully (14%)**, **76 partly (17%)** and **308 not at all (69%)**. Counting a partial as half, it covers **22%**. Prototype-only rows (Who `—`): 4.
+Generated from the tables in section 2 (each row is one feature; rows whose Who is `—` are left out). **446 features**: the prototype has **63 fully (14%)**, **78 partly (17%)** and **305 not at all (68%)**. Counting a partial as half, it covers **23%**. Prototype-only rows (Who `—`): 4.
 
-"90% missing" is about right, depending on how partials count: 86% of features aren't fully there, 69% aren't there at all, and with partials as half, 78% is missing. Every percentage is a share of rows, and rows aren't equal in size: one N row (voice and video calls) is more work than twenty Y rows.
+"90% missing" is about right, depending on how partials count: 86% of features aren't fully there, 68% aren't there at all, and with partials as half, 77% is missing. Every percentage is a share of rows, and rows aren't equal in size: one N row (voice and video calls) is more work than twenty Y rows.
 
 ### By area
 
 | Area | Features | Y | P | N | Covered (P as half) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Identity and profiles (IDN) | 23 | 6 | 6 | 11 | 39% |
+| Identity and profiles (IDN) | 23 | 6 | 7 | 10 | 41% |
 | Social graph and following (GRA) | 28 | 3 | 2 | 23 | 14% |
 | Posting and composing (CMP) | 36 | 5 | 6 | 25 | 22% |
 | Content types and media (MED) | 22 | 2 | 3 | 17 | 16% |
@@ -928,10 +928,10 @@ Generated from the tables in section 2 (each row is one feature; rows whose Who 
 | Threads and replies (THR) | 20 | 3 | 5 | 12 | 28% |
 | Messaging (MSG) | 27 | 6 | 3 | 18 | 28% |
 | Real-time: presence, voice, video, live (RT) | 15 | 1 | 1 | 13 | 10% |
-| Discovery and search (DSC) | 14 | 2 | 2 | 10 | 21% |
+| Discovery and search (DSC) | 14 | 2 | 3 | 9 | 25% |
 | Feeds and ranking (FEE) | 17 | 3 | 2 | 12 | 24% |
 | Notifications (NTF) | 12 | 0 | 0 | 12 | 0% |
-| Moderation and safety (MOD) | 29 | 1 | 3 | 25 | 9% |
+| Moderation and safety (MOD) | 29 | 2 | 3 | 24 | 12% |
 | Roles and permissions (PRM) | 18 | 1 | 5 | 12 | 19% |
 | Communities and servers (COM) | 29 | 3 | 8 | 18 | 24% |
 | Events (EVT) | 6 | 0 | 0 | 6 | 0% |
@@ -944,7 +944,7 @@ Generated from the tables in section 2 (each row is one feature; rows whose Who 
 | Data: export, deletion, portability (DAT) | 8 | 0 | 2 | 6 | 12% |
 | Notes features (NOT) | 42 | 4 | 13 | 25 | 25% |
 | Federation, hosting and administration (FED) | 7 | 3 | 4 | 0 | 71% |
-| **All** | **446** | **62** | **76** | **308** | **22%** |
+| **All** | **446** | **63** | **78** | **305** | **23%** |
 
 ### By platform
 
@@ -952,35 +952,35 @@ For each platform, the features it has (rows naming it), and how many of those t
 
 | Platform | Its features | Y | P | N | Covered |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Discord (DC) | 231 | 35 | 39 | 157 | 24% |
-| Slack (SL) | 159 | 32 | 34 | 93 | 31% |
-| Teams (TM) | 98 | 21 | 21 | 56 | 32% |
-| Zulip (ZU) | 126 | 30 | 29 | 67 | 35% |
-| Matrix/Element (MX) | 123 | 28 | 34 | 61 | 37% |
-| Telegram (TG) | 196 | 29 | 36 | 131 | 24% |
-| WhatsApp (WA) | 115 | 17 | 23 | 75 | 25% |
-| Signal (SG) | 79 | 14 | 18 | 47 | 29% |
-| Messenger (MS) | 73 | 17 | 16 | 40 | 34% |
-| iMessage (IM) | 70 | 17 | 13 | 40 | 34% |
-| Mattermost/Rocket.Chat (MM) | 74 | 23 | 24 | 27 | 47% |
-| X (X) | 148 | 32 | 23 | 93 | 29% |
-| Bluesky (BS) | 116 | 28 | 22 | 66 | 34% |
-| Mastodon (MA) | 136 | 36 | 29 | 71 | 37% |
-| Threads (TH) | 73 | 19 | 16 | 38 | 37% |
-| Reddit (RD) | 139 | 28 | 28 | 83 | 30% |
-| Discourse (DI) | 104 | 25 | 23 | 56 | 35% |
-| Lemmy (LE) | 74 | 24 | 20 | 30 | 46% |
-| Hacker News (HN) | 42 | 15 | 12 | 15 | 50% |
-| Tumblr (TU) | 77 | 26 | 17 | 34 | 45% |
+| Discord (DC) | 231 | 36 | 40 | 155 | 24% |
+| Slack (SL) | 159 | 33 | 35 | 91 | 32% |
+| Teams (TM) | 98 | 22 | 20 | 56 | 33% |
+| Zulip (ZU) | 126 | 31 | 29 | 66 | 36% |
+| Matrix/Element (MX) | 123 | 29 | 35 | 59 | 38% |
+| Telegram (TG) | 196 | 30 | 36 | 130 | 24% |
+| WhatsApp (WA) | 115 | 18 | 22 | 75 | 25% |
+| Signal (SG) | 79 | 15 | 17 | 47 | 30% |
+| Messenger (MS) | 73 | 18 | 15 | 40 | 35% |
+| iMessage (IM) | 70 | 18 | 12 | 40 | 34% |
+| Mattermost/Rocket.Chat (MM) | 74 | 24 | 23 | 27 | 48% |
+| X (X) | 148 | 32 | 24 | 92 | 30% |
+| Bluesky (BS) | 116 | 28 | 23 | 65 | 34% |
+| Mastodon (MA) | 136 | 37 | 30 | 69 | 38% |
+| Threads (TH) | 73 | 19 | 17 | 37 | 38% |
+| Reddit (RD) | 139 | 29 | 29 | 81 | 31% |
+| Discourse (DI) | 104 | 26 | 23 | 55 | 36% |
+| Lemmy (LE) | 74 | 25 | 20 | 29 | 47% |
+| Hacker News (HN) | 42 | 16 | 11 | 15 | 51% |
+| Tumblr (TU) | 77 | 27 | 16 | 34 | 45% |
 | Instagram (IG) | 158 | 25 | 20 | 113 | 22% |
-| TikTok (TT) | 93 | 19 | 13 | 61 | 27% |
-| YouTube (YT) | 116 | 20 | 21 | 75 | 26% |
+| TikTok (TT) | 93 | 19 | 14 | 60 | 28% |
+| YouTube (YT) | 116 | 21 | 21 | 74 | 27% |
 | Pinterest (PI) | 51 | 14 | 10 | 27 | 37% |
 | Snapchat (SC) | 75 | 16 | 8 | 51 | 27% |
 | BeReal (BR) | 31 | 10 | 6 | 15 | 42% |
-| Twitch (TW) | 65 | 14 | 12 | 39 | 31% |
-| Facebook (FB) | 159 | 28 | 26 | 105 | 26% |
-| LinkedIn (LI) | 122 | 29 | 23 | 70 | 33% |
+| Twitch (TW) | 65 | 15 | 13 | 37 | 33% |
+| Facebook (FB) | 159 | 29 | 27 | 103 | 27% |
+| LinkedIn (LI) | 122 | 30 | 23 | 69 | 34% |
 | Notion (NO) | 88 | 17 | 30 | 41 | 36% |
 | Obsidian (OB) | 71 | 18 | 25 | 28 | 43% |
 | Logseq (LS) | 57 | 15 | 23 | 19 | 46% |
