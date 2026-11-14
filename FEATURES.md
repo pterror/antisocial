@@ -2,7 +2,7 @@
 
 The feature inventory the floor is built against. `INVENTORY.md` is a screen-level survey of five platforms (layouts, profiles, a few actions); this file is organised by **feature**, because composition makes most features a floor: each feature is a general module or a module option available to every site, and a platform is a preset composition, module options and a skin (DECISIONS-PROVISIONAL Rounds 6, 8, 9, 13; `~/git/interact/docs/design.md` lines 5-19).
 
-Written 2026-11-14 on branch `features` from `master` at `8ad12af`. Research and writing only; no code changed. Updated in Round 18 (branch `solid`): rows IDN-03, MOD-01, MOD-03 and DSC-06 for the modules built, gaps AG-5, AG-6, AG-20 and AG-22 for what the coordinator relayed as settled, and the counts in sections 4 and 5 recounted from the rows.
+Written 2026-11-14 on branch `features` from `master` at `8ad12af`. Research and writing only; no code changed. Updated in Round 18 (branch `solid`): rows IDN-03, MOD-01, MOD-03 and DSC-06 for the modules built, gaps AG-5, AG-6, AG-20 and AG-22 for what the coordinator relayed as settled, and the counts in sections 4 and 5 recounted from the rows. Updated in Round 19 (branch `floor2`): the rows of the modules built (notifications, mentions, mute, block and restrict, attachments, editing, link previews, emoji, bookmarks, sharing, the picture grid and post modal, flair, profiles, one-document notes, tokens for programs), gaps AG-18, AG-20 and AG-22 for what was built and what the user said, and the counts recounted.
 
 ## How to read this
 
@@ -108,7 +108,7 @@ The taxonomy is 24 areas: identity and profiles (IDN); social graph and followin
 | --- | --- | --- | --- | --- | --- | --- |
 | IDN-01 | Unique username or handle | @all -IM -AP -ON -KE | DC unique lowercase username (since the discriminator migration); X `@handle`; BS a domain as handle (DNS or `.well-known`), DID stable under it; MA `user@instance`; RD `u/name` fixed for life; TG optional `@username`, collectible usernames bought and sold; WA usernames reserved from mid-2026, with an optional "username key" strangers must enter (2026) [region: gradual]; SG usernames must end in two digits, no directory; MX `@user:server`; ZU none (email per org) | P: `handle` is a being prop, edited in My account (`public/space/identity.tsx`); not unique ("Handles aren't unique: nothing checks", Round 13) | `profile-editor`, `user-settings` | NAME, SID |
 | IDN-02 | Display name | @all | DC global display name plus per-server nickname; SL display name and full name; X, BS, MA free text; TG first and last name | Y: being `name`, shown everywhere (`public/space/identity.tsx`) | `profile-editor` | — |
-| IDN-03 | Per-space identity (nickname, avatar, bio per server) | DC SL MX FB TW | DC per-server nickname (Change Nickname permission), per-server avatar, banner and bio [plan: Nitro for the profile]; SL per-workspace profile; MX per-room display name and avatar (`m.room.member`); FB group nickname alongside anonymous posting (2025); TW per-channel badges | P: a member's own nickname, pronouns or flair per space, made and owned by the member (`space-profile.tsx`, kind `overlay`, Round 18); Roomful offers the nickname, shown in bylines and the member list; no per-space avatar or bio | `space-profile` | PPR (Manage Nicknames lets a role set someone else's) |
+| IDN-03 | Per-space identity (nickname, avatar, bio per server) | DC SL MX FB TW | DC per-server nickname (Change Nickname permission), per-server avatar, banner and bio [plan: Nitro for the profile]; SL per-workspace profile; MX per-room display name and avatar (`m.room.member`); FB group nickname alongside anonymous posting (2025); TW per-channel badges | P: a member's profile for a space (nickname, pronouns, flair) is a profile `for` that space, presented by the member (Round 19); Roomful's nickname, Threadhouse's user flair; no per-space avatar or bio | `space-profile` | PPR (Manage Nicknames lets a role set someone else's) |
 | IDN-04 | Profile picture, uploaded | @all -HN | Static everywhere; DC animated [plan: Nitro]; IG ring when a story is live; X, BS crop on upload | N: avatars are drawn from an id and a name; "uploaded avatar and banner images aren't built" (Round 13) | `avatar`, `profile-editor` | BLOB (*has*); the view must say where a being's picture is (Round 13) |
 | IDN-05 | Banner or cover image | DC X BS MA TH RD YT LI FB TW TU NO | DC colour or image [plan: Nitro for image]; X, BS, MA image; NO page cover | P: a banner colour the person picks (`public/space/modules/profile.tsx`); no image | `profile`, `profile-editor` | BLOB |
 | IDN-06 | Bio or about | @social @chat -IM -WA -SG | Length limits differ (X 160, BS 256 graphemes (unverified), DC 190 (unverified)); MA and BS render links and mentions | Y: `bio` (`profile.tsx`, `person-card.tsx`) | `profile`, `person-card` | — |
@@ -123,7 +123,7 @@ The taxonomy is 24 areas: identity and profiles (IDN); social graph and followin
 | IDN-15 | Full profile with what you share | DC FB LI IG X | DC Mutual Servers, Mutual Friends; FB mutual friends; LI mutual connections; IG, X "followed by" | P: `person-modal.tsx`, Mutual servers and Mutual friends, with friends approximated as people sharing a conversation | `person-modal` | AG-21 (no friend relation yet) |
 | IDN-16 | Pinned and featured content on a profile | X BS MA IG TT LI RD TH | X one pinned post; BS one; MA featured posts, featured hashtags, endorsed (featured) profiles, Collections of accounts (4.6, 2026-06); IG up to 3 pinned posts (6 with Instagram Plus, 2026) [plan]; TT 3 pinned; LI Featured section | N | `+featured` (P) | — |
 | IDN-17 | Profile look by its owner | DC TU MA | DC profile colours, effects, decorations, nameplates, display-name fonts (2026) [plan: Nitro or Shop]; TU blog themes with HTML and CSS; MySpace-style pages | P: owner CSS on the being's page ("Your page's look", Round 13); no decorations | `space-settings` look, `+profile-effects` (P) | — |
-| IDN-18 | Organisation and brand accounts | X LI FB IG YT TG DC WA | X Verified Organisations with affiliates; LI company pages with admins (super, content, curator, analyst); FB pages; IG business and creator accounts with categories and contact buttons; YT brand accounts; TG channels post as the channel; WA Business | N | `+org` (P) | VIA (*has*: a club is a being its members are delegates of) |
+| IDN-18 | Organisation and brand accounts | X LI FB IG YT TG DC WA | X Verified Organisations with affiliates; LI company pages with admins (super, content, curator, analyst); FB pages; IG business and creator accounts with categories and contact buttons; YT brand accounts; TG channels post as the channel; WA Business | P: a profile can be presented by several beings, a team's or a brand's (`profile` with `presents`/`presenter`, shared from Edit profile and My account, Round 19); no organisation admins or affiliates | `+org` (P) | VIA (*has*: a club is a being its members are delegates of) |
 | IDN-19 | Multiple accounts and switching | DC X IG TT RD SL TG MA BS YT LI | DC several accounts (limit unverified); TG 3 accounts (more with Premium, unverified); SL many workspaces; X, IG switcher | Y: account switcher and personas (`public/space/modules/account.tsx`; `here` cell) | `account` | — |
 | IDN-20 | Alternate identities under one login | FB TU YT | FB additional profiles; TU side blogs; YT brand channels | Y: personas, each with its own key (Round 11) | `account` | — |
 | IDN-21 | Bot and app accounts marked as such | DC SL TG MA BS LE MX ZU | DC APP tag; MA, LE bot flag; BS labelled; TG bots by BotFather | N | `+bots` (P) | RUN |
@@ -153,12 +153,12 @@ Following is one capability: a being relates to a container it wants items from 
 | GRA-13 | Follow a set of communities (multireddit) | RD LE | RD custom feeds (formerly multireddits): named, public or private, shareable, followable; LE none (unverified) | N | `+lists` (P), `feed` | AG-12 |
 | GRA-14 | Follow a custom feed | BS TH | BS feed generators: pin, like, share, follow (see FEE-03); TH custom feeds (unverified) | N | `+feeds` (P) | RUN (a generator), AG-12 |
 | GRA-15 | Follow an outside feed (RSS, Atom) | SL DC MM TG | Through apps or bots only (SL RSS app, DC bots); no platform does it natively | N | `+feeds` (P), adapter | EDGE, RUN |
-| GRA-16 | Hide their items from me (mute) | @social @chat -HN -IM | What is hidden: posts, reposts, replies, stories, notifications, a whole conversation; for how long (MA a duration; FB snooze 30 days); IG posts and stories separately; RD mute communities; TG, WA mute a chat | N | `+mute-block` (P) | — (private to the muter) |
-| GRA-17 | Stop them reaching me | @social @chat -HN | DMs, mentions, tags, follow and friend requests, calls, adding me to lists or groups; IG Restrict sends their DMs to requests; WA, SG, TG block a contact | N | `+mute-block` (P) | Refusing ops into scopes I own (`deny` per being, *has*); OVR for one verb |
-| GRA-18 | Stop them seeing my items | X BS MA IG FB TT TH WA SG TG SC LI | X: since late 2024 a blocked account sees a public account's posts again (secondary sources); BS, MA, IG, FB hide both ways in their own apps; WA hides last seen and photo | N | `+mute-block` (P) | AG-19 (nothing to revoke on a container `*` may read) |
-| GRA-25 | Stop them interacting with my items | X BS MA IG FB TT TH YT RD LI TU | Reply, react, repost, quote, follow, list; X keeps this for blocked accounts after its 2024 change | N | `+mute-block` (P) | OVR (deny verbs on my items for one being); for replies, the post's writers |
-| GRA-26 | Make their interactions visible only to them | IG YT FB | IG Restrict: their comments on my posts are seen only by them unless I approve; YT hide user from channel; FB restricted list (unverified) | N | `+mute-block` (P) | `hides` with the author exception (MOD-06) |
-| GRA-27 | Whether they can tell | BS X MA IG DC | BS blocks are public records; X shows "You're blocked"; DC shows a blocked message as hidden with "show"; IG also blocks new accounts the same person makes | N | `+mute-block` (P) option | — |
+| GRA-16 | Hide their items from me (mute) | @social @chat -HN -IM | What is hidden: posts, reposts, replies, stories, notifications, a whole conversation; for how long (MA a duration; FB snooze 30 days); IG posts and stories separately; RD mute communities; TG, WA mute a chat | Y: `person-actions` `mute` (the viewer's `mute` setting): their items marked muted for the viewer alone, left out or folded (`muted`) as each site does | `+mute-block` (P) | — (private to the muter) |
+| GRA-17 | Stop them reaching me | @social @chat -HN | DMs, mentions, tags, follow and friend requests, calls, adding me to lists or groups; IG Restrict sends their DMs to requests; WA, SG, TG block a contact | P: `quiet` stops their notices (`person-actions`); DMs, mentions and follow requests still reach (INBOX requests not built) | `+mute-block` (P) | Refusing ops into scopes I own (`deny` per being, *has*); OVR for one verb |
+| GRA-18 | Stop them seeing my items | X BS MA IG FB TT TH WA SG TG SC LI | X: since late 2024 a blocked account sees a public account's posts again (secondary sources); BS, MA, IG, FB hide both ways in their own apps; WA hides last seen and photo | P: `deny` on the viewer's own places (posts, follows, stories, gallery) stops the relay serving them; a place anyone may read stays readable to them (AG-19) | `+mute-block` (P) | AG-19 (nothing to revoke on a container `*` may read) |
+| GRA-25 | Stop them interacting with my items | X BS MA IG FB TT TH YT RD LI TU | Reply, react, repost, quote, follow, list; X keeps this for blocked accounts after its 2024 change | P: `deny` on the viewer's own places also refuses their writes there (replies, likes); interactions elsewhere aren't stopped (OVR) | `+mute-block` (P) | OVR (deny verbs on my items for one being); for replies, the post's writers |
+| GRA-26 | Make their interactions visible only to them | IG YT FB | IG Restrict: their comments on my posts are seen only by them unless I approve; YT hide user from channel; FB restricted list (unverified) | P: `restrict` (`person-actions`): what they put in the viewer's things is shown only to them and the viewer (views honour `restricts`, the core doesn't); no approving one | `+mute-block` (P) | `hides` with the author exception (MOD-06) |
+| GRA-27 | Whether they can tell | BS X MA IG DC | BS blocks are public records; X shows "You're blocked"; DC shows a blocked message as hidden with "show"; IG also blocks new accounts the same person makes | P: Roomful folds a blocked person's messages (`muted`, "Blocked message · Show message"); other sites leave them out; nothing tells the blocked person | `+mute-block` (P) option | — |
 | GRA-28 | What is blocked: a person, a domain, a list | MA BS LE MX | MA user-level domain block; BS subscribe to a moderation list to mute or block everyone on it; LE block communities and instances; MX ignore users | N | `+mute-block` (P), `+lists` (P) | XBAN for a list's effect across spaces |
 | GRA-19 | Suggestions of people | X IG FB LI TT BS MA SC YT | X Who to follow; IG Suggested for you; FB People You May Know; LI; MA admin-picked and trending; SC Quick Add | Y: `who-to-follow.tsx` (people the viewer doesn't follow) | `who-to-follow` | — |
 | GRA-20 | Follower and following counts and lists | X BS MA TH IG TT YT LI FB TU | MA "hide your network"; YT rounds subscriber counts; IG private accounts hide lists | P: counts on the profile (`profile.tsx` reads `follows` relations and backlinks); no lists of names | `profile` | CNT (CF3 past one fetch) |
@@ -194,10 +194,10 @@ Following is one capability: a being relates to a container it wants items from 
 | CMP-03 | Post titles | RD DI LE HN TU SE SU LI | Required (RD, DI, LE, HN, SE); optional (TU) | Y: `composer` `title`, `heading` | `composer`, `heading` | — |
 | CMP-04 | Drafts kept and synced | X RD TU SL TG ZU IG DC SU | SL Drafts & Sent; TG cloud drafts per chat; ZU drafts synced; DC unsent text kept per channel; X drafts | N: `public/space/draft.ts` only keeps text through a failed send | `+drafts` (P) | A private scope per being (*has*) |
 | CMP-05 | Scheduled posts and messages | X SL TG ZU IM TM LI FB IG TU RD MA | SL schedule, managed under Drafts & Sent, forwarded messages too (2026-04); TG schedule, "send when online" (1:1), repeating, reminders in Saved Messages; ZU scheduled messages; IM Send Later (unverified); TU queue (posts per day); RD scheduled posts for mods; MA scheduled posts (API, unverified in UI) | N | `+schedule` (P) | RUN (AG-6) |
-| CMP-06 | Edit after posting | @all -BS -SC -BR | DC unlimited, "(edited)"; ZU edit window set by the org, only the author edits content; SL window set by the workspace; MX `m.replace`; TG no stated limit; WA 15 min, media can't be edited; MS 15 min up to 5 times; IM 15 min up to 5 times (iOS 16+; not over SMS or RCS); X 60 min up to 5 times, Premium only (secondary) [plan]; MA with history; HN about 2 h (unverified); RD body yes, title no; BS none (unverified) | P: pages and blocks are edited in place (`blocks.tsx`); posts, messages and comments can't be | `+edit` (P) | TEXT (*has*); a time window as a rule (rules see time, findings Round 9) |
-| CMP-07 | Edit history shown | MA FB DI X ZU LI | MA, FB, DI revisions; X version history; ZU history if the org allows | N | `+edit` (P) | The core's history (*has*), readable per scope |
+| CMP-06 | Edit after posting | @all -BS -SC -BR | DC unlimited, "(edited)"; ZU edit window set by the org, only the author edits content; SL window set by the workspace; MX `m.replace`; TG no stated limit; WA 15 min, media can't be edited; MS 15 min up to 5 times; IM 15 min up to 5 times (iOS 16+; not over SMS or RCS); X 60 min up to 5 times, Premium only (secondary) [plan]; MA with history; HN about 2 h (unverified); RD body yes, title no; BS none (unverified) | Y: `edit` on one's own posts, messages and comments, with an edit window and limit as options (Round 19); pages and blocks in place (`document`) | `+edit` (P) | TEXT (*has*); a time window as a rule (rules see time, findings Round 9) |
+| CMP-07 | Edit history shown | MA FB DI X ZU LI | MA, FB, DI revisions; X version history; ZU history if the org allows | Y: `edit` marker opens the versions, read from the core's own op history (`edits` projection) | `+edit` (P) | The core's history (*has*), readable per scope |
 | CMP-08 | Delete own post or message | @all | Tombstone or removal (RD "[deleted]", HN); "delete for everyone" windows: MS unsend any time as "Delete for everyone", IM unsend within 2 min, TG delete for both in 1:1 without limit, WA "delete for everyone" window (unverified length); DC bulk delete 2-100 messages under 14 days old (mods) | N | `+delete` (P) | DEL (AG-5) |
-| CMP-09 | Mentions with autocomplete and notification | @chat @micro @forum IG TT YT FB LI @notes -KE -AP | DC `@user`, `@role`, `@everyone`, `@here`, a mention toggle on replies; SL `@here`, `@channel`, `@usergroup`; ZU `@**name**`, silent `@_**name**`, `@all`, `@topic`; RD `u/`; NO `@` person, page, date | P: a reply's mention toggle (`composer.tsx`), `mentions:` resolved from `@handle` in search (`src/search.ts`); no autocomplete, no notice to the person | `+mentions` (P), `composer` | IDX (resolving handles), NAME |
+| CMP-09 | Mentions with autocomplete and notification | @chat @micro @forum IG TT YT FB LI @notes -KE -AP | DC `@user`, `@role`, `@everyone`, `@here`, a mention toggle on replies; SL `@here`, `@channel`, `@usergroup`; ZU `@**name**`, silent `@_**name**`, `@all`, `@topic`; RD `u/`; NO `@` person, page, date | Y: `mentions`: `@handle`, `@role`, `@everyone`/`@here` suggested while writing, drawn and marked for whom they reach, and notified (stand-in, `src/notifications.ts`) | `+mentions` (P), `composer` | IDX (resolving handles), NAME |
 | CMP-10 | Hashtags | X IG TT MA BS TH LI FB YT PI TU | IG up to 30 per post (unverified); TH one topic tag per post; MA followable and featured; TU tags (not in text) | N | `+tags` (P) | IDX |
 | CMP-11 | Spoiler markup | DC TG RD ZU DI | DC `\|\|text\|\|` and spoiler attachments (description editable, 2026-06); TG spoiler entity; RD `>!text!<`; ZU spoiler blocks | N | `composer` (a markdown extension) | — |
 | CMP-12 | Content warnings and self-labels | MA BS RD X TU DC IG | MA content warning text collapses the post and marks media sensitive; BS self-labels (adult, nudity, graphic); RD NSFW and spoiler flags on posts; TU community labels; DC age-restricted channels | N | `+labels` (P) | — |
@@ -205,14 +205,14 @@ Following is one capability: a being relates to a container it wants items from 
 | CMP-14 | Quote controls and detaching quotes | BS MA X | BS postgates: disable quoting, detach existing quotes of your post; MA quote policy per post and default, revoke a quote (4.5, 2025-11) | N | `+reply-controls` (P), `repost` | AG-22 (a quote embeds another's item; detaching needs the quoter's item to honour the author's list) |
 | CMP-15 | Repost, boost, reblog | @micro TU IG TT LI FB | MA boost keeps visibility; TU reblog chain with additions; IG reposts of public reels and posts (2025-08), shown in a Reposts tab; LI repost | Y: `repost.tsx` | `repost` | — |
 | CMP-16 | Quote post | X BS MA TH TU LI FB | MA quote posts (4.5, 2025-11); TU reblog with addition; LI repost with thoughts | Y: `repost` `quote`, `quote.tsx` | `repost`, `quote` | — |
-| CMP-17 | Crosspost into another community | RD DC FB TG | RD crosspost (keeps a link to the original); DC Publish from an announcement channel to followers (GRA-11); FB share into groups; TG forward from a channel | N | `+republish` (P) | AG-22 |
-| CMP-18 | Forward a message | DC TG WA SG MS IM SL TM MX | DC forward: a snapshot without the author, one level, not polls, calls or activities; must be able to read the original (2026-04); TG forward with or without "forwarded from"; WA forwarded and frequently forwarded labels, limited recipients (unverified count); SL share message | N | `+share` (P) | `copy` (*has* in `src/actions.ts`) or a reference (AG-22) |
+| CMP-17 | Crosspost into another community | RD DC FB TG | RD crosspost (keeps a link to the original); DC Publish from an announcement channel to followers (GRA-11); FB share into groups; TG forward from a channel | P: `share-to` bundles: Threadhouse's Crosspost (a titled post quoting the source); Discord's announcement follow needs a program holding a being to repost (no such program runs) | `+republish` (P) | AG-22 |
+| CMP-18 | Forward a message | DC TG WA SG MS IM SL TM MX | DC forward: a snapshot without the author, one level, not polls, calls or activities; must be able to read the original (2026-04); TG forward with or without "forwarded from"; WA forwarded and frequently forwarded labels, limited recipients (unverified count); SL share message | Y: `share-to` Forward on Roomful: a copy of the words with a provenance record (`provenance`) whose readers see where it came from; the source only its own readers | `+share` (P) | `copy` (*has* in `src/actions.ts`) or a reference (AG-22) |
 | CMP-19 | Post types | TU RD LI FB SU YT | TU NPF blocks (text, image, link, audio, video, poll); RD text, images and video, link, poll; LI post, article, newsletter, event, poll, document; FB | P: a message with optional title and one image (`src/kinds.ts` `message`) | `composer`, each type's module | AG-1 (each new type edits `src/kinds.ts`) |
 | CMP-20 | Long-form articles and newsletters | X LI SU TU MA | X Articles [plan: Premium+, unverified]; LI articles and newsletters; SU posts sent by email; MA email subscriptions to an account for people without one (4.6, admin-enabled) | P: notes pages are long text; no publishing as an article | `blocks`, `+publish` (P) | — |
 | CMP-21 | Multi-post threads (author's own thread) | X BS MA TH | "Add another post" in the composer; MA self-replies | N | `composer` option | — |
 | CMP-22 | Slash commands in the composer | DC SL TM ZU MX TG MM @notes -AP -KE | DC app commands (100 slash, 15 user, 15 message per app; 25 options, autocomplete); SL `/remind`, apps; ZU `/poll`, `/todo`, `/me`; MX `/me`, `/shrug`; TG bot command menu; NO, LS, RO, AT, CO, EV `/` to insert blocks; OB Slash commands core plugin | N | `+commands` (P) | — (the palette and command set exist in `public/commands.ts`) |
-| CMP-23 | Emoji picker and shortcodes in the composer | @chat @micro IG FB LI TT YT | `:shortcode:` (DC, SL, ZU, MX, GH-style); frequently used; skin tones | P: a searchable emoji picker for reactions (`public/space/picker.tsx`); not in the composer | `composer`, `+emoji` (P) | — |
-| CMP-24 | Custom emoji | DC SL ZU MX TG MA TW YT MM | DC per server, slots by boost level (100/150/250 at Levels 1-3; per-type or total unclear), 256 KiB, animated and use elsewhere [plan: Nitro], apps own up to 2,000; SL per workspace; MA per instance, federated; TG custom emoji packs [plan: Premium]; TW emotes by subscription tier; YT channel emoji for members | N | `+emoji` (P) | BLOB; read on the emoji's scope from where it's used |
+| CMP-23 | Emoji picker and shortcodes in the composer | @chat @micro IG FB LI TT YT | `:shortcode:` (DC, SL, ZU, MX, GH-style); frequently used; skin tones | P: `emoji` `:shortcode:` suggestions in every writer and every Unicode emoji on the pickers (emojibase 16); no skin tones or frequently used | `composer`, `+emoji` (P) | — |
+| CMP-24 | Custom emoji | DC SL ZU MX TG MA TW YT MM | DC per server, slots by boost level (100/150/250 at Levels 1-3; per-type or total unclear), 256 KiB, animated and use elsewhere [plan: Nitro], apps own up to 2,000; SL per workspace; MA per instance, federated; TG custom emoji packs [plan: Premium]; TW emotes by subscription tier; YT channel emoji for members | Y: `emoji`: a space's own emoji (items of kind `emoji` with a picture), drawn in words and offered on pickers and suggestions; slots aren't limited by boosts (AG-10) and any writer may add one (PPR) | `+emoji` (P) | BLOB; read on the emoji's scope from where it's used |
 | CMP-25 | Stickers | DC TG WA SG MS IM LN WC SC | DC server stickers (5 base, 15/30/60 by boost level), 3 per message; TG packs, animated and video; WA packs and AI stickers; LN sticker shop; IM Memoji, Genmoji (unverified) | N | `+stickers` (P) | BLOB; PAY (sticker shops) |
 | CMP-26 | GIF search | DC SL TG WA IM MS X BS IG FB | A provider (Tenor, Giphy) searched from the composer; DC GIF favourites | N | `+gif` (P), adapter | EDGE |
 | CMP-27 | Polls | DC ZU MX TG WA SG MS X MA TH RD DI LI YT IG FB TW TU | DC up to 10 answers (55 chars), question 300, up to 32 days (default 24 h), multi-select, can't be edited, creator may end early; TG up to 12 options, anonymous or public, multiple answers, quiz mode with a correct answer; WA single or multiple; X up to 4 options, 5 min to 7 days (unverified); MA up to 4 options of 25 chars, single or multiple, 5 min to 7 days in fixed steps; RD up to 6 options, 1-7 days (unverified); DI poll plugin (bundled); ZU `/poll` widget; IG story poll sticker; TW predictions are separate (CRE-09) | N | `+poll` (P) | A `poll` kind (AG-1); one vote per person (the latest mark per author, as `markers` in `src/views.ts`); CNT; HIDE (*has*) for anonymous tallies |
@@ -232,12 +232,12 @@ Following is one capability: a being relates to a container it wants items from 
 
 | ID | Feature | Who | Variants and options | Proto | Module | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
-| MED-01 | Attach an image | @all -HN -BR | Every platform; MA, BS, X focal point or crop | P: a message's one `image` blob is shown (`media.tsx`); nothing in the UI attaches one (only the seed does) | `+attachments` (P), `media` | BLOB (*has*), CF g16 |
-| MED-02 | Several images: carousel, album, gallery | IG X BS MA TH RD DC TG WA FB LI TT PI | IG up to 20 photos and videos (since 2024-08); X, BS, MA 4; TH 20 (unverified); RD galleries 20 (unverified); DC 10 attachments per message; TG albums of 10; TT photo mode carousel with music | N | `+gallery` (P) | BLOB |
-| MED-03 | Image viewer and post modal | IG X BS DC RD FB PI | IG post modal with previous and next; X media viewer; DC image viewer | N (Round 13 open: no post modal) | `+gallery` (P) | — |
-| MED-04 | Media grid | IG PI TT YT X BS | IG profile grid (3:4 since 2025-01); PI masonry; profile Media tabs | P: a Media tab on the profile (`profile.tsx`) | `+gallery` (P), `profile` | — |
-| MED-05 | Video upload and player | @micro @photo FB LI DC TG WA SG MS IM RD TU SL TM -BR | BS 3 min (2025-03) then 10 min (2026-08); IG reels up to 20 min recorded, over 3 min not recommended to non-followers; TT long uploads (limit unverified); YT Shorts (length unverified, believed 3 min); DC as a file | N | `+video` (P) | BLOB; transcoding at the edge (EDGE) |
-| MED-06 | Files of any type | @chat @notes RD DI LI FB | DC per file 20 MB free (since 2026-08/09; 10 MiB from 2025-01, 25 MiB before), 50 MB Nitro Basic, 1 GB Nitro (2026) [plan]; TG 2 GB, 4 GB Premium [plan]; NO 5 MB on Free, 5 GB paid [plan]; OB Sync max file 5 MB or 200 MB by plan [plan]; SL (limit unverified); SG (unverified) | N | `+attachments` (P) | BLOB; CF g16 |
+| MED-01 | Attach an image | @all -HN -BR | Every platform; MA, BS, X focal point or crop | Y: `attachments` and the composer's upload tray with progress and failure in place; alt text (Round 19) | `+attachments` (P), `media` | BLOB (*has*), CF g16 |
+| MED-02 | Several images: carousel, album, gallery | IG X BS MA TH RD DC TG WA FB LI TT PI | IG up to 20 photos and videos (since 2024-08); X, BS, MA 4; TH 20 (unverified); RD galleries 20 (unverified); DC 10 attachments per message; TG albums of 10; TT photo mode carousel with music | P: several attachments per item, drawn as a grid; no carousel | `+gallery` (P) | BLOB |
+| MED-03 | Image viewer and post modal | IG X BS DC RD FB PI | IG post modal with previous and next; X media viewer; DC image viewer | Y: `post-modal`: a post opened over the page with the previous and next (Photoloop); no image lightbox elsewhere | `+gallery` (P) | — |
+| MED-04 | Media grid | IG PI TT YT X BS | IG profile grid (3:4 since 2025-01); PI masonry; profile Media tabs | Y: `gallery`: a 3:4 grid with like and comment counts on hover (Photoloop's profile) | `+gallery` (P), `profile` | — |
+| MED-05 | Video upload and player | @micro @photo FB LI DC TG WA SG MS IM RD TU SL TM -BR | BS 3 min (2025-03) then 10 min (2026-08); IG reels up to 20 min recorded, over 3 min not recommended to non-followers; TT long uploads (limit unverified); YT Shorts (length unverified, believed 3 min); DC as a file | Y: video uploaded as an attachment and played in place | `+video` (P) | BLOB; transcoding at the edge (EDGE) |
+| MED-06 | Files of any type | @chat @notes RD DI LI FB | DC per file 20 MB free (since 2026-08/09; 10 MiB from 2025-01, 25 MiB before), 50 MB Nitro Basic, 1 GB Nitro (2026) [plan]; TG 2 GB, 4 GB Premium [plan]; NO 5 MB on Free, 5 GB paid [plan]; OB Sync max file 5 MB or 200 MB by plan [plan]; SL (limit unverified); SG (unverified) | Y: any file as an attachment, drawn as a card with name, size and download | `+attachments` (P) | BLOB; CF g16 |
 | MED-07 | Voice messages | DC TG WA SG MS IM SL LI IG LN WC | DC one Opus file, no text, can't be edited, needs Send Voice Messages; WA view-once voice; IM audio with transcription (unverified) | N | `+audio` (P) | BLOB |
 | MED-08 | Video messages | TG SL IM SC | TG round video messages; SL clips (audio, video, screen) with transcripts (2025-09) | N | `+video` (P) | BLOB |
 | MED-09 | Short vertical video feed | TT IG YT SC FB X BS | TT For You; IG Reels and a Friends tab showing friends' activity (2025-08); YT Shorts; SC Spotlight; FB Reels | N | `feed` with `+video` (P), FEE-02 | FEE-02's needs |
@@ -252,7 +252,7 @@ Following is one capability: a being relates to a container it wants items from 
 | MED-18 | Location sharing, live | WA TG IM SC MS LN IG | WA live location for 15 min, 1 h, 8 h (unverified); TG live location; IG Map (GRA-23) | N | `+places` (P) | SIG (*has*), an `at` relation |
 | MED-19 | Share a contact card | WA TG SG IM | vCard | N | `+share` (P) | — |
 | MED-20 | Interactive things in a post (games, lists, widgets) | DC TG IM MX SL NO CO WC LN | DC Activities; TG Mini Apps and games; IM iMessage apps; MX widgets; SL lists and canvases in a channel | Y: `embeds` draws a game (noughts and crosses with the kind's verbs) and a list anyone can add to (`public/space/embed.tsx`) | `embeds` | VERB, RULES (*has*) |
-| MED-21 | Link previews (unfurls) | @chat @micro @forum @gen @notes -HN | DC Open Graph embeds, suppressible; SL unfurls; TG preview above or below, small or large; SG previews made by the sender; BS cards made by the client; MA cards fetched by the server | N | `+link-preview` (P) | EDGE (who fetches: the sender, as SG and BS, fits signed items); BLOB for the thumbnail |
+| MED-21 | Link previews (unfurls) | @chat @micro @forum @gen @notes -HN | DC Open Graph embeds, suppressible; SL unfurls; TG preview above or below, small or large; SG previews made by the sender; BS cards made by the client; MA cards fetched by the server | Y: `link-preview`: OpenGraph cards fetched at the node's edge, images served by the node (`src/preview.ts`) | `+link-preview` (P) | EDGE (who fetches: the sender, as SG and BS, fits signed items); BLOB for the thumbnail |
 | MED-22 | Embedding one item in another | X BS MA TU NO OB LS RO | X, BS quote embeds; NO, OB, LS, RO embeds and transclusion (NOT-08) | Y: `embeds` and `quote` draw things inside items | `embeds`, `quote` | — |
 
 **Sources.** Instagram carousels and reels: https://help.instagram.com/269314186824048/, https://help.instagram.com/225190788256708; notes: https://help.instagram.com/427590629371317; Instants: https://about.instagram.com/blog/announcements/introducing-instants-for-sharing-in-the-moment; Plus: https://about.instagram.com/blog/announcements/introducing-instagram-plus. Bluesky video (secondary): https://engadget.com/2244638/bluesky-now-supports-10-minute-videos-larger-file-sizes/. Discord uploads, voice messages, emoji, stickers: https://docs.discord.com/developers/resources/message, https://docs.discord.com/developers/resources/emoji, https://discord.com/blog/nitros-biggest-year-yet-a-look-back-at-2026, Server Boosting FAQ (support snippet). Telegram: https://telegram.org/faq. TikTok photo mode: https://newsroom.tiktok.com/editing-tools?lang=en. BeReal: https://help.bereal.com/hc/en-us/articles/7350386715165, https://help.bereal.com/hc/en-us/articles/10388190752669, https://help.bereal.com/hc/en-us/articles/7536240858653. Notion and Obsidian plan limits: https://www.notion.com/pricing, https://obsidian.md/help/sync/plans. Slack clips: Slack release notes (via https://slack.com/help).
@@ -266,13 +266,13 @@ A reaction is one capability: a being marks an item with a value from a set (`ma
 | RXN-01 | Like (one positive mark) | @micro IG TT YT FB LI TU SU PI SC DI | YT like and dislike (dislike count hidden); DI like only; X likes private since 2024 (only the liker sees their likes list) (unverified date) | Y: `reactions` `values: [1]`, double-click on media (`photos` preset) | `reactions` | CNT |
 | RXN-02 | A fixed set of reactions | FB LI TM IM | FB Like, Love, Care, Haha, Wow, Sad, Angry (unverified current set); LI Like, Celebrate, Support, Love, Insightful, Funny (unverified); IM Tapbacks, any emoji since iOS 18 (unverified) | Y: `reactions` `values` is any list | `reactions` | — |
 | RXN-03 | Any emoji as a reaction | DC SL TM ZU MX TG WA SG MS IM MM LN | TG reactions allowed per chat by admins; WA any emoji; DC custom emoji as reactions | Y: picker with search by name and quick reactions (`reactions.tsx`, `public/space/picker.tsx`, `item-tools.tsx`) | `reactions` | — |
-| RXN-04 | Custom emoji as reactions | DC SL ZU MX TG TW | Needs CMP-24 | N | `reactions`, `+emoji` (P) | CMP-24's needs |
+| RXN-04 | Custom emoji as reactions | DC SL ZU MX TG TW | Needs CMP-24 | Y: a space's own emoji react as `:name:` (`reactions` `any`, `emoji`) | `reactions`, `+emoji` (P) | CMP-24's needs |
 | RXN-05 | Paid or super reactions | DC TG IG | DC Super Reactions (burst, own colours, separate counts) [plan: Nitro quota unverified]; TG paid Star reactions, all Stars to the channel owner; IG Super Hearts [plan: Instagram Plus] | N | `reactions` option | PAY |
 | RXN-06 | Up and down votes with a score | RD HN LE SE YT | HN downvote only after a karma threshold (over 500, secondary), stories can't be downvoted; RD score hidden for a time set per community (unverified), vote fuzzing; LE shows scores optionally | Y: `reactions` `values: [1, -1]`, `show: score` (`forum` preset) | `reactions` | CNT |
 | RXN-07 | Who reacted | DC SL TG FB LI IG BS MA TM ZU | DC a tab per reaction; IG likes list, hideable; X private | Y: `who-reacted.tsx` over the `markers` projection | `who-reacted` | — |
 | RXN-08 | Hide like and view counts | IG FB TH X | IG per post and for what you see; X likes private | N | `reactions` option | — |
 | RXN-09 | View and impression counts | X TT YT IG TG LI RD FB TH | X views; TG channel post views; YT, TT plays; LI impressions | N | `+views` (P) | VIEW, CNT |
-| RXN-10 | Bookmarks and saved items (private) | X BS MA IG TT RD FB LI SL TG WA ZU DI HN YT PI TH | X bookmarks, folders with Premium [plan]; BS private bookmarks (2025-09); MA bookmarks; IG saved collections; RD save; SL Saved, and "Later" became "To-dos" (2026-10); TG Saved Messages with tags [plan]; WA starred; ZU starred; DI bookmarks with reminders | N: Bookmarks is in Quipline's nav with no page (Round 13) | `+saved` (P) | A private scope per being (*has*) |
+| RXN-10 | Bookmarks and saved items (private) | X BS MA IG TT RD FB LI SL TG WA ZU DI HN YT PI TH | X bookmarks, folders with Premium [plan]; BS private bookmarks (2025-09); MA bookmarks; IG saved collections; RD save; SL Saved, and "Later" became "To-dos" (2026-10); TG Saved Messages with tags [plan]; WA starred; ZU starred; DI bookmarks with reminders | Y: `saved`: a place of the viewer's own no one else reads, relating to what's saved; Quipline's Bookmarks page and Photoloop's Save; no folders | `+saved` (P) | A private scope per being (*has*) |
 | RXN-11 | Collections and boards of saved things | PI IG TT YT | PI boards and sections (reorderable, suggested), secret boards, group boards with collaborator permissions (full edit, save and comment, request to join); IG collaborative collections; YT playlists | N | `+saved` (P), `+lists` (P) | — |
 | RXN-12 | Pin an item in a container | DC SL TG WA SG MX MS RD DI LE YT IG X TM | DC Pin Messages permission (split from Manage Messages 2025-08, enforced 2026); TG several pins, notify or not; WA up to 3 for 24 h, 7 d or 30 d (unverified); RD sticky up to 2 (unverified); DI pin globally or in a category, with an end date; YT pin a comment; IG up to 3 pinned comments | P: pinned items are marked (`pins.tsx`, the space's `pins` relation); nothing pins or unpins | `pins` | PPR (pinning without write on the whole space: Round 13 blocked item 4) |
 | RXN-13 | Pinned items list | DC SL TG MX ZU | DC pins popout; SL pins in channel details | N | `pins` option | — |
@@ -376,8 +376,8 @@ Replies differ in three independent ways, each an option rather than a mechanism
 | DSC-03 | Result tabs | X RD IG TT YT BS MA LI FB | X Top, Latest, People, Media, Lists; RD Posts, Communities, Comments, Media, People | Y: `search-results` tabs, each its own kinds, `has`, sort | `search-results` | — |
 | DSC-04 | Matched words highlighted in snippets | @all | Bold matches | P: snippets, no highlighting (Round 13) | `search-results` | IDX |
 | DSC-05 | Recent and saved searches | X IG DC TT YT OB | X saved searches; OB bookmarked searches | N | `search-box` option | A private scope per being |
-| DSC-06 | Trending | X MA BS TT RD TH YT LI | X Trends by place; MA trending tags, posts and links, reviewed by admins; BS trending topics (unverified); YT trending page (status 2025 unverified) | P: tags and longer words more than one author wrote lately, over the search stand-in (`trends.tsx`, `src/search.ts` `trends`); Quipline's side; no places, review or counts past one device | `trends` | IDX, CNT |
-| DSC-07 | Explore (recommended) | IG TT X PI YT RD LI TH SC FB | IG Explore; TT For You; RD Popular; PI home | N (Quipline's Explore has no page) | `feed` with a ranked source | FEE-02's needs |
+| DSC-06 | Trending | X MA BS TT RD TH YT LI | X Trends by place; MA trending tags, posts and links, reviewed by admins; BS trending topics (unverified); YT trending page (status 2025 unverified) | P: `trends` over topics: tags, terms that aren't stopwords and two-word phrases, from the stand-in index (CF14); no places or ranking by velocity | `trends` | IDX, CNT |
+| DSC-07 | Explore (recommended) | IG TT X PI YT RD LI TH SC FB | IG Explore; TT For You; RD Popular; PI home | P: Quipline's Explore page (search and trends, Round 19); no recommended feed (FEE-02) | `feed` with a ranked source | FEE-02's needs |
 | DSC-08 | Community and server directory | DC RD MX MA TG WA LE | DC Server Discovery (Community servers); MX room directory; MA instance directory; WA channel directory; LE instances and communities | N | `+directory` (P) | IDX; a directory is a scope listing things (findings Round 5) |
 | DSC-09 | Hashtag and tag pages | X IG MA TU TT TH | All items with a tag | N | `+tags` (P), `feed` | IDX |
 | DSC-10 | Places and maps | IG SC FB TT ND | IG places; SC Snap Map; TT Local Feed [region] | N | `+places` (P) | — |
@@ -419,18 +419,18 @@ A feed is one capability: items from a **source**, in an **order**, for a reader
 
 | ID | Feature | Who | Variants and options | Proto | Module | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
-| NTF-01 | Notifications page (activity) | @social @chat -BR | X, BS, MA (filter by type; grouped); DC Inbox (For You, Unreads, Mentions); SL Activity; TM Activity; ZU Inbox, Recent conversations, Mentions; BS moderation inbox with reports, actions, appeals and strikes (2026-10, beta) | N: Notifications is in Quipline's nav with no page | `+notifications` (P) | IDX or a derived index of what relates to the reader (CF2, `relatedTo` on gaps branch); AG-18 |
+| NTF-01 | Notifications page (activity) | @social @chat -BR | X, BS, MA (filter by type; grouped); DC Inbox (For You, Unreads, Mentions); SL Activity; TM Activity; ZU Inbox, Recent conversations, Mentions; BS moderation inbox with reports, actions, appeals and strikes (2026-10, beta) | Y: `notifications` (stand-in, `src/notifications.ts`): Quipline's page and Roomful's Inbox, under tabs, worded and grouped by options, each site showing its own places | `+notifications` (P) | IDX or a derived index of what relates to the reader (CF2, `relatedTo` on gaps branch); AG-18 |
 | NTF-02 | Push to a device | @all | Web Push, APNs, FCM, UnifiedPush | N | `+notifications` (P) | PUSH; for sealed scopes the push says nothing readable |
 | NTF-03 | Email notifications and digests | RD DI LI FB SL ZU YT MA SU GD | DI digests and mailing-list mode; ZU missed messages; SL email when away | N: SMTP exists for accounts only (`src/accounts/smtp.ts`) | `+notifications` (P) | RUN |
-| NTF-04 | Notification level per space and per container | DC SL ZU TM MX TG WA DI RD | DC all, mentions, nothing; suppress `@everyone` and role mentions; mute for a time; per channel and category; SL per channel; ZU muted or followed per channel and topic, separately for desktop, mobile, email and sound; DI watching, tracking, normal, muted per category, tag or topic; TG mute for a time, per-chat sounds | N | `+notify-settings` (P) | A private scope per being |
+| NTF-04 | Notification level per space and per container | DC SL ZU TM MX TG WA DI RD | DC all, mentions, nothing; suppress `@everyone` and role mentions; mute for a time; per channel and category; SL per channel; ZU muted or followed per channel and topic, separately for desktop, mobile, email and sound; DI watching, tracking, normal, muted per category, tag or topic; TG mute for a time, per-chat sounds | Y: `notify-settings`: a level per space, per place and per item (Roomful's bell, Threadhouse's community bell and Follow post), kept in the viewer's prefs | `+notify-settings` (P) | A private scope per being |
 | NTF-05 | Keyword notifications | SL ZU MX | SL keywords; ZU watched phrases | N | `+notify-settings` (P) | IDX |
 | NTF-06 | Do not disturb and quiet hours | SL TM DC IG | SL DND schedule; TM quiet hours; IG quiet mode; SL Focus mode (2026-05) | N | `+notify-settings` (P) | — |
-| NTF-07 | Grouped notifications | IG X MA BS FB LI | "X and 5 others liked" | N | `+notifications` (P) | CNT |
-| NTF-08 | Unread badges and mention counts | @chat RD | DC pill and mention count on servers and channels | N | `+unreads` (P), `spaces`, `channels` | — |
-| NTF-09 | Mentions highlighted | DC SL ZU MX TG | The message of a mention drawn differently | N (Round 13 open) | `+mentions` (P) | — |
+| NTF-07 | Grouped notifications | IG X MA BS FB LI | "X and 5 others liked" | Y: `notifications` groups by cause and item ("dae and tomek liked your post") | `+notifications` (P) | CNT |
+| NTF-08 | Unread badges and mention counts | @chat RD | DC pill and mention count on servers and channels | P: unseen notices counted on Quipline's nav; no unread pills on servers or channels (MSG-09) | `+unreads` (P), `spaces`, `channels` | — |
+| NTF-09 | Mentions highlighted | DC SL ZU MX TG | The message of a mention drawn differently | Y: `mentions` draws a mention of the viewer, a role they hold or everyone, and marks the item | `+mentions` (P) | — |
 | NTF-10 | Filters by who it's from | MA X BS | MA from people you don't follow, new accounts, private mentions; BS everyone or people I follow (2025-07) | N | `+notify-settings` (P) | — |
 | NTF-11 | Reminders and due dates | SL DI NO KE EV AP TM | KE time and place reminders; NO reminders on dates in pages | N | `+schedule` (P) | RUN, PUSH |
-| NTF-12 | Notify me about this account or post | X YT IG TW RD | YT bell (all, personalised, none); X account notifications; RD follow post | N | `+notify-settings` (P) | — |
+| NTF-12 | Notify me about this account or post | X YT IG TW RD | YT bell (all, personalised, none); X account notifications; RD follow post | P: Threadhouse's Follow post (`notify-settings` in items); no bell on an account | `+notify-settings` (P) | — |
 
 **Sources.** Bluesky notification controls and moderation inbox: https://bsky.social/about/blog, https://bsky.social/about/blog/10-30-2026-moderation-inbox. Slack Focus mode and DND: Slack release notes via https://slack.com/help. Discord Inbox and notification levels: unverified (support pages refused). Zulip, Discourse notification levels: unverified.
 
@@ -570,7 +570,7 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | COM-11 | Forum channels: posts as threads | DC TG FB DI | DC: a post is a public thread that starts with a message; needs Send Messages; first message up to 25 MiB and 3 stickers; a post can be pinned to the top; TG forum groups with topics; DI categories are forums | N | `feed`, `+threads` (P), `heading`, `composer` | — |
 | COM-12 | Forum tags, required and moderated | DC DI SE RD | DC up to 20 tags per channel (20 chars, optional emoji), at most 5 on a post, a "moderated" tag only Manage Threads may set, "require tag" for new posts; DI tag groups and required tags per category; RD post flair (COM-14) | N | `+tags` (P) | VERB with a role for moderated tags; RULEX for required |
 | COM-13 | Forum sort, layout, guidelines, default reaction | DC | Sort by latest activity or creation; list or gallery layout; post guidelines up to 4,096 chars; one default reaction emoji; per-post slow mode copied into each new post at creation | N | `feed`, `sort`, `title`, `reactions`, `+moderation` (P) options | — |
-| COM-14 | Post and user flair | RD TW YT DC | RD post flair (templates, colours, mod-only), user flair per community (user- or mod-set); TW chat badges; YT member badges | N | `+tags` (P), `+space-profile` (P) | AG-20 |
+| COM-14 | Post and user flair | RD TW YT DC | RD post flair (templates, colours, mod-only), user flair per community (user- or mod-set); TW chat badges; YT member badges | P: post flair from the community's list, chosen by each post's author (`post-flair`), and user flair (a field of the member's profile for the community); mod-only flair and colours need PPR | `+tags` (P), `+space-profile` (P) | AG-20 |
 | COM-15 | Media channels | DC | A forum where posts need an image, gallery first; option to hide download buttons; still in development in the docs | N | `+gallery` (P), `+threads` (P) | — |
 | COM-16 | About, rules and moderators cards | RD LE DI | About (description, created, members), rules, moderators with "Message the mods" | P: About (`about.tsx`) and Moderators (`moderators.tsx`); no rules | `about`, `moderators`, `+rules` (P) | — |
 | COM-17 | Wiki pages for a community | RD DI | RD wiki with permissions; DI wiki posts (TL3 can make own posts wiki) | N | `blocks`, `tree` in a community | PPR |
@@ -642,8 +642,8 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | INT-03 | Events out (outgoing webhooks, streams) | SL DC ZU TG MX MA BS NO | SL Events API; DC gateway; BS firehose and Jetstream; MA streaming API | P: the relay protocol subscribes to scopes and pushes ops (`src/protocol.ts`, `src/relay.ts`); no webhook delivery | `+webhooks` (P) | FAN |
 | INT-04 | App commands | DC SL TM TG MM | DC slash, user and message commands with options, choices, autocomplete (fuzzy, 2026-09), up to 100 permission overwrites each; SL; TM message extensions | N | `+commands` (P), `+bots` (P) | OVR |
 | INT-05 | Interactive message components | DC SL TM TG | DC buttons, select menus, modals (and newer layout components, unverified); TG inline keyboards, in-message buttons (2026-08); SL Block Kit; TM Adaptive Cards | P: embedded things with buttons that call the kind's verbs (`embed.tsx`) | `embeds` | VERB, RULES (*has*) |
-| INT-06 | Apps that sign in with the platform | DC SL X BS MA RD NO ZU | OAuth scopes; BS OAuth; RD paid API tiers (2023) | P: the node signs in with outside providers and lists apps that sign in with it (README "Node settings") | node settings | KEY (CF9, CF10: a narrower `self` per app) |
-| INT-07 | A public API | @all -IM -SG -BR -AP -KE | WA Business API only; IG, TT limited | Y: the HTTP API (`/api/project`, actions in `src/actions.ts`, `src/http.ts`) | node | — |
+| INT-06 | Apps that sign in with the platform | DC SL X BS MA RD NO ZU | OAuth scopes; BS OAuth; RD paid API tiers (2023) | P: the node signs in with outside providers and lists apps that sign in with it; any program uses the same API with a bearer token limited to some beings and node rights (Round 19); no in-world delegated key per app (CF9, CF10) | node settings | KEY (CF9, CF10: a narrower `self` per app) |
+| INT-07 | A public API | @all -IM -SG -BR -AP -KE | WA Business API only; IG, TT limited | Y: the HTTP API (`/api/project`, actions in `src/actions.ts`, `src/http.ts`), the account and node-settings API included, with a cookie or a bearer token alike (Round 19) | node | — |
 | INT-08 | Embedding on other websites | X BS MA IG TT YT RD PI DC TG FB LI | oEmbed, embed code; DC server widget | N | `+embed-out` (P) | — |
 | INT-09 | Mini apps and activities | TG DC WC LN MX CO MM TM | TG Mini Apps; DC Activities; WC Mini Programs; LN LIFF; MX widgets; CO Packs | P: kinds with rules as data are drawn in posts (`embeds`); no third-party UI | `embeds`, `+apps` (P) | AG-11 |
 | INT-10 | Plugins and themes for the client | OB LS MM DI RO | OB community plugins and themes; DI plugins and theme components; MM plugins | P: the module set is open in code and the table wires them (`public/space/modules.tsx`); owner and viewer CSS; nothing loads someone else's code | `public/space/modules.tsx` | AG-11 |
@@ -759,7 +759,7 @@ Discord's channel types are compositions, not new mechanisms: a channel is a spa
 | ID | Feature | Who | Variants and options | Proto | Module | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
 | NOT-01 | Page tree, folders, notebooks | @notes -KE -RO | NO nested pages; OB folders; AP folders and subfolders; ON notebooks, sections, pages, subpages; EV notebooks and stacks (1 notebook on Free) [plan]; LS namespaces | Y: `tree` with + Sub-page (`tree.tsx`) | `tree` | — |
-| NOT-02 | Block editor | NO LS RO AT CO EV | Block types, drag handles, turn into, move | P: a page is ordered blocks, each its own editor, with add block (`blocks.tsx`); no types, no drag (Round 13 open: one document) | `blocks` | — |
+| NOT-02 | Block editor | NO LS RO AT CO EV | Block types, drag handles, turn into, move | P: a page is one document in interact's editor over its ordered blocks (`document`, Round 19): Enter makes a block, Backspace at its start joins two; no block types, drag or turn into | `blocks` | — |
 | NOT-03 | Outliner | LS RO NO AT | Indent, outdent, collapse, zoom into a block | N | `blocks` option | — |
 | NOT-04 | Wiki links | OB LS RO NO AT AP EV CO ON | OB `[[Note]]`, `[[Note#Heading]]`, `[[Note#^block]]`, `[[Note\|text]]`, links updated on rename; NO `@` or `[[`; AP links between notes | P: a `links` relation chosen from a list (`links.tsx`); `[[…]]` resolved by the vault adapter on import | `links` | — |
 | NOT-05 | Backlinks and unlinked mentions | OB LS RO NO AT | OB linked and unlinked mentions | P: backlinks (`links.tsx`); no unlinked mentions | `links` | IDX for unlinked |
@@ -840,11 +840,11 @@ Every feature above maps to a general module, a module option or a core capabili
 | AG-15 Anonymity | `via` shows "carol (via bob)" (findings Round 9), so a group posting for an anonymous member reveals them to every reader. | A delegate whose identity only the group's admins can open (sealed to them), with the op signed by the group. | PRV-14, CMP-28 |
 | AG-16 Metadata | A sealed scope shows who acts, which verbs, when, and sizes to whoever serves it (findings Round 6). Signal's sealed sender has no counterpart. | Out of the core's current model; the options in findings ("Personas on one device": separate replicas, onion routing, MLS virtual clients) apply. | PRV-15, PRV-19 |
 | AG-17 Rules over content | Rules as data can only set props (findings Round 7); a rule that refuses a message by its words, or a link count, before it's accepted isn't expressible. Automod in a decentralised core is either a relay's choice or a moderator's runner hiding after the fact. | (a) RULEX: rules that refuse an op on its content, run by every replica; (b) a runner that hides (AG-6) with `hides`; (c) relays refusing to serve. Discord's "block" action needs (a). | MOD-15, MOD-20, MOD-21, MOD-27, MSG-20, COM-12 |
-| AG-18 Notifications | Notifications are a derived index of what relates to a being (replies, marks, mentions, follows), plus delivery. The core's reverse relations (CF2; `relatedTo` on the `gaps` branch) give the first; nothing gives delivery, and sealed content can't be summarised by a node that can't read it. | An index per being of incoming relations, and a push edge (Web Push, UnifiedPush) that carries only "something happened" for sealed scopes. | NTF-01 to NTF-12 |
+| AG-18 Notifications | Notifications are a derived index of what relates to a being (replies, marks, mentions, follows), plus delivery. The core's reverse relations (CF2; `relatedTo` on the `gaps` branch) give the first; nothing gives delivery, and sealed content can't be summarised by a node that can't read it. | An index per being of incoming relations, and a push edge (Web Push, UnifiedPush) that carries only "something happened" for sealed scopes. | NTF-01 to NTF-12. **Round 19:** a stand-in is built (`src/notifications.ts`, read from the search stand-in and the being's own settings); the index per being and the push edge are still the core's and a node's to build |
 | AG-19 Taking back a public reader | Following a public container needs no grant, so "remove follower" or "block from seeing my posts" has nothing to revoke. | A deny of `read` for one being on a container readable by `*` (OVR again), knowing it can't stop a copy held elsewhere. | GRA-04, GRA-18 |
-| AG-20 Identity per being or per site | Round 13 left open whether identity is per being or per site. Per-server nicknames, per-community flair and per-workspace profiles need the answer. | (a) per being, with a per-space profile scope related from the membership; (b) per site, a profile record per app. **Round 18, relayed by the coordinator as settled:** both, not one or the other. A being carries its profile; any space can carry a per-member overlay of profile fields (built: `space-profile`, kind `overlay`); a person can hold many beings, linking them optional. Per-site identity is an overlay at the site's spaces. | IDN-03, COM-14 |
+| AG-20 Identity per being or per site | Round 13 left open whether identity is per being or per site. Per-server nicknames, per-community flair and per-workspace profiles need the answer. | (a) per being, with a per-space profile scope related from the membership; (b) per site, a profile record per app. **Round 18, relayed by the coordinator as settled:** both, not one or the other. A being carries its profile; any space can carry a per-member overlay of profile fields (built: `space-profile`, kind `overlay`); a person can hold many beings, linking them optional. Per-site identity is an overlay at the site's spaces. **Round 19, the user:** that was wrong: profiles are things of their own, related to beings many-to-many (a being presents several; one profile is presented by several beings: teams, brands, shared personas), and the per-space overlay is one case of that relation. Built: kind `profile`, a being presents one when it relates to it by `presents` and the profile names it by `presenter` (DECISIONS Round 19, CORE-FINDINGS 21). | IDN-03, COM-14 |
 | AG-21 Symmetric relations | Friendship and connections are mutual; a relation is one-way, from the scope that holds it. | Two relations, each in its owner's scope, both required; or one scope both write. Which is the user's choice; it decides what "unfriend" revokes. | GRA-05, GRA-06, IDN-15 |
-| AG-22 Including someone else's item | Crossposting, announcement publishing, quote detaching and forwarding all put an item from one container into another. `copy` makes a new item (losing the author's identity as author); a `contains` relation from the target may or may not extend read to the target's readers (AG-4's open question). Discord does it by a webhook re-posting under the source's name. | Decide between: (a) a reference the target lists and readers fetch from the source (so the source's readers decide); (b) a copy signed by a runner with a link to the original; (c) the author consenting per target. Quote detaching needs the quoting item to honour a list the quoted author keeps. **Round 18, relayed by the coordinator as settled:** a container includes a reference to any item, its own or anyone else's, the item's own readers still deciding who sees it; born-in membership stays as it is, and inclusion is beside it. Built as floor: an inclusion is an item born in the container whose only content is an `includes` reference, drawn as the included item with who included it (`inclusion` in `public/things.ts`, `included-by`). Reposts are inclusions; crossposts, announcement follows, quotes, playlists, boards and feeds are bundles over it still to build. | GRA-11, MSG-19, CMP-14, CMP-17, CMP-18 |
+| AG-22 Including someone else's item | Crossposting, announcement publishing, quote detaching and forwarding all put an item from one container into another. `copy` makes a new item (losing the author's identity as author); a `contains` relation from the target may or may not extend read to the target's readers (AG-4's open question). Discord does it by a webhook re-posting under the source's name. | Decide between: (a) a reference the target lists and readers fetch from the source (so the source's readers decide); (b) a copy signed by a runner with a link to the original; (c) the author consenting per target. Quote detaching needs the quoting item to honour a list the quoted author keeps. **Round 18, relayed by the coordinator as settled:** a container includes a reference to any item, its own or anyone else's, the item's own readers still deciding who sees it; born-in membership stays as it is, and inclusion is beside it. Built as floor: an inclusion is an item born in the container whose only content is an `includes` reference, drawn as the included item with who included it (`inclusion` in `public/things.ts`, `included-by`). Reposts are inclusions; crossposts, announcement follows, quotes, playlists, boards and feeds are bundles over it still to build. **Round 19, the user:** inclusion also comes by copy with provenance, and neither is a mode: a reference is an item whose content is a relation to another; a copy is a new item with copied values and a provenance relation; each part has its own visibility, and presets bundle parts. Built as `share-to` (`copy`, `relate`, `provenance` readers, `title`) and `provenance`: Roomful's Forward and Threadhouse's Crosspost; an announcement follow needs a program holding a being to make the copies. | GRA-11, MSG-19, CMP-14, CMP-17, CMP-18 |
 
 **Expressible without a gap**, checked against the same rules:
 
@@ -860,80 +860,80 @@ Each cell is `Y+P/n`: of the n features that platform has in that area, how many
 
 | Platform | IDN | GRA | CMP | MED | RXN | THR | MSG | RT | DSC | FEE | NTF | MOD | PRM | COM | EVT | SHP | CRE | INT | ACC | SET | PRV | DAT | NOT | FED |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| DC | 5+5/19 | 1+1/10 | 2+4/18 | 1+1/8 | 2+1/7 | 0+2/10 | 6+2/20 | 1+0/12 | 1+2/5 | 2+0/4 | 0+0/6 | 2+2/20 | 0+5/17 | 2+7/23 | 0+0/5 | 0+0/1 | 0+0/5 | 2+4/13 | 4+1/11 | 3+0/6 | 2+2/7 | 0+0/3 |  | 0+1/1 |
-| SL | 5+2/10 | 0+0/3 | 2+4/14 | 1+1/7 | 2+1/6 | 0+2/5 | 6+3/22 | 1+1/9 | 1+2/4 | 2+0/2 | 0+0/9 | 2+3/10 | 0+5/12 | 1+4/11 |  |  | 0+0/1 | 1+3/10 | 4+1/9 | 3+0/5 | 1+1/4 | 0+0/3 |  | 1+2/3 |
-| TM | 3+1/6 | 0+0/2 | 2+3/10 | 0+1/4 | 3+1/4 | 0+1/2 | 4+2/11 | 1+1/8 | 1+2/3 | 1+0/1 | 0+0/6 | 2+1/7 | 0+2/6 | 1+0/3 | 0+0/3 |  |  | 1+2/9 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/3 |  | 0+2/2 |
-| ZU | 3+1/7 | 0+0/2 | 2+4/16 | 0+1/3 | 2+0/5 | 0+0/4 | 5+2/16 | 1+0/5 | 1+2/3 | 2+0/2 | 0+0/7 | 2+3/9 | 1+5/12 | 1+4/7 |  |  |  | 2+4/9 | 3+0/4 | 2+0/4 | 1+1/3 | 0+0/3 |  | 3+2/5 |
-| MX | 3+2/8 | 0+0/3 | 2+4/12 | 1+1/4 | 1+1/4 | 0+2/2 | 5+2/12 | 1+0/6 | 1+2/4 | 1+0/1 | 0+0/6 | 2+3/12 | 1+5/11 | 1+6/10 |  |  |  | 2+3/7 | 2+0/3 | 2+0/2 | 1+2/9 | 0+0/2 |  | 3+2/5 |
-| TG | 3+2/10 | 0+1/9 | 2+4/20 | 1+2/14 | 2+1/9 | 0+2/4 | 5+2/23 | 1+0/9 | 1+2/4 | 1+0/2 | 0+0/5 | 2+3/15 | 0+5/10 | 1+5/13 |  | 0+0/5 | 0+0/5 | 3+3/10 | 3+0/5 | 3+0/6 | 2+2/14 | 0+1/3 |  | 0+1/1 |
-| WA | 1+1/5 | 0+1/7 | 2+3/10 | 0+2/11 | 1+1/3 | 0+1/1 | 3+2/15 | 1+0/7 | 1+2/4 | 1+0/1 | 0+0/4 | 2+1/7 | 0+2/4 | 1+3/5 | 0+0/2 | 0+0/4 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+2/16 | 0+0/2 |  | 0+1/1 |
-| SG | 1+1/3 | 0+0/5 | 2+3/9 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/12 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/5 | 0+1/2 | 0+0/1 |  |  |  |  | 1+0/2 | 1+0/1 | 1+2/15 | 0+0/1 |  | 0+1/1 |
-| MS | 2+1/4 | 0+0/2 | 2+3/10 | 0+2/7 | 1+1/2 | 0+1/1 | 3+2/11 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/7 |  | 0+0/1 |  | 0+0/1 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+1/7 | 0+0/2 |  | 0+1/1 |
-| IM | 1+0/2 | 0+0/2 | 2+3/11 | 1+1/9 | 2+0/2 | 0+1/1 | 3+2/11 | 1+0/5 | 1+2/3 | 1+0/1 | 0+0/3 | 2+1/3 |  | 0+0/1 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 1+0/2 | 1+1/7 | 0+0/1 |  | 0+1/1 |
-| MM | 2+1/4 | 0+0/3 | 2+3/8 | 0+1/3 | 1+0/1 | 0+2/2 | 4+2/9 | 1+0/2 | 1+2/3 | 1+0/1 | 0+0/3 | 2+2/7 | 1+2/3 | 1+0/2 |  |  |  | 2+4/9 | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 3+3/6 |
-| X | 4+5/16 | 2+1/12 | 4+4/22 | 1+2/9 | 1+1/6 | 2+2/5 | 2+0/3 | 1+0/3 | 2+3/9 | 3+0/10 | 0+0/5 | 0+2/10 |  |  |  | 0+0/2 | 0+0/6 | 2+1/5 | 3+1/9 | 3+0/5 | 2+1/7 | 0+0/3 |  | 0+1/1 |
-| BS | 4+4/14 | 2+1/13 | 4+2/15 | 1+2/8 | 2+0/3 | 2+1/4 | 1+0/2 | 1+0/1 | 2+3/7 | 2+0/11 | 0+0/4 | 0+1/9 |  |  |  |  |  | 2+4/8 | 1+0/5 | 1+0/2 | 2+1/3 | 0+1/3 |  | 1+3/4 |
-| MA | 4+5/14 | 2+2/16 | 4+4/20 | 1+1/5 | 2+0/3 | 2+1/3 | 1+0/1 | 1+0/1 | 2+3/8 | 3+0/8 | 0+0/5 | 1+3/16 | 1+2/3 | 1+0/1 |  |  | 0+0/1 | 2+4/8 | 3+0/6 | 3+0/4 | 1+1/3 | 0+1/4 |  | 3+3/6 |
-| TH | 2+3/8 | 1+1/10 | 4+3/12 | 0+1/4 | 1+0/4 | 2+1/3 | 1+0/1 | 1+0/1 | 1+3/7 | 2+0/5 | 0+0/2 | 0+1/4 |  |  |  |  |  | 1+1/2 | 1+0/3 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+2/2 |
-| RD | 3+3/9 | 1+1/6 | 3+4/14 | 0+1/6 | 1+1/4 | 3+1/6 | 2+0/3 | 1+0/1 | 2+3/10 | 3+2/12 | 0+0/6 | 2+3/23 | 0+3/5 | 2+4/15 |  | 0+0/1 | 0+0/1 | 2+1/6 | 1+0/4 | 2+0/2 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| DI | 2+1/5 | 0+0/2 | 2+3/10 | 0+1/3 | 1+1/3 | 3+1/7 | 0+0/3 | 1+0/1 | 1+2/4 | 2+2/7 | 0+0/5 | 2+3/17 | 1+1/3 | 3+2/11 | 0+0/3 |  |  | 1+2/4 | 1+0/2 | 2+0/2 | 1+1/3 | 0+0/3 |  | 3+3/6 |
-| LE | 2+1/5 | 1+1/6 | 2+2/5 | 0+1/2 | 1+1/2 | 3+1/5 | 0+0/1 | 1+0/1 | 1+2/4 | 2+2/8 | 0+0/2 | 2+3/13 | 1+1/2 | 1+2/4 |  |  |  | 2+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 3+2/5 |
-| HN | 2+1/3 |  | 1+3/5 |  | 1+0/2 | 3+1/4 |  | 1+0/1 | 1+2/3 | 1+1/4 | 0+0/2 | 2+1/8 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| TU | 3+4/9 | 1+2/7 | 5+4/16 | 1+1/4 | 1+0/1 | 2+0/2 |  | 1+0/1 | 1+2/4 | 2+0/5 | 0+0/2 | 2+1/7 |  | 2+0/3 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 3+0/3 | 1+1/4 | 0+0/2 | 0+0/1 | 0+1/1 |
-| IG | 4+4/14 | 2+2/16 | 2+3/17 | 0+3/16 | 2+1/9 | 2+1/5 | 2+0/6 | 1+0/5 | 2+2/10 | 2+0/7 | 0+0/5 | 0+2/11 |  |  | 0+0/1 | 0+0/3 | 0+0/6 | 1+0/3 | 2+0/6 | 1+0/2 | 2+1/12 | 0+0/3 |  | 0+1/1 |
-| TT | 4+2/10 | 2+1/10 | 2+3/10 | 0+2/8 | 1+0/6 | 1+0/1 | 1+0/1 | 1+0/3 | 2+3/11 | 1+0/5 | 0+0/2 | 0+1/6 |  |  | 0+0/1 | 0+0/2 | 0+0/4 | 1+0/2 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/2 |  | 0+1/1 |
-| YT | 4+3/12 | 2+2/8 | 1+4/10 | 0+2/5 | 2+1/8 | 2+1/5 | 0+0/1 | 1+0/3 | 2+3/8 | 2+1/9 | 0+0/4 | 1+1/14 | 0+1/1 | 0+0/3 |  | 0+0/2 | 0+0/9 | 1+0/2 | 1+0/3 | 1+0/3 | 1+1/3 | 0+0/2 |  | 0+1/1 |
-| PI | 2+2/5 | 1+0/3 | 1+1/4 | 0+2/5 | 1+0/3 | 1+0/1 | 1+0/1 | 1+0/1 | 1+2/6 | 1+0/3 | 0+0/2 | 0+1/4 |  |  |  | 0+0/2 | 0+0/1 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| SC | 2+1/5 | 2+0/11 | 1+0/3 | 0+2/10 | 1+0/1 | 1+0/1 | 2+0/4 | 1+0/3 | 1+2/5 | 1+0/3 | 0+0/2 | 0+1/5 |  |  |  | 0+0/2 | 0+0/3 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/9 | 0+0/2 |  | 0+1/1 |
-| BR | 2+1/4 | 0+0/3 | 1+0/2 | 0+0/2 |  | 1+0/1 |  | 1+0/1 | 1+2/3 | 1+0/1 | 0+0/1 | 0+1/4 |  |  |  |  |  |  | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 0+1/1 |
-| TW | 2+3/8 | 1+0/3 | 1+1/5 | 0+1/2 | 0+0/1 | 1+0/1 | 1+0/2 | 1+0/4 | 1+2/3 | 1+0/1 | 0+0/3 | 2+2/13 | 0+1/2 | 0+1/2 |  |  | 0+0/5 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| FB | 3+5/13 | 2+2/14 | 3+4/17 | 0+2/12 | 3+0/7 | 2+1/6 | 2+0/5 | 1+0/6 | 2+2/6 | 2+0/5 | 0+0/4 | 2+3/15 | 0+3/5 | 1+3/11 | 0+0/6 | 0+0/3 | 0+0/3 | 2+0/4 | 1+0/3 | 1+0/1 | 2+1/9 | 0+0/3 |  | 0+1/1 |
-| LI | 4+5/16 | 2+2/14 | 5+5/16 | 0+2/7 | 3+0/6 | 1+0/1 | 2+0/3 | 1+0/6 | 2+3/6 | 2+0/4 | 0+0/4 | 2+1/7 | 0+1/1 | 1+2/5 | 0+0/4 | 0+0/1 | 0+0/3 | 1+0/3 | 1+0/4 | 1+0/1 | 2+1/6 | 0+0/3 |  | 0+1/1 |
-| NO | 1+2/4 |  | 1+3/7 | 2+1/5 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/2 | 0+0/1 | 0+2/3 | 1+1/3 | 0+0/1 |  | 0+0/1 | 1+3/7 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/5 | 3+10/32 | 0+3/3 |
-| OB | 1+1/3 |  | 1+3/7 | 1+1/4 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/1 |  |  |  |  |  | 0+0/1 | 1+2/4 | 3+0/4 | 4+0/4 | 1+1/2 | 0+1/5 | 4+12/29 | 0+1/1 |
-| LS | 1+1/3 |  | 1+3/7 | 1+1/4 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+1/2 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/3 | 3+11/23 | 0+1/1 |
-| RO | 1+1/3 |  | 1+3/7 | 1+1/4 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+1/2 | 3+0/4 | 1+0/1 | 1+1/2 | 0+0/2 | 2+9/16 | 0+1/1 |
-| AP | 1+0/2 |  | 1+2/4 | 0+1/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/1 | 1+0/2 | 0+1/5 | 3+4/17 | 0+1/1 |
-| ON | 1+0/2 |  | 1+3/6 | 0+1/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/4 | 2+4/12 | 0+1/1 |
-| KE | 1+0/2 |  | 1+2/4 | 0+1/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+1/4 | 1+3/8 | 0+1/1 |
-| EV | 1+1/3 |  | 1+3/6 | 0+1/3 |  |  |  | 1+0/1 | 0+2/3 | 1+0/1 | 0+0/2 |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+1/5 | 3+6/18 | 0+1/1 |
-| CO | 1+1/3 |  | 1+3/6 | 1+1/4 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  | 0+1/2 | 1+0/1 | 0+0/1 |  |  | 1+1/4 | 2+0/3 | 1+0/1 | 1+1/2 | 0+0/3 | 1+7/19 | 0+1/1 |
-| AT | 1+1/3 |  | 1+3/7 | 0+1/3 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  | 0+1/1 |  |  |  |  | 1+0/1 | 3+0/4 | 1+0/1 | 1+1/2 | 0+1/3 | 3+11/21 | 0+1/1 |
-| WC | 1+1/3 | 0+0/1 | 1+1/4 | 1+1/3 |  | 0+1/1 | 2+0/3 | 1+0/3 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  | 0+0/1 |  | 2+1/4 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| LN | 1+1/3 | 0+0/1 | 1+1/4 | 1+1/4 | 1+0/1 | 0+1/1 | 2+0/3 | 1+0/3 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  | 0+0/1 |  | 1+1/3 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| SU | 1+2/5 | 1+1/2 | 2+3/7 | 0+1/1 | 1+0/1 |  |  | 1+0/1 | 0+2/2 | 2+0/3 | 0+0/2 |  |  |  |  |  | 0+0/4 | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 | 0+0/1 | 0+2/2 |
-| PT | 1+1/3 |  | 1+1/3 | 0+1/1 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  | 0+0/2 | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| SE | 1+1/4 |  | 2+1/5 | 0+1/1 | 1+0/1 | 0+0/1 |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 | 0+0/1 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| ND | 1+1/3 |  | 1+1/3 | 0+1/1 |  |  |  | 1+0/1 | 0+2/3 | 1+0/1 | 0+0/1 |  |  | 0+0/1 | 0+0/1 | 0+0/1 |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
-| GD | 1+1/3 |  | 1+1/3 | 0+1/1 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/3 | 0+1/2 | 0+1/1 |
+| DC | 5+6/19 | 2+3/10 | 6+3/18 | 6+1/8 | 3+1/7 | 0+2/10 | 6+2/20 | 1+0/12 | 1+2/5 | 2+0/4 | 3+1/6 | 2+2/20 | 0+5/17 | 2+8/23 | 0+0/5 | 0+0/1 | 0+0/5 | 2+4/13 | 4+1/11 | 3+0/6 | 2+2/7 | 0+0/3 |  | 0+1/1 |
+| SL | 5+2/10 | 1+1/3 | 6+2/14 | 5+0/7 | 4+1/6 | 0+2/5 | 6+3/22 | 1+1/9 | 1+2/4 | 2+0/2 | 3+1/9 | 2+3/10 | 0+5/12 | 1+4/11 |  |  | 0+0/1 | 1+3/10 | 4+1/9 | 3+0/5 | 1+1/4 | 0+0/3 |  | 1+2/3 |
+| TM | 3+1/6 | 1+1/2 | 5+1/10 | 4+0/4 | 3+1/4 | 0+1/2 | 4+2/11 | 1+1/8 | 1+2/3 | 1+0/1 | 2+1/6 | 2+1/7 | 0+2/6 | 1+0/3 | 0+0/3 |  |  | 1+2/9 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/3 |  | 0+2/2 |
+| ZU | 3+1/7 | 1+1/2 | 6+2/16 | 3+0/3 | 4+0/5 | 0+0/4 | 5+2/16 | 1+0/5 | 1+2/3 | 2+0/2 | 3+1/7 | 2+3/9 | 1+5/12 | 1+4/7 |  |  |  | 2+4/9 | 3+0/4 | 2+0/4 | 1+1/3 | 0+0/3 |  | 3+2/5 |
+| MX | 3+2/8 | 1+1/3 | 6+2/12 | 4+0/4 | 2+1/4 | 0+2/2 | 5+2/12 | 1+0/6 | 1+2/4 | 1+0/1 | 3+1/6 | 2+3/12 | 1+5/11 | 1+6/10 |  |  |  | 2+3/7 | 2+0/3 | 2+0/2 | 1+2/9 | 0+0/2 |  | 3+2/5 |
+| TG | 3+3/10 | 1+3/9 | 6+3/20 | 5+2/14 | 4+1/9 | 0+2/4 | 5+2/23 | 1+0/9 | 1+2/4 | 1+0/2 | 3+1/5 | 2+3/15 | 0+5/10 | 1+5/13 |  | 0+0/5 | 0+0/5 | 3+3/10 | 3+0/5 | 3+0/6 | 2+2/14 | 0+1/3 |  | 0+1/1 |
+| WA | 1+2/5 | 1+3/7 | 5+1/10 | 4+2/11 | 2+1/3 | 0+1/1 | 3+2/15 | 1+0/7 | 1+2/4 | 1+0/1 | 2+1/4 | 2+1/7 | 0+2/4 | 1+3/5 | 0+0/2 | 0+0/4 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+2/16 | 0+0/2 |  | 0+1/1 |
+| SG | 1+1/3 | 1+2/5 | 5+1/9 | 4+1/7 | 1+1/2 | 0+1/1 | 3+2/12 | 1+0/5 | 1+2/3 | 1+0/1 | 1+1/3 | 2+1/5 | 0+1/2 | 0+0/1 |  |  |  |  | 1+0/2 | 1+0/1 | 1+2/15 | 0+0/1 |  | 0+1/1 |
+| MS | 2+1/4 | 1+1/2 | 5+1/10 | 4+1/7 | 1+1/2 | 0+1/1 | 3+2/11 | 1+0/4 | 1+2/3 | 1+0/1 | 1+1/3 | 2+1/7 |  | 0+0/1 |  | 0+0/1 |  | 1+0/2 | 1+0/2 | 1+0/2 | 2+1/7 | 0+0/2 |  | 0+1/1 |
+| IM | 1+0/2 | 0+1/2 | 5+1/11 | 5+0/9 | 2+0/2 | 0+1/1 | 3+2/11 | 1+0/5 | 1+2/3 | 1+0/1 | 1+1/3 | 2+1/3 |  | 0+0/1 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 1+0/2 | 1+1/7 | 0+0/1 |  | 0+1/1 |
+| MM | 2+1/4 | 1+1/3 | 5+1/8 | 3+0/3 | 1+0/1 | 0+2/2 | 4+2/9 | 1+0/2 | 1+2/3 | 1+0/1 | 1+1/3 | 2+2/7 | 1+2/3 | 1+0/2 |  |  |  | 2+4/9 | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 3+3/6 |
+| X | 4+6/16 | 3+5/12 | 7+2/22 | 6+1/9 | 2+1/6 | 2+2/5 | 2+0/3 | 1+0/3 | 2+4/9 | 3+0/10 | 2+1/5 | 0+2/10 |  |  |  | 0+0/2 | 0+0/6 | 2+1/5 | 3+1/9 | 3+0/5 | 2+1/7 | 0+0/3 |  | 0+1/1 |
+| BS | 4+4/14 | 3+5/13 | 5+1/15 | 6+1/8 | 3+0/3 | 2+1/4 | 1+0/2 | 1+0/1 | 2+3/7 | 2+0/11 | 2+0/4 | 0+1/9 |  |  |  |  |  | 2+4/8 | 1+0/5 | 1+0/2 | 2+1/3 | 0+1/3 |  | 1+3/4 |
+| MA | 4+5/14 | 3+6/16 | 8+2/20 | 4+1/5 | 3+0/3 | 2+1/3 | 1+0/1 | 1+0/1 | 2+3/8 | 3+0/8 | 2+0/5 | 1+3/16 | 1+2/3 | 1+0/1 |  |  | 0+0/1 | 2+4/8 | 3+0/6 | 3+0/4 | 1+1/3 | 0+1/4 |  | 3+3/6 |
+| TH | 2+3/8 | 2+4/10 | 6+1/12 | 3+1/4 | 2+0/4 | 2+1/3 | 1+0/1 | 1+0/1 | 1+4/7 | 2+0/5 | 1+0/2 | 0+1/4 |  |  |  |  |  | 1+1/2 | 1+0/3 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+2/2 |
+| RD | 3+3/9 | 2+3/6 | 5+3/14 | 5+1/6 | 2+1/4 | 3+1/6 | 2+0/3 | 1+0/1 | 2+4/10 | 3+2/12 | 2+2/6 | 2+3/23 | 0+3/5 | 2+5/15 |  | 0+0/1 | 0+0/1 | 2+1/6 | 1+0/4 | 2+0/2 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| DI | 2+1/5 | 1+1/2 | 5+1/10 | 3+0/3 | 2+1/3 | 3+1/7 | 0+0/3 | 1+0/1 | 1+2/4 | 2+2/7 | 2+0/5 | 2+3/17 | 1+1/3 | 3+2/11 | 0+0/3 |  |  | 1+2/4 | 1+0/2 | 2+0/2 | 1+1/3 | 0+0/3 |  | 3+3/6 |
+| LE | 2+1/5 | 2+2/6 | 4+0/5 | 2+0/2 | 1+1/2 | 3+1/5 | 0+0/1 | 1+0/1 | 1+2/4 | 2+2/8 | 1+0/2 | 2+3/13 | 1+1/2 | 1+2/4 |  |  |  | 2+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 3+2/5 |
+| HN | 2+1/3 |  | 3+1/5 |  | 2+0/2 | 3+1/4 |  | 1+0/1 | 1+2/3 | 1+1/4 | 1+0/2 | 2+1/8 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| TU | 3+4/9 | 2+4/7 | 7+2/16 | 4+0/4 | 1+0/1 | 2+0/2 |  | 1+0/1 | 1+2/4 | 2+0/5 | 1+0/2 | 2+1/7 |  | 2+0/3 |  | 0+0/1 |  | 1+0/1 | 1+0/3 | 3+0/3 | 1+1/4 | 0+0/2 | 0+0/1 | 0+1/1 |
+| IG | 4+5/14 | 3+7/16 | 4+1/17 | 4+2/16 | 3+1/9 | 2+1/5 | 2+0/6 | 1+0/5 | 2+3/10 | 2+0/7 | 2+1/5 | 0+2/11 |  |  | 0+0/1 | 0+0/3 | 0+0/6 | 1+0/3 | 2+0/6 | 1+0/2 | 2+1/12 | 0+0/3 |  | 0+1/1 |
+| TT | 4+2/10 | 3+4/10 | 4+1/10 | 3+1/8 | 2+0/6 | 1+0/1 | 1+0/1 | 1+0/3 | 2+4/11 | 1+0/5 | 1+0/2 | 0+1/6 |  |  | 0+0/1 | 0+0/2 | 0+0/4 | 1+0/2 | 1+0/3 | 1+0/2 | 1+1/3 | 0+0/2 |  | 0+1/1 |
+| YT | 4+4/12 | 3+5/8 | 4+2/10 | 3+0/5 | 3+1/8 | 2+1/5 | 0+0/1 | 1+0/3 | 2+4/8 | 2+1/9 | 1+1/4 | 1+1/14 | 0+1/1 | 0+1/3 |  | 0+0/2 | 0+0/9 | 1+0/2 | 1+0/3 | 1+0/3 | 1+1/3 | 0+0/2 |  | 0+1/1 |
+| PI | 2+2/5 | 2+1/3 | 2+0/4 | 4+1/5 | 2+0/3 | 1+0/1 | 1+0/1 | 1+0/1 | 1+3/6 | 1+0/3 | 1+0/2 | 0+1/4 |  |  |  | 0+0/2 | 0+0/1 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| SC | 2+1/5 | 3+2/11 | 1+0/3 | 2+1/10 | 1+0/1 | 1+0/1 | 2+0/4 | 1+0/3 | 1+3/5 | 1+0/3 | 1+0/2 | 0+1/5 |  |  |  | 0+0/2 | 0+0/3 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/9 | 0+0/2 |  | 0+1/1 |
+| BR | 2+1/4 | 1+1/3 | 1+0/2 | 0+0/2 |  | 1+0/1 |  | 1+0/1 | 1+2/3 | 1+0/1 | 0+0/1 | 0+1/4 |  |  |  |  |  |  | 1+0/2 | 1+0/1 | 1+1/3 | 0+0/2 |  | 0+1/1 |
+| TW | 2+3/8 | 2+1/3 | 3+0/5 | 2+0/2 | 1+0/1 | 1+0/1 | 1+0/2 | 1+0/4 | 1+2/3 | 1+0/1 | 1+1/3 | 2+2/13 | 0+1/2 | 0+2/2 |  |  | 0+0/5 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| FB | 3+6/13 | 3+6/14 | 6+3/17 | 5+2/12 | 4+0/7 | 2+1/6 | 2+0/5 | 1+0/6 | 2+3/6 | 2+0/5 | 2+0/4 | 2+3/15 | 0+3/5 | 1+3/11 | 0+0/6 | 0+0/3 | 0+0/3 | 2+0/4 | 1+0/3 | 1+0/1 | 2+1/9 | 0+0/3 |  | 0+1/1 |
+| LI | 4+6/16 | 3+5/14 | 8+3/16 | 4+2/7 | 4+0/6 | 1+0/1 | 2+0/3 | 1+0/6 | 2+4/6 | 2+0/4 | 2+0/4 | 2+1/7 | 0+1/1 | 1+2/5 | 0+0/4 | 0+0/1 | 0+0/3 | 1+0/3 | 1+0/4 | 1+0/1 | 2+1/6 | 0+0/3 |  | 0+1/1 |
+| NO | 1+2/4 |  | 3+1/7 | 5+0/5 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/2 | 0+0/1 | 0+2/3 | 1+1/3 | 0+0/1 |  | 0+0/1 | 1+3/7 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/5 | 3+10/32 | 0+3/3 |
+| OB | 1+1/3 |  | 3+1/7 | 4+0/4 |  |  |  | 1+1/2 | 0+2/3 | 1+0/1 | 0+0/1 |  |  |  |  |  | 0+0/1 | 1+2/4 | 3+0/4 | 4+0/4 | 1+1/2 | 0+1/5 | 4+12/29 | 0+1/1 |
+| LS | 1+1/3 |  | 3+1/7 | 4+0/4 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+1/2 | 3+0/4 | 2+0/2 | 1+1/2 | 0+1/3 | 3+11/23 | 0+1/1 |
+| RO | 1+1/3 |  | 3+1/7 | 4+0/4 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+1/2 | 3+0/4 | 1+0/1 | 1+1/2 | 0+0/2 | 2+9/16 | 0+1/1 |
+| AP | 1+0/2 |  | 2+1/4 | 3+0/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/1 | 1+0/2 | 0+1/5 | 3+4/17 | 0+1/1 |
+| ON | 1+0/2 |  | 3+1/6 | 3+0/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  |  | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/4 | 2+4/12 | 0+1/1 |
+| KE | 1+0/2 |  | 2+1/4 | 3+0/3 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+1/4 | 1+3/8 | 0+1/1 |
+| EV | 1+1/3 |  | 3+1/6 | 3+0/3 |  |  |  | 1+0/1 | 0+2/3 | 1+0/1 | 0+0/2 |  |  |  |  |  | 0+0/1 | 1+0/2 | 1+0/2 | 1+0/1 | 1+1/2 | 0+1/5 | 3+6/18 | 0+1/1 |
+| CO | 1+1/3 |  | 3+1/6 | 4+0/4 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  | 0+1/2 | 1+0/1 | 0+0/1 |  |  | 1+1/4 | 2+0/3 | 1+0/1 | 1+1/2 | 0+0/3 | 1+7/19 | 0+1/1 |
+| AT | 1+1/3 |  | 3+1/7 | 3+0/3 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/1 |  | 0+1/1 |  |  |  |  | 1+0/1 | 3+0/4 | 1+0/1 | 1+1/2 | 0+1/3 | 3+11/21 | 0+1/1 |
+| WC | 1+1/3 | 0+0/1 | 2+0/4 | 2+0/3 |  | 0+1/1 | 2+0/3 | 1+0/3 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  | 0+0/1 |  | 2+1/4 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| LN | 1+1/3 | 0+0/1 | 2+0/4 | 2+0/4 | 1+0/1 | 0+1/1 | 2+0/3 | 1+0/3 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  | 0+0/1 |  | 1+1/3 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| SU | 1+2/5 | 1+1/2 | 3+2/7 | 1+0/1 | 1+0/1 |  |  | 1+0/1 | 0+2/2 | 2+0/3 | 0+0/2 |  |  |  |  |  | 0+0/4 | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 | 0+0/1 | 0+2/2 |
+| PT | 1+1/3 |  | 2+0/3 | 1+0/1 |  |  |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 |  |  |  |  |  | 0+0/2 | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| SE | 1+1/4 |  | 3+0/5 | 1+0/1 | 1+0/1 | 0+0/1 |  | 1+0/1 | 0+2/2 | 1+0/1 | 0+0/1 | 0+0/1 |  | 0+0/1 |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| ND | 1+1/3 |  | 2+0/3 | 1+0/1 |  |  |  | 1+0/1 | 0+2/3 | 1+0/1 | 0+0/1 |  |  | 0+0/1 | 0+0/1 | 0+0/1 |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/2 |  | 0+1/1 |
+| GD | 1+1/3 |  | 2+0/3 | 1+0/1 |  |  |  | 1+1/2 | 0+2/2 | 1+0/1 | 0+0/2 |  |  |  |  |  |  | 1+0/1 | 1+0/2 | 1+0/1 | 1+1/2 | 0+0/3 | 0+1/2 | 0+1/1 |
 
 Area codes: IDN Identity and profiles, GRA Social graph and following, CMP Posting and composing, MED Content types and media, RXN Reactions and engagement, THR Threads and replies, MSG Messaging, RT Real-time: presence, voice, video, live, DSC Discovery and search, FEE Feeds and ranking, NTF Notifications, MOD Moderation and safety, PRM Roles and permissions, COM Communities and servers, EVT Events, SHP Commerce, CRE Creator tools and monetisation, INT Integrations: bots, webhooks, APIs, apps, ACC Accessibility, SET Settings and personalisation, PRV Privacy and security, DAT Data: export, deletion, portability, NOT Notes features, FED Federation, hosting and administration.
 
 
 ## 5. Counts
 
-Generated from the tables in section 2 (each row is one feature; rows whose Who is `—` are left out). **446 features**: the prototype has **63 fully (14%)**, **78 partly (17%)** and **305 not at all (68%)**. Counting a partial as half, it covers **23%**. Prototype-only rows (Who `—`): 4.
+Generated from the tables in section 2 (each row is one feature; rows whose Who is `—` are left out). **446 features**: the prototype has **81 fully (18%)**, **86 partly (19%)** and **279 not at all (63%)**. Counting a partial as half, it covers **28%**. Prototype-only rows (Who `—`): 4.
 
-"90% missing" is about right, depending on how partials count: 86% of features aren't fully there, 68% aren't there at all, and with partials as half, 77% is missing. Every percentage is a share of rows, and rows aren't equal in size: one N row (voice and video calls) is more work than twenty Y rows.
+"90% missing" is about right, depending on how partials count: 82% of features aren't fully there, 63% aren't there at all, and with partials as half, 72% is missing. Every percentage is a share of rows, and rows aren't equal in size: one N row (voice and video calls) is more work than twenty Y rows.
 
 ### By area
 
 | Area | Features | Y | P | N | Covered (P as half) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Identity and profiles (IDN) | 23 | 6 | 7 | 10 | 41% |
-| Social graph and following (GRA) | 28 | 3 | 2 | 23 | 14% |
-| Posting and composing (CMP) | 36 | 5 | 6 | 25 | 22% |
-| Content types and media (MED) | 22 | 2 | 3 | 17 | 16% |
-| Reactions and engagement (RXN) | 16 | 5 | 1 | 10 | 34% |
+| Identity and profiles (IDN) | 23 | 6 | 8 | 9 | 43% |
+| Social graph and following (GRA) | 28 | 4 | 7 | 17 | 27% |
+| Posting and composing (CMP) | 36 | 10 | 5 | 21 | 35% |
+| Content types and media (MED) | 22 | 8 | 2 | 12 | 41% |
+| Reactions and engagement (RXN) | 16 | 7 | 1 | 8 | 47% |
 | Threads and replies (THR) | 20 | 3 | 5 | 12 | 28% |
 | Messaging (MSG) | 27 | 6 | 3 | 18 | 28% |
 | Real-time: presence, voice, video, live (RT) | 15 | 1 | 1 | 13 | 10% |
-| Discovery and search (DSC) | 14 | 2 | 3 | 9 | 25% |
+| Discovery and search (DSC) | 14 | 2 | 4 | 8 | 29% |
 | Feeds and ranking (FEE) | 17 | 3 | 2 | 12 | 24% |
-| Notifications (NTF) | 12 | 0 | 0 | 12 | 0% |
+| Notifications (NTF) | 12 | 4 | 2 | 6 | 42% |
 | Moderation and safety (MOD) | 29 | 2 | 3 | 24 | 12% |
 | Roles and permissions (PRM) | 18 | 1 | 5 | 12 | 19% |
-| Communities and servers (COM) | 29 | 3 | 8 | 18 | 24% |
+| Communities and servers (COM) | 29 | 3 | 9 | 17 | 26% |
 | Events (EVT) | 6 | 0 | 0 | 6 | 0% |
 | Commerce (SHP) | 6 | 0 | 0 | 6 | 0% |
 | Creator tools and monetisation (CRE) | 11 | 0 | 0 | 11 | 0% |
@@ -944,7 +944,7 @@ Generated from the tables in section 2 (each row is one feature; rows whose Who 
 | Data: export, deletion, portability (DAT) | 8 | 0 | 2 | 6 | 12% |
 | Notes features (NOT) | 42 | 4 | 13 | 25 | 25% |
 | Federation, hosting and administration (FED) | 7 | 3 | 4 | 0 | 71% |
-| **All** | **446** | **63** | **78** | **305** | **23%** |
+| **All** | **446** | **81** | **86** | **279** | **28%** |
 
 ### By platform
 
@@ -952,52 +952,52 @@ For each platform, the features it has (rows naming it), and how many of those t
 
 | Platform | Its features | Y | P | N | Covered |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Discord (DC) | 231 | 36 | 40 | 155 | 24% |
-| Slack (SL) | 159 | 33 | 35 | 91 | 32% |
-| Teams (TM) | 98 | 22 | 20 | 56 | 33% |
-| Zulip (ZU) | 126 | 31 | 29 | 66 | 36% |
-| Matrix/Element (MX) | 123 | 29 | 35 | 59 | 38% |
-| Telegram (TG) | 196 | 30 | 36 | 130 | 24% |
-| WhatsApp (WA) | 115 | 18 | 22 | 75 | 25% |
-| Signal (SG) | 79 | 15 | 17 | 47 | 30% |
-| Messenger (MS) | 73 | 18 | 15 | 40 | 35% |
-| iMessage (IM) | 70 | 18 | 12 | 40 | 34% |
-| Mattermost/Rocket.Chat (MM) | 74 | 24 | 23 | 27 | 48% |
-| X (X) | 148 | 32 | 24 | 92 | 30% |
-| Bluesky (BS) | 116 | 28 | 23 | 65 | 34% |
-| Mastodon (MA) | 136 | 37 | 30 | 69 | 38% |
-| Threads (TH) | 73 | 19 | 17 | 37 | 38% |
-| Reddit (RD) | 139 | 29 | 29 | 81 | 31% |
-| Discourse (DI) | 104 | 26 | 23 | 55 | 36% |
-| Lemmy (LE) | 74 | 25 | 20 | 29 | 47% |
-| Hacker News (HN) | 42 | 16 | 11 | 15 | 51% |
-| Tumblr (TU) | 77 | 27 | 16 | 34 | 45% |
-| Instagram (IG) | 158 | 25 | 20 | 113 | 22% |
-| TikTok (TT) | 93 | 19 | 14 | 60 | 28% |
-| YouTube (YT) | 116 | 21 | 21 | 74 | 27% |
-| Pinterest (PI) | 51 | 14 | 10 | 27 | 37% |
-| Snapchat (SC) | 75 | 16 | 8 | 51 | 27% |
-| BeReal (BR) | 31 | 10 | 6 | 15 | 42% |
-| Twitch (TW) | 65 | 15 | 13 | 37 | 33% |
-| Facebook (FB) | 159 | 29 | 27 | 103 | 27% |
-| LinkedIn (LI) | 122 | 30 | 23 | 69 | 34% |
-| Notion (NO) | 88 | 17 | 30 | 41 | 36% |
-| Obsidian (OB) | 71 | 18 | 25 | 28 | 43% |
-| Logseq (LS) | 57 | 15 | 23 | 19 | 46% |
-| Roam (RO) | 47 | 13 | 19 | 15 | 48% |
-| Apple Notes (AP) | 44 | 10 | 11 | 23 | 35% |
-| OneNote (ON) | 40 | 10 | 12 | 18 | 40% |
-| Google Keep (KE) | 34 | 8 | 11 | 15 | 40% |
-| Evernote (EV) | 51 | 11 | 16 | 24 | 37% |
-| Coda (CO) | 56 | 12 | 19 | 25 | 38% |
-| Anytype (AT) | 53 | 13 | 23 | 17 | 46% |
-| WeChat (WC) | 35 | 12 | 9 | 14 | 47% |
-| LINE (LN) | 36 | 12 | 9 | 15 | 46% |
-| Substack (SU) | 39 | 12 | 12 | 15 | 46% |
-| Patreon (PT) | 23 | 8 | 7 | 8 | 50% |
-| Stack Exchange/Quora (SE) | 28 | 10 | 7 | 11 | 48% |
-| Nextdoor (ND) | 25 | 8 | 7 | 10 | 46% |
-| Google Docs (GD) | 26 | 8 | 9 | 9 | 48% |
+| Discord (DC) | 231 | 50 | 44 | 137 | 31% |
+| Slack (SL) | 159 | 47 | 34 | 78 | 40% |
+| Teams (TM) | 98 | 32 | 19 | 47 | 42% |
+| Zulip (ZU) | 126 | 44 | 28 | 54 | 46% |
+| Matrix/Element (MX) | 123 | 41 | 34 | 48 | 47% |
+| Telegram (TG) | 196 | 44 | 39 | 113 | 32% |
+| WhatsApp (WA) | 115 | 29 | 24 | 62 | 36% |
+| Signal (SG) | 79 | 24 | 17 | 38 | 41% |
+| Messenger (MS) | 73 | 27 | 14 | 32 | 47% |
+| iMessage (IM) | 70 | 26 | 11 | 33 | 45% |
+| Mattermost/Rocket.Chat (MM) | 74 | 32 | 22 | 20 | 58% |
+| X (X) | 148 | 44 | 28 | 76 | 39% |
+| Bluesky (BS) | 116 | 38 | 25 | 53 | 44% |
+| Mastodon (MA) | 136 | 48 | 32 | 56 | 47% |
+| Threads (TH) | 73 | 27 | 19 | 27 | 50% |
+| Reddit (RD) | 139 | 40 | 34 | 65 | 41% |
+| Discourse (DI) | 104 | 36 | 21 | 47 | 45% |
+| Lemmy (LE) | 74 | 31 | 18 | 25 | 54% |
+| Hacker News (HN) | 42 | 20 | 9 | 13 | 58% |
+| Tumblr (TU) | 77 | 34 | 15 | 28 | 54% |
+| Instagram (IG) | 158 | 35 | 25 | 98 | 30% |
+| TikTok (TT) | 93 | 27 | 15 | 51 | 37% |
+| YouTube (YT) | 116 | 30 | 24 | 62 | 36% |
+| Pinterest (PI) | 51 | 22 | 10 | 19 | 53% |
+| Snapchat (SC) | 75 | 20 | 10 | 45 | 33% |
+| BeReal (BR) | 31 | 11 | 7 | 13 | 47% |
+| Twitch (TW) | 65 | 22 | 14 | 29 | 45% |
+| Facebook (FB) | 159 | 41 | 32 | 86 | 36% |
+| LinkedIn (LI) | 122 | 41 | 26 | 55 | 44% |
+| Notion (NO) | 88 | 22 | 27 | 39 | 40% |
+| Obsidian (OB) | 71 | 23 | 22 | 26 | 48% |
+| Logseq (LS) | 57 | 20 | 20 | 17 | 53% |
+| Roam (RO) | 47 | 18 | 16 | 13 | 55% |
+| Apple Notes (AP) | 44 | 14 | 9 | 21 | 42% |
+| OneNote (ON) | 40 | 15 | 9 | 16 | 49% |
+| Google Keep (KE) | 34 | 12 | 9 | 13 | 49% |
+| Evernote (EV) | 51 | 16 | 13 | 22 | 44% |
+| Coda (CO) | 56 | 17 | 16 | 23 | 45% |
+| Anytype (AT) | 53 | 18 | 20 | 15 | 53% |
+| WeChat (WC) | 35 | 14 | 7 | 14 | 50% |
+| LINE (LN) | 36 | 14 | 7 | 15 | 49% |
+| Substack (SU) | 39 | 14 | 10 | 15 | 49% |
+| Patreon (PT) | 23 | 10 | 5 | 8 | 54% |
+| Stack Exchange/Quora (SE) | 28 | 12 | 5 | 11 | 52% |
+| Nextdoor (ND) | 25 | 10 | 5 | 10 | 50% |
+| Google Docs (GD) | 26 | 10 | 7 | 9 | 52% |
 
 
 **How far to trust these numbers.**

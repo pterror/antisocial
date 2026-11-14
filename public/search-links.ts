@@ -36,6 +36,8 @@ export function hitUrl(h: Located): string | null {
     const server = chain[channel + 1];
     return toUrl({ app: "chat", server: server?.kind === "place.server" ? server.id : null, channel: chain[channel]?.id ?? null });
   }
+  const server = at("place.server");
+  if (server > 0) return toUrl({ app: "chat", server: chain[server]?.id ?? null, channel: null });
   const chat = at("place.chat");
   if (chat >= 0) return toUrl({ app: "chat", server: null, channel: chain[chat]?.id ?? null });
   const community = at("community");

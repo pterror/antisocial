@@ -165,3 +165,29 @@ Checked against the real platforms. *Fixed* ones say how; the rest are open.
 
 **Jotter**
 - Open: addresses are raw keys rather than a title slug and id (as Notion's are); blocks are separate editors rather than one document; no outline panel; the graph shows on the vault's home rather than as its own view; "Add a block" and the other page buttons look like a form's, not an editor's.
+
+## After Round 19
+
+Checked against the real platforms from the screenshots of each new surface (`screenshots/50-*` to `62-*`).
+
+**Quipline**
+- *Fixed:* Explore, Notifications, Messages and Bookmarks have pages, each a composition of floor modules: Notifications under All and Mentions with likes grouped ("dae and tomek liked your post") and replies drawn whole, a count on the nav until seen; Explore's search and trends; Bookmarks from a post's bookmark; Messages as conversations beside the open one, the viewer's own as bubbles at the end. The right column's cards share their edges. Trends are topics, not plain words.
+- Open: Explore has no tabs; posts' "…" holds Mute and Block but not report, embed or follow; no view counts or share.
+
+**Roomful**
+- *Fixed:* mentions of you, a role you hold or everyone are highlighted; `@` and `:` suggest people, roles and emoji, the server's own included; any emoji on the picker; the Inbox under the header's button; the notification bell per channel and server; Forward with "Forwarded" and where from; Block folds a person's messages.
+- Open: no unread markers, typing or presence; Forward has no search, note or multi-select.
+
+**Threadhouse**
+- *Fixed:* post flair and user flair; Crosspost; follow a post and a community's notifications.
+- Open: Join can't be used (rights per prop); no user pages or karma; flair has no colours; the community bell sits under the banner.
+
+**Photoloop**
+- *Fixed:* a person's profile with Instagram's header over a 3:4 grid with counts on hover, each post opening over it with previous and next; Save; Restrict, Mute and Block.
+- Open: no highlights, Reels or Tagged content, notifications panel or home-feed modal.
+
+**Jotter**
+- *Fixed:* a page is one document; the form-like page buttons are a "…" menu (the Jotter agent).
+- Open: no slash commands, block types or drag.
+
+**Every site** has an original illustration for its empty states.

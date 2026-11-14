@@ -961,3 +961,124 @@ The coordinator relayed these as settled by the user's rules (no monolithic bund
 - Photoloop: no post modal, profile grid or highlights.
 - Jotter: blocks are separate editors; the page buttons look like a form's.
 - Two click-through steps failed now and then and passed on the next run, causes not found: the layout editor not appearing after its button was pressed (once in about ten runs), and going to a profile not being seen as a view transition within the check's 1.2 s (twice). The final run passed all 182.
+
+## Round 19 — floor
+
+The user asked for the floor of general modules to go on: notifications, mentions, mute, block and restrict, attachments, editing, link previews and emoji, then the pages still missing (Quipline's Explore, Notifications, Messages and Bookmarks; Photoloop's post modal and profile grid; Jotter as one document; Threadhouse flair; an illustration per site), each a composition of floor modules, and fixes to trends, Quipline's side column and two flaky click-through steps. Everything below marked *provisional* is mine, for the user to confirm. Four parts were built by agents working beside this one on their own branches (parity, the fixes, Jotter, and attachments, editing and previews), merged here; their choices are recorded as theirs.
+
+### The user's words, relayed by the coordinator
+
+Recorded as the user's own, as the coordinator relayed them during the round.
+
+1. **Inclusion also comes by copy.** "Some platforms copy instead of referencing. Discord's announcement follow posts a copy into the follower's channel, with provenance and only limited source details visible. So inclusion must support: by reference, where the item's own permissions govern who sees it; by copy with provenance, where the copy gets its own permissions and the source details carry their own, limited, visibility. Both are options of one capability, at full strength. Map every platform's crosspost, follow and repost onto them."
+   Then, as a correction: "don't build inclusion as 'one capability with two modes'. That's a closed enum. Reference and copy aren't modes; they fall out of primitives that already exist: a reference is an item whose content is a relation to another item; a copy with provenance is a new item made by the includer, holding copied values plus a provenance relation to the source. Each part (the item, its props, the relation) has its own visibility. So every variant comes from the same parts with no mode switch: references, snapshots, live mirrors, partial copies, quotes, copies whose source details only some can see. Platform presets bundle them. If something is needed that the primitives can't express, record it as a gap. Don't add a mode. Apply the same check to anything else you're tempted to build as an enum of behaviours."
+2. **Identity isn't 1:1.** "'A being carries its profile' was wrong. Profiles are things of their own. Beings and profiles relate many-to-many, so one being can have several profiles and one profile can be presented by several beings (team, brand or shared personas). The per-space overlay is one case of that relation, not a special mechanism. If the core can't express it as relations without special cases, record that in CORE-FINDINGS."
+3. **No difference between a UI and a bot.** "A UI is a program acting with a person's capabilities, and so is a bot, a script or an adapter. So the web UI must have no privileged paths. Everything the UI can do must be available to any program through the same API and the same auth: delegated keys or tokens, not only cookie sessions. That includes account and node-settings endpoints and every action. Audit for UI-only capabilities, fix them at the root, and test parity by driving key flows with a non-browser client."
+
+### Sharing from parts (the user's 1)
+
+`share-to` puts an item into another place as a new item of the sharer's, from the same parts every variant is made of, named in the composition: `copy` (the source's props copied: a snapshot, a partial copy, or none), `relate` (relations from the new item to the source: `includes` draws the source in its place and lets the source's readers decide; `reposts` draws it inside, quoted), `provenance` (the readers of a record born in the new item, a `provenance` thing holding a label copied from the source's place, the source's time and a `source` relation; none, and no record is made) and `title`. `provenance` draws the record for those who may read it, and a way to the original only for the original's own readers. No mode is chosen anywhere: each preset lists parts.
+
+| Platform action | Parts (as the preset bundles them) |
+| --- | --- |
+| Discord Forward (Roomful) | `copy: [text]`, `relate: []`, `provenance: [read@{into}]`: a copy whose readers see "Forwarded" and where from; the original only to its own readers |
+| Reddit crosspost (Threadhouse) | `copy: []`, `relate: [reposts]`, `title`: a titled post quoting the source, which its own readers decide |
+| X repost (Quipline, Round 18) | a new item with only `includes` |
+| X quote (Quipline) | a post of one's own with `reposts` |
+| Discord announcement follow, Telegram channel forward to followers | `copy` and `provenance` as Forward, but made by a program holding a being whenever the source posts: not built, since no such program runs here (the user's 3 makes it an ordinary being with a token) |
+| A live mirror | `includes` alone: the source's later edits show |
+| Copies whose source details only some can see | `provenance` with narrower readers than the copy's (tested: a reader of the copy outside the record's readers sees the copy alone) |
+
+What the parts can't express: the new item can't copy an attachment's bytes by reference, since a blob is opened through the scope it was attached to; a copy with pictures has to attach them again (not done). The born-in container of the source isn't in a view (CORE-FINDINGS 20), so the label is the place the sharer saw it in.
+
+### Profiles, many-to-many (the user's 2)
+
+- A **profile** is a thing of kind `profile` (fields name, handle, bio, pronouns, banner, flair; `for` a space or none). A being **presents** a profile when it relates to it by `presents` and the profile relates back to it by `presenter`; neither half alone counts, so a profile can't claim a being and a being can't claim someone else's profile (`presents` in `src/views.ts`). One being presents several (everywhere, one per space); one profile is presented by several beings.
+- **Resolution** is one operation, `profileOf(being, space)`: the being's first profile for that space, each empty field from its first profile for everywhere. Views give every being its profile (`Thing.profile`), names and handles come from it, and `profiles` (a projection) answers how each member is shown in a space. The being's own `name` is only the label it was made with.
+- **The per-space overlay is gone**: Roomful's server nickname and Threadhouse's user flair are profiles `for` the space, born in it so its readers get them. *Provisional:* overlays stored before this round aren't read (the demo makes its world afresh each start).
+- **Sharing a profile**: Edit profile (Quipline) and My account (Roomful) list who presents it, add someone by handle (the profile names them) and list profiles others shared with you to present (you relate to it). *Provisional* UI.
+- The seed's beings each present a profile born in themselves; search finds a being by the profiles it presents, so a profile's edit moves the being's entry.
+
+### No privileged UI (the user's 3)
+
+Built by the parity agent (`floor2-parity`). The audit found: every account, node-settings and hosted-device endpoint took only the `as_session` cookie; sign-ins answered the session only as `Set-Cookie`; every account POST required the node's own `Origin`, which a program doesn't send; and the hosted device's `/api/act` and `/api/invite` took a cookie with no Origin check (a CSRF gap, guarded only by SameSite=Lax). Fixed at the root: one credential rule, `credentialOf` in `src/accounts/http.ts`, takes `Authorization: Bearer <token>` or the cookie (the cookie ignored when a bearer is present); a sign-in asked with `bearer: true` answers the token in its body; CSRF rules apply only to cookie-authenticated requests (any request carrying another origin's `Origin` is refused; a cookie request must carry the node's own; a bearer request needs none). Tokens (`tokens/make`, `tokens`, `tokens/revoke`, and "Tokens for programs" on the account page): *provisional* — a session record with limits, `beings` (some of the account's, or all) and `admin` (node rights, off unless asked); 90 days by default, a year at most, no idle end; a token never makes a wider one; a limited token can't manage tokens or methods; sign-out-everywhere and removal end them. `test/parity.test.ts` drives a demo node with plain `fetch`: setup by the printed link with a program's own key, an admin token changing a setting and listing members, an invite joined by a second program, a limited token posting, liking, following, reading views and projections, refused for another being and without a token, and a demo device's `/api` used the same way. Blocked on the core: a key per program in the world, which history would show as "being (via program)" and every replica would enforce (CF9, no key import; CF10, `self` all or nothing).
+
+### Floor modules built
+
+Each is a file in `public/space/modules/`, a line in the table and the catalog, wired by hand, with narrow Needs.
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `notifications` | What concerns the viewer (below), under tabs of causes, worded, iconed and grouped by options, places limited to the site's own (`within`), drawn whole for replies and mentions, unseen marked and then seen | Quipline (Notifications page), Roomful (Inbox) |
+| `notify-settings` | A level per space, per shown place and, inside items, per item; levels are named lists of causes in the options; "Default" leaves it to the place around | Roomful (header bell), Threadhouse (community bell, Follow post) |
+| `mentions` | `@handle`, `@role`, the words for everyone: suggested while writing, drawn over words (`.mention[data-mention]`), the item marked for whom it reaches | Roomful, Quipline (posts, messages), Photoloop |
+| `emoji` | Every Unicode emoji (emojibase-data 16.0.3, MIT, generated into `public/emoji/emoji.gen.ts` by `scripts/emoji.ts`) found by name and shortcode; a space's own (items of kind `emoji` with a picture) drawn in words as `:name:`, offered on pickers and suggestions; in the layout the space's emoji settings | Roomful (from Server settings), Quipline and its pages (suggestions only, `most: 0`) |
+| `person-actions` | Mute, block, restrict and the like as bundles of primitives (`mute`, `quiet`, `restrict`, `deny`), each undone by its inverse | Quipline (post "…" and profile), Roomful (hover tools), Threadhouse (post head), Photoloop (post head and profile) |
+| `muted` | An item by someone the viewer muted folded to a line that opens it; without it such items aren't drawn | Roomful ("Blocked message") |
+| `saved` | Bookmarks: a place of the viewer's own no one else reads relating to what's saved; button in items, list in the layout | Quipline (posts, Bookmarks page), Photoloop (Save) |
+| `share-to`, `provenance` | Above | Roomful (Forward), Threadhouse (Crosspost) |
+| `gallery` | What's shown as a grid of pictures with like and comment counts on hover, opening each | Photoloop (profile) |
+| `post-modal` | One item opened over the page, drawn whole by the space's item tree, with previous and next | Photoloop (profile) |
+| `post-flair` | A label a post's author picks from the place's list, as a pill; in the layout, the list to edit (from Mod tools → settings) | Threadhouse |
+| `attachments`, `edit`, `link-preview` | Built by the media agent: files, images and video from any composer with progress and failure in place; editing one's own items with an edited marker and versions from the core's op history; OpenGraph cards fetched at the node's edge (EDGE), tested against a local fixture server | Roomful, Quipline, Threadhouse, Photoloop (as each platform shows them) |
+| `document`, `page-actions` | Built by the Jotter agent: a page as one document in interact's editor over its blocks, through interact's new `segments` module | Jotter |
+
+Options added to existing modules, each data, not a mode: `profile` `of` (which of the being's places it shows) and `tabs`; `reactions` `any` (any emoji besides the offered values); `site-nav` `notices` (which places' notices its badge counts); `toggle` `hidden`, with regions' `hidden` (a region that starts hidden until shown, as an inbox); `space-profile` `button`; `byline` draws a person's flair here (`flairOf`). `space-settings` lists settings other parts bring (`more`: Emoji, Post flair). Writers take suggestion sources (`suggest`, interact's `suggestions`), and modules may give an overlay over every item's words (`Made.text`, drawn through interact reader's `overlays`).
+
+**Notices** (`src/notifications.ts`) are a stand-in, as search is: other people's things born in the being's things (`born/<parent kind>/<kind>[/<prop>]`, an author's latest mark only, a mark taken back not news), their relations to them (`rel/<rel>`), mentions (`mention/you`, `mention/role/<role>` where the role is held in a place the item is in, `mention/everyone`, `mention/here`), and everything said where the being chose to hear it (`in/message`). What a person hears is a list of causes matched by path prefix, per scope, in their prefs (`notify`); the nearest scope with a setting decides, from the item up through its places, else the module's `defaults`. Those the person quieted send none. Every notice names the kinds of the places it happened in, so each site shows its own. *Provisional:* times are the time an item claims (`published`) where it carries one.
+
+### Surfaces, each a composition
+
+- **Quipline**: `notifications`, `explore`, `bookmarks` and `messages` are presets over the viewer's being, routed at `/notifications`, `/explore`, `/i/bookmarks`, `/messages[/<conversation>]`, sharing the site's nav and side column (`quipline()` in `src/composition.ts`). Messages draws the viewer's own messages as bubbles at the end (`data-mine` on items, from the item tree knowing the viewer). The nav counts unseen notices.
+- **Photoloop**: `photo-profile` at `photoloop.pics/<id>/` (a byline leads there): the profile header over the person's gallery, restyled as Instagram's header, the grid, and posts opening over it.
+- **Roomful**: the Inbox (a hidden region under the header's button), the notification bell, Forward, mentions highlighted, the server's own emoji.
+- **Threadhouse**: post flair and user flair, Crosspost, the bells.
+- **Jotter**: one document (the Jotter agent).
+- **Illustrations**: one original SVG per site (`public/illustrations.ts`: Quipline's lines on a string, Roomful's lit doorway, Threadhouse's stitched house, Photoloop's prints in a loop, Jotter's open notebook), handed to the space by its frame as `--empty-art` and drawn over a page's empty state, so modules draw no art and an owner's sheet can restyle it.
+
+*Provisional:* a stored composition applies to pages of the preset it was made from, and a person's own composition of a space is kept per preset (`<space>#<preset>`), since a being is the space of its profile and of the pages over it; before, a profile's layout would have become the layout of its owner's notifications and messages.
+
+### Defects fixed
+
+- **Trends picked up plain words** (the fixes agent): a topic model in `src/search.ts`, `topicsOf` (tags; terms that aren't stopwords, numbers, links or mentions, against the Snowball English list and more; two-word phrases in one clause, replacing their words), documented as a stand-in until the core's index (CF14). Seed trends were frogs, heron, asking, eleven, genuinely; now frogs, pond, frog, heron, leaf. Modal and common verbs were added to the stopwords this round after Explore's longer list showed "can" and "asking".
+- **Quipline's right column** (the fixes agent): `.trends` had its own box with only block margins (`space.css:786`) while the search box and the who-to-follow card had 16px inline margins; trends now uses the shared `card` hooks, and the click-through checks the three share their edges.
+- **The profile view transition** (the fixes agent): the update callback removed the old morph copy right after Chromium captured it (`public/motion/navigate.ts:222`), and Chromium then aborted the transition ("Prepaint layout check failed") on some frames; the copy now keeps its layout, loses its name and is hidden, and goes when the transition ends. 0 failures in 100 runs against 11 of 150 before.
+- **The layout editor not appearing** (the fixes agent): the site-information popover's account row arrived with `/account/api/me`'s answer and pushed "Arrange this page for yourself…" down 35px under a click aimed before it; a placeholder row now holds its place. 0 in 90 runs against 1 in 30.
+- Found on the way: settings written before the last write was read back overwrote each other (one `settings` prop), and two at once on a person with no prefs would have made two prefs things; writes now go one after another, each over the ones before. JSON options read their fallback when absent (they read `undefined` before, which some decoders turned into nothing). Overlays redraw when what they draw from arrives. A search hit in a server but no channel led nowhere; it leads to the server. The click-through's cheatsheet step clicked the page's middle, which a taller post page put on a reply field; it now types from a page with nothing focused. Editing text born plain and positions after an emoji (the Jotter agent's, in `src/device.ts`). Blobs are served with their own type, sandboxed (the media agent's and this round's).
+
+### CORE-FINDINGS, continued
+
+Numbered after the `gaps` run's 19.
+
+20. **No way to ask where an item was born.** `belongsIn(item)` answers whether it belongs, not where; the genesis knows its `in`. The search and notices stand-ins re-derive containment by listing every container's items, and a shared copy's provenance names the place the sharer saw the source in rather than where it was born. The change: `containerOf(item)`.
+21. **Profiles many-to-many are expressible as relations, at a cost.** Two relations, each in its own scope (`presents` on the being, `presenter` on the profile), say both agreed, with no special case. But: there's no single op both parties sign, so every reader checks both halves; `relatedTo` finds what names a being, not which of those it names back, so resolving costs a lookup per candidate; and an op is shown as its being, not the profile it was presented under, since history records only `by` and `via` (a team account acting would need `via` semantics or a profile on the op).
+22. **A deny doesn't reach readers of what anyone may read.** Tested this round: `revoke read deny` on a container readable by `*` leaves it readable to the denied being, as FEATURES AG-19 predicted; on a container with explicit readers the relay stops serving it, and a later grant lets them back. Block's "they can't see my posts" holds only for places with listed readers.
+23. **A text born plain can't be edited as text.** The core edits only a prop already held as a Loro text; a plain string is refused ("can't edit that text"), thrown as an error rather than a rejected op, so the node answered 500. The prototype now makes the Loro text on the first edit (the Jotter agent), and two concurrent first edits double the text. Positions are code points in the core and UTF-16 in the UI.
+24. **Editing is anyone-with-write.** "Only the author edits" holds only in the UI (the media agent): anyone who may write an item may set its text (PPR, AG-2). History shows who did.
+
+### Blocked on the core, and not worked around
+
+- **Rights per prop** (AG-2): only authors editing their items, moderators alone editing a community's flair list or adding a server's emoji, mod-assigned flair.
+- **Expiry at create** (CF12): timed mutes and blocks (Mastodon's mute duration), snoozes.
+- **Narrower delegated keys** (CF9, CF10): a program's own key in the world; Discord's announcement follow and other bots as beings acting later.
+- **The search index** (CF14): notices, mentions by handle, trends and people search all read the stand-ins.
+- **Trusted counts** (CF3): the gallery's like counts and grouped notices count what the device holds.
+- **The new op format**: nothing this round needed it.
+- **A deny of `*`'s read for one being** (AG-19, finding 22).
+
+### Remaining defects, by looking at each surface against its platform
+
+- Quipline: Explore has no tabs (For you, Trending, News); notification times for marks seeded at start read "1s"; the composer's media button sits by Post, not at the bar's start (the media agent).
+- Roomful: the bell's "Default" isn't worded "Use server default"; no unread pills; the inbox has no Unreads tab; Forward has no search, no message and no multi-select; Forward copies words only, not attachments; some emoji draw in a monochrome font in headless Chromium.
+- Threadhouse: the community bell sits on its own line under the banner; Follow post shows on every post in the list, not only on the post's page; flair has no colours.
+- Photoloop: no notifications panel (Instagram's slides from the nav); the home feed doesn't open posts in the modal; the profile shows "@handle" where Instagram shows the bare username; no highlights or Reels tab.
+- Jotter (the Jotter agent): no slash commands, drag handles or block types; a reorder from another device shows on reopening.
+- Every site: avatars are still initials on a hue.
+
+### Left for the user
+
+1. Whether a being's display should be a profile at all times (as now) or a profile only where one is presented, with the label as fallback; and how a profile's presenters are invited (now: added by handle, accepted from Shared with you).
+2. Which notice causes each platform hears by default, and whether a person's settings follow them across sites (now: one `notify` map per persona).
+3. Whether muting hides or folds by default (each site says now), and whether a block should also stop DMs, which needs INBOX request handling.
+4. The token design: lifetimes, whether a token may have node rights at all, and in-world keys per program once the core allows them.
+5. Whether shared copies should copy attachments, and who may read a Forward's provenance by default.

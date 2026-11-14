@@ -91,6 +91,8 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - The UI is Solid (`solid-js`), compiled by `babel-preset-solid` through `src/solid-jsx.ts` (for the bundle, and for `bun test` through `test/preload.ts`), and reaches interact's list through its Solid bridge (`@pterror/interact-solid`)
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
+- `src/notifications.ts`: what concerns a being (a stand-in, as `src/search.ts` is); `src/preview.ts`: link previews fetched at the node's edge
+- `public/emoji/`: every Unicode emoji, generated from emojibase-data by `scripts/emoji.ts`; `public/illustrations.ts`: each site's own illustration for its empty states
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
 - `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules, its rows Solid components made by the bridge's `componentItems`), `read.ts` (reads whose answers are stores reconciled by id), `frame.tsx` (the shadow root and the frame around it)
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, their named pages and marks (`public/logos.tsx`), and the tools beside a space
@@ -188,6 +190,10 @@ The colour picker has:
 - WCAG 2 and APCA contrast against what it's seen with
 
 No control is a native colour picker, select or range input; each is a headless module in `public/style/controls/`. Undo and redo cover every view and survive a reload. **Publish** publishes; until then a draft is seen by its author only. What the policy drops is said on the control that set it, and listed with why in the CSS view.
+
+## Programs
+
+The page is one program among others: everything it does is the same HTTP API with the same credential, the session cookie or a bearer token (`Authorization: Bearer …`) an account makes on its account page or through `tokens/make`, limited to some of its beings and to node rights or not (DECISIONS-PROVISIONAL Round 19). `test/parity.test.ts` drives a node with plain `fetch`.
 
 ## Accounts
 
