@@ -766,8 +766,12 @@ async function main(): Promise<void> {
   await check("the palette closed", (await page.$(".palette:popover-open")) === null);
   await chord(page, "w");
 
-  // The cheatsheet opens on ? and lists the commands with their keys.
-  await page.click(".browser-page");
+  // The cheatsheet opens on ? and lists the commands with their keys, from the page with nothing being written in.
+  await page.evaluate(() => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    if (at instanceof HTMLElement) at.blur();
+  });
   await page.keyboard.type("?");
   await page.waitForSelector(".cheatsheet:popover-open");
   await expectText(page, "Command palette", "the cheatsheet lists the palette");
@@ -1406,6 +1410,97 @@ async function main(): Promise<void> {
   await friend.waitForSelector(".account[data-state]", { timeout: 15000 });
   await check("a removed member's session stops at once", (await friend.$('.account[data-state="in"]')) === null);
   await friend.close();
+
+  // Round 19's surfaces, each a composition of floor modules.
+  await address(page, "quipline.social");
+  await waitDeep(page, ".site-nav-badge");
+  await check("Quipline's nav counts unseen notifications", (await deepCount(page, '.site-nav-item[data-page="notifications"] .site-nav-badge')) === 1);
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waitDeep(page, ".notification");
+  await expectText(page, "liked your post", "notifications word grouped likes");
+  await check("a reply is drawn whole in notifications", (await deepCount(page, ".notification[data-full] article.item")) > 0);
+  await check("opening notifications marks them seen", (await page.waitForFunction(() => deepAll(".site-nav-badge").length === 0, { timeout: 8000 }).then(() => true, () => false)));
+  await shot(page, "50-quipline-notifications");
+  await clickDeep(page, '.notifications-tab:nth-child(2)');
+  await Bun.sleep(400);
+  await shot(page, "50b-quipline-notifications-mentions");
+  await clickDeep(page, '.site-nav-item[data-page="explore"]');
+  await waitDeep(page, ".trends-list li");
+  await check("Explore lists what's being written about beside its search box", (await deepCount(page, ".space-header .search-box")) === 1);
+  await shot(page, "51-quipline-explore");
+  await clickDeep(page, '.site-nav-item[data-page="home"]');
+  await waitDeep(page, ".saved-toggle");
+  await clickDeep(page, ".saved-toggle");
+  await page.waitForFunction(() => deepAll('.saved-toggle[aria-pressed="true"]').length > 0, { timeout: 8000 }).then(() => check("a bookmark is pressed once saved", true), () => check("a bookmark is pressed once saved", false));
+  await clickDeep(page, '.site-nav-item[data-page="bookmarks"]');
+  await waitDeep(page, ".saved-list article.item");
+  await check("Bookmarks lists the saved post", (await deepCount(page, ".saved-list article.item")) >= 1);
+  await shot(page, "52-quipline-bookmarks");
+  await clickDeep(page, '.site-nav-item[data-page="messages"]');
+  await waitDeep(page, ".channel");
+  await clickDeep(page, ".channel");
+  await waitDeep(page, ".item[data-mine]");
+  await check("Messages draw the viewer's own messages as theirs", (await deepCount(page, ".item[data-mine]")) > 0);
+  await shot(page, "53-quipline-messages");
+
+  // Roomful: a mention drawn and marked, the server's own emoji, the inbox, the bell, suggestions and Forward.
+  await address(page, "roomful.chat");
+  await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+  await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+  await waitDeep(page, '.mention[data-mention="you"]');
+  await check("a message mentioning the viewer is marked for them", (await deepCount(page, '.item:has(.mentioned[data-mentioned="you"])')) > 0);
+  await check("a server's own emoji is drawn in words", (await deepCount(page, ".custom-emoji")) > 0);
+  await shot(page, "54-roomful-mention-emoji");
+  await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
+  await waitDeep(page, '.space-inbox[data-shown="true"] .notification');
+  await check("the inbox lists the mention", (await deepCount(page, ".space-inbox .notification")) > 0);
+  await shot(page, "55-roomful-inbox");
+  await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
+  await clickDeep(page, ".notify-settings-open");
+  await waitDeep(page, ".notify-settings-panel:popover-open .notify-level");
+  await shot(page, "56-roomful-notification-settings");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { deepAll(".composer .cm-content")[0]?.focus(); });
+  await page.keyboard.type("hey @tom");
+  await waitDeep(page, ".cm-tooltip-autocomplete li");
+  await check("typing @ suggests people", await page.evaluate(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes("@tomek_ponds"))));
+  await shot(page, "57-roomful-mention-suggestions");
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type(":frogw");
+  await waitDeep(page, ".cm-tooltip-autocomplete li");
+  await check("typing :name suggests the server's own emoji", await page.evaluate(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes(":frogwave:"))));
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
+  await clickDeep(page, '.items-scroll li:last-child [data-tool="share"]');
+  await waitDeep(page, ".share-to-place button");
+  await shot(page, "58-roomful-forward");
+  await page.evaluate(() => { deepAll(".share-to-place").find((e) => e.textContent.includes("games-n-stuff"))?.querySelector("button")?.click(); });
+  await expectText(page, "Sent to #games-n-stuff", "Forward says where it went");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { deepAll(".channel").find((e) => e.textContent.includes("games-n-stuff"))?.click(); });
+  await waitDeep(page, ".provenance");
+  await check("a forwarded copy says where it came from", (await page.evaluate(() => deepAll(".provenance-label")[0]?.textContent ?? "")).includes("#general"));
+  await shot(page, "59-roomful-forwarded");
+
+  // Photoloop: a person's profile as a picture grid, a post opened over it.
+  await address(page, "photoloop.pics");
+  await waitDeep(page, ".byline-name");
+  await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
+  await waitDeep(page, ".gallery-tile");
+  await check("a Photoloop profile shows its posts as a grid", (await deepCount(page, ".gallery-tile")) === 2);
+  await shot(page, "60-photoloop-profile");
+  await clickDeep(page, ".gallery-open");
+  await waitDeep(page, ".post-modal .item");
+  await check("a tile opens its post over the profile", (await deepCount(page, ".post-modal .item .media-image")) === 1);
+  await shot(page, "61-photoloop-post-modal");
+  await page.keyboard.press("Escape");
+
+  // Threadhouse: post flair and a member's flair.
+  await address(page, "threadhouse.forum");
+  await waitDeep(page, ".post-flair-pill");
+  await check("posts carry their flair", (await page.evaluate(() => deepAll(".post-flair-pill").map((e) => e.textContent))).includes("PSA"));
+  await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
+  await shot(page, "62-threadhouse-flair");
 
   // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.
   await address(page, "roomful.chat");

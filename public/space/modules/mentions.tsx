@@ -11,6 +11,7 @@ import { textOf, type Thing } from "../../things.ts";
 import type { Suggest } from "../../text/editor.tsx";
 import type { Overlay } from "../../text/reader.tsx";
 import { opt, options, type Obj } from "../options.ts";
+import { watchOf } from "../heard.ts";
 
 export const mentionsOptions = options({
   /** Words that mention everyone who reads the place. */
@@ -60,7 +61,7 @@ export function mentions(o: MentionsOptions, n: MentionsNeeds) {
         return { from: from + m.index, to: from + m.index + m[0].length, class: "mention", attributes: { "data-mention": who } };
       });
     },
-    watch: () => () => undefined,
+    watch: watchOf(() => `${n.myHandle() ?? ""} ${n.myRoles().join(" ")}`),
   };
   return {
     text,

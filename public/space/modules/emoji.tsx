@@ -14,6 +14,7 @@ import type { Suggest } from "../../text/editor.tsx";
 import type { Overlay } from "../../text/reader.tsx";
 import { findEmoji, NAME, written, type CustomEmoji } from "../../emoji/emoji.ts";
 import { Failed, useFailure } from "../../failure.tsx";
+import { watchOf } from "../heard.ts";
 import { Modal } from "../surface.tsx";
 import { opt, options, type Obj } from "../options.ts";
 
@@ -51,7 +52,7 @@ export function emoji(o: EmojiOptions, n: EmojiNeeds) {
         return e === undefined ? [] : [{ from: from + m.index, to: from + m.index + m[0].length, class: "custom-emoji", attributes: { style: `--emoji-src: url("${e.src}")`, title: m[0], role: "img", "aria-label": m[0] } }];
       });
     },
-    watch: () => () => undefined,
+    watch: watchOf(() => n.custom().map((e) => `${e.name} ${e.src}`).join(" ")),
   };
   return {
     text,
