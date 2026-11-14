@@ -23,6 +23,8 @@ import { heading } from "./modules/heading.tsx";
 import { decodeItemTools, itemTools } from "./modules/item-tools.tsx";
 import { dayDivider } from "./modules/day-divider.tsx";
 import { invite } from "./modules/invite.tsx";
+import { removePeople } from "./modules/remove-people.tsx";
+import { MEMBERSHIP } from "../../src/membership.ts";
 import { decodeLinks, links } from "./modules/links.tsx";
 import { media } from "./modules/media.tsx";
 import { decodeMembers, members } from "./modules/members.tsx";
@@ -127,6 +129,15 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
 
 export const UserSettings = module({ decode: decodeUserSettings, make: (o, app) => userSettings(o, { changes: app.world.changes, thing: app.world.thing, act: app.world.act, me: app.world.me, isOpen: () => openFor(app, "user-settings") !== null, close: () => { app.open.set(null); }, density: app.setting(o.density), icon: app.icon }) });
 
+export const RemovePeople = module({ decode: none, make: (_o, app) => removePeople(_o, {
+  members: () => beingsIn(app.space).filter((b) => b.id !== app.me.id && b.roles.some((r) => (MEMBERSHIP as readonly string[]).includes(r))),
+  remove: (member) => app.world.removeMember(app.space.id, member),
+  name: () => titleOf(app.space),
+  isOpen: () => openFor(app, "remove-people") !== null,
+  close: () => { app.open.set(null); },
+  icon: app.icon,
+}) });
+
 export const Invite = module({ decode: none, make: (_o, app) => invite(_o, { invite: () => app.world.invite(app.space.id), name: () => titleOf(app.space), isOpen: () => openFor(app, "invite") !== null, close: () => { app.open.set(null); }, icon: app.icon }) });
 
 export const Composer = module({ decode: decodeComposer, make: (o, app, of) => composer(o, {
@@ -175,7 +186,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
 export const MODULES: Table = {
   spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: app.links.space, logo: app.logo }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: app.icon }) }),
-  "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, invite: of(Invite) !== undefined && mayInvite(app) ? () => { opener(app, "invite")(app.space.id); } : null, goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: app.icon }) }),
+  "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, invite: of(Invite) !== undefined && mayInvite(app) ? () => { opener(app, "invite")(app.space.id); } : null, removePeople: of(RemovePeople) !== undefined && mayInvite(app) ? () => { opener(app, "remove-people")(app.space.id); } : null, goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: app.icon }) }),
   channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app) => channels(o, { changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: app.links.sub, icon: app.icon }) }),
   "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, icon: app.icon }) }),
   title: module({ decode: decodeTitle, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act }) }),
@@ -243,6 +254,7 @@ export const MODULES: Table = {
   "person-modal": module({ decode: none, make: (_o, app) => personModal(_o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, me: app.world.me, open: () => openFor(app, "person-full")?.id ?? null, close: () => { app.open.set(null); }, linkToSpace: app.links.space, icon: app.icon }) }),
   "space-settings": SpaceSettings,
   invite: Invite,
+  "remove-people": RemovePeople,
   "user-settings": UserSettings,
   "community-header": module({ decode: none, make: (_o, app, of) => communityHeader(_o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: app.icon }) }),
   moderators: module({ decode: decodeModerators, make: (o, app) => moderators(o, { space: () => app.space, person: app.links.person }) }),

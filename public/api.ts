@@ -260,6 +260,7 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
       return { hits, next: p.next ?? null };
     },
     invite: (scope: string) => inviteTo(s, scope),
+    removeMember: (scope: string, member: string) => removeFrom(s, scope, member),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     act: (action: Action) => act(s, action),
   };
@@ -271,6 +272,7 @@ export type World = ReturnType<typeof world>;
 export async function removeFrom(s: Session, scope: string, member: string): Promise<{ ok: true; kept: string[] } | { ok: false; reason: string }> {
   const res = await fetch(`/api/remove-member?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, member }) }).then(answer);
   const body = (await res.json()) as { ok?: boolean; kept?: string[]; reason?: string; error?: string };
+  bump();
   if (body.ok === true) return { ok: true, kept: body.kept ?? [] };
   return { ok: false, reason: body.reason ?? body.error ?? "couldn't remove them" };
 }

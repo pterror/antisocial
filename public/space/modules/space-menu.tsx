@@ -25,6 +25,8 @@ export interface SpaceMenuNeeds {
   settings: () => void;
   /** Opens an invite to the space, where the viewer may make one. */
   invite: (() => void) | null;
+  /** Opens removing people from the space, under the same condition as `invite`. */
+  removePeople: (() => void) | null;
   goTo: (sub: string) => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -61,6 +63,13 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
             <li>
               <button type="button" role="menuitem" data-menu="invite" onClick={() => { setOpen(false); n.invite?.(); }}>
                 Invite people {n.icon("user-plus")}
+              </button>
+            </li>
+          )}
+          {n.removePeople !== null && (
+            <li>
+              <button type="button" role="menuitem" data-menu="remove-people" onClick={() => { setOpen(false); n.removePeople?.(); }}>
+                Remove people {n.icon("members")}
               </button>
             </li>
           )}

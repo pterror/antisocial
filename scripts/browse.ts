@@ -1179,18 +1179,19 @@ async function main(): Promise<void> {
   await check("a removed member's session stops at once", (await friend.$('.account[data-state="in"]')) === null);
   await friend.close();
 
-  // A kick from the bar over the server: priya, its admin, removes tomek.
-  await address(page, "porch.chat");
+  // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.
+  await address(page, "roomful.chat");
   await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
-  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
   await expectText(page, "welcome to the pond", "the server opens again for a kick");
-  await page.waitForSelector(".space-bar-remove", { timeout: 8000 });
-  await page.click(".space-bar-remove");
-  await page.waitForSelector('.space-remove [data-member="tomek"] button', { timeout: 8000 });
-  await check("Remove people doesn't offer removing yourself", (await page.$('.space-remove [data-member="priya ✿"]')) === null);
-  await page.click('.space-remove [data-member="tomek"] button');
-  await expectText(page, "Removed tomek", "a kick from the bar says it's done");
-  await page.waitForFunction(() => document.querySelector('.space-remove [data-member="tomek"]') === null, { timeout: 8000 }).then(
+  await check("tomek is in the members list beside the server before the kick", await page.evaluate(() => deepAll(".members .member-name").some((e) => e.textContent === "tomek")));
+  await clickDeep(page, ".space-menu-open");
+  await clickDeep(page, '[data-menu="remove-people"]');
+  await waitDeep(page, '.remove-people-list [data-member="tomek"] button');
+  await check("Remove people doesn't offer removing yourself", (await deepCount(page, '.remove-people-list [data-member="priya ✿"]')) === 0);
+  await clickDeep(page, '.remove-people-list [data-member="tomek"] button');
+  await expectText(page, "Removed tomek", "a kick from the server's menu says it's done");
+  await page.waitForFunction(() => deepAll('.remove-people-list [data-member="tomek"]').length === 0, { timeout: 8000 }).then(
     () => check("a kicked member leaves the list, the core having revoked their membership", true),
     () => check("a kicked member leaves the list, the core having revoked their membership", false),
   );
