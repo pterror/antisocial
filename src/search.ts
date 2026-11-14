@@ -1,0 +1,297 @@
+/**
+ * Full-text search over what one device holds, as one reader may read it.
+ *
+ * STAND-IN. This index lives in the prototype, not the core, and stands in until the core has a
+ * search index (CORE-FINDINGS 13 has the shape it needs). It is an inverted index of tokens to
+ * scopes with secondary indexes by author, kind and container chain, kept per device and updated on
+ * change by re-reading only scopes whose heads moved. Finding which scopes moved still walks every
+ * held scope's heads, and container chains are re-derived when the set of held scopes changes: both
+ * O(held) per change, which the core avoids by indexing ops as they arrive.
+ *
+ * Read rights are the core's: every hit is checked with `canRead` for the reader at query time, so a
+ * revoked or expired grant drops a hit at once. Nothing here is ever sent to anyone but the reader.
+ */
+import type { Identity, State } from "./core.ts";
+import type { Device } from "./device.ts";
+
+type Json = State["props"][string];
+
+export type Has = "link" | "image" | "embed";
+export type SearchSort = "relevance" | "newest" | "oldest" | "top";
+
+export interface SearchFilters {
+  /** Authors, by being id. */
+  from?: string[];
+  /** Containers a hit must be inside, at any depth (a channel, a server, a community, a vault). */
+  in?: string[];
+  has?: Has[];
+  /** Beings mentioned by `@handle` in the text, by being id. */
+  mentions?: string[];
+  kinds?: string[];
+  /** Made before / after, ms since the epoch. */
+  before?: number;
+  after?: number;
+}
+
+export interface SearchQuery {
+  text: string;
+  filters: SearchFilters;
+  sort: SearchSort;
+  n: number;
+  /** Opaque: the `next` of the page before. */
+  cursor?: string;
+}
+
+export interface SearchHit {
+  id: string;
+  kind: string;
+  /** The containers it's in, nearest first, as far as this device holds them. */
+  within: { id: string; kind: string }[];
+  /** A line of its text around the first match. */
+  snippet: string;
+  score: number;
+  at: number;
+}
+
+export interface SearchAnswer {
+  hits: SearchHit[];
+  next: string | null;
+}
+
+interface Doc {
+  id: string;
+  kind: string;
+  owner: string;
+  at: number;
+  text: string;
+  tokens: Map<string, number>;
+  has: Set<Has>;
+  mentions: Set<string>;
+  heads: string;
+}
+
+/** Lower-cased words of letters and digits; `@handle` and `#tag` count as words without their mark. */
+export function tokens(text: string): string[] {
+  return (text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}_]+(?:[.'][\p{L}\p{N}_]+)*/gu) ?? []).map((t) => t.replace(/'/g, ""));
+}
+
+const str = (v: Json | undefined): string => (typeof v === "string" ? v : "");
+
+/** Every text field a kind is found by. */
+function textOf(s: State): string {
+  const p = s.props;
+  return [str(p.name), str(p.title), str(p.text), str(p.topic), str(p.bio), str(p.handle), str(p.body)].filter((x) => x !== "").join("\n");
+}
+
+const LINK = /https?:\/\/|\]\(/;
+
+class Index {
+  private docs = new Map<string, Doc>();
+  private postings = new Map<string, Set<string>>();
+  private byOwner = new Map<string, Set<string>>();
+  private byKind = new Map<string, Set<string>>();
+  private byHas = new Map<Has, Set<string>>();
+  /** Sorted vocabulary, for the last word typed as a prefix; rebuilt lazily after words are added. */
+  private vocab: string[] | null = null;
+  /** Each scope's container, from items born in it or placed in it. */
+  private parent = new Map<string, string>();
+  private children = new Map<string, Set<string>>();
+  private heldCount = -1;
+  private handles = new Map<string, string>();
+  private handleOf = new Map<string, string>();
+  private dirty = true;
+
+  constructor(private readonly device: Device) {
+    device.onChange(() => {
+      this.dirty = true;
+    });
+  }
+
+  private add<K>(m: Map<K, Set<string>>, k: K, id: string): void {
+    let set = m.get(k);
+    if (!set) m.set(k, (set = new Set()));
+    set.add(id);
+  }
+
+  private remove(id: string): void {
+    const d = this.docs.get(id);
+    if (!d) return;
+    for (const t of d.tokens.keys()) this.postings.get(t)?.delete(id);
+    this.byOwner.get(d.owner)?.delete(id);
+    this.byKind.get(d.kind)?.delete(id);
+    for (const h of d.has) this.byHas.get(h)?.delete(id);
+    this.docs.delete(id);
+  }
+
+  private put(s: State, heads: string): void {
+    this.remove(s.id);
+    const text = textOf(s);
+    const counts = new Map<string, number>();
+    for (const t of tokens(text)) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const has = new Set<Has>();
+    if (LINK.test(text)) has.add("link");
+    if (s.props.image !== undefined) has.add("image");
+    if (s.relations.some((r) => r.rel === "contains")) has.add("embed");
+    const mentions = new Set((text.match(/@([\w.]+)/g) ?? []).map((m) => m.slice(1).toLowerCase()));
+    const doc: Doc = { id: s.id, kind: s.kind, owner: s.owner, at: s.history[0]?.at ?? 0, text, tokens: counts, has, mentions, heads };
+    this.docs.set(s.id, doc);
+    for (const t of counts.keys()) {
+      if (!this.postings.has(t)) this.vocab = null;
+      this.add(this.postings, t, s.id);
+    }
+    this.add(this.byOwner, s.owner, s.id);
+    this.add(this.byKind, s.kind, s.id);
+    for (const h of has) this.add(this.byHas, h, s.id);
+    if (s.kind === "being" && typeof s.props.handle === "string") {
+      this.handles.set(s.props.handle.toLowerCase(), s.id);
+      this.handleOf.set(s.id, s.props.handle.toLowerCase());
+    }
+  }
+
+  /** Brings the index up to what the device holds now. */
+  refresh(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    const world = this.device.world;
+    const held = world.heldScopes();
+    const live = new Set<string>();
+    for (const id of held) {
+      if (this.device.refusedHere.has(id)) continue;
+      const s = world.state(id);
+      if (!s?.ready || s.kind === "mark") continue;
+      live.add(id);
+      const heads = world.heads(id).join(",");
+      if (this.docs.get(id)?.heads !== heads) this.put(s, heads);
+    }
+    for (const id of [...this.docs.keys()]) if (!live.has(id)) this.remove(id);
+    if (held.length !== this.heldCount) {
+      this.heldCount = held.length;
+      this.parent.clear();
+      this.children.clear();
+      for (const c of held) {
+        const s = world.state(c);
+        if (!s) continue;
+        const inside = [...world.newestIn(c, 1000), ...s.relations.filter((r) => r.rel === "contains").map((r) => r.to)];
+        for (const i of inside) {
+          if (i === c || this.parent.has(i)) continue;
+          this.parent.set(i, c);
+          this.add(this.children, c, i);
+        }
+      }
+    }
+  }
+
+  private within(id: string): string[] {
+    const out: string[] = [];
+    for (let at = this.parent.get(id); at !== undefined && !out.includes(at); at = this.parent.get(at)) out.push(at);
+    return out;
+  }
+
+  /** Everything inside `root` at any depth. */
+  private inside(root: string): Set<string> {
+    const out = new Set<string>();
+    const queue = [root];
+    for (let c = queue.pop(); c !== undefined; c = queue.pop()) {
+      for (const k of this.children.get(c) ?? []) {
+        if (out.has(k)) continue;
+        out.add(k);
+        queue.push(k);
+      }
+    }
+    return out;
+  }
+
+  private withPrefix(p: string): Set<string> {
+    this.vocab ??= [...this.postings.keys()].sort();
+    const v = this.vocab;
+    let lo = 0;
+    let hi = v.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((v[mid] ?? "") < p) lo = mid + 1;
+      else hi = mid;
+    }
+    const out = new Set<string>();
+    for (let i = lo; i < v.length && (v[i] ?? "").startsWith(p); i++) for (const id of this.postings.get(v[i] ?? "") ?? []) out.add(id);
+    return out;
+  }
+
+  search(reader: Identity, q: SearchQuery, score: (id: string) => number): SearchAnswer {
+    this.refresh();
+    const words = tokens(q.text);
+    const sets: Set<string>[] = [];
+    words.forEach((w, i) => {
+      // The last word may still be being typed.
+      sets.push(i === words.length - 1 && !/\s$/.test(q.text) ? this.withPrefix(w) : (this.postings.get(w) ?? new Set()));
+    });
+    const f = q.filters;
+    const union = (lists: (Set<string> | undefined)[]) => {
+      const out = new Set<string>();
+      for (const l of lists) for (const id of l ?? []) out.add(id);
+      return out;
+    };
+    if (f.from !== undefined) sets.push(union(f.from.map((b) => this.byOwner.get(b))));
+    if (f.kinds !== undefined) sets.push(union(f.kinds.map((k) => this.byKind.get(k))));
+    for (const h of f.has ?? []) sets.push(this.byHas.get(h) ?? new Set());
+    if (f.in !== undefined) sets.push(union(f.in.map((c) => this.inside(c))));
+    if (f.mentions !== undefined) sets.push(union(f.mentions.map((b) => this.postings.get(this.handleOf.get(b) ?? ""))));
+    if (sets.length === 0) return { hits: [], next: null };
+    sets.sort((a, b) => a.size - b.size);
+    const [first, ...rest] = sets;
+    const mentioned = f.mentions === undefined ? null : new Set(f.mentions);
+    const proof = this.device.world.proveSession(reader.key);
+    const hits: SearchHit[] = [];
+    for (const id of first ?? []) {
+      if (!rest.every((s) => s.has(id))) continue;
+      const d = this.docs.get(id);
+      if (!d) continue;
+      if (f.has !== undefined && !f.has.every((h) => d.has.has(h))) continue;
+      if (f.before !== undefined && d.at >= f.before) continue;
+      if (f.after !== undefined && d.at <= f.after) continue;
+      if (mentioned !== null && ![...d.mentions].some((h) => mentioned.has(this.handles.get(h) ?? ""))) continue;
+      if (!this.device.world.canRead(id, proof) || this.device.world.belongsIn(id) === false) continue;
+      const tf = words.reduce((n, w) => n + (d.tokens.get(w) ?? 1), 0);
+      const days = Math.max(0, (Date.now() - d.at) / 86_400_000);
+      const rank = q.sort === "top" ? score(id) : q.sort === "relevance" ? tf / (1 + Math.log1p(d.tokens.size)) + 1 / (1 + days) : d.at;
+      hits.push({ id, kind: d.kind, within: this.within(id).map((c) => ({ id: c, kind: this.device.world.state(c)?.kind ?? "" })), snippet: snippet(d.text, words), score: rank, at: d.at });
+    }
+    const dir = q.sort === "oldest" ? 1 : -1;
+    hits.sort((a, b) => (a.score - b.score) * dir || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const after = q.cursor === undefined ? null : decodeCursor(q.cursor);
+    const start = after === null ? 0 : hits.findIndex((h) => (h.score - after.score) * dir > 0 || (h.score === after.score && h.id > after.id));
+    const page = start < 0 ? [] : hits.slice(start, start + q.n);
+    const last = page[page.length - 1];
+    const more = start >= 0 && start + q.n < hits.length;
+    return { hits: page, next: more && last ? encodeCursor(last) : null };
+  }
+}
+
+function snippet(text: string, words: string[]): string {
+  const line = text.split("\n").find((l) => words.some((w) => l.toLowerCase().includes(w))) ?? text.split("\n")[0] ?? "";
+  const lower = line.toLowerCase();
+  const at = Math.max(0, Math.min(...words.map((w) => lower.indexOf(w)).filter((i) => i >= 0), line.length));
+  const from = Math.max(0, at - 60);
+  const cut = line.slice(from, from + 180);
+  return `${from > 0 ? "…" : ""}${cut}${from + 180 < line.length ? "…" : ""}`;
+}
+
+const encodeCursor = (h: SearchHit): string => btoa(JSON.stringify([h.score, h.id]));
+
+function decodeCursor(c: string): { score: number; id: string } | null {
+  try {
+    const v: unknown = JSON.parse(atob(c));
+    if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "string") return { score: v[0], id: v[1] };
+  } catch {
+    // an unreadable cursor reads as the first page
+  }
+  return null;
+}
+
+const indexes = new WeakMap<Device, Index>();
+
+/** Searches what `device` holds, as `reader`. `score` gives an item's tally for the `top` sort. */
+export function search(device: Device, reader: Identity, q: SearchQuery, score: (id: string) => number): SearchAnswer {
+  let index = indexes.get(device);
+  if (!index) indexes.set(device, (index = new Index(device)));
+  return index.search(reader, q, score);
+}

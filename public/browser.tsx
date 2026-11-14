@@ -13,6 +13,7 @@ import { KEYS_PAGE, NEW_TAB, parseUrl, redirected, resolveTyped, setNavigator, s
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
+import { Rummage } from "./rummage.tsx";
 
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
@@ -100,6 +101,8 @@ function Page(props: { s: Session; commands: Commands; route: Route; open: (url:
     case "photos":
     case "notes":
       return <SitePage s={props.s} commands={props.commands} route={r} />;
+    case "search":
+      return <Rummage s={props.s} q={r.q} tab={r.tab} />;
     case "newtab":
       return <NewTab open={props.open} />;
     case "keys":

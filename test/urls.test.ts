@@ -11,3 +11,12 @@ test("the old domains redirect to the new ones, path kept", () => {
   expect(resolveTyped("glimpse.photos")).toBe("https://photoloop.pics/");
   expect(parseUrl(resolveTyped("roomful")).app).toBe("chat");
 });
+
+test("what isn't an address is searched on Rummage", () => {
+  expect(resolveTyped("frog census")).toBe("https://rummage.search/search?q=frog+census");
+  expect(resolveTyped("frogs")).toBe("https://rummage.search/search?q=frogs");
+  expect(resolveTyped("nowhere.example")).toBe("https://nowhere.example");
+  expect(resolveTyped("localhost:8080")).toBe("https://localhost:8080");
+  expect(parseUrl("https://rummage.search/search?q=frog+census&tab=people")).toEqual({ app: "search", q: "frog census", tab: "people" });
+  expect(parseUrl("https://rummage.search/")).toEqual({ app: "search", q: null, tab: null });
+});
