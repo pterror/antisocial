@@ -144,6 +144,7 @@ test("a poll made from a composer: in place it adds its part to the post; in a d
   type(answers[0] ?? null, "thermos");
   type(answers[1] ?? null, "biscuits");
   await settled();
+  expect(host.querySelectorAll(".poll-answer-input")[0]).toBe(answers[0]);
   expect(post()?.disabled).toBe(false);
   const before = Date.now();
   post()?.click();

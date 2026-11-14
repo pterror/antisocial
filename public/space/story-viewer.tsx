@@ -76,14 +76,16 @@ export function StoryViewer(props: StoryViewerProps) {
     const s = story();
     if (s !== undefined) props.onSeen?.(s);
   }));
+  // Its cleanup reads only the viewer's own signals: the groups may be gone by the time it runs.
   createEffect(() => {
-    const s = story();
+    const g0 = group();
+    const i0 = index();
     stop();
     if (paused() || typing()) return;
     started = Date.now();
     timer = setTimeout(next, left);
     onCleanup(() => {
-      if (story() === s) left = Math.max(0, left - (Date.now() - started));
+      if (group() === g0 && index() === i0) left = Math.max(0, left - (Date.now() - started));
       stop();
     });
   });

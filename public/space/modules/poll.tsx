@@ -10,7 +10,7 @@
  * a time before it, so a late mark is in the item but not in the results. The counts are of the marks
  * this device holds (CORE-FINDINGS 3).
  */
-import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createSignal, For, Index, onCleanup, Show, type JSX } from "solid-js";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { textOf, type Thing } from "../../things.ts";
@@ -374,21 +374,22 @@ export function pollPart(o: PollOptions, n: PollComposeNeeds) {
       </Show>
       <fieldset class="poll-make-answers">
         <Show when={o.answersLabel}>{(l) => <legend class="poll-field-label">{l()}</legend>}</Show>
-        <For each={answers()}>
+        {/* By place, so typing in an answer keeps its field. */}
+        <Index each={answers()}>
           {(a, i) => (
             <div class="poll-make-answer">
               <Show when={o.emoji}>
-                <EmojiChoice value={a.emoji} icon={n.icon} onPick={(v) => { setAnswer(i(), { emoji: v }); }} />
+                <EmojiChoice value={a().emoji} icon={n.icon} onPick={(v) => { setAnswer(i, { emoji: v }); }} />
               </Show>
-              <input class="poll-answer-input" value={a.text} maxLength={o.answerLength} placeholder={o.placeholder.replace("{n}", String(i() + 1))} aria-label={o.placeholder.replace("{n}", String(i() + 1))} onInput={(e) => { setAnswer(i(), { text: e.currentTarget.value }); }} onKeyDown={noEnter} />
+              <input class="poll-answer-input" value={a().text} maxLength={o.answerLength} placeholder={o.placeholder.replace("{n}", String(i + 1))} aria-label={o.placeholder.replace("{n}", String(i + 1))} onInput={(e) => { setAnswer(i, { text: e.currentTarget.value }); }} onKeyDown={noEnter} />
               <Show when={answers().length > 2}>
-                <button type="button" class="poll-answer-remove" onClick={() => { setAnswers(answers().filter((_, j) => j !== i())); }}>
+                <button type="button" class="poll-answer-remove" onClick={() => { setAnswers(answers().filter((_, j) => j !== i)); }}>
                   {n.icon("trash", "Remove this answer")}
                 </button>
               </Show>
             </div>
           )}
-        </For>
+        </Index>
         <Show when={answers().length < o.answers}>
           <button type="button" class="poll-answer-add" onClick={() => { setAnswers([...answers(), { text: "", emoji: "" }]); }}>
             {n.icon("add")} {o.add}

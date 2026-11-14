@@ -17,7 +17,7 @@ export interface Thing {
   kind?: string;
   name?: string;
   owner?: Named;
-  /** Raw props, for the developer inspector only. Product views read `typed`. */
+  /** Raw props: for the developer inspector, and for a module decoding a kind or a part of an item it declares itself (a poll, an event). Every other view reads `typed`. */
   props?: Record<string, Json>;
   typed?: Typed;
   /** What's in it: items born in it and things placed in it, in order, each viewed to one less depth; the newest `CONTAINS` at most. */
