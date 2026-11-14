@@ -2,6 +2,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { Modal } from "../surface.tsx";
+import { Failed, useFailure } from "../../failure.tsx";
 
 export interface RemovePeopleNeeds {
   /** Those holding membership in the space, the viewer left out. */
@@ -20,13 +21,15 @@ export function removePeople(_o: unknown, n: RemovePeopleNeeds) {
 
 function RemovePeople(props: { n: RemovePeopleNeeds }) {
   const { n } = props;
-  const [said, setSaid] = useState<{ who: string; text: string; bad: boolean } | null>(null);
+  const [said, setSaid] = useState<{ who: string; text: string } | null>(null);
+  const removing = useFailure();
   const members = n.members();
+  const [tried, setTried] = useState<string | null>(null);
   const remove = (m: { id: string; name: string }) => {
-    setSaid({ who: m.id, text: "Removing…", bad: false });
-    void n.remove(m.id).then((r) => {
-      if (!r.ok) setSaid({ who: m.id, text: `${n.name()} didn't let you remove ${m.name}: ${r.reason}.`, bad: true });
-      else setSaid({ who: m.id, text: r.kept.length === 0 ? `Removed ${m.name}. A new invite lets them back.` : `Removed ${m.name} as a member; they still hold ${r.kept.join(", ")} here.`, bad: false });
+    setTried(m.id);
+    setSaid({ who: m.id, text: "Removing…" });
+    void removing.attempt(n.remove(m.id)).then((r) => {
+      setSaid(r.ok ? { who: m.id, text: r.kept.length === 0 ? `Removed ${m.name}. A new invite lets them back.` : `Removed ${m.name} as a member; they still hold ${r.kept.join(", ")} here.` } : null);
     });
   };
   return (
@@ -41,11 +44,12 @@ function RemovePeople(props: { n: RemovePeopleNeeds }) {
               <button type="button" onClick={() => { remove(m); }}>
                 Remove
               </button>
+              {tried === m.id && <Failed reason={removing.failed} />}
             </li>
           ))}
         </ul>
         {said !== null && (
-          <p class={said.bad ? "problem" : "remove-people-note"} role={said.bad ? "alert" : "status"} data-said-for={said.who}>
+          <p class="remove-people-note" role="status" data-said-for={said.who}>
             {said.text}
           </p>
         )}

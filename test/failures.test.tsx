@@ -51,6 +51,7 @@ const { spaceSettings, decodeSpaceSettings } = await import("../public/space/mod
 const { createSpace, decodeCreateSpace } = await import("../public/space/modules/create-space.tsx");
 const { userSettings, decodeUserSettings } = await import("../public/space/modules/user-settings.tsx");
 const { toggle, decodeToggle } = await import("../public/space/modules/toggle.tsx");
+const { removePeople } = await import("../public/space/modules/remove-people.tsx");
 const { Embed } = await import("../public/space/embed.tsx");
 const { setPref } = await import("../public/sites.tsx");
 type Thing = import("../public/things.ts").Thing;
@@ -348,6 +349,16 @@ for (const how of ["refuses", "down"] as const) {
     expect(said(settings.querySelector(".settings-choice"))).toBe(reason);
     expect(compact.checked).toBe(false);
     render(null, settings);
+  });
+
+  test(`removing someone from a space when the node ${how}`, async () => {
+    node(how);
+    const host = await draw(removePeople(null, { members: () => [{ id: "dae", name: "dae" }], remove: (m) => api.removeFrom({ device: "phone", as: "me" }, "space", m), name: () => "S", isOpen: () => true, close: () => undefined, icon }).draw());
+    await click(host.querySelector('[data-member="dae"] button'));
+    await answered();
+    expect(said(host.querySelector('[data-member="dae"]'))).toBe(reason);
+    expect(host.querySelector(".remove-people-note")).toBeNull();
+    render(null, host);
   });
 
   test(`a theme or owner-style preference answers why it wasn't saved when the node ${how}`, async () => {
