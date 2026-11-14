@@ -22,7 +22,7 @@ export interface RegionsProps {
   /** What each placed entry made; an entry absent here (it didn't load) is skipped. */
   made: ReadonlyMap<Entry, Made>;
   /** Whether a region with a toggle is shown. */
-  shown: (toggle: string) => boolean;
+  shown: (toggle: string, hidden: boolean) => boolean;
   /** The viewer's settings with text values, for stylesheets to key on (`data-set-roomful-density="compact"`). */
   flags: Readonly<Record<string, string>>;
   /** The composition's preset and module names, for stylesheets to key on. */
@@ -82,7 +82,7 @@ function Placed(props: { n: Entry; at: string; made: ReadonlyMap<Entry, Made>; m
 }
 
 function RegionView(props: { r: Region; p: RegionsProps; at: string }) {
-  const hidden = () => props.r.toggle !== null && !props.p.shown(props.r.toggle);
+  const hidden = () => props.r.toggle !== null && !props.p.shown(props.r.toggle, props.r.hidden === true);
   return (
     <div class={`space-${props.r.region}`} data-region={props.r.region} data-dir={props.r.dir} data-sized={props.r.size === null ? undefined : ""} data-shown={props.r.toggle === null ? undefined : String(!hidden())} style={sizeOf(props.r)} inert={hidden()} data-path={props.p.marks === true ? props.at : undefined}>
       <Children r={props.r} p={props.p} at={props.at} />

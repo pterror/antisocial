@@ -37,6 +37,8 @@ export interface SiteNavNeeds {
   act: (() => void) | null;
   /** The site's mark, linked to its home. */
   logo: () => JSX.Element | null;
+  /** How many new things a page has for the viewer (unseen notifications), drawn on it; 0 for none. */
+  badge: (name: string) => number;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -71,6 +73,11 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
                     <a class="site-nav-item" data-page={name} href={to()} aria-current={n.current() === name ? "page" : undefined}>
                       {icon()}
                       <span class="site-nav-label">{label}</span>
+                      <Show when={n.badge(name) > 0}>
+                        <span class="site-nav-badge" aria-label={`${String(n.badge(name))} new`}>
+                          {n.badge(name) > 99 ? "99+" : n.badge(name)}
+                        </span>
+                      </Show>
                     </a>
                   )}
                 </Show>

@@ -35,6 +35,8 @@ export interface Region {
   dir: Direction;
   size: number | null;
   toggle: string | null;
+  /** Whether a region with a toggle starts hidden, until the person shows it (an inbox, a panel). */
+  hidden?: boolean;
   children: Node[];
 }
 
@@ -83,7 +85,7 @@ function region(v: Obj, where: string, problems: string[]): Region {
     const n = node(c, `${where}.${name}[${String(i)}]`, problems);
     if (n !== null) children.push(n);
   });
-  return { region: name, dir, size, toggle, children };
+  return v.hidden === true ? { region: name, dir, size, toggle, hidden: true, children } : { region: name, dir, size, toggle, children };
 }
 
 /**
@@ -161,6 +163,7 @@ function encodeNode(n: Node): Json {
   const out: Obj = { region: n.region, dir: n.dir, children: n.children.map(encodeNode) };
   if (n.size !== null) out.size = n.size;
   if (n.toggle !== null) out.toggle = n.toggle;
+  if (n.hidden === true) out.hidden = true;
   return out;
 }
 
@@ -189,7 +192,7 @@ export function mapEntries(c: Composition, fn: (e: Entry) => Entry): Composition
 }
 
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
-const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, children });
+const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), children });
 
 /** The inside of a post on a microblog: avatar beside, byline over the text, actions under it. */
 const postItem = (actions: Node[]) =>

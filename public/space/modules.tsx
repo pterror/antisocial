@@ -66,6 +66,8 @@ import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
+import { decodeNotifications, notifications, unseen } from "./modules/notifications.tsx";
+import { decodeNotifySettings, notifySettings } from "./modules/notify-settings.tsx";
 import { decodeMentions, mentions, mentionSuggest } from "./modules/mentions.tsx";
 import { customIn, decodeEmoji, emoji, emojiSuggest } from "./modules/emoji.tsx";
 import type { CustomEmoji } from "../emoji/emoji.ts";
@@ -335,7 +337,19 @@ const placeName = (app: App) => (place: Thing): string => {
   return name !== "" ? name : others.length > 0 ? others.join(", ") : "a conversation";
 };
 
+/** The viewer's setting saying when they last looked at their notifications (ms). */
+const SEEN = "notify.seen";
+
+/** How many notices came since the viewer last looked, read once per space drawn, where something shows the count. */
+const badgeOf = (app: App, wanted: boolean): ((name: string) => number) => {
+  if (!wanted) return () => 0;
+  const loaded = createRead(app.world.changes, app.world.notices, () => [JSON.stringify(["*"]), 60]);
+  return (name) => (name === "notifications" ? unseen(readyValue(loaded())?.notices ?? [], app.setting(SEEN).get()) : 0);
+};
+
 export const MODULES: Table = {
+  notifications: module({ decode: decodeNotifications, make: (o, app) => notifications(o, { changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app) }) }),
+  "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,
   emoji: Emoji,
   "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
@@ -420,7 +434,7 @@ export const MODULES: Table = {
   moderators: module({ decode: decodeModerators, make: (o, app) => moderators(o, { space: () => app.space, person: (id) => app.links.person(id) }) }),
   about: module({ decode: none, make: (o, app) => about(o, { space: () => app.space }) }),
   stories: module({ decode: decodeStories, make: (o, app) => stories(o, { changes: app.world.changes, held: app.world.held, provide: app.provide }) }),
-  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), icon: iconOf(app) }) }),
+  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications")), icon: iconOf(app) }) }),
   account: module({ decode: decodeAccount, make: (o, app) => account(o, { changes: app.world.changes, thing: app.world.thing, me: app.world.me, accounts: () => app.here.beings, switchTo: (id) => { app.here.switchTo(id); }, icon: iconOf(app) }) }),
   "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app) => whoToFollow(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id), linkToSpace: (id) => app.links.space(id) }) }),

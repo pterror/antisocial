@@ -361,7 +361,7 @@ export function Composed(props: ComposedProps) {
   const flags = () => Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"));
   return (
     <Show when={props.shown === null || props.shown.held} fallback={<Closed what="space" />}>
-      <Regions layout={props.composition.layout} made={made()} shown={(key) => props.settings[key] !== false} flags={flags()} preset={props.composition.preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
+      <Regions layout={props.composition.layout} made={made()} shown={(key, hidden) => (props.settings[key] ?? !hidden) !== false} flags={flags()} preset={props.composition.preset} names={loaded().loaded.map((l) => l.name)} kind={props.space.kind} marks={props.marks === true} />
     </Show>
   );
 }

@@ -1,0 +1,219 @@
+/**
+ * What concerns the viewer: replies, reactions, follows, reposts and mentions (src/notifications.ts
+ * `Notice`), newest first, under tabs that each show some causes. What each cause is called, which
+ * are grouped into one row ("tomek and 2 others liked your post"), and what is heard where the viewer
+ * set nothing are the composition's. Rows newer than when the viewer last looked are marked unseen;
+ * looking marks them seen.
+ */
+import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import type { Json } from "../../../src/actions.ts";
+import type { Notice } from "../../../src/notifications.ts";
+import { Avatar } from "../../common.tsx";
+import { textOf, timeAgo, type Thing } from "../../things.ts";
+import { opt, options, type Obj } from "../options.ts";
+import { createRead, readyValue } from "../read.ts";
+import { Failed, useFailure, type Answered } from "../../failure.tsx";
+
+interface Tab {
+  label: string;
+  causes: string[];
+}
+
+const tabsOf = (v: Json | undefined): Tab[] =>
+  Array.isArray(v)
+    ? v.flatMap((t) => (typeof t === "object" && t !== null && !Array.isArray(t) && typeof t.label === "string" && Array.isArray(t.causes) ? [{ label: t.label, causes: t.causes.filter((c): c is string => typeof c === "string") }] : []))
+    : [];
+
+const wordsOf = (v: Json | undefined): Record<string, string> => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {});
+
+const TABS: Json = [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }];
+const WORDS: Json = {
+  "born/message/message": "replied to your post",
+  "born/message/mark/like": "liked your post",
+  "born/message/mark/react": "reacted to your message",
+  "born/message/mark/vote": "voted on your post",
+  born: "added to your space",
+  "rel/follows": "followed you",
+  "rel/includes": "reposted your post",
+  "rel/reposts": "quoted your post",
+  rel: "linked to your post",
+  "mention/you": "mentioned you",
+  "mention/role": "mentioned a role you have",
+  "mention/everyone": "mentioned everyone",
+  "mention/here": "mentioned everyone here",
+  "in/message": "posted",
+};
+
+export const notificationsOptions = options({
+  title: opt.text("Notifications"),
+  tabs: opt.json(TABS, tabsOf),
+  /** What is heard where the viewer set nothing, as causes (src/notifications.ts). */
+  defaults: opt.texts(["*"]),
+  /** What each cause is called, by the cause or a path above it; the longest that matches says it. */
+  words: opt.json(WORDS, wordsOf),
+  /** Causes whose notices about the same thing are drawn as one row. */
+  grouped: opt.texts(["born/message/mark", "rel/follows", "rel/includes"]),
+  /** Causes drawn with the item that caused them in full (a reply, a mention), not as a line. */
+  shown: opt.texts(["born/message/message", "mention", "in"]),
+  /** The icon of each cause, by the cause or a path above it. */
+  icons: opt.json({ "born/message/mark/like": "liked", "born/message/message": "comment", "rel/follows": "profile", "rel/includes": "repost", "rel/reposts": "quote", mention: "notifications", born: "comment", in: "comment" }, wordsOf),
+  empty: opt.text("Nothing yet. When someone replies, mentions or follows you, it shows here."),
+});
+
+export type NotificationsOptions = ReturnType<typeof notificationsOptions.decode>;
+export const decodeNotifications = (o: Obj): NotificationsOptions => notificationsOptions.decode(o);
+
+export interface NotificationsNeeds {
+  changes: (listener: () => void) => () => void;
+  /** Notices for the viewer, newest first, with the things that caused them. */
+  notices: (defaults: string, n: number) => Promise<{ notices: Notice[]; things: Thing[] }>;
+  thing: (id: string, depth: number) => Promise<Thing>;
+  /** When the viewer last looked (ms), as their setting. */
+  seen: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
+  drawItem: (item: Thing, depth: number) => JSX.Element;
+  linkTo: (item: string) => string;
+  icon: (meaning: string, label?: string) => JSX.Element;
+}
+
+const prefixOf = (cause: string, keys: readonly string[]): string | undefined =>
+  keys.filter((k) => k === "*" || cause === k || cause.startsWith(`${k}/`)).sort((a, b) => b.length - a.length)[0];
+
+/** What a notice is called, from the cause most particularly named. */
+export function phrase(o: NotificationsOptions, n: Notice | undefined): string {
+  for (const c of n?.causes ?? []) {
+    const k = prefixOf(c, Object.keys(o.words));
+    if (k !== undefined) return o.words[k] ?? "";
+  }
+  return "";
+}
+
+/** Notices as rows: those of a grouped cause about the same thing, said the same way, become one row, newest first. */
+export function rowsOf(o: NotificationsOptions, list: readonly Notice[]): { key: string; notices: Notice[] }[] {
+  const rows: { key: string; notices: Notice[] }[] = [];
+  const at = new Map<string, number>();
+  for (const x of list) {
+    const groups = x.causes.some((c) => prefixOf(c, o.grouped) !== undefined);
+    const key = groups ? `${x.about ?? ""} ${phrase(o, x)}` : x.item;
+    const i = at.get(key);
+    if (i === undefined) {
+      at.set(key, rows.length);
+      rows.push({ key, notices: [x] });
+    } else rows[i]?.notices.push(x);
+  }
+  return rows;
+}
+
+/** How many notices came after `seen` (ms), of those a viewer hears. */
+export const unseen = (list: readonly Notice[], seen: Json | undefined): number => list.filter((x) => x.at > (typeof seen === "number" ? seen : 0)).length;
+
+export function notifications(o: NotificationsOptions, n: NotificationsNeeds) {
+  return { draw: () => <Notifications o={o} n={n} /> };
+}
+
+function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }) {
+  const { o, n } = props;
+  const [tab, setTab] = createSignal(0);
+  const read = createRead(n.changes, n.notices, () => [JSON.stringify(o.defaults), 60]);
+  const marking = useFailure();
+  const lastSeen = (): number => {
+    const s = n.seen.get();
+    return typeof s === "number" ? s : 0;
+  };
+  // What was unseen when the list was opened stays marked while it's open.
+  const [opened] = createSignal(lastSeen());
+  createEffect(() => {
+    const newest = readyValue(read())?.notices[0]?.at ?? 0;
+    if (newest > lastSeen()) void marking.attempt(n.seen.set(newest));
+  });
+  const shown = () => {
+    const t = o.tabs[tab()];
+    const all = readyValue(read())?.notices ?? [];
+    return t === undefined ? all : all.filter((x) => x.causes.some((c) => prefixOf(c, t.causes) !== undefined));
+  };
+  const thingOf = (id: string) => readyValue(read())?.things.find((t) => t.id === id);
+  /** Who caused a notice is the owner of what caused it, as the answer viewed it. */
+  const nameOf = (by: string) => readyValue(read())?.things.find((t) => t.owner?.id === by)?.owner?.name ?? "Someone";
+  return (
+    <section class="notifications" aria-label={o.title}>
+      <header class="notifications-head">
+        <h2 class="notifications-title">{o.title}</h2>
+        <Show when={o.tabs.length > 1}>
+          <div class="notifications-tabs" role="tablist">
+            <For each={o.tabs}>
+              {(t, i) => (
+                <button type="button" role="tab" class="notifications-tab" aria-selected={tab() === i()} onClick={() => setTab(i())}>
+                  {t.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </header>
+      <Show when={read().state !== "loading"} fallback={<span class="loading" />}>
+        <Show when={shown().length > 0} fallback={<p class="empty notifications-empty">{o.empty}</p>}>
+          <ol class="notifications-list">
+            <For each={rowsOf(o, shown())}>
+              {(row) => {
+                const first = row.notices[0];
+                if (first === undefined) return null;
+                const full = first.causes.some((c) => prefixOf(c, o.shown) !== undefined);
+                const t = thingOf(first.item);
+                return (
+                  <li class="notification" data-unseen={first.at > opened() ? "" : undefined} data-cause={first.causes[0]} data-full={full ? "" : undefined}>
+                    <Show when={full && t !== undefined ? t : null} fallback={<Line o={o} n={n} row={row.notices} nameOf={nameOf} />}>
+                      {(item) => (
+                        <>
+                          <p class="notification-context">{n.icon(iconFor(o, first))} <span>{t?.owner?.name} {phrase(o, first)}</span></p>
+                          {n.drawItem(item(), 0)}
+                        </>
+                      )}
+                    </Show>
+                  </li>
+                );
+              }}
+            </For>
+          </ol>
+        </Show>
+      </Show>
+      <Failed reason={marking.failed()} />
+    </section>
+  );
+}
+
+/** The icon for a notice, by its cause most particularly named. */
+const iconFor = (o: NotificationsOptions, n: Notice | undefined): string => {
+  for (const c of n?.causes ?? []) {
+    const k = prefixOf(c, Object.keys(o.icons));
+    if (k !== undefined) return o.icons[k] ?? "dot";
+  }
+  return "dot";
+};
+
+/** A notice drawn as a line: who, what they did, when, and what it was about. `nameOf` names who did it. */
+function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: Notice[]; nameOf: (by: string) => string }) {
+  const first = () => props.row[0];
+  const about = createRead(props.n.changes, props.n.thing, () => {
+    const a = first()?.about;
+    return a === null || a === undefined ? null : [a, 0];
+  });
+  const people = () => [...new Set(props.row.map((x) => x.by))];
+  const name = (id: string | undefined) => <strong class="notification-who">{id === undefined ? "Someone" : props.nameOf(id)}</strong>;
+  return (
+    <a class="notification-line" href={first()?.about === null || first()?.about === undefined ? undefined : props.n.linkTo(first()?.about ?? "")}>
+      <span class="notification-icon">{props.n.icon(iconFor(props.o, first()))}</span>
+      <span class="notification-avatars">
+        <For each={people().slice(0, 6)}>{(by) => <Avatar id={by} name={props.nameOf(by)} size={32} />}</For>
+      </span>
+      <span class="notification-text">
+        {name(people()[0])}
+        <Show when={people().length === 2}> and {name(people()[1])}</Show>
+        <Show when={people().length > 2}> and {people().length - 1} others</Show> {phrase(props.o, first())}
+        <time class="notification-time" datetime={new Date(first()?.at ?? 0).toISOString()}>
+          {timeAgo(first()?.at)}
+        </time>
+      </span>
+      <Show when={readyValue(about())}>{(a) => <span class="notification-about">{textOf(a())}</span>}</Show>
+    </a>
+  );
+}
+

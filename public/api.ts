@@ -322,6 +322,11 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
       return { hits, next: p.next ?? null };
     },
     /** What many people are writing about in the last `days`, from the search stand-in (src/search.ts). */
+    /** What concerns this session's being, newest first, with the things that caused it; `defaults` (a JSON list of causes) is heard where its settings say nothing. A stand-in until the core indexes it (src/notifications.ts). */
+    notices: async (defaults: string, n: number) => {
+      const p = await project("notifications", { defaults, n }, 1);
+      return { notices: p.notices ?? [], things: p.things };
+    },
     /** How each being presenting a profile for `space` is shown there, by being. */
     profiles: async (space: string) => (await project("profiles", { scope: space }, 0)).profiles ?? {},
     trends: async (days: number, n: number) => (await project("trends", { days, n }, 0)).trends ?? [],

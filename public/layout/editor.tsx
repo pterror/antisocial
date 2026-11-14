@@ -413,7 +413,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
   );
 }
 
-function RegionInspector(props: { node: import("../../src/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../src/composition.ts").Region, "region" | "dir" | "size" | "toggle">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
+function RegionInspector(props: { node: import("../../src/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../src/composition.ts").Region, "region" | "dir" | "size" | "toggle" | "hidden">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
   const { node } = props;
   return (
     <>
@@ -442,6 +442,12 @@ function RegionInspector(props: { node: import("../../src/composition.ts").Regio
         <span>Shown or hidden by the setting</span>
         <input data-field="toggle" value={node.toggle ?? ""} placeholder="none: always shown" onChange={(e) => { props.onChange({ toggle: e.currentTarget.value.trim() === "" ? null : e.currentTarget.value.trim() }); }} />
       </label>
+      <Show when={node.toggle !== null}>
+        <label class="layout-field layout-check">
+          <input type="checkbox" data-field="hidden" checked={node.hidden === true} onChange={(e) => { props.onChange({ hidden: e.currentTarget.checked }); }} />
+          <span>Hidden until shown</span>
+        </label>
+      </Show>
       <div class="layout-actions">
         <button type="button" data-action="add" onClick={() => { props.onAdd(); }}>
           {props.icon("add")} Add a part
