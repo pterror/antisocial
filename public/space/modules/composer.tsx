@@ -36,8 +36,14 @@ export interface ComposerOptions {
   tools: "auto" | "on" | "off";
   /** Drawn in place, or as a dialog over the space while it's opened (a site's main Post button opens it). */
   surface: "inline" | "dialog";
-  /** Where what's written goes: what the space shows, or the viewer's own posts. */
+  /** Where what's written goes: what the space shows, or a place of the viewer's own (`own`). */
   into: "shown" | "own";
+  /** Which of the viewer's own places `own` is: their posts, or their pictures (a photo site's). */
+  own: "posts" | "gallery";
+  /** The send button's words; none: Send where Enter sends, else Post. */
+  submit: string | null;
+  /** Parts drawn in the bar even where there's a menu (a voice message's button beside the field), by name. */
+  bar: string[];
   /** Which files can go with it, how many, how large each may be (bytes; none: as large as the node takes), and whether images take a description. */
   attach: Accepts;
   attachMax: number;
@@ -67,8 +73,8 @@ export interface ComposerPart {
   problem: () => string | null;
   /** Clears it once what it added was sent. */
   sent: () => void;
-  /** What it shows while started. `send` posts an item now with these words and only this part's props (a part with a question of its own), answering whether it was made. */
-  View: (send: (text: string) => Promise<boolean>) => JSX.Element;
+  /** What it shows while started. `send` posts an item now with these words, this part's props and the files chosen (a part with a question of its own, a recording), answering whether it was made; `attach` chooses a file made in the page to go with it. */
+  View: (send: (text: string) => Promise<boolean>, attach: (file: File, about: Record<string, Json>) => void) => JSX.Element;
 }
 
 export const composerOptions = options({
@@ -82,6 +88,9 @@ export const composerOptions = options({
   tools: opt.choice(["auto", "on", "off"] as const, "auto"),
   surface: opt.choice(["inline", "dialog"] as const, "inline"),
   into: opt.choice(["shown", "own"] as const, "shown"),
+  own: opt.choice(["posts", "gallery"] as const, "posts"),
+  submit: opt.textOrNone(),
+  bar: opt.texts([]),
   attach: opt.choice(["none", "media", "files"] as const, "none"),
   attachMax: opt.int(10),
   attachBytes: opt.intOrNone(),
@@ -103,8 +112,8 @@ export interface ComposerNeeds {
   into: () => string | null;
   /** The name of what's written into, for the label. */
   name: () => string;
-  /** The viewer's own posts, which a post there is open to the readers of. */
-  posts: () => string | null;
+  /** One of the viewer's own places, which a post there is open to the readers of. */
+  own: (place: ComposerOptions["own"]) => string | null;
   /** Whether a single item is shown on its own, when there's nothing to write into. */
   focused: () => boolean;
   /** Whether the compose key is bound here. */
@@ -125,6 +134,8 @@ export interface ComposerNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
   /** Attaches a file's bytes to an item made here, reporting progress. */
   upload: UploadNeeds["upload"];
+  /** What a chosen file is, measured before it's sent. */
+  probe: UploadNeeds["probe"];
   /** Told what's written into a place as it changes, to say the viewer is typing there; where the composition shows it. */
   typing: ((place: string, text: string) => void) | null;
   /** Parts other modules add, each made per composer drawn. */
@@ -137,11 +148,13 @@ export function composer(o: ComposerOptions, n: ComposerNeeds) {
       o.surface === "dialog" ? (
         <Show when={n.isOpen()}>
           <Modal label={o.label} class="composer-dialog" onClose={n.close}>
-            <Composer o={o} n={n} into={n.posts()} />
+            <Show when={n.own(o.own)} fallback={<p class="empty composer-nowhere">You have nowhere of your own to post this yet.</p>}>
+              {(into) => <Composer o={o} n={n} into={into()} />}
+            </Show>
           </Modal>
         </Show>
       ) : (
-        <Composer o={o} n={n} into={o.into === "own" ? n.posts() : n.into()} />
+        <Composer o={o} n={n} into={o.into === "own" ? n.own(o.own) : n.into()} />
       ),
     item: (item: Thing, depth: number) => (depth > 0 ? null : <Composer o={o} n={n} into={item.id} />),
   };
@@ -155,7 +168,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   const [open, setOpen] = createSignal(o.collapsed === null);
   const [mention, setMention] = createSignal(true);
   const posting = useFailure();
-  const tray = o.attach === "none" ? null : createTray({ accepts: o.attach, max: o.attachMax, maxBytes: o.attachBytes, alt: o.alt }, { upload: n.upload, icon: n.icon });
+  const tray = createTray({ accepts: o.attach === "none" ? "files" : o.attach, max: o.attachMax, maxBytes: o.attachBytes, alt: o.alt }, { upload: n.upload, probe: n.probe, icon: n.icon });
   const answering = () => (o.replies ? n.replying.get() : null);
   const read = createRead(n.changes, n.thing, () => {
     const a = answering();
@@ -169,10 +182,10 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && o.surface === "inline" && props.into !== null);
   const parts = n.parts.map((make) => make());
   const partProps = (list: readonly ComposerPart[]) => Object.assign({}, ...list.map((p) => (p.active() ? (p.props() ?? {}) : {}))) as Record<string, Json>;
-  const held = () => parts.map((p) => (p.active() ? p.problem() : null)).find((x) => x !== null) ?? null;
+  const held = () => parts.map((p) => (p.active() ? p.problem() : null)).find((x) => x !== null) ?? tray.waiting();
   /** Makes the item: a post in someone's own posts is open to their readers; in a shared place, to its writers. */
   const post = (into: string, body: string, extra: Record<string, Json>) => {
-    const own = into === n.posts();
+    const own = into === n.own(o.own);
     const space = n.space();
     return posting.attempt(n.act(say(into, body, { openTo: own ? into : space.typed?.kind === "place" ? space.id : into, ...(own ? { writers: [`read@${into}`] } : {}), props: extra })));
   };
@@ -184,7 +197,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   const send = async (into: string, d: Drafts) => {
     const replyTo = answering();
     const sentTitle = d.title?.take() ?? "";
-    const files = tray?.declared() ?? [];
+    const files = tray.declared();
     const extra = { ...(o.title ? { title: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { replyTo, replyMention: mention() }), ...(files.length === 0 ? {} : { attachments: files }), ...partProps(parts) };
     let made: string | undefined;
     const ok = await sendDraft(d.text, async (body) => {
@@ -192,14 +205,18 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
       if (out.ok) made = out.made;
       return out;
     });
-    if (made !== undefined) tray?.sendInto(made);
+    if (made !== undefined) tray.sendInto(made);
     if (ok) n.typing?.(into, "");
     if (!ok) d.title?.putBack(sentTitle);
     else if (replyTo !== null) n.replying.set(null);
     if (ok) done(parts);
   };
   const sendPart = (into: string, part: ComposerPart) => async (text: string) => {
-    const out = await post(into, text, partProps([part]));
+    const files = tray.declared();
+    let made: string | undefined;
+    const out = await post(into, text, { ...(files.length === 0 ? {} : { attachments: files }), ...partProps([part]) });
+    if (out.ok) made = out.made;
+    if (made !== undefined) tray.sendInto(made);
     if (out.ok) done([part]);
     return out.ok;
   };
@@ -209,25 +226,28 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
       {n.icon(p.icon)} <span class="composer-part-label">{p.label}</span>
     </button>
   );
-  const own = () => (
+  const own = (inMenu: boolean) => (
     <>
-      {tray?.Choose(o.menu === null ? undefined : o.attach === "media" ? "Add photos or video" : "Upload a File")}
+      {o.attach === "none" ? null : tray.Choose(o.menu === null ? undefined : o.attach === "media" ? "Add photos or video" : "Upload a File")}
       <Show when={o.kinds === null}>
-        <For each={parts}>{startButton}</For>
+        <For each={parts.filter((p) => !inMenu || !o.bar.includes(p.name))}>{startButton}</For>
       </Show>
     </>
   );
   const bar = () => (
-    <Show when={o.menu} fallback={own()}>
+    <Show when={o.menu} fallback={own(false)}>
       {(label) => (
-        <span class="composer-menu">
-          <button ref={menu.button} type="button" class="composer-menu-open" aria-haspopup="menu" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
-            {n.icon("add", label())}
-          </button>
-          <div ref={menu.panel} class="composer-menu-panel" popover="manual" role="menu" aria-label={label()}>
-            {own()}
-          </div>
-        </span>
+        <>
+          <span class="composer-menu">
+            <button ref={menu.button} type="button" class="composer-menu-open" aria-haspopup="menu" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
+              {n.icon("add", label())}
+            </button>
+            <div ref={menu.panel} class="composer-menu-panel" popover="manual" role="menu" aria-label={label()}>
+              {own(true)}
+            </div>
+          </span>
+          <For each={parts.filter((p) => o.bar.includes(p.name))}>{startButton}</For>
+        </>
       )}
     </Show>
   );
@@ -278,20 +298,20 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
                 onChange={(t) => { setText(t); n.typing?.(into, t); }}
                 onSend={(d) => void send(into, d)}
                 enter={o.enter}
-                submit={o.enter === "submit" ? "Send" : "Post"}
+                submit={o.submit ?? (o.enter === "submit" ? "Send" : "Post")}
                 limit={o.limit}
                 title={o.title ? { value: title(), onChange: setTitle } : null}
                 focusKey={focusKey() + (answering() === null ? 0 : 1000)}
                 autofocus={o.surface === "dialog"}
                 tools={o.tools === "auto" ? o.enter === "newline" : o.tools === "on"}
                 suggest={n.suggest}
-                more={tray?.any() === true}
+                more={tray.any()}
                 bar={bar()}
                 hold={held()}
-                under={<For each={parts}>{(p) => <Show when={p.active()}>{p.View(sendPart(into, p))}</Show>}</For>}
+                under={<For each={parts}>{(p) => <Show when={p.active()}>{p.View(sendPart(into, p), tray.add)}</Show>}</For>}
               />
             </div>
-            {tray?.View()}
+            {tray.View()}
             <Failed reason={posting.failed()} />
           </div>
         </Show>

@@ -294,13 +294,158 @@ async function typeSource(page: Page, css: string): Promise<void> {
   }
 }
 
+
+/** A short video made in the page (a frog hopping on a canvas, recorded by MediaRecorder) and saved where files are picked from. */
+async function madeVideo(page: Page): Promise<string> {
+  const b64 = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 360;
+    c.height = 640;
+    const g = c.getContext("2d");
+    if (g === null) return "";
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: "video/webm" });
+    const parts: Blob[] = [];
+    rec.ondataavailable = (e) => { parts.push(e.data); };
+    rec.start(100);
+    const t0 = performance.now();
+    await new Promise<void>((done) => {
+      const frame = () => {
+        const t = (performance.now() - t0) / 1000;
+        g.fillStyle = "#1f4f57";
+        g.fillRect(0, 0, 360, 640);
+        g.fillStyle = "#7cc35a";
+        g.beginPath();
+        g.arc(180, 380 - Math.abs(Math.sin(t * 3)) * 200, 70, 0, Math.PI * 2);
+        g.fill();
+        if (t < 2.2) requestAnimationFrame(frame);
+        else done();
+      };
+      frame();
+    });
+    const stopped = new Promise((r) => { rec.onstop = r; });
+    rec.stop();
+    await stopped;
+    const bytes = new Uint8Array(await new Blob(parts, { type: "video/webm" }).arrayBuffer());
+    let s = "";
+    for (const x of bytes) s += String.fromCharCode(x);
+    return btoa(s);
+  });
+  const path = join(files, "frog hop.webm");
+  await writeFile(path, Buffer.from(b64, "base64"));
+  return path;
+}
+
+async function media(page: Page): Promise<void> {
+  // Priya's phone, as the steps before leave it.
+  // A voice message in X's DMs: the seeded one plays; one recorded from the (fake) microphone is sent and drawn the same way.
+  await address(page, "quipline.social/messages");
+  await clickText(page, ".channel", "tomek");
+  await waitDeep(page, ".voice");
+  await check("a sound declaring a waveform is drawn as a voice message with its length", (await page.evaluate(() => deepAll(".voice")[0]?.getAttribute("aria-label") ?? "")).startsWith("Voice message, 0:0"));
+  await clickDeep(page, ".voice-play");
+  await page.waitForFunction(() => deepAll(".voice-bar[data-played]").length > 0, { timeout: 8000 }).then(() => check("playing it fills its waveform", true), () => check("playing it fills its waveform", false));
+  await clickDeep(page, '.voice[data-state="playing"] .voice-play');
+  await shot(page, "r21-media-01-quipline-dm-voice");
+  const voices = await deepCount(page, ".voice");
+  await clickDeep(page, '.composer-part[data-part="voice"]');
+  await page.waitForFunction(() => deepAll('.voice-recorder[data-state="recording"] .voice-bar').length > 2, { timeout: 8000 }).then(() => check("the microphone records, with its time and live waveform in place of the field", true), () => check("the microphone records, with its time and live waveform in place of the field", false));
+  await Bun.sleep(1200);
+  await shot(page, "r21-media-02-quipline-dm-recording");
+  await clickDeep(page, ".voice-send");
+  await page.waitForFunction((n) => deepAll(".voice").length > n && deepAll(".space-trail .attach-file").length === 0, { timeout: 10000 }, voices).then(() => check("a sent recording is uploaded and drawn as a voice message", true), () => check("a sent recording is uploaded and drawn as a voice message", false));
+  const sent = await page.evaluate(() => deepAll("article.item").filter((a) => a.querySelector(".voice") !== null).at(-1)?.querySelector("audio")?.getAttribute("src") ?? "");
+  const served = await page.evaluate(async (u) => { const r = await fetch(u, { headers: { range: "bytes=0-3" } }); return { status: r.status, range: r.headers.get("content-range"), type: r.headers.get("content-type"), size: (await r.arrayBuffer()).byteLength }; }, sent);
+  await check(`the recording is served in the range a player asks for (${JSON.stringify(served)})`, served.status === 206 && served.size === 4 && (served.range ?? "").startsWith("bytes 0-3/") && (served.type ?? "").startsWith("audio/"));
+  await shot(page, "r21-media-03-quipline-dm-voice-sent");
+
+  // Discord's voice message in a server, with the speeds it plays at; the microphone beside the field, out of the + menu.
+  await address(page, "roomful.chat");
+  await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+  await page.evaluate(() => { deepAll(".spaces-item:not([data-home])")[0]?.click(); });
+  await waitDeep(page, ".channel");
+  await Bun.sleep(500);
+  await page.evaluate(() => { deepAll(".channel").find((c) => c.textContent.trim() === "general" && c.getAttribute("aria-current") === null)?.click(); });
+  await expectItem(page, "drew a heron. be nice", "the server's #general opens");
+  {
+    // The channel opens at its newest messages and draws only what's near its view; the voice message is older.
+    let found = false;
+    for (let i = 0; i < 60 && !found; i++) {
+      found = await page.evaluate(() => { const v = deepAll(".items-scroll .voice")[0]; v?.scrollIntoView({ block: "center" }); return v !== undefined; });
+      if (!found) {
+        await page.evaluate(() => { const s = deepAll(".items-scroll")[0]; if (s) s.scrollTop = Math.max(0, s.scrollTop - s.clientHeight * 0.8); });
+        await Bun.sleep(300);
+      }
+    }
+    await check("a voice message is drawn in the channel", found);
+  }
+  await check("Roomful's voice messages offer speeds", (await page.evaluate(() => deepAll(".items-scroll .voice-speed")[0]?.textContent)) === "1×");
+  await check("the microphone sits in the composer's bar, not in its + menu", (await deepCount(page, '.composer-bar > .composer-part[data-part="voice"]')) === 1 && (await deepCount(page, '.composer-menu-panel [data-part="voice"]')) === 0);
+  await shot(page, "r21-media-04-roomful-voice");
+
+  // Instagram: an album in the feed, stepped by its arrows; Create posts a video, which plays muted in view with its sound button.
+  await asDevice(page, "dae's tablet");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, ".carousel");
+  await page.evaluate(() => { deepAll(".carousel")[0]?.scrollIntoView({ block: "center" }); });
+  const dot = () => page.evaluate(() => deepAll(".carousel")[0]?.querySelectorAll(".carousel-dot").length ?? 0);
+  await check("an album is one post with a dot per picture", (await dot()) === 3);
+  await clickDeep(page, '.carousel-step[data-step="next"]');
+  await page.waitForFunction(() => [...(deepAll(".carousel")[0]?.querySelectorAll(".carousel-dot") ?? [])].findIndex((d) => d.hasAttribute("data-current")) === 1, { timeout: 4000 }).then(() => check("its arrow steps to the next picture", true), () => check("its arrow steps to the next picture", false));
+  await shot(page, "r21-media-05-photoloop-feed-album");
+  const clip = await madeVideo(page);
+  await clickDeep(page, '.site-nav-item[data-page="create"]');
+  await waitDeep(page, ".composer-dialog input.attach-input");
+  await (await page.$(">>> .composer-dialog input.attach-input"))?.uploadFile(clip);
+  await waitDeep(page, ".composer-dialog .attach-thumb");
+  await check("a chosen video shows the frame its browser took of it", (await deepCount(page, ".composer-dialog .attach-thumb")) === 1);
+  await clickDeep(page, ".composer-dialog .cm-content");
+  await page.keyboard.type("frog, hopping");
+  await shot(page, "r21-media-06-photoloop-create");
+  await clickDeep(page, ".composer-dialog .composer-submit");
+  await page.waitForFunction(() => deepAll(".video video").some((v) => v.getAttribute("poster") !== null), { timeout: 15000 }).then(() => check("the post's video has its frame and size from the start", true), () => check("the post's video has its frame and size from the start", false));
+  await page.evaluate(() => { deepAll(".video")[0]?.scrollIntoView({ block: "center" }); });
+  await page.waitForFunction(() => deepAll('.video[data-state="playing"][data-muted]').length > 0, { timeout: 8000 }).then(() => check("a video in view plays on its own, muted", true), () => check("a video in view plays on its own, muted", false));
+  await shot(page, "r21-media-07-photoloop-video");
+
+  // The profile grid marks albums and videos; an album opens over the page as a carousel; Reels tiles the videos alone.
+  await clickDeep(page, '.site-nav-item[data-page="profile"]');
+  await waitDeep(page, ".gallery-mark");
+  await check("the grid marks an album and a video", (await deepCount(page, '.gallery-mark[data-mark="album"]')) === 1 && (await deepCount(page, '.gallery-mark[data-mark="video"]')) === 1);
+  await settledMotion(page);
+  await shot(page, "r21-media-08-photoloop-profile-marks");
+  await page.evaluate(() => { deepAll(".gallery-tile").find((t) => t.querySelector('[data-mark="album"]') !== null)?.querySelector("button")?.click(); });
+  await waitDeep(page, ".post-modal .carousel");
+  await check("the album opens over the page as a carousel", (await deepCount(page, ".post-modal .carousel-slide")) === 3);
+  await page.waitForFunction(() => (deepAll(".post-modal .carousel-slide img")[0] as HTMLImageElement | undefined)?.complete === true, { timeout: 6000 }).catch(() => undefined);
+  await shot(page, "r21-media-09-photoloop-modal-album");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => deepAll(".post-modal").length === 0, { timeout: 4000 });
+  await clickDeep(page, '.profile-tabs [data-tab="reels"]');
+  await page.waitForFunction(() => deepAll(".gallery-tile").length === 1 && deepAll('.gallery[data-tab="reels"]').length === 1, { timeout: 6000 }).then(() => check("Reels tiles the videos alone", true), () => check("Reels tiles the videos alone", false));
+  await shot(page, "r21-media-10-photoloop-reels");
+  await clickDeep(page, '.profile-tabs [data-tab="posts"]');
+
+  // X: a video in a post plays muted in the timeline.
+  await asDevice(page, "priya's phone");
+  await address(page, "quipline.social");
+  await waitDeep(page, ".space-lead .composer .cm-content");
+  await (await page.$(">>> .space-lead input.attach-input"))?.uploadFile(clip);
+  await waitDeep(page, ".space-lead .attach-thumb");
+  await clickDeep(page, ".space-lead .composer .cm-content");
+  await page.keyboard.type("the frog, in motion");
+  await clickDeep(page, ".space-lead .composer-submit");
+  await page.waitForFunction(() => deepAll("article.item").some((a) => a.textContent.includes("the frog, in motion") && a.querySelector(".video video[poster]") !== null), { timeout: 15000 }).then(() => check("a post's video plays in place on Quipline", true), () => check("a post's video plays in place on Quipline", false));
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("the frog, in motion"))?.scrollIntoView({ block: "center" }); });
+  await Bun.sleep(1000);
+  await shot(page, "r21-media-11-quipline-video");
+}
 const stopped: { page: Page | null } = { page: null };
 const expected = { updateRequired: false, mailRefused: false, notAnswering: false, uploadRefused: false };
 
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
   await ready();
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const page = await browser.newPage();
   stopped.page = page;
   await page.setViewport({ width: 1400, height: 900 });
@@ -1399,7 +1544,8 @@ async function main(): Promise<void> {
   await staysOpen("the profile menu", () => page.click("[data-profile-button]"), ".browser-menu");
   await staysOpen("site information", () => page.click("[data-site-info]"), ".site-info");
   await page.waitForFunction(() => deepAll(".item").length > 0, { timeout: 8000 });
-  await staysOpen("the reaction picker", () => clickDeep(page, ".reaction-open"), ".reaction-picker");
+  // From the newest drawn message's tools, pressed where it is: which older messages are drawn, and so carry a reaction button, depends on their heights.
+  await staysOpen("the reaction picker", () => page.evaluate(() => { deepAll('.items-scroll [data-tool="react"]').at(-1)?.click(); }), ".reaction-picker");
   await page.click("[data-profile-button]");
   await Bun.sleep(300);
   await page.mouse.click(700, 500);
@@ -1711,12 +1857,12 @@ async function main(): Promise<void> {
   await waitDeep(page, ".byline-name");
   await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
   await waitDeep(page, ".gallery-tile");
-  await check("a Photoloop profile shows its posts as a grid", (await deepCount(page, ".gallery-tile")) === 2);
+  await check("a Photoloop profile shows its posts as a grid", (await deepCount(page, ".gallery-tile")) === 3);
   await settledMotion(page);
   await shot(page, "60-photoloop-profile");
   await clickDeep(page, ".gallery-open");
   await waitDeep(page, ".post-modal .item");
-  await check("a tile opens its post over the profile", (await deepCount(page, ".post-modal .item .media-image")) === 1);
+  await check("a tile opens its post over the profile", (await deepCount(page, ".post-modal .item :is(.media-image, .attachment-image)")) >= 1);
   await shot(page, "61-photoloop-post-modal");
   await page.keyboard.press("Escape");
 
@@ -2336,6 +2482,9 @@ async function main(): Promise<void> {
   await settledMotion(page);
   await shot(page, "76b-roomful-emoji");
   await page.keyboard.press("Escape");
+
+  // --- Media (r21-media-*): voice messages, video and albums, each a floor module lent to `attachments` and the composer. ---
+  await media(page);
   await browser.close();
 }
 

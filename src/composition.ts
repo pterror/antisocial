@@ -270,11 +270,14 @@ const postItem = (actions: Node[]) =>
       r("side", "column", [m("avatar")], { size: 40 }),
       r("content", "column", [
         r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 }), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]),
-        r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), QUIPLINE_POLL, m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
+        r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), m("video", { autoplay: true }), QUIPLINE_POLL, m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
         r("foot", "row", actions),
       ]),
     ]),
   ]);
+
+/** Discord's voice message: a waveform with its length and the speeds it plays at; its recorder sits beside the field. */
+const ROOMFUL_VOICE = m("voice", { speeds: [1, 1.5, 2] });
 
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, its threads, tools on hover. */
 const chatItem = (threads: Node[]) => r("item", "column", [
@@ -285,7 +288,7 @@ const chatItem = (threads: Node[]) => r("item", "column", [
     r("content", "column", [
       r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins", { mark: "" })]),
-      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), ROOMFUL_POLL, m("attachments"), m("link-preview", { max: 5 }), m("embeds"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
+      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), ROOMFUL_POLL, m("attachments"), m("video"), ROOMFUL_VOICE, m("link-preview", { max: 5 }), m("embeds"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", threads),
     ]),
@@ -378,7 +381,7 @@ const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], as
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
+      r("conversation", "column", [r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add", bar: ["voice"] }), m("typing")])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       ...beside,
       r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
@@ -450,13 +453,16 @@ const PHOTO_NOTIFICATIONS = r("notices", "column", [m("notifications", {
   words: { "born/message/message": "commented on your post.", "born/message/mark/like": "liked your post.", "rel/follows": "started following you.", "mention/you": "mentioned you in a comment.", born: "commented on your post.", rel: "shared your post." },
   empty: "Activity on your posts. When someone likes or comments on one of your posts, you'll see it here.",
 })], { toggle: PHOTO_NOTICES, hidden: true });
-const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery"], panels: { notifications: PHOTO_NOTICES } }), PHOTO_NOTIFICATIONS], { size: 245 });
+const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, acts: ["create"], notices: ["gallery"], panels: { notifications: PHOTO_NOTICES } }), PHOTO_NOTIFICATIONS], { size: 245 });
+/** Instagram's Create: photos and videos, up to 20 in one post, with a caption, into one's own pictures. */
+const PHOTO_CREATE = m("composer", { surface: "dialog", label: "Write a caption…", into: "own", own: "gallery", attach: "media", attachMax: 20, alt: true, tools: "off", enter: "newline", submit: "Share" });
+
 /** Instagram's Restrict, Mute and Block over the primitives. */
 const PHOTOLOOP_PERSON = [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }];
 /** A post on a photo site: who, the picture, its actions, the caption, comments. */
 const PHOTO = r("item", "column", [
       r("head", "row", [m("byline", { time: "ago", avatar: true, name: "handle" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]),
-      r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
+      r("photo", "column", [m("media"), m("attachments", { layout: "grid" }), m("carousel"), m("video", { autoplay: true, loop: true, controls: false, sound: true })]),
       r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" }), m("thread", { show: "count", label: "" }), m("saved", { label: "Save" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "none" })]),
       r("more", "column", [m("thread", { show: "count", icon: false, label: "View all {count} comments", one: "View 1 comment" })], { when: { focused: false } }),
@@ -530,13 +536,13 @@ export const PRESETS = {
       r("main", "column", [
         r("header", "row", [m("title", { rename: true })]),
         r("items", "column", [m("feed", { source: "items", order: "oldest", empty: "Choose a conversation, or start a new one." })]),
-        r("trail", "column", [m("typing", { one: "", two: "", three: "", many: "" }), m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4 })]),
+        r("trail", "column", [m("typing", { one: "", two: "", three: "", many: "" }), m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4, bar: ["voice"] })]),
       ]),
       r("overlay", "stack", [m("emoji", { most: 0 }), m("confirm"), m("unreads", { bar: "", line: "", keys: false })]),
     ]),
     item: r("item", "column", [
       r("head", "row", [m("byline", { time: "ago", avatar: true })]),
-      r("body", "column", [m("attachments", { layout: "grid" }), m("link-preview", { max: 1 }), m("mentions", { roles: false, broadcast: [] })]),
+      r("body", "column", [m("attachments", { layout: "grid" }), m("video"), m("voice"), m("link-preview", { max: 1 }), m("mentions", { roles: false, broadcast: [] })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["😂", "😲", "😢", "🔥", "👍", "👎"], show: "count", open: true, any: true })]),
     ]),
   },
@@ -583,7 +589,7 @@ export const PRESETS = {
       ]),
       r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair", { colours: FLAIR_COLOURS }), m("audit-log", { title: "Mod log", rules: THREADHOUSE_AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), THREADHOUSE_POLL, m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), r("follow", "row", [m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })], { when: { focused: true } })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), THREADHOUSE_POLL, m("attachments", { layout: "grid" }), m("carousel", { dots: false, counter: true, narrowest: "1/1", widest: "16/9" }), m("video", { autoplay: true }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), r("follow", "row", [m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })], { when: { focused: true } })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -592,7 +598,7 @@ export const PRESETS = {
       PHOTO_NAV,
       r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
-      r("overlay", "stack", [m("post-modal"), m("emoji", { most: 0 })]),
+      r("overlay", "stack", [m("post-modal"), PHOTO_CREATE, m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,
   },
@@ -601,8 +607,8 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
-      r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Reels", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4", tabs: { reels: { types: ["video/"], shape: "9/16" } }, emptyTabs: { reels: "No reels yet." } })])], { size: 935 }),
+      r("overlay", "stack", [m("post-modal"), PHOTO_CREATE, m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,
   },

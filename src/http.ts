@@ -32,6 +32,25 @@ export const MAX_UPLOAD = 100 * 1024 * 1024;
 /** A media type as an upload names it: `type/subtype`, nothing else. */
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
+/**
+ * The one byte range a `Range` header asks of `size` bytes (RFC 9110 §14.1.2), inclusive; null for
+ * the whole (no header, several ranges, or a form not understood, which the RFC lets a server ignore).
+ */
+export function byteRange(header: string | null, size: number): { from: number; to: number } | "unsatisfiable" | null {
+  const m = header === null ? null : /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (m === null) return null;
+  const [, a = "", b = ""] = m;
+  if (a === "" && b === "") return null;
+  if (a === "") {
+    const last = Number(b);
+    return last === 0 || size === 0 ? "unsatisfiable" : { from: Math.max(0, size - last), to: size - 1 };
+  }
+  const from = Number(a);
+  if (from >= size) return "unsatisfiable";
+  const to = b === "" ? size - 1 : Math.min(Number(b), size - 1);
+  return to < from ? null : { from, to };
+}
+
 export { MEMBERSHIP };
 
 /**
@@ -270,7 +289,13 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         const name = url.searchParams.get("name");
         const headers: Record<string, string> = { "content-type": type, "cache-control": hash === null ? "max-age=3600" : "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" };
         if (name !== null) headers["content-disposition"] = `${url.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`;
-        return bytes === undefined ? json({ error: "no such blob here" }, 404) : new Response(new Blob([new Uint8Array(bytes)]), { headers });
+        if (bytes === undefined) return json({ error: "no such blob here" }, 404);
+        headers["accept-ranges"] = "bytes";
+        // A media element asks for parts of a file to seek in it.
+        const range = byteRange(req.headers.get("range"), bytes.length);
+        if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${String(bytes.length)}` } });
+        if (range === null) return new Response(new Blob([new Uint8Array(bytes)]), { headers });
+        return new Response(new Blob([new Uint8Array(bytes.subarray(range.from, range.to + 1))]), { status: 206, headers: { ...headers, "content-range": `bytes ${String(range.from)}-${String(range.to)}/${String(bytes.length)}` } });
       }
       case "/api/attach": {
         if (req.method !== "POST") return failure(url, "POST only", 405);

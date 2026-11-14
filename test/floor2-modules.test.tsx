@@ -135,7 +135,7 @@ test("a bookmark makes the viewer's own saved place first, then relates it; the 
 test("the picture grid draws each post's picture and counts, and opens one; the opened post steps through the grid's order", async () => {
   const items = [message("a", "one", { contains: [message("c", "nice")], marks: { like: { "1": 3 } } }), message("b", "two")];
   const opened: string[] = [];
-  const grid = draw(() => gallery(decodeGallery({}), { changes: none, items: () => Promise.resolve(items), shown: () => message("g", ""), picture: (t) => (t.id === "a" ? "/a.png" : null), open: (id) => opened.push(id), icon }).draw());
+  const grid = draw(() => gallery(decodeGallery({}), { changes: none, items: () => Promise.resolve(items), shown: () => message("g", ""), tiled: (t) => ({ src: t.id === "a" ? "/a.png" : null, type: t.id === "a" ? "image/png" : null, count: t.id === "a" ? 1 : 0 }), tab: () => null, open: (id) => opened.push(id), icon }).draw());
   await settled();
   expect([...grid.querySelectorAll(".gallery-tile")].map((t) => t.getAttribute("data-id"))).toEqual(["b", "a"]);
   expect(grid.querySelector('[data-id="a"] [data-count="likes"]')?.textContent).toContain("3");

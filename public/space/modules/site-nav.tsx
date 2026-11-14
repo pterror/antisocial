@@ -16,6 +16,8 @@ export interface SiteNavOptions {
   notices: string[];
   /** Entries that show or hide a panel rather than lead to a page: the viewer's setting each flips, by the entry's name. */
   panels: Readonly<Record<string, string>>;
+  /** Entries that do the site's main action (Create) rather than lead to a page. */
+  acts: string[];
 }
 
 const panelsOf = (v: Json | undefined): Record<string, string> => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : {});
@@ -26,6 +28,7 @@ export const siteNavOptions = options({
   /** Kinds of place whose notices the Notifications entry counts (the site's own); none for every place. */
   notices: opt.texts([]),
   panels: opt.json({}, panelsOf),
+  acts: opt.texts([]),
 });
 
 export const decodeSiteNav = (o: Obj): SiteNavOptions => siteNavOptions.decode(o);
@@ -96,6 +99,17 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
             const icon = () => n.icon(PAGES[name]?.icon ?? "dot");
             const panel = o.panels[name];
             if (panel !== undefined && n.setting !== undefined) return <li><PanelEntry n={n} name={name} label={label} icon={icon} cell={n.setting(panel)} /></li>;
+            const act = o.acts.includes(name) ? n.act : null;
+            if (act !== null) {
+              return (
+                <li>
+                  <button type="button" class="site-nav-item" data-page={name} onClick={() => { act(); }}>
+                    {icon()}
+                    <span class="site-nav-label">{label}</span>
+                  </button>
+                </li>
+              );
+            }
             return (
               <li>
                 <Show

@@ -12,6 +12,7 @@ import { DeviceError, type Device } from "./device.ts";
 import { encodeComposition, INNER, mapEntries, PRESETS } from "./composition.ts";
 import { make, mark, presentProfile, profile, say, thread as startThread } from "./inputs.ts";
 import { ART, base64Of } from "./artwork.ts";
+import { voice } from "./sounds.ts";
 import { labelsJson, stylePropOf, type Label } from "./kinds.ts";
 
 export async function must(device: Device, as: string, action: Action): Promise<string | undefined> {
@@ -210,6 +211,13 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const drawing = picture(30, "drop");
   const heron = await by(b.dae, say(general, "drew a heron. be nice", { openTo: server, props: { ...at(2 * H), attachments: [{ prop: "file:0", name: "heron.svg", type: "image/svg+xml", size: Math.floor((drawing.length * 3) / 4), alt: "a heron, drawn badly" }] } }));
   await run(b.dae, { do: "attach", scope: heron, prop: "file:0", base64: drawing, type: "image/svg+xml" });
+  // A voice message, declared with its length and waveform as the composer's recorder sends one, then attached.
+  const sayAloud = async (being: string, place: string, minutesAgo: number, sound: ReturnType<typeof voice>, openTo?: string) => {
+    const m = await by(being, say(place, "", { ...(openTo === undefined ? {} : { openTo }), props: { ...at(minutesAgo), attachments: [{ prop: "file:0", name: "voice-message.wav", type: "audio/wav", size: sound.size, alt: "", duration: sound.duration, waveform: sound.waveform }] } }));
+    await run(being, { do: "attach", scope: m, prop: "file:0", base64: sound.base64, type: "audio/wav" });
+    return m;
+  };
+  await sayAloud(b.tomek, general, 2 * H - 20, voice([[0.3, 150], [0.45, 180], [0.25, 140], [0.6, 200], [0.35, 160], [0.5, 130], [0.3, 170]]), server);
 
   // --- Threads and a forum channel in the server (Round 20) ---
   // Discord's threads: one started from a message, one from nothing, and one quiet past the inactivity it was made with, which its readers see as archived.
@@ -265,6 +273,7 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await by(b.tomek, say(dm, "the leaf one? it's honestly good", { props: at(2 * D - 26) }));
   await by(b.priya, say(dm, "don't tell her i said it's my favourite one", { props: at(2 * D - 25) }));
   await by(b.tomek, say(dm, "🤐", { props: at(2 * D - 25) }));
+  await sayAloud(b.tomek, dm, 2 * D - 24, voice([[0.4, 170], [0.3, 150], [0.55, 190], [0.3, 140], [0.45, 175]]));
 
   // --- A forum ---
   const forum = await by(b.priya, make("community", { name: "frogposting", props: { topic: "for people who like frogs a normal amount. no frog slander" }, readers: friends, writers: friends }));
@@ -311,6 +320,16 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     for (const [minutesAgo, hue, shape, caption] of pics) {
       const p = await by(being, say(gallery, caption, { openTo: gallery, writers: [`read@${gallery}`], props: at(minutesAgo) }));
       await run(being, { do: "attach", scope: p, prop: "image", base64: picture(hue, shape), type: "image/svg+xml" });
+    }
+  }
+  // An album: several pictures in one post, each declared with its size and attached, as the Create dialog sends them.
+  {
+    const gallery = galleries.get(b.dae);
+    if (gallery !== undefined) {
+      const pages: [number, "circle" | "drop" | "leaf", string][] = [[95, "leaf", "page one: a leaf"], [190, "drop", "page two: a pond, from above"], [330, "circle", "page three: the sun, or a frog's eye"]];
+      const drawings = pages.map(([hue, shape]) => picture(hue, shape));
+      const album = await by(b.dae, say(gallery, "sketchbook dump, three pages from the bus 🖍️", { openTo: gallery, writers: [`read@${gallery}`], props: { ...at(6 * 60), attachments: pages.map(([, , alt], i) => ({ prop: `file:${String(i)}`, name: `page-${String(i + 1)}.svg`, type: "image/svg+xml", size: Math.floor(((drawings[i] ?? "").length * 3) / 4), alt, width: 400, height: 400 })) } }));
+      for (const [i, d] of drawings.entries()) await run(b.dae, { do: "attach", scope: album, prop: `file:${String(i)}`, base64: d, type: "image/svg+xml" });
     }
   }
   const day = 24 * 60 * 60 * 1000;

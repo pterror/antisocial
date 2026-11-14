@@ -141,7 +141,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
   const list = createMemo(() => {
     const only = n.only();
     const keep = n.keep() ?? (() => true);
-    return sorted(items(), order()).filter((t) => (only !== "media" || (t.typed?.kind === "message" && t.typed.image !== null)) && keep(t));
+    return sorted(items(), order()).filter((t) => (only !== "media" || (t.typed?.kind === "message" && (t.typed.image !== null || t.typed.attachments.some((a) => a.type.startsWith("image/") || a.type.startsWith("video/"))))) && keep(t));
   });
   const [sel, setSel] = createSignal(-1);
   let listEl: HTMLOListElement | undefined;
