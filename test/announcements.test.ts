@@ -109,7 +109,7 @@ test("a follow into a place that granted the program nothing is refused by the c
   const before = (await copiesIn(DAE, id("pond-news"))).length;
   const later = await act(PRIYA[0], id("priya"), { do: "make", kind: "message", in: id("announcements"), props: { text: "after the unfollow" }, readers: [`read@${id("announcements")}`] });
   expect((await act(PRIYA[0], id("priya"), { do: "relate", scope: id("announcements"), rel: "publishes", to: String(later.made) })).ok).toBe(true);
-  await until(async () => program.refusals.length, (n) => n > 0);
+  await until(() => Promise.resolve(program.refusals.length), (n) => n > 0);
   await program.idle();
   await new Promise((resolve) => setTimeout(resolve, 300));
   await program.idle();
