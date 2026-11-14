@@ -955,9 +955,9 @@ The coordinator relayed these as settled by the user's rules (no monolithic bund
 ### Remaining defects, by looking at every site (see the screenshots)
 
 - Every site: no illustration of its own; avatars are initials on a hue, as before.
-- Roomful: the day divider's lines are faint on the dark look; no unread markers or typing (Round 13's list stands).
-- Quipline: Explore, Notifications, Messages and Bookmarks still have no pages; no view counts, bookmark or share.
+- Roomful: no unread markers or typing (Round 13's list stands).
+- Quipline: Explore, Notifications, Messages and Bookmarks still have no pages; no view counts, bookmark or share. Trends rank plain words people happen to share ("genuinely", "eleven") beside tags: with no topics or phrases in the stand-in index, words written by two people are as much a trend as a tag.
 - Threadhouse: Join can't be used (needs per-prop rights); no user pages; flair has no control.
 - Photoloop: no post modal, profile grid or highlights.
 - Jotter: blocks are separate editors; the page buttons look like a form's.
-- The click-through's layout-editor step failed once in about ten runs (the server's settings opened and its Developer section's button was pressed, but the editor didn't appear); it didn't recur, and the cause wasn't found.
+- Two click-through steps failed now and then and passed on the next run, causes not found: the layout editor not appearing after its button was pressed (once in about ten runs), and going to a profile not being seen as a view transition within the check's 1.2 s (twice). The final run passed all 182.
