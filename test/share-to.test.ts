@@ -32,7 +32,7 @@ afterAll(() => n.stop());
 
 const share = async (o: Record<string, string[] | string | boolean>, into: string, provenanceIn: string | null = null) => {
   const s = view(alice.device, alice.who, source, 2);
-  const { item, provenance } = shareActions(shareToOptions.decode(o as never), s, { id: secret, label: "#announcements" }, into, "");
+  const { item, provenance } = shareActions(shareToOptions.decode(o), s, { id: secret, label: "#announcements" }, into, "");
   const made = await ok(alice, item);
   const record = provenance(made);
   if (record !== null) await ok(alice, provenanceIn === null ? record : { ...record, readers: [`read@${provenanceIn}`] });
