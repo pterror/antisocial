@@ -48,6 +48,8 @@ At startup the world is built with the same generic actions the UI offers (`src/
 
 The page is a browser on the device you look through. Its sites are the platforms, all over the same world: **murmur.social** (timeline and profiles), **porch.chat** (servers and DMs), **thicket.forum**, **glimpse.photos** (with stories) and **loam.notes**. The profile button switches persona and device, picks a client theme, and turns on the raw inspector.
 
+Each tab's address is a real URL on the node (`/murmur.social/@id`, `/porch.chat/…`, the node's own `/account`), so it can be shared, bookmarked and reloaded, and the real browser's Back and Forward work (Round 16 has the rule).
+
 Above every page is a bar the page owns, outside the space: what the space is composed as, **Parts** (turn modules on and off, for you), **My theme** (edit your client theme on the live page), and, on a space you own, **Customise look**. A space someone styled says who, with a switch to see it without their style. Wren's profile is styled; frogposting has its own composition (no downvotes).
 
 The walkthrough below is from the first round, written for the old generic UI. The same things are now reachable through the apps.
@@ -85,7 +87,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
 - `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
 - `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
-- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
+- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), the node's settings (`settings.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the account page and the node's settings, drawn in a tab (`page.tsx`, `node.tsx`), over the account API (`api.ts`), this browser's key (`device-key.ts`) and passkeys (`passkey.ts`)
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
@@ -93,6 +95,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, and the bar over each space
 - `public/style/`: the look editor, entered through `index.ts` (`LookEditor`). It holds the editor itself (`editor.tsx`), its theme and element levels (`theme-panel.tsx`, `element-panel.tsx`) and what it draws over the page (`canvas.tsx`). It also holds the colour picker (`picker.tsx`, with the maths in `colour.ts`), the headless controls (`controls/`: slider, area, scrubber, choice), the kept undo history (`history.ts`), the theme settings and presets (`theme.ts`), the stylesheet model (`model.ts`), the token list, and the parts panel
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
+- `public/real-history.ts`: the real browser's history as a record of the tabs; `public/menu.ts`: how every menu and popover opens and closes
 - `public/`: the rest of the UI (browser shell, keys, palette)
 
 See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave open. None of them are decisions for the real project.
@@ -185,9 +188,9 @@ No control is a native colour picker, select or range input; each is a headless 
 
 ## Accounts
 
-The demo node also serves accounts at `/account` (DECISIONS-PROVISIONAL Round 11 has how a login maps onto the core's principals, what was built and tested, and what's left for you). Every method works alongside the others and an account can have any number of them: passkeys, a key held only on the device, recovery codes, magic links, any OIDC provider (PKCE always), and invites with an expiry, a use limit and optional roles. None needs an email. The node is also an OpenID provider (`/.well-known/openid-configuration`). A new account's being is held by the node's own device, "this node"; the API answers for it only to a session holding that being.
+The demo node also serves accounts. The account page is a site in the shell at the node's own address, `<origin>/account`, opened in a tab like any other (DECISIONS-PROVISIONAL Round 11 has how a login maps onto the core's principals, what was built and tested, and what's left for you). Every method works alongside the others and an account can have any number of them: passkeys, a key held only on the device, recovery codes, magic links, any OIDC provider (PKCE always), and invites with an expiry, a use limit and optional roles. None needs an email. The node is also an OpenID provider (`/.well-known/openid-configuration`). A new account's being is held by the node's own device, "this node"; the API answers for it only to a session holding that being.
 
-Defaults (Round 12): signup is by invite only (`SIGNUPS=open` lets anyone in, with every method). A node with no owner prints a one-time **setup link** when it starts (`Set up this node: open …`); opening it asks only for a name and makes the owner's account. It has no time limit, and a newer one cancels it; once there's an owner there are none. An **invite link** works the same way: a name, and the account exists, with a key made in the browser without asking; a passkey, an email or a provider is offered afterwards. Invites are made on `/account` (by any member, or only the owner with `INVITES=owner`) and from a space: **Invite people** in the bar over a server, chat, forum or vault you're an admin of, which also makes the newcomer a member. The node holds each account's key, and the account page says so. The shell's profile menu links to `/account`.
+Defaults (Round 12): signup is by invite only (`SIGNUPS=open` lets anyone in, with every method). A node with no owner prints a one-time **setup link** when it starts (`Set up this node: open …`); opening it asks only for a name and makes the owner's account. It has no time limit, and a newer one cancels it; once there's an owner there are none. An **invite link** works the same way: a name, and the account exists, with a key made in the browser without asking; a passkey, an email or a provider is offered afterwards. Invites are made on the account page (by any member, or the owner and admins with `INVITES=admins`, or only the owner with `INVITES=owner`) and from a space: **Invite people** in the bar over a server, chat, forum or vault you're an admin of, which also makes the newcomer a member. The node holds each account's key, and the account page says so. The shell's profile menu opens the account page in a tab, and the lock in the address bar links to it.
 
 The operator talks to a running node through its socket (`ADMIN_SOCKET`, default `$XDG_RUNTIME_DIR/antisocial-network/admin-<port>.sock`):
 
@@ -198,7 +201,9 @@ nix develop -c bun run src/cli.ts admin invite --uses 3 --days 2
 
 Lifetimes and their sources are in `src/accounts/lifetimes.ts`.
 
-Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`invite` or `open`), `INVITES` (`members` or `owner`), `ADMIN_SOCKET`, `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
+**Node settings** (`<origin>/account/node`, for the owner and the admins the owner makes) cover sign-ups and who may invite, members, invites (listed, revoked), email (SMTP host, port, TLS, credentials and sender, with a test email), the providers people sign in with (added, edited, removed, tested), the apps that sign in with the node, and the node's address and version. Changes take effect on the next request. They are kept with the accounts, which are in memory only, so a restart loses them too (Round 16).
+
+Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`invite` or `open`), `INVITES` (`members`, `admins` or `owner`), `ADMIN_SOCKET`, `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `SMTP_TLS` (`none`, `starttls`, `tls`), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts` and `settings.ts`). Each one set there shows in node settings as set by the operator and can't be changed there. With mailpit from the dev shell:
 
 ```sh
 nix develop -c mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 &

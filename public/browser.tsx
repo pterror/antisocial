@@ -321,12 +321,12 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
               Account and sign-in
             </a>
             <label class="menu-row">
-              <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
+              <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); menu.set(false); }} /> Vertical tabs
             </label>
             <label class="menu-row">
-              <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
+              <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); menu.set(false); }} /> Developer: inspect
             </label>
-            <ThemeChoice s={props.session} />
+            <ThemeChoice s={props.session} chosen={() => { menu.set(false); }} />
             <button class="menu-row" role="menuitem" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
               ⌨ Keyboard shortcuts
             </button>
@@ -820,7 +820,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
 
 
 /** The viewer's client theme: one of the built-in ones, or their own as they last wrote it. */
-function ThemeChoice(props: { s: Session }) {
+function ThemeChoice(props: { s: Session; chosen: () => void }) {
   const prefs = usePrefs(props.s);
   if (!prefs.ready) return null;
   const current = THEMES.find((t) => t.css === prefs.theme);
@@ -829,7 +829,7 @@ function ThemeChoice(props: { s: Session }) {
       <legend class="menu-label">Theme</legend>
       {THEMES.map((t) => (
         <label key={t.name} class="menu-row">
-          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => void setPref(props.s, prefs.id, "theme", t.css)} /> {t.name}
+          <input type="radio" name="theme" data-theme={t.name} checked={current?.name === t.name} onChange={() => { props.chosen(); void setPref(props.s, prefs.id, "theme", t.css); }} /> {t.name}
         </label>
       ))}
       {current === undefined && (

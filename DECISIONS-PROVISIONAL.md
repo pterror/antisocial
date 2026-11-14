@@ -576,3 +576,76 @@ Screenshots go to `screenshots/look/`.
 - Corner and side handles on very small elements cover the element. The diagram still works there.
 - The CSS view's cursor picks the first element its rule matches, not the one that was picked.
 - **Found wiring interact's drag, for interact:** `drag` (`packages/list/src/drag.js`, `moved` at lines 175–191 on `list-gaps` e937d38) keeps a press whose `pointerup` it never hears, and a later `pointermove` with no button down, 4px or more away, starts a drag from it, capturing the pointer. Checking `event.buttons` (the primary button still down) in `moved`, or capturing the pointer at the press, would end that. In the shell it happened when a tab press's `pointerup` landed on the site-information panel, which was drawn in the page for a frame before it became a popover (its key changes with the site); the panel is a popover from its first render now, so the click-through passes. The strip doesn't work around the rest.
+
+## Round 16 — pages, accounts, admin
+
+The user asked why the menu disappears on mouseout, why nothing can be reached from `/account`, why the account isn't in a tab, whether the tabs are real pages, and why a sign-in link that couldn't be sent ("no SMTP configured") was only in the console, with no way for admins to configure it in the web UI. The coordinator relayed the requirements; the UI and architecture calls below are mine, made on the standing "agents decide, throwaway" for these prototypes, and all *provisional*.
+
+### What was wrong
+
+- **Tabs weren't pages.** Tabs are Preact components in one document; nothing touched the real URL or history, so there were no deep links, bookmarks, reloads or real Back and Forward, and `browsers` lived only in memory.
+- **`/account` was another document.** It was a separate HTML page outside the shell, reached by a plain link from the profile menu, so it never showed in a tab and nothing led back.
+- **The menu that vanished** was the profile menu: `<div class="browser-menu" onMouseLeave={() => setOpen(false)}>` (`public/browser.tsx`). The reaction picker, the repost menu and Invite people were plain toggles that nothing closed (no Escape, no press outside), drawn absolutely inside the space's frame, which clips them. Site information and the colour picker already used interact's `popover`, `dismiss` and `focusWhen`; neither closed when focus moved away.
+- **Console-only and swallowed errors** in the account code: a sign-in link that couldn't be sent was logged (`failed` in `magic.ts`) while the person was told it was on its way; an OIDC sign-in that couldn't start (unknown provider, discovery failing) threw out of `/account/oidc/start` as a 500; grants an invite couldn't make (`refused`) were answered and never shown; the site-information popover dropped a failed fetch of `/version` and `/account/api/me`; Invite people dropped a refused clipboard write.
+
+### Real pages and URLs
+
+- **Address scheme.** A site's address `https://host/path?q#f` is reached at `/host/path?q#f` on the node; the node's own pages keep their real paths (`/account`, `/account/magic`, `/account/node/<section>`); a browser page is `/about:keys`. `realPath` and `addressOf` (`public/urls.ts`) map both ways. The server answers the shell for `/`, any path whose first segment has a dot or starts with `about:` (`isShellPath`, `src/ui.ts`), and the account pages' paths (`isAccountPage`, with their no-framing headers). A typed host without a dot (`https://foo`) has an address but no reloadable URL.
+- **The history rule** (`public/real-history.ts`, `test/real-history.test.ts`):
+  - every real entry the shell makes stands for one tab's position in its own history, `{ tab, index }`, at that position's real URL;
+  - the real entry the browser is on always stands for the active tab's current position, so the two address bars agree;
+  - navigating in the active tab pushes a real entry; opening a link in a new foreground tab pushes too, so the real Back returns to the tab it came from;
+  - switching tabs, closing one, and a page replacing its own address replace the current entry, since a browser adds no history for those;
+  - the shell's Back and Forward use the real `history.back()`/`forward()` when the entry there stands for the tab's previous or next position, and otherwise move the tab and replace the entry;
+  - the real Back and Forward bring back the tab and position the entry stands for, switching tabs if needed; an entry for a tab that's gone opens its address in the active tab in its current position's place; an entry the shell didn't make (a URL typed into the real address bar) opens in a new tab.
+  So while you stay in one tab the real history is that tab's; after a switch it is where you've been, in order. Neighbouring entries are read from the Navigation API (`navigation.entries()`, each entry's state set with `updateCurrentEntry`) where the browser has it, and from a copy kept in `sessionStorage` elsewhere; traversals are heard by `popstate` in both.
+- **Reload** keeps the device, persona and every device's browser (tabs, histories, the active tab) in `sessionStorage`, per real tab, as browsers keep a tab's session. Arriving at a URL: with a kept browser, the entry's tab at its position; an address the entry doesn't stand for goes to a tab already on that page (an OIDC return lands on the account tab) or opens a tab; with nothing kept, the address alone in one tab, or the two start tabs at `/`.
+- The document's title is the active tab's.
+- Not done: the service worker caches only `/`, so a deep link offline doesn't load; a device switch isn't in the URL (a URL names a page, not who's looking, as a real browser's does not name its profile).
+
+### Accounts in the shell
+
+- The account page is the node's site, `⌂ this node`, at the node's own origin, drawn by `public/account/page.tsx`. The standalone `public/account/index.html` and `page.ts` are gone; their functions are modules: the account API (`api.ts`, every failure an answer with a reason), this browser's key (`device-key.ts`), passkeys (`passkey.ts`), and invites (`MakeInvite`, used on the account page and in node settings).
+- Callback URLs stay real server routes and hand off to the shell: an invite or setup link (`/account#invite=…`), a sign-in link (`/account/magic#…`) and an OIDC return (`/account#signed-in`, `#linked`, `#error=…`) are answered with the shell, which opens the account page at that address. Once a token is used, or a message read, the tab's address is replaced with `/account`, so the token leaves both histories.
+- Per-site account surfaces link to it, as Discord's and X's settings live in the app: the profile menu's "Account and sign-in" opens it in a new tab (as Chrome's "Manage your account" does), and the lock's popover has "Your account here · Manage", or "Not signed in on this node · Sign in".
+- The OAuth consent page (`/oauth/authorize`) stays a page of its own, as real providers' consent pages are; its stylesheet is inline, since `page.css` is gone.
+- Outcomes are said beside the control that caused them, and a change of state (signed in, out, up) is said at the top of the page drawn after it.
+
+### Menus
+
+`public/menu.ts` (`useMenu`) is how every menu and popover behaves: opened by a press on its button; closed by choosing in it (the caller), Escape or a press outside (interact's `dismiss`), or focus moving to something outside it (a `focusout` whose new focus is outside; a press on nothing focusable is left to `dismiss`); never by the pointer leaving. It's drawn by interact's `popover` in the top layer, so a space's frame no longer clips it, kept on screen below or above its button, and focus moves into it as it opens (`focusWhen`). The profile menu, site information, Invite people, the reaction picker and the repost menu use it; the colour picker and palette already used the same interact pieces. Choosing a theme or a toggle in the profile menu closes it, as choosing a checkable item closes a menu on macOS and in Chrome.
+
+### Node administration
+
+- `src/accounts/settings.ts`: sign-ups (open or invite), who may invite (members, the owner and admins, or the owner), SMTP (host, port, TLS mode none/STARTTLS/TLS, username, password, sender), the providers people sign in with, and the apps that sign in with the node. Each comes from the environment when the operator set it there, and is then read-only with the variable shown; otherwise from what the settings page saved. New variables: `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD`; `INVITES` takes `admins`.
+- **Stored** where accounts are, in the account store (`settings`/`putSettings`), which is **memory only**: a restart loses settings, as it loses every account. Every request reads them again, so a change takes effect on the next request without a restart: `Accounts` asks a `policy` function, the OIDC client a `providers` function (its discovery cache is keyed by id and issuer, so an edited issuer is discovered again), the provider a `clients` function, and mail is sent through the server the settings name at the time.
+- **Secrets** are never sent back: the settings page sees whether a password or client secret is set, not what it is; an app's secret is answered once, when it's made. A field left empty keeps the saved secret.
+- **Roles.** The owner and admins read and change settings, list members, and list and revoke any invite; only the owner makes or removes admins. Admins are a new store record (`admins`, `setAdmin`). Members and invites are listed by scans (`accounts()`, `invites()`), the store's only scans.
+- **SMTP** (`src/accounts/smtp.ts`) now does STARTTLS (RFC 3207), TLS from the start (RFC 8314 §3.3) and AUTH PLAIN (RFC 4616); certificates are checked against the host except for a server on this machine. Every failure is a sentence for the person: nothing listening, a name that doesn't resolve, a refused password, a server without STARTTLS, a rejected sender or recipient.
+- **The page** (`public/account/node.tsx`, `<origin>/account/node/<section>`): sections down the side as a server's settings are on chat platforms: Overview (address, version, updates, the node's discovery URL), Sign-ups, Members, Invites (with making one), Email (with Send test email), Sign-in providers (add, edit, remove, Test: the discovery document is fetched and checked), Apps (add with a secret shown once, remove). Signed out or not an admin, it says who may and links to the account page.
+- **Update status**: the launcher tells the node nothing, so the overview says updates aren't reported. Having the launcher pass its state (current, available, failed versions) to the node is left open.
+
+### No console-only errors
+
+- A sign-in link that can't be sent says so in the form, why in plain words, and where it's fixed ("Whoever runs this node can set up email in Node settings → Email", linked). The send is awaited: a link is sent to every well-formed address, so waiting tells nothing about which have accounts; it answers 503 with `fix: "email"`.
+- An OIDC sign-in that can't start returns to the account page with why.
+- Grants an invite couldn't make are said after joining or accepting.
+- The site-information popover says when the node isn't answering; Invite people says when the browser refused to copy.
+- Every account and settings request that fails, the node not answering included, is said where it was made (`public/account/api.ts`).
+- Not changed, outside the account and admin code: a theme or owner-style preference that fails to save (`setPref`) is still dropped; `src/device.ts` and `src/relay.ts` log subscription and socket failures that no one's action caused.
+
+### Tested
+
+- `test/node-settings.test.ts`: who may read and change settings and make admins; a change taking effect on the next request; the operator's environment shown and read-only; no secret in what the page reads; the sign-in link refused with why when no mail server is set and when nothing is listening, and the test email's failure; listing and revoking invites.
+- `test/real-history.test.ts`: the traversal and arrival rules, and addresses mapping to real URLs and back.
+- `test/passkeys.test.ts` now drives the account page inside the shell, on the demo node.
+- `scripts/browse.ts`: the profile menu, site information, Invite people, the reaction picker and the repost menu each open on a press, stay open when the pointer leaves, and close on Escape (the profile menu also on a press outside); a site's real URL; the real Back and Forward and the shell's Back; a reload keeping the tab; Forward after a reload; a deep link in a fresh browser; Account and sign-in opening in a tab; the sign-in link refused in the form with where to fix it; the owner setting up SMTP in node settings against a local mailpit, the test email arriving there, and the same form then sending the link; the members and invites lists; the setup and invite tokens leaving the address once used. The click-through now takes a free port (or `BROWSE_PORT`) and runs its own mailpit.
+
+### Left for the user
+
+1. Whether the real Back after a tab switch should switch back to the other tab (as now) or stay in the active tab and leave the real history.
+2. Where settings and accounts are kept durably: both are in memory.
+3. Whether admins may do everything the owner may except making admins (as now), and whether there are more roles (a moderator who only manages invites and members).
+4. Removing a member, which isn't built.
+5. Update status from the launcher.
+6. A real mail server's TLS was not tested here: mailpit ran without TLS or AUTH. STARTTLS, implicit TLS and AUTH PLAIN are written to their RFCs and untested.
