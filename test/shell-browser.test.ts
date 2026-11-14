@@ -1,7 +1,8 @@
 /**
- * Dragging tabs in the shell, with real pointer drags in headless Chromium (CHROMIUM_PATH, from the
- * flake's dev shell), across tabs of different sizes, in both orientations. Frames from mid-drag go
- * to `OUT` (default ./screenshots) under `tab-drag/`, to be looked at.
+ * The shell in headless Chromium (CHROMIUM_PATH, from the flake's dev shell), against the demo:
+ * dragging tabs with real pointer drags, across tabs of different sizes, in both orientations, and
+ * reloading a tab's page. Frames from mid-drag go to `OUT` (default ./screenshots) under
+ * `tab-drag/`, to be looked at.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
@@ -215,6 +216,98 @@ test("with reduced motion, the dragged tab still follows the pointer and lands a
   expect(after.map((t) => t.id).slice(0, 3)).toEqual([b.id, a.id, c.id]);
   expect(after.map((t) => t.transform).every((t) => t === "")).toBe(true);
   expect(Math.abs((after[1]?.start ?? 0) - (b.start + (a.start - b.start) + (b.end - b.start) + (b.start - a.end)))).toBeLessThan(0.6);
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+/** Marks what is drawn now, so a page drawn afresh can be told from the same one. */
+const mark = (page: Page) => page.$eval(".viewport", (v) => { v.setAttribute("data-old", ""); (window as unknown as { alive: boolean }).alive = true; });
+const fresh = (page: Page) => page.$eval(".viewport", (v) => !v.hasAttribute("data-old") && (window as unknown as { alive?: boolean }).alive === true);
+
+test("reloading draws the tab's page afresh, keeping the tab, its history and its place", async () => {
+  const { page, errors } = await open(false);
+  await page.click("[role=tablist] > [data-tab]:nth-child(1)");
+  await page.click(".omni-input");
+  await page.keyboard.type("thicket.forum");
+  await page.keyboard.press("Enter");
+  await Bun.sleep(500);
+  await page.click(".omni-input");
+  await page.keyboard.type("murmur.social");
+  await page.keyboard.press("Enter");
+  await Bun.sleep(1000);
+  const tabs = async () => page.$$eval("[role=tablist] > [data-tab]", (els) => els.map((el) => `${el.getAttribute("data-tab") ?? ""}:${el.getAttribute("aria-selected") ?? ""}`).join(","));
+  const where = async () => page.$eval(".viewport", (v) => ({ top: v.scrollTop, room: v.scrollHeight - v.clientHeight }));
+  const back = async () => page.$eval(".nav-btn[title^=Back]", (b) => (b as HTMLButtonElement).disabled);
+  const before = { tabs: await tabs(), back: await back(), url: await page.$eval(".omni-input", (i) => (i as HTMLInputElement).value) };
+  expect(before.back).toBe(false);
+  const room = (await where()).room;
+  expect(room).toBeGreaterThan(100);
+  const top = Math.floor(room / 2);
+  await page.$eval(".viewport", (v, t) => { v.scrollTop = t; }, top);
+
+  const reloads: [string, () => Promise<void>][] = [
+    ["the button", () => page.click(".nav-btn[title^=Reload]")],
+    ["F5", () => page.keyboard.press("F5")],
+    ["Ctrl+R", async () => {
+      await page.keyboard.down("Control");
+      await page.keyboard.press("r");
+      await page.keyboard.up("Control");
+    }],
+  ];
+  for (const [how, run] of reloads) {
+    await mark(page);
+    await run();
+    await page.waitForFunction(() => !document.querySelector(".viewport")?.hasAttribute("data-old"), { timeout: 5000 });
+    await Bun.sleep(1000);
+    expect([how, await fresh(page)]).toEqual([how, true]);
+    expect([how, (await where()).top]).toEqual([how, top]);
+    expect([how, await tabs(), await back(), await page.$eval(".omni-input", (i) => (i as HTMLInputElement).value)]).toEqual([how, before.tabs, before.back, before.url]);
+  }
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
+
+test("Shift+reload and Ctrl+Shift+R fetch the page's images again past the HTTP cache", async () => {
+  const { page, errors } = await open(false);
+  await page.click(".omni-input");
+  await page.keyboard.type("glimpse.photos");
+  await page.keyboard.press("Enter");
+  await Bun.sleep(1500);
+  const images = await page.evaluate(() => {
+    const out: string[] = [];
+    const walk = (r: Element | ShadowRoot) => {
+      for (const el of r.querySelectorAll("*")) {
+        if (el instanceof HTMLImageElement && el.currentSrc !== "") out.push(el.currentSrc);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document.body);
+    return out;
+  });
+  expect(images.length).toBeGreaterThan(0);
+  // Fetched by the reload itself, not by the images, and answered by the server rather than the cache.
+  const bypassed: string[] = [];
+  page.on("requestfinished", (r) => {
+    if (images.includes(r.url()) && r.resourceType() === "fetch" && r.response()?.fromCache() === false) bypassed.push(r.url());
+  });
+  await mark(page);
+  await page.keyboard.down("Shift");
+  await page.click(".nav-btn[title^=Reload]");
+  await page.keyboard.up("Shift");
+  await page.waitForFunction(() => !document.querySelector(".viewport")?.hasAttribute("data-old"), { timeout: 5000 });
+  await Bun.sleep(300);
+  expect(await fresh(page)).toBe(true);
+  expect(new Set(bypassed)).toEqual(new Set(images));
+  bypassed.length = 0;
+  await mark(page);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("R");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+  await page.waitForFunction(() => !document.querySelector(".viewport")?.hasAttribute("data-old"), { timeout: 5000 });
+  await Bun.sleep(300);
+  expect(new Set(bypassed)).toEqual(new Set(images));
   expect(errors).toEqual([]);
   await page.close();
 }, 60_000);

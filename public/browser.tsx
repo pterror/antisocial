@@ -4,7 +4,7 @@
  */
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { reload, type Devices, type Session } from "./api.ts";
+import type { Devices, Session } from "./api.ts";
 import { SitePage, setPref, usePrefs } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
@@ -18,7 +18,8 @@ import { shiftOf, slotOf, STILL, travel, type Extent, type Layout, type Travel }
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
  * browser/base/content/browser-sets.inc); Chromium's list wasn't read, and Ctrl+Tab is believed
- * reserved in both. Each command on one of those also has a default a page can receive.
+ * reserved in both. Each command on one of those also has a default a page can receive. F5,
+ * Ctrl+R, Ctrl+F5 and Ctrl+Shift+R aren't reserved there (gecko-dev master, read 2026-11-14).
  */
 export const browserCommands = [
   { id: "tab.new", label: "New tab", category: "Browser", keys: ["$mod+t", "alt+n"], typing: true },
@@ -30,6 +31,8 @@ export const browserCommands = [
   { id: "address.focus", label: "Go to address", category: "Browser", keys: ["$mod+l"], typing: true },
   { id: "history.back", label: "Back", category: "Browser", keys: ["alt+ArrowLeft"] },
   { id: "history.forward", label: "Forward", category: "Browser", keys: ["alt+ArrowRight"] },
+  { id: "page.reload", label: "Reload", category: "Browser", keys: ["F5", "$mod+r"], typing: true },
+  { id: "page.reloadHard", label: "Reload, bypassing caches", category: "Browser", keys: ["shift+F5", "$mod+F5", "$mod+shift+r"], typing: true },
   { id: "settings.keys", label: "Keyboard settings", category: "General", keys: [] },
   { id: "app.timeline", label: "Open murmur", category: "Go to", keys: [] },
   { id: "app.chat", label: "Open porch", category: "Go to", keys: [] },
@@ -505,6 +508,24 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   );
 }
 
+/** Events that mean the viewer is scrolling a reloaded page themselves, so its old place isn't put back. */
+const BY_HAND = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+/** How long, in ms, a reloaded page's place is put back as its content arrives. */
+const RESTORE_MS = 10_000;
+
+/** Every image drawn in `root`, in shadow roots too. */
+function imagesIn(root: Element): string[] {
+  const out = new Set<string>();
+  const walk = (r: Element | ShadowRoot) => {
+    for (const el of r.querySelectorAll("*")) {
+      if (el instanceof HTMLImageElement && el.currentSrc !== "") out.add(el.currentSrc);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(root);
+  return [...out];
+}
+
 export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
   const { state, setState } = props;
   const [vertical, setVertical] = useState(() => {
@@ -516,9 +537,37 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   });
   const [inspect, setInspect] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
+  /** How many times each tab has been reloaded, by id: part of its page's key, so a reload draws the page afresh. */
+  const [reloads, setReloads] = useState<Readonly<Record<number, number>>>({});
+  /** Where a reloaded page was scrolled, put back as its content grows enough to allow it. */
+  const restore = useRef<{ top: number; left: number } | null>(null);
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
+  const pageKey = `${props.session.device}:${props.session.as}:${url}:${String(active ? (reloads[active.id] ?? 0) : 0)}`;
+
+  useLayoutEffect(() => {
+    const to = restore.current;
+    restore.current = null;
+    const v = viewport.current;
+    if (!to || !v) return;
+    // The page's content arrives inside shadow roots, unseen by observers here, so its height is checked each frame.
+    const until = performance.now() + RESTORE_MS;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const t of BY_HAND) v.removeEventListener(t, stop);
+    };
+    const put = () => {
+      v.scrollTo(to.left, to.top);
+      if ((Math.abs(v.scrollTop - to.top) < 1 && Math.abs(v.scrollLeft - to.left) < 1) || performance.now() > until) stop();
+      else frame = requestAnimationFrame(put);
+    };
+    for (const t of BY_HAND) v.addEventListener(t, stop, { passive: true });
+    put();
+    return stop;
+  }, [pageKey]);
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
   const navigate = useCallback(
@@ -541,6 +590,14 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   }, [navigate]);
 
   const select = (id: number) => { update((s) => ({ ...s, active: id })); };
+  /** Draws the current tab's page afresh, its loads made again; `hard` fetches its images again past the HTTP cache first. */
+  const reloadPage = async (hard: boolean) => {
+    if (!active) return;
+    const v = viewport.current;
+    restore.current = v ? { top: v.scrollTop, left: v.scrollLeft } : null;
+    if (hard && v) await Promise.allSettled(imagesIn(v).map((src) => fetch(src, { cache: "reload" })));
+    setReloads((r) => ({ ...r, [active.id]: (r[active.id] ?? 0) + 1 }));
+  };
   const close = (id: number) => {
     update((s) => {
       const i = s.tabs.findIndex((t) => t.id === id);
@@ -601,6 +658,8 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   useCommand(provide, "address.focus", () => { setFocusKey((k) => k + 1); });
   useCommand(provide, "history.back", () => { step(-1); });
   useCommand(provide, "history.forward", () => { step(1); });
+  useCommand(provide, "page.reload", () => { void reloadPage(false); });
+  useCommand(provide, "page.reloadHard", () => { void reloadPage(true); });
   useCommand(provide, "settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
   useCommands(provide, APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
 
@@ -628,7 +687,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
         →
       </button>
-      <button class="nav-btn" title="Reload" onClick={reload}>
+      <button class="nav-btn" title="Reload (F5)" onClick={(e) => { void reloadPage(e.shiftKey); }}>
         ↻
       </button>
       <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} />
@@ -652,7 +711,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
         <div class="browser-main">
           {vertical && toolbar}
           <div class="browser-page">
-            <div class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}:${url}`}>
+            <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={pageKey}>
               <TitleContext.Provider value={setTitle}>
                 <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
               </TitleContext.Provider>
