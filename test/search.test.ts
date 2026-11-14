@@ -126,3 +126,13 @@ test("words two people happen to share aren't trends; a phrase two people wrote 
   expect(terms).not.toContain("tree");
   expect(terms).toContain("frogs");
 });
+
+test("places: only items directly in a place of those kinds, not the replies under them", async () => {
+  const post = await ok(alice, say(chat, "a frog in the chat"));
+  await ok(alice, say(post, "a frog reply under it"));
+  await n.settle();
+  const inChat = texts(bob, q("frog", { filters: { places: ["place.chat"] } }));
+  expect(inChat).toContain("a frog in the chat");
+  expect(inChat).not.toContain("a frog reply under it");
+  expect(inChat).not.toContain("see https://example.org/frogs for the frog census");
+});

@@ -1621,6 +1621,104 @@ async function main(): Promise<void> {
     await check("a Photoloop profile draws its photo", await shown(".profile-head .avatar"));
     await shot(page, "92b-photoloop-profile");
   }
+  // Round 20, the sites: Explore under X's tabs; Threadhouse's bell beside Join, Follow post on a post's own page, flair in colours; Photoloop's notifications panel, a post opened from the home feed, and dae's profile as nobody styled it.
+  await address(page, "quipline.social");
+  await clickDeep(page, '.site-nav-item[data-page="explore"]');
+  await waitDeep(page, '.tabs [role="tab"]');
+  await check("Explore has X's tabs under its search box", JSON.stringify(await page.evaluate(() => deepAll('.tabs [role="tab"]').map((t) => t.textContent))) === JSON.stringify(["For You", "Trending", "News", "Sports", "Entertainment"]));
+  await waitDeep(page, '[data-region="for-you"] article.item');
+  await check("For You shows trends and posts, and the other tabs are hidden", (await deepCount(page, '[data-region="for-you"] .trend')) > 0 && (await deepCount(page, '[role="tabpanel"][data-shown="false"]')) === 4);
+  await settledMotion(page);
+  await shot(page, "63-quipline-explore-tabs");
+  await clickDeep(page, '.tabs [role="tab"]:nth-child(2)');
+  await check("Trending shows its own list once chosen", (await deepCount(page, '[data-region="trending"][data-shown="true"] .trend')) > 0 && (await deepCount(page, '[data-region="for-you"][data-shown="false"]')) === 1);
+
+  await address(page, "threadhouse.forum");
+  await waitDeep(page, ".community-join");
+  const row = await page.evaluate(() => {
+    const box = (s: string) => deepAll(s)[0]?.getBoundingClientRect();
+    const bell = box(".space-actions .notify-settings-open");
+    const join = box(".community-join");
+    const name = box(".community-name");
+    return bell && join && name ? { across: Math.abs(bell.top + bell.height / 2 - (join.top + join.height / 2)), before: bell.right <= join.left, withName: bell.top < name.bottom } : null;
+  });
+  await check("the community's bell is in the header's row, just before Join", row !== null && row.across < 4 && row.before && row.withName);
+  await settledMotion(page);
+  await shot(page, "64-threadhouse-header");
+  await check("a post in the list has no Follow post", (await deepCount(page, "article.item")) >= 3 && (await deepCount(page, ".item-foot .notify-settings")) === 0);
+  await shot(page, "65a-threadhouse-list-without-follow");
+  await clickText(page, "h3.heading a", "pond etiquette");
+  await waitDeep(page, 'article.item[data-state="focused"] .item-follow .notify-settings');
+  await check("the post's own page has Follow post, its comments don't", (await deepCount(page, ".item-follow .notify-settings")) === 1);
+  await settledMotion(page);
+  await shot(page, "65b-threadhouse-post-follow");
+
+  await address(page, "threadhouse.forum");
+  await clickDeep(page, ".community-mod");
+  await clickText(page, '[data-section="more"]', "Post flair");
+  await waitDeep(page, '.post-flair-row[data-flair="PSA"]');
+  await clickDeep(page, '.post-flair-row[data-flair="PSA"] .post-flair-swatch[aria-label="#c2255c"]');
+  await waitDeep(page, '.post-flair-row[data-flair="PSA"] .post-flair-pill[data-coloured]');
+  await check("a moderator gives a flair its colours", true);
+  await shot(page, "66a-threadhouse-flair-editor");
+  await page.keyboard.press("Escape");
+  await Bun.sleep(300);
+  await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("pond etiquette"))?.querySelector<HTMLElement>(".post-flair-open")?.click(); });
+  await Bun.sleep(300);
+  await clickText(page, '.post-flair-menu [role="menuitemradio"]', "PSA");
+  await clickDeep(page, ".space-profile-open");
+  await waitDeep(page, '.space-profile .post-flair-swatch[aria-label="#099268"]');
+  await clickDeep(page, '.space-profile .post-flair-swatch[aria-label="#099268"]');
+  await waitDeep(page, ".space-profile-flair-preview[data-coloured]");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => deepAll(".post-flair-pill[data-coloured]").some((p) => p.textContent === "PSA") && deepAll(".byline-flair[data-coloured]").length > 0, { timeout: 8000 }).then(() => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", true), () => check("the post chosen again takes its flair's colours, and the member's flair is in theirs", false));
+  await settledMotion(page);
+  await shot(page, "66-threadhouse-flair-colours");
+
+  await asDevice(page, "tomek's laptop");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, ".item-photo .media-image");
+  await page.evaluate(() => {
+    const post = deepAll("article.item").find((a) => a.textContent.includes("daedraws365") && a.querySelector(".media-image") !== null);
+    post?.querySelector<HTMLElement>('.item-foot .reaction[data-prop="like"]')?.click();
+    post?.querySelector<HTMLElement>(".item-comments .composer .cm-content")?.focus();
+  });
+  await page.keyboard.type("the light in this one");
+  await page.keyboard.press("Enter");
+  await Bun.sleep(800);
+  await asDevice(page, "dae's tablet");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, '.site-nav-item[data-page="notifications"]');
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waitDeep(page, '.space-notices[data-shown="true"] .notification');
+  await check("Notifications opens as a panel beside the nav, by age, with each post's picture", (await deepCount(page, ".space-notices .notifications-section-title")) > 0 && (await deepCount(page, ".space-notices .notification-picture")) > 0 && (await deepCount(page, '.space-nav .site-nav-label')) > 0);
+  await shot(page, "67-photoloop-notifications-panel");
+  await clickDeep(page, '.site-nav-item[data-page="notifications"]');
+  await waitDeep(page, ".item-more .thread-link");
+  await check("the home feed offers \"View all\" comments", (await page.evaluate(() => deepAll(".item-more .thread-count").map((e) => e.textContent))).some((t) => /^View (all \d+ comments|1 comment)$/.test(t)));
+  const feedUrl = await activeUrl(page);
+  await clickDeep(page, ".item-more .thread-link");
+  await waitDeep(page, ".post-modal .item-replies article.item");
+  await check("the post opens over the feed with its picture and comments", (await deepCount(page, ".post-modal .item-photo .media-image")) >= 1 && (await page.evaluate(() => deepAll(".post-modal .item-replies").some((r) => r.textContent.includes("the light in this one")))));
+  await check("and the feed stays where it was", (await activeUrl(page)) === feedUrl);
+  await shot(page, "68-photoloop-home-post-modal");
+  await page.keyboard.press("Escape");
+
+  await asDevice(page, "tomek's laptop");
+  await address(page, "photoloop.pics");
+  await waitDeep(page, ".byline-name");
+  await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
+  await waitDeep(page, ".gallery-tile");
+  await settledMotion(page);
+  const dae = await page.evaluate(() => {
+    const space = deepAll(".space")[0];
+    const frame = document.querySelector(".space-frame");
+    return space && frame ? { bg: getComputedStyle(space).backgroundColor, offset: space.getBoundingClientRect().top - frame.getBoundingClientRect().top, scrolled: document.querySelector(".viewport")?.scrollTop ?? -1 } : null;
+  });
+  await check(`dae's style for her Quipline profile isn't drawn on her Photoloop profile (${JSON.stringify(dae)})`, dae !== null && dae.bg !== "rgb(255, 0, 0)" && dae.offset === 0 && dae.scrolled === 0);
+  await check("Photoloop names her by her bare username", (await page.evaluate(() => deepAll(".profile-handle")[0]?.textContent)) === "daedraws365");
+  await shot(page, "69-photoloop-dae-profile");
+  await asDevice(page, "priya's phone");
 
   // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.
   await address(page, "roomful.chat");

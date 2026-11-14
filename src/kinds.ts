@@ -39,14 +39,26 @@ export const PLACE_PICTURES = ["icon", "bannerImage"] as const;
 export type PlacePicture = (typeof PLACE_PICTURES)[number];
 
 /**
- * How a space wants to be drawn: its composition, if it carries one, and its owner's stylesheet.
- * `style` is untrusted text from whoever could set it; it is drawn only through the sanitiser.
+ * How a space wants to be drawn: its composition, if it carries one, and its owner's stylesheets.
+ * A stylesheet is untrusted text from whoever could set it; it is drawn only through the sanitiser.
  */
 export interface Look {
   /** The stored composition, undecoded: only the app knows where a flat one's modules go. */
   composition: Json | null;
+  /** A stylesheet stored before Round 20, for no page in particular; not drawn, since nothing chose where it applies. */
   style: string;
+  /**
+   * The owner's stylesheet for each page the space is drawn as, by the page's preset (a being styles
+   * its profile on one site without styling the pages other sites draw over it). Each is its own prop
+   * (`stylePropOf`), so styling one page never overwrites another's.
+   */
+  styles?: Readonly<Record<string, string>>;
 }
+
+const STYLE = "style:";
+
+/** The prop holding a space's owner stylesheet for pages drawn from `preset`. */
+export const stylePropOf = (preset: string): string => `${STYLE}${preset}`;
 
 /**
  * A file attached to an item: declared in the item's `attachments` prop when it's made, its bytes
@@ -68,6 +80,29 @@ export interface ListEntry {
   where: string;
 }
 
+/** A flair's colours, as Reddit's moderators set them: its background, and its text's colour. Each is `#rrggbb`. */
+export interface FlairColours {
+  background: string;
+  color: string;
+}
+
+/**
+ * A flair as it's stored, wherever it is (a place's list, a post's, a person's profile): its text, or
+ * an object `{ text, background, color }` for one with colours. Colours that aren't `#rrggbb` are
+ * left out, so they can be drawn into a style without being read as CSS.
+ */
+export function flairValue(v: Json | undefined): { text: string; colours: FlairColours | null } | null {
+  if (typeof v === "string") return v === "" ? null : { text: v, colours: null };
+  if (!isObj(v) || typeof v.text !== "string" || v.text === "") return null;
+  const hex = (c: Json | undefined) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
+  const background = hex(v.background);
+  const color = hex(v.color);
+  return { text: v.text, colours: background === null || color === null ? null : { background, color } };
+}
+
+/** A flair as it's stored: its text alone where it has no colours. */
+export const flairJson = (text: string, colours: FlairColours | null): Json => (colours === null ? text : { text, background: colours.background, color: colours.color });
+
 /** A profile's fields; an empty one says nothing, so a space's profile shows the being's own there. */
 export interface ProfileFields {
   name: string;
@@ -77,24 +112,27 @@ export interface ProfileFields {
   /** A CSS colour, or empty for one derived from the being; drawn where there's no banner picture. */
   banner: string;
   flair: string;
+  /** The flair's colours, where it has any. */
+  flairColours?: FlairColours;
 }
 
 export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair"] as const satisfies readonly (keyof ProfileFields)[];
 
 export function profileFields(props: Record<string, Json>): ProfileFields {
-  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: str(props.flair) ?? "" };
+  const flair = flairValue(props.flair);
+  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: flair?.text ?? "", ...(flair?.colours ? { flairColours: flair.colours } : {}) };
 }
 
 export type Typed =
   | { kind: "game"; board: Board; turn: Mark | null; x: string | null; o: string | null; winner: Mark | "draw" | null }
-  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** A label its author chose from its place's (post flair). */ flair?: string }
+  | { kind: "message"; text: string; title: string | null; image: BlobRef | null; attachments: Attachment[]; published: number | null; replyTo: string | null; /** A label its author chose from its place's (post flair). */ flair?: string; /** Its colours, as they were in the place's list when chosen. */ flairColours?: FlairColours }
   | { kind: "mark"; values: Record<string, string | number> }
   | { kind: "page"; title: string; body: string; day: string | null }
   | { kind: "block"; text: string }
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; icon?: Picture; bannerImage?: Picture }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; /** The colours of those labels that have any, by label. */ flairColours?: Readonly<Record<string, FlairColours>>; icon?: Picture; bannerImage?: Picture }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
@@ -155,7 +193,7 @@ export function decode(kind: string, props: Record<string, Json>, id = ""): Type
       if (image === "bad") return bad("its image isn't a blob reference");
       const attachments = attachmentsOf(props);
       if (attachments === null) return bad("its attachments aren't a list of files");
-      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo), ...(str(props.flair) === null || props.flair === "" ? {} : { flair: str(props.flair) ?? "" }) };
+      return { kind: "message", text: str(props.text) ?? "", title: str(props.title), image, attachments, published: typeof props.published === "number" ? props.published : null, replyTo: str(props.replyTo), ...flairProps(props.flair) };
     }
     case "mark": {
       const values: Record<string, string | number> = {};
@@ -192,8 +230,10 @@ export function decode(kind: string, props: Record<string, Json>, id = ""): Type
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
-      const flairs = Array.isArray(props.flairs) ? props.flairs.filter((f): f is string => typeof f === "string" && f !== "") : [];
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...picturesOf(id, props, PLACE_PICTURES) };
+      const list = (Array.isArray(props.flairs) ? props.flairs : []).flatMap((f) => flairValue(f) ?? []);
+      const flairs = list.map((f) => f.text);
+      const flairColours = Object.fromEntries(list.flatMap((f) => (f.colours === null ? [] : [[f.text, f.colours]])));
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...(Object.keys(flairColours).length === 0 ? {} : { flairColours }), ...picturesOf(id, props, PLACE_PICTURES) };
     }
   }
 }
@@ -211,6 +251,13 @@ function attachmentsOf(props: Record<string, Json>): Attachment[] | null {
   return out;
 }
 
+function flairProps(v: Json | undefined): { flair?: string; flairColours?: FlairColours } {
+  const f = flairValue(v);
+  if (f === null) return {};
+  return f.colours === null ? { flair: f.text } : { flair: f.text, flairColours: f.colours };
+}
+
 function lookOf(props: Record<string, Json>): Look {
-  return { composition: props.composition ?? null, style: str(props.style) ?? "" };
+  const styles = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (k.startsWith(STYLE) && typeof v === "string" && v !== "" ? [[k.slice(STYLE.length), v]] : [])));
+  return { composition: props.composition ?? null, style: str(props.style) ?? "", ...(Object.keys(styles).length === 0 ? {} : { styles }) };
 }

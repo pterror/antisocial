@@ -97,6 +97,7 @@ function filtersFrom(url: URL): SearchFilters {
   const inside = strs("in");
   const mentions = strs("mentions");
   const kinds = strs("kinds");
+  const places = strs("places");
   const before = time("before");
   const after = time("after");
   if (from) out.from = from;
@@ -104,6 +105,7 @@ function filtersFrom(url: URL): SearchFilters {
   if (has) out.has = has.filter((h): h is (typeof HAS)[number] => (HAS as readonly string[]).includes(h));
   if (mentions) out.mentions = mentions;
   if (kinds) out.kinds = kinds;
+  if (places) out.places = places;
   if (before !== undefined) out.before = before;
   if (after !== undefined) out.after = after;
   return out;

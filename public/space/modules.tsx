@@ -15,7 +15,7 @@ import { decodeDocument, document } from "./modules/document.tsx";
 import { pageActions } from "./modules/page-actions.tsx";
 import { byline, decodeByline } from "./modules/byline.tsx";
 import { channels, channelsCommands, channelTarget, decodeChannels } from "./modules/channels.tsx";
-import { communityHeader } from "./modules/community-header.tsx";
+import { communityHeader, decodeCommunityHeader } from "./modules/community-header.tsx";
 import { composer, composerCommands, decodeComposer } from "./modules/composer.tsx";
 import { createSpace, decodeCreateSpace } from "./modules/create-space.tsx";
 import { embeds } from "./modules/embeds.tsx";
@@ -30,6 +30,8 @@ import { confirm } from "./modules/confirm.tsx";
 import { decodeSpaceProfile, spaceProfile } from "./modules/space-profile.tsx";
 import type { Profile } from "../../src/views.ts";
 import type { Picture } from "../../src/kinds.ts";
+import type { FlairColours } from "../../src/kinds.ts";
+import type { Outcome } from "../../src/actions.ts";
 import { createRead, readyValue } from "./read.ts";
 import { createAsker, type Asker } from "../confirm.tsx";
 import { MEMBERSHIP } from "../../src/membership.ts";
@@ -71,6 +73,7 @@ import { decodeNoteSearch, noteSearch } from "./modules/note-search.tsx";
 import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
 import { decodeTrends, trends } from "./modules/trends.tsx";
 import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
+import { decodeSearchResults, searchResults } from "./modules/search-results.tsx";
 import { decodeShareTo, shareTo } from "./modules/share-to.tsx";
 import { decodePostFlair, postFlair } from "./modules/post-flair.tsx";
 import { decodeGallery, gallery, galleryItems } from "./modules/gallery.tsx";
@@ -292,11 +295,14 @@ const avatarOf = (app: App, of: Of): ((who: { id: string; avatar?: Picture }) =>
 /** Uploading bytes as a thing's prop, for the parts that change pictures. */
 const uploadOf = (app: App) => (scope: string, prop: string, file: Blob, progress: (sent: number, total: number) => void) => app.world.upload(scope, prop, file, progress);
 
-/** The flair a person's profile for the space drawn gives them, where the composition offers such profiles. */
-const flairOf = (app: App, of: Of): ((who: { id: string }) => string) => {
-  if (of(SpaceProfile) === undefined) return () => "";
+/** The flair a person's profile for the space drawn gives them, with its colours, where the composition offers such profiles. */
+const flairOf = (app: App, of: Of): ((who: { id: string }) => { text: string; colours: FlairColours | null } | null) => {
+  if (of(SpaceProfile) === undefined) return () => null;
   const profiles = spaceProfilesOf(app);
-  return (who) => profiles()[who.id]?.flair ?? "";
+  return (who) => {
+    const p = profiles()[who.id];
+    return p === undefined || p.flair === "" ? null : { text: p.flair, colours: p.flairColours ?? null };
+  };
 };
 
 export const SpaceProfile = module({ decode: decodeSpaceProfile, make: (o, app, of) => {
@@ -432,6 +438,29 @@ const pictureOf = (app: App) => (item: Thing): string | null => {
   return a === undefined ? null : app.world.blob(item.id, a.prop);
 };
 
+/** Whether the viewer follows a being (their follows relate to its posts), and following it, as who-to-follow does. */
+const following = (app: App) => {
+  const postsOf = async (being: string) => {
+    const b = await app.world.thing(being, 0);
+    return b.typed?.kind === "being" ? b.typed.posts : null;
+  };
+  return {
+    following: async (being: string) => {
+      const into = app.me.follows;
+      const posts = await postsOf(being);
+      if (into === null || posts === null) return false;
+      return ((await app.world.thing(into, 1)).relations ?? []).some((r) => r.rel === "follows" && r.to.id === posts);
+    },
+    follow: async (being: string): Promise<Outcome> => {
+      const into = app.me.follows;
+      const posts = await postsOf(being);
+      if (into === null || posts === null) return { ok: false, reason: "There's nothing of theirs to follow." };
+      const out = await app.world.act({ do: "relate", scope: into, rel: "follows", to: posts });
+      return out.ok ? app.world.act({ do: "fetch", scope: posts }) : out;
+    },
+  };
+};
+
 /** The items of what's shown, in the gallery's order, read once per space drawn for the modal to step through. */
 const amongReads = new WeakMap<App, () => readonly string[]>();
 const amongOf = (app: App): (() => readonly string[]) => {
@@ -444,19 +473,21 @@ const amongOf = (app: App): (() => readonly string[]) => {
   return read;
 };
 
+const PostModal = module({ decode: none, make: (_o, app) => postModal(_o, {
+  changes: app.world.changes,
+  thing: app.world.thing,
+  open: () => openFor(app, "post")?.id ?? null,
+  among: amongOf(app),
+  go: (id) => { app.open.set({ what: "post", id, from: null }); },
+  close: () => { app.open.set(null); },
+  drawItem: app.drawItem,
+  icon: iconOf(app),
+}) });
+
 export const MODULES: Table = {
   "post-flair": PostFlair,
   gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, picture: pictureOf(app), open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
-  "post-modal": module({ decode: none, make: (_o, app) => postModal(_o, {
-    changes: app.world.changes,
-    thing: app.world.thing,
-    open: () => openFor(app, "post")?.id ?? null,
-    among: amongOf(app),
-    go: (id) => { app.open.set({ what: "post", id, from: null }); },
-    close: () => { app.open.set(null); },
-    drawItem: app.drawItem,
-    icon: iconOf(app),
-  }) }),
+  "post-modal": PostModal,
   saved: module({ decode: decodeSaved, make: (o, app) => saved(o, { changes: app.world.changes, thing: app.world.thing, things: app.world.things, act: app.world.act, setting: app.setting("saved"), container: savedOf(app), drawItem: app.drawItem, icon: iconOf(app) }) }),
   "person-actions": module({ decode: decodePersonActions, make: (o, app) => personActions(o, {
     me: app.world.me,
@@ -468,7 +499,7 @@ export const MODULES: Table = {
     icon: iconOf(app),
   }) }),
   muted: module({ decode: decodeMuted, make: (o) => muted(o) }),
-  notifications: module({ decode: decodeNotifications, make: (o, app, of) => notifications(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app) }) }),
+  notifications: module({ decode: decodeNotifications, make: (o, app, of) => notifications(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app), ...following(app), picture: pictureOf(app) }) }),
   "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,
   emoji: Emoji,
@@ -528,6 +559,7 @@ export const MODULES: Table = {
     focus: () => app.focus,
     panel: app.panel,
     linkTo: (id) => app.links.focus(id),
+    open: of(PostModal) === undefined ? null : (id) => { app.open.set({ what: "post", id, from: null }); },
     drawItem: app.drawItem,
     enter: of(Composer)?.enter ?? "newline",
     replyOrder: of(Sort) === undefined ? "oldest" : "top",
@@ -555,11 +587,11 @@ export const MODULES: Table = {
   confirm: Confirm,
   "space-profile": SpaceProfile,
   "user-settings": UserSettings,
-  "community-header": module({ decode: none, make: (_o, app, of) => communityHeader(_o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: iconOf(app), picture: app.world.picture }) }),
+  "community-header": module({ decode: decodeCommunityHeader, make: (o, app, of) => communityHeader(o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: iconOf(app), picture: app.world.picture }) }),
   moderators: module({ decode: decodeModerators, make: (o, app, of) => moderators(o, { space: () => app.space, person: (id) => app.links.person(id), avatarOf: avatarOf(app, of) }) }),
   about: module({ decode: none, make: (o, app) => about(o, { space: () => app.space }) }),
   stories: module({ decode: decodeStories, make: (o, app, of) => stories(o, { changes: app.world.changes, held: app.world.held, provide: app.provide, avatarOf: avatarOf(app, of) }) }),
-  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications"), o.notices), icon: iconOf(app) }) }),
+  "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications"), o.notices), icon: iconOf(app), setting: app.setting }) }),
   account: module({ decode: decodeAccount, make: (o, app, of) => account(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, accounts: () => app.here.beings, switchTo: (id) => { app.here.switchTo(id); }, icon: iconOf(app) }) }),
   "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app, of) => whoToFollow(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id), linkToSpace: (id) => app.links.space(id) }) }),
@@ -581,6 +613,18 @@ export const MODULES: Table = {
     scope: () => (app.space.kind === "place.server" ? app.space.id : null),
     nameOf: (id) => { const c = (app.space.contains ?? []).find((x) => x.id === id); return c === undefined ? "" : titleOf(c); },
     hitUrl: (hit) => { const into = hit.within[0]; return into === undefined ? null : app.links.sub(into.id); },
+  }) }),
+  "search-results": module({ decode: decodeSearchResults, make: (o, app, of) => searchResults(o, {
+    avatarOf: avatarOf(app, of),
+    picture: app.world.picture,
+    search: app.world.search,
+    query: () => null,
+    linkTo: (text, tab) => toUrl({ app: "search", q: text, tab }),
+    scope: () => app.space.id,
+    hitUrl: (hit) => app.links.focus(hit.id),
+    drawItem: app.drawItem,
+    blob: app.world.blob,
+    me: () => app.me.id,
   }) }),
   trends: module({ decode: decodeTrends, make: (o, app) => trends(o, { changes: app.world.changes, trends: app.world.trends, linkTo: (term) => toUrl({ app: "search", q: term, tab: null }) }) }),
   "search-box": module({ decode: decodeSearchBox, make: (o, app, of) => searchBox(o, {

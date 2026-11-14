@@ -24,7 +24,8 @@ export interface Entry {
   options: Obj;
 }
 
-export type Direction = "row" | "column" | "stack";
+/** How a region's children are laid out: along a row, down a column, as layers over each other, or one at a time under a list of tabs naming each child region by its `label`. */
+export type Direction = "row" | "column" | "stack" | "tabs";
 
 /**
  * A named place in the layout. `size` is its extent along its parent's direction, in px (none: it
@@ -37,6 +38,14 @@ export interface Region {
   toggle: string | null;
   /** Whether a region with a toggle starts hidden, until the person shows it (an inbox, a panel). */
   hidden?: boolean;
+  /** What the region is called where people choose it: the tab of a `tabs` region's child. */
+  label?: string;
+  /**
+   * Inside items only: the states the item must be in (true) or not be in (false) for the region to
+   * be drawn, by name: `focused` (the item opened on its own, on its page or over the page), `mine`
+   * (the viewer wrote it), `muted`. A state the app doesn't know is never held.
+   */
+  when?: Readonly<Record<string, boolean>>;
   children: Node[];
 }
 
@@ -75,7 +84,7 @@ function node(v: Json, where: string, problems: string[]): Node | null {
 
 function region(v: Obj, where: string, problems: string[]): Region {
   const name = typeof v.region === "string" ? v.region : "";
-  const dir: Direction = v.dir === "row" || v.dir === "stack" ? v.dir : "column";
+  const dir: Direction = v.dir === "row" || v.dir === "stack" || v.dir === "tabs" ? v.dir : "column";
   const size = typeof v.size === "number" && v.size >= 0 ? v.size : null;
   const toggle = typeof v.toggle === "string" ? v.toggle : null;
   const raw = Array.isArray(v.children) ? v.children : [];
@@ -85,7 +94,15 @@ function region(v: Obj, where: string, problems: string[]): Region {
     const n = node(c, `${where}.${name}[${String(i)}]`, problems);
     if (n !== null) children.push(n);
   });
-  return v.hidden === true ? { region: name, dir, size, toggle, hidden: true, children } : { region: name, dir, size, toggle, children };
+  const label = typeof v.label === "string" && v.label !== "" ? v.label : null;
+  let when: Record<string, boolean> | null = null;
+  if (v.when !== undefined) {
+    const states = isObj(v.when) ? Object.entries(v.when) : null;
+    const held = (states ?? []).filter((e): e is [string, boolean] => typeof e[1] === "boolean");
+    if (states !== null && held.length === states.length) when = Object.fromEntries(held);
+    else problems.push(`${where} region ${name}: when must map item states to true or false`);
+  }
+  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(when === null ? {} : { when }), children };
 }
 
 /**
@@ -164,6 +181,8 @@ function encodeNode(n: Node): Json {
   if (n.size !== null) out.size = n.size;
   if (n.toggle !== null) out.toggle = n.toggle;
   if (n.hidden === true) out.hidden = true;
+  if (n.label !== undefined) out.label = n.label;
+  if (n.when !== undefined) out.when = { ...n.when };
   return out;
 }
 
@@ -192,7 +211,7 @@ export function mapEntries(c: Composition, fn: (e: Entry) => Entry): Composition
 }
 
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
-const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), children });
+const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean; label?: string; when?: Record<string, boolean> } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), ...(extra.label === undefined ? {} : { label: extra.label }), ...(extra.when === undefined ? {} : { when: extra.when }), children });
 
 /** X's Mute and Block over the primitives: a block is a mute, no notices, and a deny on one's own places. */
 const QUIPLINE_PERSON = [
@@ -260,6 +279,9 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
   m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
 ]);
 
+/** The backgrounds Threadhouse offers for flair, post and user alike. */
+const FLAIR_COLOURS = ["#d9480f", "#c2255c", "#9c36b5", "#6741d9", "#1971c2", "#0c8599", "#099268", "#2f9e44", "#e8a200", "#495057", "#dee2e6", "#ffe066"];
+
 /** Quipline's pages: the site's navigation, the page's main column, and the side column with search beside them. */
 const QUIPLINE_PLACES = ["posts", "follows"];
 const QUIPLINE_NAV: Node[] = [m("site-nav", { items: ["home", "explore", "notifications", "messages", "bookmarks", "profile", "more"], action: "Post", notices: QUIPLINE_PLACES }), m("account")];
@@ -274,17 +296,32 @@ const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Searc
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
 const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
 
-/** Photoloop's navigation rail. */
-const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null })], { size: 245 });
+/** Photoloop's navigation rail; its Notifications slides a panel out beside it. */
+const PHOTO_NOTICES = "photoloop.notifications";
+/** Instagram's Notifications panel: by age, follow back, each post's picture. */
+const PHOTO_NOTIFICATIONS = r("notices", "column", [m("notifications", {
+  title: "Notifications",
+  tabs: [{ label: "All", causes: ["*"] }],
+  defaults: ["*"],
+  within: ["gallery"],
+  shown: [],
+  sections: [{ label: "This week", days: 7 }, { label: "This month", days: 30 }, { label: "Earlier" }],
+  follow: ["rel/follows"],
+  pictures: true,
+  words: { "born/message/message": "commented on your post.", "born/message/mark/like": "liked your post.", "rel/follows": "started following you.", "mention/you": "mentioned you in a comment.", born: "commented on your post.", rel: "shared your post." },
+  empty: "Activity on your posts. When someone likes or comments on one of your posts, you'll see it here.",
+})], { toggle: PHOTO_NOTICES, hidden: true });
+const PHOTO_NAV = r("nav", "column", [m("site-nav", { items: ["home", "search", "explore", "messages", "notifications", "create", "profile", "more"], action: null, notices: ["gallery"], panels: { notifications: PHOTO_NOTICES } }), PHOTO_NOTIFICATIONS], { size: 245 });
 /** Instagram's Restrict, Mute and Block over the primitives. */
 const PHOTOLOOP_PERSON = [{ label: "Restrict {name}", undo: "Unrestrict {name}", does: ["restrict", "quiet"] }, { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] }, { label: "Block {name}", undo: "Unblock {name}", does: ["mute", "quiet", "deny"] }];
 /** A post on a photo site: who, the picture, its actions, the caption, comments. */
 const PHOTO = r("item", "column", [
-      r("head", "row", [m("byline", { time: "ago", avatar: true }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]),
+      r("head", "row", [m("byline", { time: "ago", avatar: true, name: "handle" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]),
       r("photo", "column", [m("media"), m("attachments", { layout: "grid" })]),
-      r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" }), m("saved", { label: "Save" })]),
+      r("foot", "row", [m("reactions", { prop: "like", values: [1], show: "count" }), m("thread", { show: "count", label: "" }), m("saved", { label: "Save" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "none" })]),
-      r("comments", "column", [m("thread", { show: "nested", depth: 1, reply: false }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
+      r("more", "column", [m("thread", { show: "count", icon: false, label: "View all {count} comments", one: "View 1 comment" })], { when: { focused: false } }),
+      r("comments", "column", [r("replies", "column", [m("thread", { show: "nested", depth: 1, reply: false })], { when: { focused: true } }), m("composer", { enter: "submit", label: "Add a comment…" }), m("mentions", { roles: false, broadcast: [] })]),
     ]);
 
 /**
@@ -316,11 +353,25 @@ export const PRESETS = {
     layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["*"], within: QUIPLINE_PLACES })])], { size: 600 })),
     item: QUIP,
   },
-  /** Search and what's being written about (quipline.social/explore). */
+  /**
+   * Search and what's being written about (quipline.social/explore), under X's tabs. For You is the
+   * trends and the posts most liked as this device counts them (no ranking for the viewer: CF3, CF14);
+   * News, posts sharing links (no news source at the edge); Sports and Entertainment, posts using the
+   * word (the stand-in index has no topics by category).
+   */
   explore: {
     preset: "explore",
     layout: quipline(
-      r("main", "column", [r("header", "column", [m("search-box", { label: "Search", suggest: true })]), r("items", "column", [m("trends", { title: "Trending", n: 20, days: 30 })])], { size: 600 }),
+      r("main", "column", [
+        r("header", "column", [m("search-box", { label: "Search", suggest: true })]),
+        r("items", "tabs", [
+          r("for-you", "column", [m("trends", { title: "Trends for you", n: 5 }), m("search-results", { text: "", tabs: [{ id: "top", label: "Posts", kinds: ["message"], places: ["posts"], sort: "top" }], n: 20, empty: "Nothing to show yet. Posts people like show up here." })], { label: "For You" }),
+          r("trending", "column", [m("trends", { title: "Trending", n: 20, days: 30 })], { label: "Trending" }),
+          r("news", "column", [m("search-results", { text: "", tabs: [{ id: "news", label: "News", kinds: ["message"], places: ["posts"], has: ["link"], sort: "newest" }], n: 20, empty: "No news yet. Posts sharing links show up here." })], { label: "News" }),
+          r("sports", "column", [m("search-results", { text: "sports ", tabs: [{ id: "sports", label: "Sports", kinds: ["message"], places: ["posts"], sort: "newest" }], n: 20, empty: "Nothing about sports yet." })], { label: "Sports" }),
+          r("entertainment", "column", [m("search-results", { text: "entertainment ", tabs: [{ id: "entertainment", label: "Entertainment", kinds: ["message"], places: ["posts"], sort: "newest" }], n: 20, empty: "Nothing about entertainment yet." })], { label: "Entertainment" }),
+        ]),
+      ], { size: 600 }),
       [m("who-to-follow")],
     ),
     item: QUIP,
@@ -376,18 +427,24 @@ export const PRESETS = {
   forum: {
     preset: "forum",
     layout: r("space", "column", [
-      r("banner", "column", [m("community-header"), m("notify-settings", { label: "Community notifications", space: "{name}", levels: [{ label: "Frequent", causes: ["in", "mention", "born", "rel"] }, { label: "Low", causes: ["mention", "born/message/message"] }, { label: "Off", causes: [] }] })]),
+      r("banner", "column", [
+        m("community-header", { parts: ["banner"] }),
+        r("community", "row", [
+          m("community-header", { parts: ["name"] }),
+          r("actions", "row", [m("community-header", { parts: ["mod"] }), m("notify-settings", { label: "Community notifications", space: "{name}", levels: [{ label: "Frequent", causes: ["in", "mention", "born", "rel"] }, { label: "Low", causes: ["mention", "born/message/message"] }, { label: "Off", causes: [] }] }), m("community-header", { parts: ["join"] })]),
+        ]),
+      ]),
       r("body", "row", [
         r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
         r("main", "column", [
           r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post", attach: "media", attachMax: 20, alt: true })])]),
           r("items", "column", [m("feed", { source: "items", order: "hot", empty: "No posts yet." })]),
         ]),
-        r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair" }), m("moderators")], { size: 312 }),
+        r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair", colours: FLAIR_COLOURS }), m("moderators")], { size: 312 }),
       ]),
-      r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair")]),
+      r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair", { colours: FLAIR_COLOURS })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), r("follow", "row", [m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })], { when: { focused: true } })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -396,6 +453,7 @@ export const PRESETS = {
       PHOTO_NAV,
       r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "held", kinds: ["gallery"], order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
       r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you" })], { size: 320 }),
+      r("overlay", "stack", [m("post-modal"), m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,
   },
@@ -404,7 +462,7 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
       r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,

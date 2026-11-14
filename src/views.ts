@@ -136,7 +136,8 @@ export function profileOf(device: Device, reader: Identity, being: string, space
   const fields = profileFields({});
   const said = (v: string | undefined) => (v === undefined || v === "" ? null : v);
   for (const f of PROFILE_FIELDS) fields[f] = said(own?.fields[f]) ?? said(general?.fields[f]) ?? "";
-  const out: Profile = { ...fields, id: own?.id ?? general?.id ?? null, here: own !== undefined };
+  const flairColours = (said(own?.fields.flair) === null ? general : own)?.fields.flairColours;
+  const out: Profile = { ...fields, ...(flairColours === undefined ? {} : { flairColours }), id: own?.id ?? general?.id ?? null, here: own !== undefined };
   for (const p of PROFILE_PICTURES) {
     const picture = own?.pictures[p] ?? general?.pictures[p];
     if (picture !== undefined) out[p] = picture;

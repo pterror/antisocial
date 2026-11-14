@@ -17,6 +17,8 @@ export const profileOptions = options({
   of: opt.choice(["posts", "gallery", "stories"] as const, "posts"),
   /** The tabs over it, each a label; the first shows everything, a second labelled "Media" only items with pictures. */
   tabs: opt.texts(["Posts", "Media"]),
+  /** Written before the handle ("@"; none for a bare username, as Instagram writes it). */
+  at: opt.text("@"),
 });
 
 export type ProfileOptions = ReturnType<typeof profileOptions.decode>;
@@ -115,7 +117,7 @@ function Profile(props: { o: ProfileOptions; n: ProfileNeeds }) {
             </Show>
           </div>
           <h1 class="profile-name">{p().name}</h1>
-          <p class="profile-handle">{handle({ id: b().id, handle: p().handle })}</p>
+          <p class="profile-handle">{props.o.at + handle({ id: b().id, handle: p().handle }).slice(1)}</p>
           <Show when={p().bio !== ""}>
             <p class="profile-bio">{p().bio}</p>
           </Show>

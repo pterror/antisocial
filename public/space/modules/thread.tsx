@@ -21,6 +21,12 @@ export interface ThreadOptions {
   words: boolean;
   /** Offer a reply field under the item itself (where the space has no composer placed in items for that). */
   reply: boolean;
+  /** Draw the count's icon. */
+  icon: boolean;
+  /** What a count says in place of its number, `{count}` the number ("View all {count} comments"); "" for nothing beside the icon; null for the number. With no icon, nothing is drawn while there are no replies. */
+  label: string | null;
+  /** What it says for one reply, where that differs ("View 1 comment"). */
+  one: string | null;
 }
 
 export const threadOptions = options({
@@ -28,6 +34,9 @@ export const threadOptions = options({
   depth: opt.int(1),
   words: opt.bool(false),
   reply: opt.bool(true),
+  icon: opt.bool(true),
+  label: opt.textOrNone(),
+  one: opt.textOrNone(),
 });
 
 export const decodeThread = (o: Obj): ThreadOptions => threadOptions.decode(o);
@@ -45,6 +54,8 @@ export interface ThreadNeeds {
   /** The item whose replies are open beside the list. */
   panel: { get: () => string | null; set: (item: string | null) => void };
   linkTo: (item: string) => string;
+  /** Opens an item on its own over the page, where the space opens items so; null to follow its link. */
+  open?: ((item: string) => void) | null;
   drawItem: (item: Thing, depth: number) => JSX.Element;
   /** What Enter does while writing a reply. */
   enter: "submit" | "newline";
@@ -68,10 +79,23 @@ function Replies(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: 
   return (
     <Switch fallback={<Nested o={o} n={n} item={item} depth={depth} replies={replies()} open={open()} setOpen={setOpen} replying={replying()} setReplying={setReplying} />}>
       <Match when={o.show === "count" && n.focus() === null}>
-        <a class="thread-link" href={n.linkTo(item.id)} aria-label={o.words ? undefined : `${String(count())} replies`} data-words={o.words ? "" : undefined}>
-          {n.icon("comment")}
-          <span class="thread-count">{o.words ? `${String(count())} ${count() === 1 ? "comment" : "comments"}` : count() > 0 ? count() : ""}</span>
-        </a>
+        <Show when={o.icon || count() > 0}>
+          <a
+            class="thread-link"
+            href={n.linkTo(item.id)}
+            aria-label={o.words || (o.label !== null && o.label !== "") ? undefined : `${String(count())} replies`}
+            data-words={o.words || o.label !== null ? "" : undefined}
+            onClick={(e) => {
+              const open = n.open ?? null;
+              if (open === null || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              open(item.id);
+            }}
+          >
+            <Show when={o.icon}>{n.icon("comment")}</Show>
+            <span class="thread-count">{countText(o, count())}</span>
+          </a>
+        </Show>
       </Match>
       <Match when={o.show === "panel"}>
         <Show when={!(depth > 0 || count() === 0 || n.panel.get() === item.id)}>
@@ -82,6 +106,12 @@ function Replies(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: 
       </Match>
     </Switch>
   );
+}
+
+function countText(o: ThreadOptions, count: number): string {
+  if (o.label !== null) return (count === 1 && o.one !== null ? o.one : o.label).replace("{count}", String(count));
+  if (o.words) return `${String(count)} ${count === 1 ? "comment" : "comments"}`;
+  return count > 0 ? String(count) : "";
 }
 
 /** The item replied to has its field open; replies deeper down open theirs on asking. */

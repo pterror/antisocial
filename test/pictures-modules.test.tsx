@@ -95,7 +95,7 @@ test("bylines and member lists draw the picture avatarOf gives, as the space sho
   const avatarOf = (who: { id: string; avatar?: Picture }) => (who.avatar === undefined ? null : url(who.avatar));
   const item: Thing = { id: "m1", held: true, kind: "message", owner: { id: "dae", name: "dae", avatar: pic("dae-profile") } };
   const bare: Thing = { id: "m2", held: true, kind: "message", owner: { id: "gloria", name: "Gloria" } };
-  const by = byline(decodeByline({}), { linkTo: () => "#", person: () => undefined, nameOf: (w) => w.name, flairOf: () => "", avatarOf });
+  const by = byline(decodeByline({}), { linkTo: () => "#", person: () => undefined, nameOf: (w) => w.name, flairOf: () => null, avatarOf });
   const host = draw(() => (
     <>
       {by.item(item)}
