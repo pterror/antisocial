@@ -4,7 +4,7 @@
  * space's modules, drawn in the space's frame, under a bar the page owns.
  */
 import { useState } from "preact/hooks";
-import type { Patch, PresetName } from "../src/composition.ts";
+import type { Composition, Patch, PresetName } from "../src/composition.ts";
 import { encodeComposition, encodePatch } from "../src/composition.ts";
 import { act, useProjection, useThing, type Session } from "./api.ts";
 import type { Commands } from "./commands.ts";
@@ -12,11 +12,12 @@ import { editorKeys } from "./keys.ts";
 import { titleOf, type Thing } from "./things.ts";
 import { Avatar, Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
-import { compositionOf, Composed, type Links, type Me } from "./space/compose.tsx";
+import { compositionOf, Composed, useShown, type Links, type Me } from "./space/compose.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { MODULES } from "./space/modules.tsx";
 import { peopleIn } from "./space/people.ts";
 import { useTitle } from "./title.ts";
+import { useSettled } from "./space/read.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
 
@@ -111,17 +112,25 @@ export function SitePage(props: { s: Session; commands: Commands; route: SiteRou
   const first = useProjection(s, "held", "first" in p.where ? { kind: p.where.first } : null, 0);
   const id = "id" in p.where ? p.where.id : "first" in p.where ? (first.state === "ready" ? (first.value.ids[0] ?? null) : null) : p.where.mine === "self" ? s.as : p.where.mine === "follows" ? me.follows : me.notes;
   const space = useThing(s, id, 2);
-  if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
-  if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
-  return (
-    <Show load={space}>
-      {(t) => (t.held ? <Hosted s={s} commands={props.commands} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
-    </Show>
-  );
+  const spaceValue = space.state === "ready" && space.value.held ? space.value : null;
+  const composition = spaceValue === null || !prefs.ready ? null : compositionOf(spaceValue, p.preset, prefs.patches[spaceValue.id] ?? null);
+  const target = useShown(MODULES, s, spaceValue, composition, p.sub);
+  const ready = meThing.state === "ready" && spaceValue !== null && composition !== null && target.state === "ready" ? { plan: p, me, space: spaceValue, composition, shown: target.value } : null;
+  // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
+  const view = useSettled(ready);
+  const loading = meThing.state === "loading" || !prefs.ready || (id === null && first.state === "loading") || (id !== null && space.state === "loading") || (spaceValue !== null && target.state === "loading");
+  if (ready === null && !loading) {
+    if (meThing.state !== "ready") return <Show load={meThing}>{() => null}</Show>;
+    if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
+    if (space.state !== "ready" || !space.value.held) return <Show load={space}>{() => <Closed what="space" />}</Show>;
+    return <Show load={target}>{() => null}</Show>;
+  }
+  if (view === null) return <Show load={{ state: "loading" }}>{() => null}</Show>;
+  return <Hosted key={view.space.id} s={s} commands={props.commands} plan={view.plan} me={view.me} space={view.space} composition={view.composition} shown={view.shown} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} />;
 }
 
-function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
-  const { s, plan: p, space } = props;
+function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; composition: Composition; shown: Thing | null; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
+  const { s, plan: p, space, composition } = props;
   useTitle(p.title(space, s.as));
   const [plain, setPlain] = useState(false);
   const [editing, setEditing] = useState<"look" | "theme" | "parts" | null>(null);
@@ -129,7 +138,6 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
   const [preview, setPreview] = useState<string | null>(null);
   const look = space.typed?.kind === "place" || space.typed?.kind === "being" ? space.typed.look : null;
   const patch = props.patches[space.id] ?? null;
-  const composition = compositionOf(space, p.preset, patch);
   const style = look?.style ?? "";
   const mine = space.owner?.id === s.as || space.id === s.as;
   const styledBy = space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
@@ -169,7 +177,7 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
       </div>
       <div class="hosted-body">
         <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
-          <Composed table={MODULES} s={s} commands={props.commands} me={props.me} space={space} composition={composition} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
+          <Composed table={MODULES} s={s} commands={props.commands} me={props.me} space={space} composition={composition} shown={props.shown} sub={p.sub} focus={p.focus} links={p.links(space.id)} />
         </Frame>
         {editing === "look" && root !== null && (
           <StyleEditor

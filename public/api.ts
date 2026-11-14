@@ -74,11 +74,33 @@ function answer(res: Response): Response {
   return res;
 }
 
+/**
+ * The latest answer to each path asked, and the world's version when it was asked: an answer asked
+ * since the last change the device told of is current; an older one is only what was shown before.
+ */
+const answers = new Map<string, { value: unknown; version: number }>();
+/** How many answers are kept; the oldest asked is dropped first. */
+const KEPT = 1000;
+
+function keep(path: string, value: unknown, at: number): void {
+  answers.delete(path);
+  answers.set(path, { value, version: at });
+  if (answers.size > KEPT) answers.delete(answers.keys().next().value ?? "");
+}
+
 async function getJson<T>(path: string): Promise<T> {
+  const at = version;
   const res = await fetch(path).then(answer);
   const body = (await res.json()) as T | { error: string };
   if (!res.ok) throw new Error((body as { error: string }).error);
+  keep(path, body, at);
   return body as T;
+}
+
+/** The answer for `path`: at once if it's current, else asked. */
+function current<T>(path: string): Promise<T> {
+  const held = answers.get(path);
+  return held?.version === version ? Promise.resolve(held.value as T) : getJson<T>(path);
 }
 
 const q = (s: Session, extra: Record<string, string | number>): string => {
@@ -89,26 +111,31 @@ const q = (s: Session, extra: Record<string, string | number>): string => {
 
 export type Loaded<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 
-/** Load `path` whenever it or the world changes. */
+/**
+ * Load `path` whenever it or the world changes. An answer already held for `path` is drawn in the
+ * same render that asks for it, and stays drawn while it's asked again.
+ */
 export function useLoad<T>(path: string | null): Loaded<T> {
   const v = useVersion();
-  const [out, setOut] = useState<Loaded<T>>({ state: "loading" });
+  const [out, setOut] = useState<{ path: string | null; loaded: Loaded<T> }>({ path: null, loaded: { state: "loading" } });
   useEffect(() => {
     if (path === null) return;
     let live = true;
     getJson<T>(path).then(
       (value) => {
-        if (live) setOut({ state: "ready", value });
+        if (live) setOut({ path, loaded: { state: "ready", value } });
       },
       (e: unknown) => {
-        if (live) setOut({ state: "error", message: e instanceof Error ? e.message : String(e) });
+        if (live) setOut({ path, loaded: { state: "error", message: e instanceof Error ? e.message : String(e) } });
       },
     );
     return () => {
       live = false;
     };
   }, [path, v]);
-  return out;
+  if (out.path === path && out.loaded.state !== "loading") return out.loaded;
+  const held = path === null ? undefined : answers.get(path);
+  return held === undefined ? { state: "loading" } : { state: "ready", value: held.value as T };
 }
 
 export const paths = {
@@ -164,13 +191,26 @@ export function watchWorld(listener: () => void): () => void {
  * What a session can read and do, as plain functions over the endpoints. Every answer comes later;
  * `changes` says when an answer given may be out of date.
  */
-export function world(s: Session) {
-  const project = (fn: string, args: Record<string, string | number>, depth: number) => getJson<Projection>(paths.project(s, fn, args, depth));
+const worlds = new Map<string, ReturnType<typeof makeWorld>>();
+
+/** The same functions for the same session every time, so answers kept per read survive a view drawn again. */
+export function world(s: Session): ReturnType<typeof makeWorld> {
+  const key = `${s.device}\n${s.as}`;
+  let w = worlds.get(key);
+  if (w === undefined) {
+    w = makeWorld(s);
+    worlds.set(key, w);
+  }
+  return w;
+}
+
+function makeWorld(s: Session) {
+  const project = (fn: string, args: Record<string, string | number>, depth: number) => current<Projection>(paths.project(s, fn, args, depth));
   return {
     me: () => s.as,
     changes: watchWorld,
-    thing: (id: string, depth: number) => getJson<Thing>(paths.view(s, id, depth)),
-    things: (ids: readonly string[], depth: number) => getJson<Thing[]>(`/api/things?${q(s, { depth, ids: ids.join(",") })}`),
+    thing: (id: string, depth: number) => current<Thing>(paths.view(s, id, depth)),
+    things: (ids: readonly string[], depth: number) => current<Thing[]>(`/api/things?${q(s, { depth, ids: ids.join(",") })}`),
     held: async (kind: string, depth: number) => (await project("held", { kind }, depth)).things,
     items: async (scope: string, depth: number) => (await project("items", { scope }, depth)).things,
     followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,

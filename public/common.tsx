@@ -19,7 +19,7 @@ export function Avatar(props: { id: string; name: string; size?: number }) {
 }
 
 export function Show<T>(props: { load: Loaded<T>; children: (v: T) => ComponentChildren }) {
-  if (props.load.state === "loading") return <p class="loading" role="status">Loading…</p>;
+  if (props.load.state === "loading") return <Skeleton />;
   if (props.load.state === "error") return <p class="problem" role="alert">Couldn't load this: {props.load.message}</p>;
   return <>{props.children(props.load.value)}</>;
 }
@@ -53,4 +53,13 @@ export function Empty(props: { children: ComponentChildren }) {
 
 export function owner(t: Thing): { id: string; name: string; handle?: string } {
   return t.owner ?? { id: "", name: "someone" };
+}
+
+/**
+ * What's drawn while something is still loading: a block that stays invisible for a moment (the
+ * stylesheet's delay), so a quick answer never flashes it. It has no words, so it never widens the
+ * column it's in; its name is for assistive technology.
+ */
+export function Skeleton() {
+  return <div class="loading" role="status" aria-busy="true" aria-label="Loading" />;
 }
