@@ -90,7 +90,7 @@ export function shareActions(o: ShareToOptions, source: Thing, from: { id: strin
 function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: string }) {
   const { o, n } = props;
   const source = createRead(n.changes, n.thing, () => [props.item, 2]);
-  const places = createRead(n.changes, (...kinds: string[]) => Promise.all(kinds.map((k) => n.held(k, 1))).then((all) => all.flat()), () => o.kinds);
+  const places = createRead(n.changes, (...kinds: string[]) => Promise.all(kinds.map((k) => n.held(k, 2))).then((all) => all.flat()), () => o.kinds);
   const [title, setTitle] = createSignal("");
   const [done, setDone] = createSignal<string | null>(null);
   const sharing = useFailure();

@@ -978,7 +978,7 @@ button.edited:hover { text-decoration: underline; }
 /* Sharing into another place, and where a copy came from. */
 .share-to { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 4px 8px; border-radius: 99px; background: transparent; color: var(--text-quiet); font: inherit; font-size: .9em; cursor: pointer; }
 .share-to:hover { background: var(--surface-2); color: var(--text); }
-.space-tools .share-to-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.item-tools .share-to-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .share-to-body { display: grid; gap: 12px; padding: 24px; inline-size: min(440px, 92vw); }
 .share-to-places { display: grid; gap: 2px; max-block-size: 50vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .share-to-place { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; }
@@ -1027,3 +1027,14 @@ button.edited:hover { text-decoration: underline; }
 .saved-head { position: sticky; inset-block-start: 0; z-index: 1; padding: 12px 16px; border-block-end: 1px solid var(--line); background: color-mix(in oklch, var(--bg) 85%, transparent); backdrop-filter: blur(12px); }
 .saved-title { margin: 0; font-size: 1.25em; }
 .saved-empty { padding: 32px 16px; }
+.share-to-place button, .emoji-row button, .presenters button { padding: 6px 14px; border: 0; border-radius: var(--radius); background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+.share-to-body, .emoji-settings-body { position: relative; }
+.share-to-body > .close, .emoji-settings-body > .close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+
+/* Suggestions while writing (mentions, emoji), as the editor draws them. */
+.cm-tooltip.cm-tooltip-autocomplete { border: 0; border-radius: 8px; padding: 6px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .3); font: inherit; }
+.cm-tooltip.cm-tooltip-autocomplete > ul { font: inherit; max-block-size: 16em; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-radius: 4px; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--surface-2); color: var(--text); }
+.cm-completionLabel { font-weight: 600; }
+.cm-completionDetail { margin-inline-start: auto; color: var(--text-quiet); font-style: normal; }

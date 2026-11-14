@@ -63,6 +63,12 @@ export function emoji(o: EmojiOptions, n: EmojiNeeds) {
   };
 }
 
+/** The shortcode an emoji is offered under: the one starting with what was typed, else its first, else its name. */
+const shortcodeOf = (e: readonly [string, string, number, string], typed: string): string => {
+  const words = e[3].split(" ").filter((w) => w !== "");
+  return words.find((w) => w.startsWith(typed.toLowerCase())) ?? words[0] ?? e[1].replace(/\s+/g, "_");
+};
+
 const insert = (text: string) => (view: EditorView, from: number, to: number) => {
   view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
 };
@@ -77,7 +83,8 @@ export function emojiSuggest(custom: () => readonly CustomEmoji[]): Suggest {
     const found = findEmoji(typed, custom());
     const options = [
       ...found.custom.slice(0, 8).map((e) => ({ label: written(e.name), detail: "this space", apply: insert(`${written(e.name)} `) })),
-      ...found.unicode.slice(0, 12).map((e) => ({ label: `${e[0]} ${e[1]}`, apply: insert(e[0]) })),
+      // Labelled as typed, `:shortcode:`, since the editor matches what's typed against labels.
+      ...found.unicode.slice(0, 12).map((e) => ({ label: `:${shortcodeOf(e, typed)}:`, detail: e[0], apply: insert(e[0]) })),
     ];
     return options.length === 0 ? undefined : { from, to: pos, options };
   };

@@ -348,7 +348,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
 
 /** Where a place lies, in words: a channel with its server ("#general · pond people"), a conversation by who's in it. */
 const placeName = (app: App) => (place: Thing): string => {
-  const name = titleOf(place);
+  const name = place.typed?.kind === "place" ? place.typed.name : titleOf(place);
   if (place.kind === "place.channel") return app.space.kind === "place.server" && (app.space.contains ?? []).some((c) => c.id === place.id) ? `#${name} · ${titleOf(app.space)}` : `#${name}`;
   if (name !== "" && place.kind !== "place.chat") return name;
   const others = beingsIn(place).filter((b) => b.id !== app.me.id).map((b) => b.name);

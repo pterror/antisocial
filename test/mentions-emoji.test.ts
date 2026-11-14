@@ -52,7 +52,7 @@ test("after a colon and two letters, emoji are suggested and chosen in their pla
   const answer = await suggest(read("so :frog"), 8, false);
   expect(answer?.from).toBe(3);
   expect(answer?.options[0]?.label).toBe(":frog_dance:");
-  expect(answer?.options.some((x) => x.label.startsWith("🐸"))).toBe(true);
+  expect(answer?.options.some((x) => x.detail === "🐸" && x.label === ":frog:")).toBe(true);
   expect(await suggest(read("12:30"), 5, false)).toBeUndefined();
 });
 
