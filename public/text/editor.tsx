@@ -83,7 +83,7 @@ function labelOf(label: string): Element {
   return span;
 }
 
-function toolsWith(draw: EditorCommands["icon"]): readonly CommandTool[] {
+export function toolsWith(draw: EditorCommands["icon"]): readonly CommandTool[] {
   const icon = (meaning: string, label: string) => (draw === undefined ? labelOf(label) : draw(meaning));
   return [
     styleTool("format.bold", "Bold", () => icon("bold", "Bold"), "bold"),
@@ -101,7 +101,8 @@ const held = typeof window === "undefined" ? undefined : modifierHeld({ modifier
 /** What the editor's text is written in: markdown for everything people say, CSS for stylesheets. */
 export type Language = "markdown" | "css";
 
-const extensions = (label: string, placeholder: string, language: Language): Extension[] => [
+/** What every editor of people's text is made of: the grammar and its Look, overtype and paste for markdown, history, the keys, and its accessible name. */
+export const extensions = (label: string, placeholder: string, language: Language): Extension[] => [
   ...(language === "markdown" ? [grammarLanguage(grammar), lookDecorations(look), overtype(), markdownPaste()] : [grammarLanguage(cssGrammar), lookDecorations(cssLook)]),
   history(),
   keymap.of([...defaultKeymap, ...historyKeymap]),

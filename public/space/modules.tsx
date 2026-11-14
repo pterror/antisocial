@@ -11,6 +11,8 @@ import { about } from "./modules/about.tsx";
 import { account, decodeAccount } from "./modules/account.tsx";
 import { avatar, decodeAvatar } from "./modules/avatar.tsx";
 import { blocks } from "./modules/blocks.tsx";
+import { decodeDocument, document } from "./modules/document.tsx";
+import { pageActions } from "./modules/page-actions.tsx";
 import { byline, decodeByline } from "./modules/byline.tsx";
 import { channels, channelsCommands, channelTarget, decodeChannels } from "./modules/channels.tsx";
 import { communityHeader } from "./modules/community-header.tsx";
@@ -439,6 +441,8 @@ export const MODULES: Table = {
   "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app) => whoToFollow(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),
   tree: module({ decode: decodeTree, target: treeTarget, make: (o, app) => tree(o, { changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id), linkToSpace: (id) => app.links.space(id) }) }),
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
+  document: module({ decode: decodeDocument, make: (o, app) => document(o, { act: app.world.act, editor: app.editor, shown: () => app.shown }) }),
+  "page-actions": module({ decode: none, make: (o, app) => pageActions(o, { act: app.world.act, shown: () => app.shown, space: () => app.space, go: app.go, linkTo: (id) => app.links.sub(id), icon: iconOf(app) }) }),
   table: module({ decode: none, make: (o, app) => table(o, { shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
   links: module({ decode: decodeLinks, make: (o, app) => links(o, { changes: app.world.changes, backlinks: app.world.backlinks, held: app.world.held, act: app.world.act, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
   "message-search": module({ decode: decodeMessageSearch, make: (o, app) => messageSearch(o, {
@@ -497,6 +501,7 @@ export const FLAT_PLACES: Place = (e: Entry) => {
       return [at(region ?? "lead")];
     case "feed":
     case "blocks":
+    case "document":
     case "table":
     case "graph":
       return [at("items")];
