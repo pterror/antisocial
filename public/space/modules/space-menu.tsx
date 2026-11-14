@@ -23,6 +23,8 @@ export interface SpaceMenuNeeds {
   owns: () => boolean;
   act: (action: Action) => Promise<Outcome>;
   settings: () => void;
+  /** Opens an invite to the space, where the viewer may make one. */
+  invite: (() => void) | null;
   goTo: (sub: string) => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -52,6 +54,13 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
             <li>
               <button type="button" role="menuitem" data-menu="settings" onClick={() => { setOpen(false); n.settings(); }}>
                 Server settings {n.icon("settings")}
+              </button>
+            </li>
+          )}
+          {n.invite !== null && (
+            <li>
+              <button type="button" role="menuitem" data-menu="invite" onClick={() => { setOpen(false); n.invite?.(); }}>
+                Invite people {n.icon("user-plus")}
               </button>
             </li>
           )}

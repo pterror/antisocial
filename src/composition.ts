@@ -224,7 +224,7 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
     ]),
   ]);
 
-const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted")]);
+const chatOverlay = r("overlay", "stack", [m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite")]);
 
 /**
  * The platforms. Each is a composition and nothing else; the sites at the made-up domains host

@@ -85,13 +85,13 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
 - `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
 - `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
-- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
+- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
 - `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules), `frame.tsx` (the shadow root and the frame around it)
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, their named pages and marks (`public/logos.tsx`), and the tools beside a space
-- `public/style/`: the style editor (`editor.tsx`, `model.ts`), the parts panel, the token list
+- `public/style/`: the look editor, entered through `index.ts` (`LookEditor`). It holds the editor itself (`editor.tsx`), its theme and element levels (`theme-panel.tsx`, `element-panel.tsx`) and what it draws over the page (`canvas.tsx`). It also holds the colour picker (`picker.tsx`, with the maths in `colour.ts`), the headless controls (`controls/`: slider, area, scrubber, choice), the kept undo history (`history.ts`), the theme settings and presets (`theme.ts`), the stylesheet model (`model.ts`), the token list, and the parts panel
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
 - `public/`: the rest of the UI (browser shell, keys, palette)
 
@@ -111,7 +111,30 @@ A platform is a composition (`src/composition.ts`), nothing more: a tree of regi
 
 ## Styling
 
-All styling is two stylesheets over semantic markup: `chrome.css` for the page around spaces, and `space.css` inside every space. Tokens are custom properties on `:root` (`--bg`, `--surface`, `--surface-2`, `--text`, `--text-quiet`, `--accent`, `--accent-text`, `--line`, `--good`, `--bad`, `--font`, `--font-size`, `--radius`, `--gap`, plus `--chrome`, `--chrome-2` for the shell). A theme replaces them, or anything else.
+All styling is two stylesheets over semantic markup: `chrome.css` for the page around spaces, and `space.css` inside every space.
+
+Tokens are custom properties. These are the theme's inputs:
+
+- `--base`, a tint
+- `--accent`
+- `color-scheme`
+- `--density`
+- `--radius`
+- `--font`, `--font-heading` and `--font-size`
+- `--backdrop`
+- `--motion`
+
+Every other token is derived from them:
+
+- `--bg`, `--surface`, `--surface-2`
+- `--text`, `--text-quiet`
+- `--accent-text`
+- `--line`, `--good`, `--bad`
+- `--chrome`, `--chrome-2`
+- `--gap`, `--duration`
+- `--shadow-ink`
+
+Every spacing scales with `--density`, and every radius is a multiple of `--radius`. A theme sets the inputs, or any derived token directly, or anything else.
 
 **Hooks.** Every module's part carries the module's name as its class, and its pieces are `module-piece`:
 
@@ -130,13 +153,52 @@ All styling is two stylesheets over semantic markup: `chrome.css` for the page a
 
 **Two kinds of custom CSS.** A viewer's **client theme** is how everything looks to them: one of the built-in ones (profile menu) or their own (**My theme**), kept in their prefs and applied to the page and inside every space. A space's **owner stylesheet** (its `style` prop) is how everyone sees that space. Each space is drawn in its own shadow root on a host inside a frame the page owns; the owner's sheet is adopted into that root only, the frame clips and contains it, and `src/owner-css.ts` removes anything that could fetch, add words to the page, or hide either by escaping. Inside a styled space the owner's sheet comes after the viewer's theme.
 
-**The style editor** (Customise look, My theme) works on the live page. Hover shows what a click would pick and its hook; a pick selects the hook, outlines every element it reaches, and offers widening to any hook above it. Properties show what the page has now as placeholders; set ones are bold with a reset. Lengths scrub by dragging their label and step with arrow keys (Shift ×10, Alt ÷10). Colours take a picker or a token. Tokens are edited on `:host`. The source view is interact's editor with the CSS grammar; every visual change is an edit in it, so undo covers both, and moving the cursor into a rule picks that rule. What the policy drops is listed under the source, with why. Saving happens a moment after the last change.
+**The look editor** (Customise look, My theme) works on the live page and has three views.
+
+- **Theme** is the default:
+  - presets drawn as small pages
+  - accent and base colour
+  - light or dark
+  - density and corners
+  - font pairings shown in their fonts
+  - a background: colour, gradient or pattern
+  - motion
+
+  Every change shows on the whole page at once.
+- **Element** opens when you pick anything on the page:
+  - a box diagram whose sides drag, and handles on the page itself for padding, margin and corners
+  - fill, type, flex and grid layout, border, shadow, opacity and blend, each with previews
+
+  Changes apply to this one element, to all like it (its hook), or to the tokens it uses. You can edit any state (hover, focus, pressed, selected), which is forced in the preview. **Use page**, or holding Alt, lets clicks reach the page.
+- **CSS** is the stylesheet in interact's editor. Every control is an edit to it.
+
+The colour picker has:
+
+- an OKLCH or HSV area, with hue and alpha strips
+- hex, RGB and OKLCH entry
+- an eyedropper
+- token and recent swatches
+- the colour's gamut
+- WCAG 2 and APCA contrast against what it's seen with
+
+No control is a native colour picker, select or range input; each is a headless module in `public/style/controls/`. Undo and redo cover every view and survive a reload. **Publish** publishes; until then a draft is seen by its author only. What the policy drops is said on the control that set it, and listed with why in the CSS view.
 
 ## Accounts
 
 The demo node also serves accounts at `/account` (DECISIONS-PROVISIONAL Round 11 has how a login maps onto the core's principals, what was built and tested, and what's left for you). Every method works alongside the others and an account can have any number of them: passkeys, a key held only on the device, recovery codes, magic links, any OIDC provider (PKCE always), and invites with an expiry, a use limit and optional roles. None needs an email. The node is also an OpenID provider (`/.well-known/openid-configuration`). A new account's being is held by the node's own device, "this node"; the API answers for it only to a session holding that being.
 
-Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`open` or `invite`), `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
+Defaults (Round 12): signup is by invite only (`SIGNUPS=open` lets anyone in, with every method). A node with no owner prints a one-time **setup link** when it starts (`Set up this node: open …`); opening it asks only for a name and makes the owner's account. It has no time limit, and a newer one cancels it; once there's an owner there are none. An **invite link** works the same way: a name, and the account exists, with a key made in the browser without asking; a passkey, an email or a provider is offered afterwards. Invites are made on `/account` (by any member, or only the owner with `INVITES=owner`) and from a space: **Invite people** in the bar over a server, chat, forum or vault you're an admin of, which also makes the newcomer a member. The node holds each account's key, and the account page says so. The shell's profile menu links to `/account`.
+
+The operator talks to a running node through its socket (`ADMIN_SOCKET`, default `$XDG_RUNTIME_DIR/antisocial-network/admin-<port>.sock`):
+
+```sh
+nix develop -c bun run src/cli.ts admin setup-link            # a new setup link, while there's no owner
+nix develop -c bun run src/cli.ts admin invite --uses 3 --days 2
+```
+
+Lifetimes and their sources are in `src/accounts/lifetimes.ts`.
+
+Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`invite` or `open`), `INVITES` (`members` or `owner`), `ADMIN_SOCKET`, `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
 
 ```sh
 nix develop -c mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 &

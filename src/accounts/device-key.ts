@@ -9,9 +9,10 @@
  */
 import { calculateJwkThumbprint } from "jose";
 import { secret } from "./tokens.ts";
+import { LIFETIME } from "./lifetimes.ts";
 import type { AccountStore, Claim, Method } from "./store.ts";
 
-export const CHALLENGE_MS = 5 * 60 * 1000;
+export const CHALLENGE_MS = LIFETIME.challenge;
 
 export interface DeviceKeyNeeds {
   origin: string;

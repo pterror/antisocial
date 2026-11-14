@@ -4,11 +4,11 @@
  * them. Modules never see the table or each other; only the wiring in the table does.
  */
 import type { JSX } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useContext, useMemo, useState } from "preact/hooks";
 import type { Json } from "../../src/actions.ts";
 import type { SearchFilters } from "../../src/search.ts";
 import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
-import { useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
+import { FirstReadsContext, useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
 import { editorKeys } from "../keys.ts";
 import type { EditorCommands } from "../text/editor.tsx";
@@ -256,7 +256,8 @@ export function Composed(props: ComposedProps) {
   const [replying, setReplying] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
   const [query, setQuery] = useState<{ text: string; filters: SearchFilters } | null>(null);
-  const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
+  const reads = useContext(FirstReadsContext);
+  const data = useMemo(() => world(props.s, reads), [props.s.device, props.s.as, reads]);
   const editor = useMemo(() => editorKeys(props.commands, props.iconElement), [props.commands, props.iconElement]);
   const { loaded, of } = load(props.table, composition);
   if (shown !== null && !shown.held) return <Closed what="space" />;

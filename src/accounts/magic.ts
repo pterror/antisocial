@@ -12,11 +12,12 @@
  *   (no dots or `+tags` removed), since what's equivalent is the mail provider's rule.
  */
 import { digest, secret } from "./tokens.ts";
+import { LIFETIME } from "./lifetimes.ts";
 import type { AccountStore, Claim, Method } from "./store.ts";
 import type { Limiter } from "./limit.ts";
 import type { Mail } from "./smtp.ts";
 
-export const LINK_MS = 15 * 60 * 1000;
+export const LINK_MS = LIFETIME.magicLink;
 
 export interface MagicNeeds {
   origin: string;
@@ -57,7 +58,7 @@ export async function requestLink(n: MagicNeeds, typed: string, client: string, 
   await n.putOnce(`magic:${digest(token)}`, { address, purpose } satisfies Pending, now + LINK_MS);
   const link = `${n.origin}/account/magic#${token}`;
   const what = purpose.do === "link" ? "add this address to your account" : "sign in";
-  void n.send({ from: n.from, to: address, subject: "Your sign-in link", text: `Open this link to ${what}. It works once, for 15 minutes.\n\n${link}\n\nIf you didn't ask for it, ignore this message.` }).catch(n.failed);
+  void n.send({ from: n.from, to: address, subject: "Your sign-in link", text: `Open this link to ${what}. It works once, for ${String(LINK_MS / 60_000)} minutes.\n\n${link}\n\nIf you didn't ask for it, ignore this message.` }).catch(n.failed);
   return { ok: true };
 }
 

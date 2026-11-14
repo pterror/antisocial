@@ -1,130 +1,148 @@
 /**
- * The style editor: pick anything in the live space and change how it looks, change the tokens
- * everything is drawn with, or write the stylesheet itself; all three are one text. Visual edits are
- * changes to the source view's text, made as its own edits, so they show in the source at once and
- * undo with it. The space is drawn with exactly what others will see (the sanitised sheet) while
- * editing. Saving is automatic, a moment after the last change.
+ * The look editor. Its default view is the theme: a few settings that change the whole page.
+ * Picking anything on the live page opens the element level: design-tool controls for that
+ * element, all elements like it, or the tokens it uses, in any state (hover, focus, active,
+ * selected), forced in the preview. The CSS view is the stylesheet itself, in interact's editor.
  *
- * Picking selects a hook (an element's first class), never one element: changing a byline changes
- * every byline in the space, and the outline shows every element it reaches.
+ * The stylesheet text is the one truth: every control is an edit to it, so the views can't
+ * disagree. Every change is drawn at once; nothing reaches anyone else until it is published.
+ * Undo and redo cover every view and outlast a reload (`history.ts`). The space is drawn with
+ * exactly what others will see: an owner's sheet goes through the owner CSS policy, and what it
+ * drops is said where it was set.
+ *
+ * Picking blocks the page's own clicks while it is on. The Pick/Use switch turns it off, and
+ * holding Alt lets a click through.
  */
-import type { JSX } from "preact";
 import type { EditorView } from "@codemirror/view";
 import { viewUpdates } from "@pterror/interact-editor";
-import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { modifierHeld } from "@pterror/interact-keybinds";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sanitise } from "../../src/owner-css.ts";
 import { Editor, type EditorCommands } from "../text/editor.tsx";
-import { declared, removeDeclaration, ruleAt, rulesOf, setDeclaration, tokensOf, type Change } from "./model.ts";
+import { Canvas, boxOf, measure, type Box, type Corner, type Measure, type Modifiers } from "./canvas.tsx";
+import { Choice } from "./controls.tsx";
+import type { SheetEdit } from "./edit.ts";
+import { ElementPanel, reach, sideDecls, type Side, type Sides } from "./element-panel.tsx";
+import { history as makeHistory, type Keep } from "./history.ts";
+import { removeDeclaration, ruleAt, rulesOf, setDeclaration } from "./model.ts";
+import { force, forcedRules, hookElement, hookOf, inState, matching, pickColour, resolveColour, seenBackground, selectorFor, tokenOf, trail, type State } from "./page.ts";
+import type { Swatch } from "./picker.tsx";
+import { setAll } from "./theme.ts";
+import { ThemePanel } from "./theme-panel.tsx";
 import { TOKENS } from "./tokens.ts";
 
-type Control = { k: "color" } | { k: "length"; step: number } | { k: "number"; step: number } | { k: "choice"; options: string[] } | { k: "text" };
-
-const GROUPS: readonly { name: string; props: readonly (readonly [string, Control])[] }[] = [
-  { name: "Colour", props: [["color", { k: "color" }], ["background-color", { k: "color" }]] },
-  {
-    name: "Type",
-    props: [
-      ["font-family", { k: "text" }],
-      ["font-size", { k: "length", step: 1 }],
-      ["font-weight", { k: "choice", options: ["300", "400", "500", "600", "700", "800"] }],
-      ["line-height", { k: "number", step: 0.05 }],
-      ["letter-spacing", { k: "length", step: 0.5 }],
-      ["text-transform", { k: "choice", options: ["none", "uppercase", "lowercase", "capitalize"] }],
-    ],
-  },
-  { name: "Spacing", props: [["padding", { k: "length", step: 1 }], ["margin", { k: "length", step: 1 }], ["gap", { k: "length", step: 1 }]] },
-  {
-    name: "Border",
-    props: [
-      ["border-width", { k: "length", step: 1 }],
-      ["border-style", { k: "choice", options: ["none", "solid", "dashed", "dotted", "double"] }],
-      ["border-color", { k: "color" }],
-      ["border-radius", { k: "length", step: 1 }],
-    ],
-  },
-  {
-    name: "Layout",
-    props: [
-      ["display", { k: "choice", options: ["block", "inline", "inline-block", "flex", "grid", "none"] }],
-      ["flex-direction", { k: "choice", options: ["row", "column"] }],
-      ["align-items", { k: "choice", options: ["stretch", "start", "center", "end"] }],
-      ["justify-content", { k: "choice", options: ["start", "center", "end", "space-between"] }],
-    ],
-  },
-  { name: "Effects", props: [["opacity", { k: "number", step: 0.05 }], ["box-shadow", { k: "text" }], ["background", { k: "text" }]] },
-];
-
-/** The hook a picked element is styled by: its own first class, or its nearest ancestor's within the space. */
-function hookOf(el: Element | null): string | null {
-  for (let at = el; at !== null; at = at.parentElement) {
-    const first = at.classList[0];
-    if (first !== undefined && !first.startsWith("cm-")) return `.${first}`;
-  }
-  return null;
-}
-
-/** The hooks from the space down to an element, for widening a pick. */
-function trail(el: Element | null): string[] {
-  const out: string[] = [];
-  for (let at = el; at !== null; at = at.parentElement) {
-    const h = hookOf(at);
-    if (h !== null && at.classList[0] !== undefined && !out.includes(h)) out.unshift(h);
-    if (at.classList.contains("space")) break;
-  }
-  return out;
-}
-
-const NUMBER = /^(-?\d*\.?\d+)([a-z%]*)$/i;
-
-function toHex(css: string): string {
-  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(css);
-  if (!m) return /^#[0-9a-f]{6}$/i.test(css) ? css : "#000000";
-  return `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
-}
-
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-const boxOf = (el: Element): Box => {
-  const r = el.getBoundingClientRect();
-  return { x: r.left, y: r.top, w: r.width, h: r.height };
-};
-
-export interface StyleEditorProps {
-  commands: EditorCommands;
-  /** Draws an icon by meaning; with a label it stands alone. */
-  icon: (meaning: string, label?: string) => JSX.Element;
-  root: ShadowRoot;
-  initial: string;
-  /** Draws `css` as the edited stylesheet, live; `null` when editing ends. */
+export interface LookEditorProps {
+  /**
+   * Which sheet: a space's owner sheet (everyone who views the space runs it, so it goes through
+   * the owner CSS policy, and tokens are set on `:host`), or the viewer's own theme (only they
+   * run it; tokens on `:root, :host`, so it reaches the page and every space).
+   */
+  sheet: "owner" | "theme";
+  /** The published text. */
+  published: string;
+  /** Names this sheet's draft and history in the browser: the same key opens the same history. */
+  draftKey: string;
+  /** The space's shadow root, for picking, forcing states and reading what's drawn; null when there is no space to pick in (a theme edited from settings). */
+  root: ShadowRoot | null;
+  /** Draws `css` as the sheet, live; null when editing ends, to draw what's published again. */
   preview: (css: string | null) => void;
-  /** Whether the text goes through the owner stylesheet policy, whose drops are listed under the source. */
-  policed: boolean;
+  /** Publishes `css`; true once it is. */
+  publish: (css: string) => Promise<boolean>;
+  commands: EditorCommands;
   title: string;
-  onSave: (css: string) => Promise<boolean>;
   onClose: () => void;
+  /** Where the history is kept; the browser's localStorage unless given. */
+  keep?: Keep;
 }
 
-export function StyleEditor(props: StyleEditorProps) {
-  const [text, setText] = useState(props.initial);
-  const [view, setView] = useState<EditorView | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [hover, setHover] = useState<{ hook: string; box: Box } | null>(null);
-  const [picking, setPicking] = useState(true);
-  const [path, setPath] = useState<string[]>([]);
-  const [saved, setSaved] = useState<"saved" | "saving" | "unsaved" | "failed">("saved");
-  const [boxes, setBoxes] = useState<Box[]>([]);
-  const rules = useMemo(() => rulesOf(text), [text]);
-  const dropped = useMemo(() => (props.policed ? sanitise(text).dropped : []), [text, props.policed]);
+type View = "theme" | "element" | "css";
+type Scope = "one" | "class" | "token";
+type Status = "published" | "draft" | "publishing" | "failed";
 
-  // What's written is drawn as it's written, through the same path that draws it once saved.
+interface Picked {
+  el: Element;
+  hook: string;
+  /** A selector that finds the element again if the page draws it anew. */
+  one: string | null;
+  path: string[];
+}
+
+const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+const mod = (e: KeyboardEvent) => (isMac ? e.metaKey : e.ctrlKey);
+
+function storage(): Keep {
+  try {
+    return window.localStorage;
+  } catch {
+    const m = new Map<string, string>();
+    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  }
+}
+
+export function LookEditor(props: LookEditorProps) {
+  const hist = useMemo(() => makeHistory(props.keep ?? storage(), `look-history:${props.draftKey}`, props.published), [props.draftKey]);
+  const [state, setState] = useState(hist.get());
+  useEffect(() => {
+    setState(hist.get());
+    return hist.watch(() => {
+      setState(hist.get());
+    });
+  }, [hist]);
+  const text = state.present;
+  const [published, setPublished] = useState(props.published);
+  useEffect(() => {
+    setPublished(props.published);
+  }, [props.published]);
+  const [busy, setBusy] = useState<"publishing" | "failed" | null>(null);
+  const status: Status = busy ?? (text === published ? "published" : "draft");
+
+  const [view, setView] = useState<View>("theme");
+  const [picking, setPicking] = useState(props.root !== null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [scope, setScope] = useState<Scope>("class");
+  const [pseudo, setPseudo] = useState<State>("none");
+  const [sides, setSides] = useState<Sides>("each");
+  const [hover, setHover] = useState<{ box: Box; label: string } | null>(null);
+  const [reached, setReached] = useState<Box[]>([]);
+  const [measured, setMeasured] = useState<Measure | null>(null);
+  const [, setFrame] = useState(0);
+  const [source, setSource] = useState<EditorView | null>(null);
+  const alt = useMemo(() => modifierHeld({ modifier: "Alt" }), []);
+  const [altHeld, setAltHeld] = useState(false);
+  useEffect(() => {
+    const stop = alt.watch(() => {
+      setAltHeld(alt.get());
+    });
+    return () => {
+      stop();
+      alt.stop();
+    };
+  }, []);
+
+  const policed = props.sheet === "owner";
+  const tokenSelector = policed ? ":host" : ":root, :host";
+  const rules = useMemo(() => rulesOf(text), [text]);
+  const dropped = useMemo(() => (policed ? sanitise(text).dropped : []), [text, policed]);
+  const root = props.root;
+
+  // The element, found again if the page drew it anew.
+  const el = picked === null ? null : picked.el.isConnected || root === null || picked.one === null ? picked.el : (matching(root, picked.one)[0] ?? picked.el);
+  const writeSelector = picked === null ? null : scope === "one" ? (picked.one ?? picked.hook) : picked.hook;
+  const selector = writeSelector === null ? null : inState(writeSelector, pseudo);
+  const reachedEls = useMemo(() => (root === null || writeSelector === null ? [] : matching(root, writeSelector).slice(0, 200)), [root, writeSelector, text, el]);
+
+  // Forced states: mark what the scope reaches and draw the state's rules on it.
+  useLayoutEffect(() => force(reachedEls, pseudo), [reachedEls, pseudo]);
+  const forced = useMemo(() => (root === null ? "" : forcedRules(root.adoptedStyleSheets, text, pseudo)), [root, text, pseudo]);
   useLayoutEffect(() => {
-    props.preview(text);
-  }, [text]);
+    props.preview(text + forced);
+    const f = requestAnimationFrame(() => {
+      setFrame((n) => n + 1);
+    });
+    return () => {
+      cancelAnimationFrame(f);
+    };
+  }, [text, forced]);
   useEffect(
     () => () => {
       props.preview(null);
@@ -132,203 +150,289 @@ export function StyleEditor(props: StyleEditorProps) {
     [],
   );
 
-  useEffect(() => {
-    if (text === props.initial && saved === "saved") return;
-    setSaved("unsaved");
-    const t = setTimeout(() => {
-      setSaved("saving");
-      void props.onSave(text).then((ok) => { setSaved(ok ? "saved" : "failed"); });
-    }, 700);
-    return () => {
-      clearTimeout(t);
-    };
-  }, [text]);
+  const change = (next: string, group?: string) => {
+    hist.change(next, group);
+    if (busy === "failed") setBusy(null);
+  };
+  const end = () => {
+    hist.close();
+  };
+  const set = (sel: string, property: string, value: string | null, group?: string) => {
+    const t = hist.get().present;
+    const c = value === null || value.trim() === "" ? removeDeclaration(t, sel, property) : setDeclaration(t, sel, property, value.trim());
+    if (c !== null) change(t.slice(0, c.from) + c.insert + t.slice(c.to), group);
+  };
+  const doPublish = async () => {
+    const t = hist.get().present;
+    setBusy("publishing");
+    const ok = await props.publish(t);
+    if (ok) {
+      setPublished(t);
+      hist.published(t);
+    }
+    setBusy(ok ? null : "failed");
+  };
 
-  // Picking: hover outlines what a click would choose; a click chooses it instead of doing what it would do.
+  // Undo, redo and publish from anywhere in the editor or the page, but not from someone else's text field.
+  const panel = useRef<HTMLElement>(null);
+  const latest = useRef({ doPublish });
+  latest.current = { doPublish };
   useEffect(() => {
-    if (!picking) return;
-    const r = props.root;
+    const key = (e: KeyboardEvent) => {
+      if (!mod(e)) return;
+      const t = e.composedPath()[0];
+      const inPanel = t instanceof Node && panel.current?.contains(t) === true;
+      const editable = t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
+      if (!inPanel && editable) return;
+      const k = e.key.toLowerCase();
+      const act = k === "z" && !e.shiftKey ? hist.undo : (k === "z" && e.shiftKey) || k === "y" ? hist.redo : k === "s" ? () => void latest.current.doPublish() : null;
+      if (act === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      act();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [hist]);
+
+  // Picking: hover outlines what a press would pick; a press picks it instead of doing what it would. Alt lets it through.
+  useEffect(() => {
+    if (!picking || root === null) return;
     const target = (e: Event) => {
       const t = e.composedPath()[0];
       return t instanceof Element ? t : null;
     };
+    const through = (e: Event) => (e as MouseEvent).altKey || (e.composedPath()[0] instanceof Element && (e.composedPath()[0] as Element).closest("[data-look-eyedropper]") !== null);
     const move = (e: Event) => {
-      const el = target(e);
-      const hook = hookOf(el);
-      const at = el?.closest(hook ?? "*");
-      setHover(hook !== null && at ? { hook, box: boxOf(at) } : null);
+      if (through(e)) {
+        setHover(null);
+        return;
+      }
+      const at = hookElement(target(e));
+      const hook = hookOf(at);
+      setHover(hook !== null && at !== null ? { box: boxOf(at), label: hook } : null);
     };
     const click = (e: Event) => {
-      const el = target(e);
-      const hook = hookOf(el);
-      if (hook === null) return;
+      if (through(e) || root.host.hasAttribute("data-look-eyedropper")) return;
+      const t = target(e);
+      const at = hookElement(t);
+      const hook = hookOf(at);
+      if (hook === null || at === null) return;
       e.preventDefault();
       e.stopPropagation();
-      setSelected(hook);
-      setPath(trail(el));
+      setPicked({ el: at, hook, one: selectorFor(root, at), path: trail(at) });
+      setView("element");
     };
-    const leave = () => { setHover(null); };
-    r.addEventListener("pointermove", move);
-    r.addEventListener("click", click, true);
-    r.host.addEventListener("pointerleave", leave);
-    return () => {
-      r.removeEventListener("pointermove", move);
-      r.removeEventListener("click", click, true);
-      r.host.removeEventListener("pointerleave", leave);
+    const leave = () => {
       setHover(null);
     };
-  }, [picking, props.root]);
+    root.addEventListener("pointermove", move);
+    root.addEventListener("click", click, true);
+    root.host.addEventListener("pointerleave", leave);
+    return () => {
+      root.removeEventListener("pointermove", move);
+      root.removeEventListener("click", click, true);
+      root.host.removeEventListener("pointerleave", leave);
+      setHover(null);
+    };
+  }, [picking, root]);
 
-  // Every element the selected hook reaches, outlined, kept in place as the page moves under it.
+  // Outlines and handles follow the page as it moves.
   useEffect(() => {
-    if (selected === null) {
-      setBoxes([]);
+    if (el === null) {
+      setReached([]);
+      setMeasured(null);
       return;
     }
-    let frame = 0;
+    let f = 0;
     const tick = () => {
-      let found: Element[] = [];
-      try {
-        found = [...props.root.querySelectorAll(selected)];
-      } catch {
-        found = [];
-      }
-      setBoxes(found.slice(0, 200).map(boxOf));
-      frame = requestAnimationFrame(tick);
+      setReached(reachedEls.map(boxOf));
+      setMeasured(measure(el));
+      f = requestAnimationFrame(tick);
     };
     tick();
     return () => {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(f);
     };
-  }, [selected, props.root]);
+  }, [el, reachedEls]);
 
-  // The source view's cursor chooses the rule it's in, so writing a rule shows what it reaches.
+  // The CSS view's cursor picks the rule it's in.
   useEffect(() => {
-    if (view === null) return;
-    return viewUpdates(view, (u) => {
+    if (source === null || root === null) return;
+    return viewUpdates(source, (u) => {
       if (!u.selectionSet || !u.transactions.some((t) => t.isUserEvent("select"))) return;
       const rule = ruleAt(rulesOf(u.state.doc.toString()), u.state.selection.main.head);
-      if (rule) setSelected(rule.selector);
+      const found = rule === undefined ? undefined : matching(root, rule.selector)[0];
+      const hook = hookOf(found ?? null);
+      if (found !== undefined && hook !== null) setPicked({ el: found, hook, one: selectorFor(root, found), path: trail(found) });
     });
-  }, [view]);
+  }, [source, root]);
 
-  const apply = (change: Change | null) => {
-    if (change === null) return;
-    if (view !== null) view.dispatch({ changes: change, userEvent: "input.style" });
-    else setText((t) => t.slice(0, change.from) + change.insert + t.slice(change.to));
-  };
-  const set = (selector: string, property: string, value: string) => {
-    apply(value.trim() === "" ? removeDeclaration(view?.state.doc.toString() ?? text, selector, property) : setDeclaration(view?.state.doc.toString() ?? text, selector, property, value.trim()));
+  // Typing in the CSS view: one undo step per pause.
+  const typing = useRef(0);
+  const typed = (t: string) => {
+    change(t, "type");
+    clearTimeout(typing.current);
+    typing.current = window.setTimeout(end, 800);
   };
 
-  const sample = (): Element | null => {
-    if (selected === null) return null;
-    try {
-      return props.root.querySelector(selected);
-    } catch {
-      return null;
-    }
+  const probeRoot = root ?? document.documentElement;
+  const current = (token: string) => getComputedStyle(root === null ? document.documentElement : root.host).getPropertyValue(token).trim();
+  const swatches: Swatch[] = TOKENS.filter((t) => t.kind === "color").flatMap((t) => {
+    const c = resolveColour(probeRoot, `var(${t.name})`);
+    return c === null ? [] : [{ label: t.label, css: `var(${t.name})`, colour: c }];
+  });
+  const edit: SheetEdit = {
+    text,
+    rules,
+    dropped,
+    set,
+    setAll: (sel, decls, group) => {
+      change(setAll(hist.get().present, sel, decls), group);
+    },
+    end,
+    tokenSelector,
+    swatches,
+    resolve: (css) => resolveColour(probeRoot, css),
+    pickFromPage: () => (root === null ? Promise.resolve(null) : pickColour(root)),
   };
-  const computed = (property: string): string => {
-    const el = sample();
-    return el === null ? "" : getComputedStyle(el).getPropertyValue(property).trim();
+
+  const onSide = (kind: "padding" | "margin", side: Side, px: number, mods: Modifiers) => {
+    if (selector === null || el === null) return;
+    const link: Sides = mods.shift ? "all" : mods.alt ? "opposite" : sides;
+    edit.setAll(selector, sideDecls(edit, selector, kind, reach(side, link), px, getComputedStyle(el)), `canvas:${kind}-${side}`);
   };
-  const host = props.root.host;
-  const tokenValue = (name: string) => declared(rules, ":host", name)?.value ?? getComputedStyle(host).getPropertyValue(name).trim();
-  const colourTokens = TOKENS.filter((t) => t.kind === "color");
+  const onCorner = (corner: Corner | null, px: number) => {
+    if (selector === null) return;
+    if (corner === null) edit.set(selector, "border-radius", `${String(px)}px`, "canvas:radius");
+    else edit.set(selector, `border-${corner}-radius`, `${String(px)}px`, `canvas:radius-${corner}`);
+  };
+  const tokenFor = scope === "token" && el !== null && root !== null ? (property: string) => tokenOf(root.adoptedStyleSheets, el, property) : null;
+  const interacting = !picking || altHeld;
 
   return (
-    <aside class="tool-panel style-editor" aria-label={`Style editor: ${props.title}`} data-state={saved}>
-      <header class="tool-panel-head">
+    <aside class="tool-panel look-editor" ref={panel} aria-label={`Look editor: ${props.title}`} data-status={status} data-view={view}>
+      <header class="tool-panel-head look-head">
         <h2>{props.title}</h2>
-        <output class="style-status" data-state={saved}>
-          {saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : saved === "failed" ? "Not saved" : "Editing"}
-        </output>
-        <button type="button" class="style-pick" aria-pressed={picking} onClick={() => { setPicking(!picking); }}>
-          Pick
-        </button>
-        <button type="button" class="close" onClick={props.onClose}>
-          {props.icon("close", "Close style editor")}
-        </button>
+        <button type="button" class="look-undo" aria-label="Undo" title={`Undo (${isMac ? "⌘" : "Ctrl+"}Z)`} disabled={state.past.length === 0} onClick={hist.undo} />
+        <button type="button" class="look-redo" aria-label="Redo" title={`Redo (${isMac ? "⇧⌘Z" : "Ctrl+Shift+Z"})`} disabled={state.future.length === 0} onClick={hist.redo} />
+        <button type="button" class="close" aria-label="Close look editor" onClick={props.onClose} />
       </header>
-
-      <section class="style-section style-tokens" aria-labelledby="style-tokens-h">
-        <h3 id="style-tokens-h">Tokens</h3>
-        <ul class="token-list">
-          {TOKENS.map((t) => {
-            const own = declared(rules, ":host", t.name);
-            return (
-              <li key={t.name} class="token" data-kind={t.kind} data-state={own ? "set" : "inherited"}>
-                <label>
-                  {t.kind === "color" ? (
-                    <input type="color" class="token-swatch" aria-label={t.label} value={toHex(colourOf(props.root, tokenValue(t.name)))} onInput={(e) => { set(":host", t.name, e.currentTarget.value); }} />
-                  ) : null}
-                  <span class="token-name">{t.label}</span>
-                </label>
-                {t.kind !== "color" && <Field label={t.label} value={own?.value ?? ""} placeholder={tokenValue(t.name)} control={t.kind === "length" ? { k: "length", step: 1 } : { k: "text" }} onChange={(v) => { set(":host", t.name, v); }} />}
-                {own && <button type="button" class="reset" onClick={() => { set(":host", t.name, ""); }}>{props.icon("reset", `Reset ${t.label}`)}</button>}
-              </li>
-            );
-          })}
-          {tokensOf(rules, ":host")
-            .filter((d) => !TOKENS.some((t) => t.name === d.property))
-            .map((d) => (
-              <li key={d.property} class="token" data-state="set">
-                <span class="token-name">{d.property}</span>
-                <Field label={d.property} value={d.value} placeholder="" control={{ k: "text" }} onChange={(v) => { set(":host", d.property, v); }} />
-              </li>
-            ))}
-        </ul>
-      </section>
-
-      <section class="style-section style-element" aria-labelledby="style-element-h" data-state={selected === null ? "empty" : "chosen"}>
-        <h3 id="style-element-h">{selected ?? "Element"}</h3>
-        {path.length > 1 && (
-          <nav class="style-path" aria-label="Wider">
-            <ol>
-              {path.map((h) => (
-                <li key={h}>
-                  <button type="button" aria-current={h === selected ? "true" : undefined} onClick={() => { setSelected(h); }}>
-                    {h}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </nav>
+      <div class="look-publish">
+        <output class="style-status look-status" data-state={status}>
+          {status === "published" ? "Published" : status === "publishing" ? "Publishing…" : status === "failed" ? "Not published: try again" : "Draft: only you see this"}
+        </output>
+        <button type="button" class="look-publish-button" disabled={status === "published" || status === "publishing"} onClick={() => void doPublish()}>
+          Publish
+        </button>
+      </div>
+      <div class="look-modes">
+        <Choice<View>
+          label="View"
+          name="view"
+          value={view}
+          onChange={setView}
+          options={[
+            { key: "theme", label: "Theme" },
+            { key: "element", label: "Element" },
+            { key: "css", label: "CSS" },
+          ]}
+        />
+        {root !== null && (
+          <Choice<"pick" | "use">
+            label="Pointer"
+            name="pointer"
+            value={picking ? "pick" : "use"}
+            onChange={(k) => { setPicking(k === "pick"); }}
+            options={[
+              { key: "pick", label: "Pick" },
+              { key: "use", label: "Use page" },
+            ]}
+          />
         )}
-        {selected !== null && <p class="style-reach">{boxes.length === 1 ? "1 element" : `${String(boxes.length)} elements`}</p>}
-        {selected !== null &&
-          GROUPS.map((g) => (
-            <fieldset key={g.name} class="style-group">
-              <legend>{g.name}</legend>
-              {g.props.map(([property, control]) => {
-                const own = declared(rules, selected, property);
-                return (
-                  <div key={property} class="style-prop" data-property={property} data-state={own ? "set" : "inherited"}>
-                    <Field label={property} value={own?.value ?? ""} placeholder={computed(property)} control={control} onChange={(v) => { set(selected, property, v); }} />
-                    {control.k === "color" && (
-                      <span class="style-token-swatches" role="group" aria-label={`${property} from a token`}>
-                        {colourTokens.map((t) => (
-                          <button key={t.name} type="button" class="token-chip" style={{ "--chip": tokenValue(t.name) }} aria-label={t.label} aria-pressed={own?.value === `var(${t.name})`} onClick={() => { set(selected, property, `var(${t.name})`); }} />
-                        ))}
-                      </span>
-                    )}
-                    {own && <button type="button" class="reset" onClick={() => { set(selected, property, ""); }}>{props.icon("reset", `Reset ${property}`)}</button>}
-                  </div>
-                );
-              })}
-            </fieldset>
-          ))}
-      </section>
+      </div>
+      {root !== null && <p class="look-hint" data-state={interacting ? "using" : "picking"}>{interacting ? "Clicks reach the page." : "Click anything on the page to style it. Hold Alt to click through."}</p>}
 
-      <section class="style-section style-source" aria-labelledby="style-source-h">
-        <h3 id="style-source-h">Source</h3>
-        <Editor name="style-source" commands={props.commands} language="css" label="Stylesheet" placeholder=":host { --accent: tomato; }" value={text} onChange={setText} onView={setView} />
+      {view === "theme" && <ThemePanel edit={edit} current={current} />}
+
+      {view === "element" &&
+        (picked === null || el === null || selector === null ? (
+          <p class="look-empty">{root === null ? "Open this from a space to style its parts." : "Pick something on the page."}</p>
+        ) : (
+          <>
+            <section class="look-section look-target" aria-labelledby="look-target-h">
+              <h3 id="look-target-h">
+                <code>{selector}</code>
+              </h3>
+              {picked.path.length > 1 && (
+                <nav class="style-path" aria-label="Pick something around it">
+                  <ol>
+                    {picked.path.map((h) => (
+                      <li key={h}>
+                        <button
+                          type="button"
+                          aria-current={h === picked.hook ? "true" : undefined}
+                          onClick={() => {
+                            const up = el.closest(h);
+                            if (up !== null && root !== null) setPicked({ el: up, hook: h, one: selectorFor(root, up), path: picked.path });
+                          }}
+                        >
+                          {h}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              )}
+              <Choice<Scope>
+                label="Change"
+                name="scope"
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { key: "one", label: "This one" },
+                  { key: "class", label: `All ${picked.hook}` },
+                  { key: "token", label: "Its tokens" },
+                ]}
+              />
+              <p class="style-reach">
+                {scope === "token" ? "Colours it takes from a token change the token, everywhere it's used." : reachedEls.length === 1 ? "1 element" : `${String(reachedEls.length)} elements`}
+                {scope === "one" && picked.one === null ? " (no selector reaches it alone; changing all like it)" : ""}
+              </p>
+              <Choice<State>
+                label="State"
+                name="state"
+                value={pseudo}
+                onChange={setPseudo}
+                options={[
+                  { key: "none", label: "Normal" },
+                  { key: "hover", label: "Hover" },
+                  { key: "focus", label: "Focus" },
+                  { key: "active", label: "Pressed" },
+                  { key: "selected", label: "Selected" },
+                ]}
+              />
+            </section>
+            <ElementPanel edit={edit} el={el} selector={selector} tokenFor={tokenFor} seenOn={seenBackground(el)} sides={sides} onSides={setSides} />
+          </>
+        ))}
+
+      <section class="style-section style-source look-source" aria-labelledby="look-source-h" hidden={view !== "css"}>
+        <h3 id="look-source-h">CSS</h3>
+        <Editor name="style-source" commands={props.commands} language="css" label="Stylesheet" placeholder=":host { --accent: tomato; }" value={text} onChange={typed} onView={setSource} />
         {dropped.length > 0 && (
           <ul class="style-dropped" aria-label="Not applied">
             {dropped.map((d) => (
               <li key={`${String(d.from)}-${String(d.to)}`}>
-                <button type="button" onClick={() => { view?.dispatch({ selection: { anchor: d.from, head: d.to }, scrollIntoView: true }); view?.focus(); }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    source?.dispatch({ selection: { anchor: d.from, head: d.to }, scrollIntoView: true });
+                    source?.focus();
+                  }}
+                >
                   <code>{text.slice(d.from, d.to).trim().slice(0, 48)}</code> {d.reason}
                 </button>
               </li>
@@ -336,101 +440,13 @@ export function StyleEditor(props: StyleEditorProps) {
           </ul>
         )}
       </section>
-
-      <div class="pick-layer" aria-hidden="true">
-        {boxes.map((b, i) => (
-          <span key={i} class="pick-box" data-state="selected" style={{ left: `${String(b.x)}px`, top: `${String(b.y)}px`, width: `${String(b.w)}px`, height: `${String(b.h)}px` }} />
-        ))}
-        {hover !== null && (
-          <span class="pick-box" data-state="hover" style={{ left: `${String(hover.box.x)}px`, top: `${String(hover.box.y)}px`, width: `${String(hover.box.w)}px`, height: `${String(hover.box.h)}px` }}>
-            <span class="pick-label">{hover.hook}</span>
-          </span>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-/** A token's value as a colour the colour input can show, resolved by the browser inside the space. */
-function colourOf(root: ShadowRoot, value: string): string {
-  const probe = document.createElement("span");
-  probe.style.color = value;
-  root.appendChild(probe);
-  const c = getComputedStyle(probe).color;
-  probe.remove();
-  return c;
-}
-
-/**
- * One property's value. Empty means the selector doesn't set it, and the placeholder shows what the
- * page has now. Numbers scrub by dragging the label and step with the arrow keys (Shift ×10, Alt ÷10),
- * keeping their unit.
- */
-function Field(props: { label: string; value: string; placeholder: string; control: Control; onChange: (v: string) => void }) {
-  const { control } = props;
-  const [draft, setDraft] = useState(props.value);
-  useEffect(() => { setDraft(props.value); }, [props.value]);
-  const commit = (v: string) => {
-    setDraft(v);
-    props.onChange(v);
-  };
-  const stepped = (by: number) => {
-    const m = NUMBER.exec(draft || props.placeholder);
-    if (!m || (control.k !== "length" && control.k !== "number")) return;
-    const unit = m[2] ?? "";
-    const n = Math.round((Number(m[1]) + by * control.step) * 100) / 100;
-    commit(`${String(n)}${unit === "" && control.k === "length" && n !== 0 ? "px" : unit}`);
-  };
-  const scrub = (e: PointerEvent) => {
-    if (control.k !== "length" && control.k !== "number") return;
-    const start = e.clientX;
-    const from = NUMBER.exec(draft || props.placeholder);
-    if (!from) return;
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    const unit = from[2] === "" && control.k === "length" ? "px" : (from[2] ?? "");
-    const move = (m: PointerEvent) => {
-      const n = Math.round((Number(from[1]) + Math.round((m.clientX - start) / 2) * control.step) * 100) / 100;
-      commit(`${String(n)}${unit}`);
-    };
-    const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-  };
-  const scrubs = control.k === "length" || control.k === "number";
-  return (
-    <span class="field" data-control={control.k}>
-      <span class="field-label" data-scrub={scrubs ? "" : undefined} onPointerDown={scrubs ? scrub : undefined}>
-        {props.label}
-      </span>
-      {control.k === "color" && <input type="color" class="field-swatch" aria-label={`${props.label} colour`} value={toHex(draft || props.placeholder)} onInput={(e) => { commit(e.currentTarget.value); }} />}
-      {control.k === "choice" ? (
-        <select class="field-input" aria-label={props.label} value={draft} onChange={(e) => { commit(e.currentTarget.value); }}>
-          <option value="">{props.placeholder === "" ? "—" : props.placeholder}</option>
-          {control.options.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          class="field-input"
-          aria-label={props.label}
-          value={draft}
-          placeholder={props.placeholder}
-          spellcheck={false}
-          onInput={(e) => { commit(e.currentTarget.value); }}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-            e.preventDefault();
-            stepped((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1));
-          }}
-        />
+      {view !== "css" && dropped.length > 0 && (
+        <p class="look-dropped-summary" role="status">
+          {dropped.length === 1 ? "1 thing in this sheet isn't applied" : `${String(dropped.length)} things in this sheet aren't applied`}: see CSS.
+        </p>
       )}
-    </span>
+
+      <Canvas hover={interacting ? null : hover} reached={view === "element" ? reached : []} picked={view === "element" && !interacting ? measured : null} onSide={onSide} onCorner={onCorner} onEnd={end} />
+    </aside>
   );
 }

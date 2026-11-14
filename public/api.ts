@@ -3,7 +3,8 @@
  * the server's generic endpoints. Every app reads projections and sends generic actions; none has
  * an endpoint of its own.
  */
-import { useEffect, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import type { Action, Outcome } from "../src/actions.ts";
 import type { Typed } from "../src/kinds.ts";
 import type { Here, Projection, Thing } from "../src/views.ts";
@@ -89,26 +90,41 @@ function keep(path: string, value: unknown, at: number): void {
   if (answers.size > KEPT) answers.delete(answers.keys().next().value ?? "");
 }
 
-async function getJson<T>(path: string): Promise<T> {
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const at = version;
-  const res = await fetch(path).then(answer);
+  const res = await fetch(path, { signal }).then(answer);
   const body = (await res.json()) as T | { error: string };
   if (!res.ok) throw new Error((body as { error: string }).error);
   keep(path, body, at);
   return body as T;
 }
 
-/** The answer for `path`: at once if it's current, else asked. */
-function current<T>(path: string): Promise<T> {
-  const held = answers.get(path);
-  return held?.version === version ? Promise.resolve(held.value as T) : getJson<T>(path);
-}
 
 const q = (s: Session, extra: Record<string, string | number>): string => {
   const p = new URLSearchParams({ device: s.device, as: s.as, api: String(UI_API.speaks) });
   for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
   return p.toString();
 };
+
+/**
+ * A navigation's first reads, as the page side declares them to the shell. Every read a page makes
+ * goes through `read`, which counts the reads made while the page first draws and hands each the
+ * signal that stops it. A stopped read never answers, so what is drawn stays as it is.
+ */
+export interface FirstReads {
+  read: <T>(start: (signal?: AbortSignal) => Promise<T>) => Promise<T>;
+}
+
+/** The first reads of the navigation a page is drawn for; none outside a page. */
+export const FirstReadsContext = createContext<FirstReads | null>(null);
+
+const readJson = <T>(reads: FirstReads | null, path: string): Promise<T> => (reads === null ? getJson<T>(path) : reads.read((signal) => getJson<T>(path, signal)));
+
+/** The answer for `path`: at once if it's current, else asked (as one of the navigation's first reads, if any). */
+function current<T>(reads: FirstReads | null, path: string): Promise<T> {
+  const held = answers.get(path);
+  return held?.version === version ? Promise.resolve(held.value as T) : readJson<T>(reads, path);
+}
 
 export type Loaded<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 
@@ -118,11 +134,12 @@ export type Loaded<T> = { state: "loading" } | { state: "error"; message: string
  */
 export function useLoad<T>(path: string | null): Loaded<T> {
   const v = useVersion();
+  const reads = useContext(FirstReadsContext);
   const [out, setOut] = useState<{ path: string | null; loaded: Loaded<T> }>({ path: null, loaded: { state: "loading" } });
   useEffect(() => {
     if (path === null) return;
     let live = true;
-    getJson<T>(path).then(
+    readJson<T>(reads, path).then(
       (value) => {
         if (live) setOut({ path, loaded: { state: "ready", value } });
       },
@@ -133,7 +150,7 @@ export function useLoad<T>(path: string | null): Loaded<T> {
     return () => {
       live = false;
     };
-  }, [path, v]);
+  }, [path, v, reads]);
   if (out.path === path && out.loaded.state !== "loading") return out.loaded;
   const held = path === null ? undefined : answers.get(path);
   return held === undefined ? { state: "loading" } : { state: "ready", value: held.value as T };
@@ -192,26 +209,32 @@ export function watchWorld(listener: () => void): () => void {
  * What a session can read and do, as plain functions over the endpoints. Every answer comes later;
  * `changes` says when an answer given may be out of date.
  */
-const worlds = new Map<string, ReturnType<typeof makeWorld>>();
+const worlds = new Map<string, { world: ReturnType<typeof makeWorld>; reads: { now: FirstReads | null } }>();
 
-/** The same functions for the same session every time, so answers kept per read survive a view drawn again. */
-export function world(s: Session): ReturnType<typeof makeWorld> {
-  const key = `${s.device}\n${s.as}`;
+/**
+ * The same functions for the same session every time, so answers kept per read survive a view
+ * drawn again; the navigation's first reads they count against are whichever were handed last.
+ */
+export function world(s: Session, reads: FirstReads | null = null): ReturnType<typeof makeWorld> {
+  const key = `${s.device}
+${s.as}`;
   let w = worlds.get(key);
   if (w === undefined) {
-    w = makeWorld(s);
+    const slot = { now: reads };
+    w = { world: makeWorld(s, slot), reads: slot };
     worlds.set(key, w);
   }
-  return w;
+  w.reads.now = reads;
+  return w.world;
 }
 
-function makeWorld(s: Session) {
-  const project = (fn: string, args: Record<string, string | number>, depth: number) => current<Projection>(paths.project(s, fn, args, depth));
+function makeWorld(s: Session, reads: { now: FirstReads | null }) {
+  const project = (fn: string, args: Record<string, string | number>, depth: number) => current<Projection>(reads.now, paths.project(s, fn, args, depth));
   return {
     me: () => s.as,
     changes: watchWorld,
-    thing: (id: string, depth: number) => current<Thing>(paths.view(s, id, depth)),
-    things: (ids: readonly string[], depth: number) => current<Thing[]>(`/api/things?${q(s, { depth, ids: ids.join(",") })}`),
+    thing: (id: string, depth: number) => current<Thing>(reads.now, paths.view(s, id, depth)),
+    things: (ids: readonly string[], depth: number) => current<Thing[]>(reads.now, `/api/things?${q(s, { depth, ids: ids.join(",") })}`),
     held: async (kind: string, depth: number) => (await project("held", { kind }, depth)).things,
     items: async (scope: string, depth: number) => (await project("items", { scope }, depth)).things,
     followed: async (follows: string, n: number, depth: number) => (await project("feed", { scope: follows, rel: "follows", n }, depth)).things,
@@ -236,9 +259,18 @@ function makeWorld(s: Session) {
       });
       return { hits, next: p.next ?? null };
     },
+    invite: (scope: string) => inviteTo(s, scope),
     blob: (scope: string, prop: string) => paths.blob(s, scope, prop),
     act: (action: Action) => act(s, action),
   };
 }
 
 export type World = ReturnType<typeof world>;
+
+/** An invite link to a space, made as the session's being: it makes an account if needed and grants membership. */
+export async function inviteTo(s: Session, scope: string): Promise<{ ok: true; link: string; lasts: number } | { ok: false; reason: string }> {
+  const res = await fetch(`/api/invite?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope }) }).then(answer);
+  const body = (await res.json()) as { ok?: boolean; link?: string; lasts?: number; reason?: string; error?: string };
+  if (body.ok === true && typeof body.link === "string") return { ok: true, link: body.link, lasts: body.lasts ?? 0 };
+  return { ok: false, reason: body.reason ?? body.error ?? "couldn't make an invite" };
+}

@@ -314,7 +314,8 @@ Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native
 10. **`self` is all or nothing.** A key granted `self` acts as the being in every way, including granting more keys `self` and revoking the others. A key per session (Round 11, placement 2) or per app would want `self` limited to some verbs or scopes, so a stolen session key can't take over the being. The core would need either roles narrower than `self` that still make a key act as the being (`self` with a verb or scope list), or delegation (`via`) used for sessions, which today shows a second being in history rather than the same one.
 11. **Passkeys can't sign ops.** A WebAuthn assertion signs `authenticatorData ‖ SHA-256(clientDataJSON)` with P-256 (usually), not an op's canonical bytes with Ed25519. Letting a passkey act directly in the world would need ops that carry a WebAuthn assertion as their signature (the challenge being the op's hash), checked by the core alongside Ed25519. Without that, a passkey only ever unlocks a key someone holds (the node, under custody).
 12. **Expiry at create** (already known on the `storage` branch: `until` on genesis grants is ignored). Round 11 doesn't depend on it: invite grants and their `until` are `act` grants made after the scope exists.
-13. **No search index.** Search (Round 13) runs on a stand-in in the prototype (`src/search.ts`): an inverted index per device, refreshed on change by comparing every held scope's heads and re-deriving containment from `newestIn` per container, so each change costs O(held), and a query intersects posting sets in memory and checks `canRead` per hit. None of that holds at 10B+ items. What the core index needs to offer so the stand-in can be dropped, as the shape the prototype already calls (`search(reader, query) → later answer`):
+13. **No way to ask whether a being may do something.** The core judges an op when it's made or received, but offers no "may `being` do `verb` on `scope`". Round 12's space invites need it when the invite is made (only an admin of the space may invite), so the prototype reads `state(scope).roles[being]` for `admin` directly (`holdsAdmin` in `src/http.ts`). That sees only a direct grant: admin held through another principal (`mod@server`, `read@related:contains`) is missed, and it reimplements a sliver of the core's rule outside it. The grants are judged by the core again when the invite is used, so nothing is granted that the core refuses. The fix is `may(being, scope, verb) → boolean` on the wrapper, from the access state the core already keeps per op.
+14. **No search index.** Search (Round 13) runs on a stand-in in the prototype (`src/search.ts`): an inverted index per device, refreshed on change by comparing every held scope's heads and re-deriving containment from `newestIn` per container, so each change costs O(held), and a query intersects posting sets in memory and checks `canRead` per hit. None of that holds at 10B+ items. What the core index needs to offer so the stand-in can be dropped, as the shape the prototype already calls (`search(reader, query) → later answer`):
     - **Query:** `text` (words, every one required, the last a prefix while typing), filters `from` (authors), `in` (containers at any depth: a hit in a post in a community is `in` the community), `has` (`link`, `image`, `embed`), `mentions` (beings, resolved from `@handle` in text), `kinds`, `before`/`after` (the item's claimed time), `sort` (`relevance`, `newest`, `oldest`, `top`), `n`, and an opaque `cursor`.
     - **Answer:** hits in order, each with its id, kind, the containers it's in (nearest first, as far as the reader may know them), a snippet around the first match, and its sort key; `next`, a cursor, or none at the end. A cursor stays valid across concurrent inserts (keyset on the sort key and id, never an offset).
     - **Per-reader visibility inside the index**, not after it: a reader's query must not cost what they can't read. That means postings partitioned or tagged by read principal (`*`, `read@scope`, a being, `read@tree:…`), with a reader's principal set expanded once per query, and the same per-class sharing CORE-FINDINGS 5 asks for in fan-out. A revoke or a ban (`deny`) takes effect at the next query, as `canRead` does now; sealed content is indexed only on a replica that can open it, for its own readers.
@@ -322,8 +323,67 @@ Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native
     - **Ranking inputs:** term frequency and document length, recency, and for `top` the item's tally (which needs CORE-FINDINGS 3's trusted counts at scale).
     - **Sharding at 10B+:** by container tree (most queries are `in` a server, community or vault, so a query touches one shard), with global queries (the Rummage engine, a timeline's Explore) fanned out to shards and merged by sort key, each shard's cursor carried inside the opaque one. Postings compressed per shard; a relay holding only some shards answers only for them.
 
-14. **Items made in the same millisecond have no defined order.** A container lists items by (op time in ms, id) (`replica.rs` `listed_as`), so two messages made within one millisecond list by their ids, in an order nobody chose; the seed did this and Roomful drew a reply above what it answered. A per-device sequence after the time (as a snowflake carries) would order them as their author made them. The seed now spaces its ops by a millisecond.
-15. **Spaces have no short stable id.** Addresses carry 43-character keys (`roomful.chat/channels/<key>/<key>`). A short id derived from the key (a prefix) would mean reading keys, which interact's rules forbid; a per-device alias table would differ between devices, so a shared link would break. Real platforms give each thing a short id at creation (Discord's 18-digit snowflakes). The core could do the same (a short id in the genesis op, unique per relay or per creator), or the user may choose an alias scheme.
+15. **Items made in the same millisecond have no defined order.** A container lists items by (op time in ms, id) (`replica.rs` `listed_as`), so two messages made within one millisecond list by their ids, in an order nobody chose; the seed did this and Roomful drew a reply above what it answered. A per-device sequence after the time (as a snowflake carries) would order them as their author made them. The seed now spaces its ops by a millisecond.
+16. **Spaces have no short stable id.** Addresses carry 43-character keys (`roomful.chat/channels/<key>/<key>`). A short id derived from the key (a prefix) would mean reading keys, which interact's rules forbid; a per-device alias table would differ between devices, so a shared link would break. Real platforms give each thing a short id at creation (Discord's 18-digit snowflakes). The core could do the same (a short id in the genesis op, unique per relay or per creator), or the user may choose an alias scheme.
+
+## Round 12 — account defaults
+
+The user set the defaults by the use case (a friend group's private world: intensely personal, small groups, multiaccounting, "nothing is forced one way or another, account linking included") and by zero friction, with lifetimes from NIST and OWASP. The coordinator then added: the setup link has no time limit, and invites are made from the thing being joined. Everything below marked *provisional* is mine or the coordinator's, for the user to confirm.
+
+### What each default is, and where it came from
+
+| Default | Value | From |
+| --- | --- | --- |
+| Signup | invite only; `SIGNUPS=open` lets anyone in, every method at full strength | the user: a private world is joined by invitation |
+| Joining by an invite | a name, then a working account; the key is made in the browser without asking (a device key) | the user: zero friction |
+| The first account | a setup link printed at start while there's no owner; one at a time, a new one cancels the last; single-use; makes the owner | the user; *provisional, the coordinator:* no time limit, since only someone who can read the node's output sees it |
+| Operator commands | `antisocial-network admin setup-link`, `admin invite [--uses] [--days]`, through a Unix socket (0600) | the user asked for the command; the socket is *provisional* (accounts are in the node's memory, so a separate command can only reach them through the running node) |
+| Who may invite to the node | any member; `INVITES=owner` for only the owner | *provisional, the coordinator:* it's a friend group |
+| Who may invite to a space | whoever holds `admin` on it, as the core requires to grant | the coordinator; see finding 13 |
+| What a space invite grants | `read` and `write` on the space, as the inviter, when it's used | *provisional:* what the demo's servers, chats, forums and vaults give their members |
+| Invite expiry | 7 days unless the maker says; single-use unless the maker says | *provisional:* 7 days is Discord's default invite expiry; single-use is mine (Discord's default is unlimited uses) |
+| Key placement | the node holds the key (custody, Round 11 placement 1); the page says so | the user: local-first is intended, not built (below) |
+| Email from a provider | never finds or links an account; linking is by hand, signed in | the user; OpenID Connect Core 1.0 §5.7 (only `iss` + `sub` identify an end-user; `email` isn't unique or stable) and the OIDC spec's note that `email_verified` depends on the provider's own process; account takeover through a provider that asserts unverified or reassigned addresses is the known attack (the 2023 "nOAuth" Microsoft Entra case) |
+| Session, absolute | 30 days | NIST SP 800-63B-4 §2.1.3: at AAL1 reauthentication SHOULD be no more than 30 days |
+| Session, idle | none shorter than the session | NIST SP 800-63B-4 §2.1.3: at AAL1 an inactivity timeout MAY be applied but isn't required. *Decision for the user:* OWASP Session Management ("Idle Timeout") says every session should have one, 15-30 minutes for low-risk applications. That would sign a friend out after half an hour away, which no social platform does |
+| Recent sign-in to add or remove a method | 10 minutes (was 15) | NIST SP 800-63B-4 §4.1.2.1 requires authentication before binding another authenticator and OWASP asks for reauthentication after high-risk events, neither with a time; 10 minutes is NIST's binding-code validity (§4.1.2.2) |
+| Magic link | 10 minutes (was 15), once | NIST SP 800-63B-4 §3.1.3.2: an out-of-band authentication is invalid unless completed within 10 minutes, and its secret is accepted once. NIST doesn't allow email as out-of-band (§3.1.3.1), so this is the nearest limit, not a sanction; OWASP Forgot Password gives no number ("single use and expire after an appropriate period") |
+| Provider codes, access tokens | 1 minute, 10 minutes (unchanged) | RFC 6749 §4.1.2 (code at most 10 minutes RECOMMENDED) |
+| Device-key and passkey challenges, OIDC flows | 5 and 10 minutes (unchanged) | no source sets these; they bound one ceremony |
+
+The risk level taken is NIST's AAL1 (*provisional*). Under custody the operator reads everything sealed anyway, which caps what a stronger session policy buys; AAL2 would be 24 hours and 1 hour idle (§2.2.3).
+
+### Key placement: intended and blocking
+
+Intended default: local-first (Round 11, placement 3). The key is made on the person's device, never leaves it, and the operator can't read what's sealed to them; in a friend group the operator is one of the friends. With zero friction the browser makes the key without asking, as the device key already is.
+
+What blocks it, all in the core, all queued: importing and exporting a key, or a signer the World calls for a key it doesn't hold (CORE-FINDINGS 9); the core running in the browser (the WebAssembly backend exists, the prototype doesn't use it); and passkeys signing ops (finding 11). Until then the node holds the key, and the account page and the join form say: "This node holds your key. Whoever runs it can act as you and read anything sealed to you."
+
+### What was built
+
+- `src/accounts/lifetimes.ts`: every lifetime, with its source. The method modules take theirs from it.
+- Owner and setup link in the store (`owner`, `putSetup`, `claimSetup`, `releaseSetup`, each one step for a store's conditional write). A signup by the setup link claims ownership before making the account and gives it back if the account can't be made.
+- `src/accounts/admin.ts`: the operator's socket and the `admin` command. The demo prints the setup link to stdout at start, which is where the launcher's stdout, the systemd journal, `docker logs` and a NixOS unit's journal take it from.
+- Invites carry what they're to (`to`, a space's name, shown when the link is opened) and may be made by the operator (`by: null`, granting nothing). `invite/about` says whether one is live and what it's to; `invite/accept` uses one for an account that already exists. An invite opened in a browser whose key already has an account here is accepted by that account.
+- `/api/invite` (the demo's API): an invite to a space, by its admin, through the account invites, so one link makes the account if needed and grants membership. The grants are made through whichever device on the node holds the inviter.
+- The account page: a join form (a name) for invite and setup links, an accept button when signed in, "invite-only" in place of the signup form, the custody line, the invite form only for those who may. Its sections were never really hidden (`display: grid` beat `[hidden]`); they are now.
+- The shell: "Account and sign-in" in the profile menu links to `/account`; "Invite people" in the bar over a space you're an admin of, with a link to copy and how long it lasts, as Discord's server invite.
+
+### Tested
+
+- `test/defaults.test.ts`: invite-only refusal by default, open signup; the setup link makes the owner with a name only, works once, is cancelled by a newer one, still works after a year, and is gone once there's an owner; node invite policy both ways; the operator's socket (mode 0600, setup link, 409 after an owner, invites granting nothing); space invites (a member who isn't admin refused, the admin's link makes an account that holds read and write and can fetch the server, an existing account accepts another space's invite, expiry at the default); lifetimes at their ends (recent sign-in, the session's absolute end).
+- `test/linking.test.ts`: all 25 pairs of signed-in method × linked method (passkey, device key, email, provider, recovery codes), each followed by signing in with the linked method alone into the same account; and an email reported verified by Dex neither finds nor links the account with that address, while linking that provider account by hand does. Passkeys there are a software authenticator (`test/soft-passkey.ts`); the Chromium passkey tests remain.
+- The click-through: "Invite people" on the server, the profile menu's link to `/account` (invite-only shown), the printed setup link making the owner and refused once used, and the server invite opened in a fresh browser making a working account with a name.
+
+### Not done, or left for the user
+
+1. **The install paths don't run a node with accounts.** The launcher, the systemd unit, the image and the NixOS module all run `relay`, which has no accounts (Round 11: "a relay needs no accounts at all"); only `demo` serves `/account`. So the setup link is printed by the node kind that serves accounts, to stdout, which each of those paths captures, but none of them runs that kind today. Whether an installed node serves accounts (and the UI), which command it is, and where its accounts are kept are the user's: accounts are in memory, so every restart is a node with no owner and a new setup link, and every account is lost.
+2. Idle timeout: NIST AAL1 (none) or OWASP (15-30 minutes). And whether AAL1 is the right level.
+3. Linking two accounts that both exist (each with its own methods) isn't linking a method: a method already in another account is refused. Whether two accounts can be joined, switched between, or linked without merging (multiaccounting) is a model decision.
+4. Multiaccounting in one browser: a browser has one device key, so a second invite opened there goes to the account that key has. A second account in the same browser needs a passkey, an email or a provider, or a key per account, which is a UI decision.
+5. A newcomer by a space invite gets membership, but the shell doesn't look through "this node" (Round 11, decision 7), so they can't see the space in the shell yet.
+6. Space invites can't be listed or revoked from the shell; they can be through `/account/api/invite/revoke` only by an account holding the inviter, which demo personas aren't.
+7. Admin through another role (finding 13) doesn't let someone invite.
 
 ## Round 13 — fidelity
 
@@ -407,7 +467,7 @@ Left: the first visit to a channel or server not seen before still draws the new
 ### Search
 
 - **The shape.** Every search module declares its own narrow `Search` in its Needs: `(q: { text, filters: { from?, in?, has?, mentions?, kinds?, before?, after? }, sort, n, cursor? }) → later { hits, next }`, each hit carrying the item's id, kind, the containers it's in, a snippet and the item's view (`public/space/modules/search-results.tsx` and its siblings). The app implements it once (`world(s).search` in `public/api.ts`) over a new projection, `GET /api/project?fn=search&q=…&sort=…&n=…&filters=<json>&cursor=…`. A page's later answers and "More results" go through `usePages` (`public/space/pages.ts`), which drops any answer to a question that has since changed.
-- **The index is a stand-in** (`src/search.ts`) until the core has one (CORE-FINDINGS 13): an inverted index per device, refreshed when anything changes by re-reading only scopes whose heads moved, with secondary indexes by author, kind and `has`, and the container chain re-derived when the set of held scopes changes. Every hit is checked against the reader's rights with the core's `canRead` when asked, so another persona on the same device, or a reader banned since, finds nothing they can't read. Marks (likes, votes, reactions) aren't indexed. *Provisional:* words are lower-cased letters and digits with accents folded, a handle keeps its dots, every word must match and the last one matches as a prefix (while typing). Relevance is term frequency over log document length plus a recency term; `top` is the vote sum plus likes.
+- **The index is a stand-in** (`src/search.ts`) until the core has one (CORE-FINDINGS 14): an inverted index per device, refreshed when anything changes by re-reading only scopes whose heads moved, with secondary indexes by author, kind and `has`, and the container chain re-derived when the set of held scopes changes. Every hit is checked against the reader's rights with the core's `canRead` when asked, so another persona on the same device, or a reader banned since, finds nothing they can't read. Marks (likes, votes, reactions) aren't indexed. *Provisional:* words are lower-cased letters and digits with accents folded, a handle keeps its dots, every word must match and the last one matches as a prefix (while typing). Relevance is term frequency over log document length plus a recency term; `top` is the vote sum plus likes.
 - **Modules** (written to the one-part shape the module system is moving to; wiring and placement are the module system's): `searchBox` (a field going to a results URL, optionally suggesting people), `searchResults` (results for the route's query under tabs, each tab its own options: kinds, `has`, sort, how hits are drawn, scoped to the space or not; optional sort choices), `messageSearch` (a chat's box with `from:`, `mentions:`, `in:`, `has:`, `before:`, `after:`, `during:` filters, offering them as you type; `$mod+F` focuses it), `searchPanel` (a chat's results beside the conversation, newest, oldest or most relevant, each with where it was said and a jump link), `noteSearch` (full-text in a vault, grouped by page with the matching lines).
 - **Rummage** (`https://rummage.search/`), the search engine for the whole world. *Provisional name:* a real word for searching thoroughly, which says what it does. Its mark is original: a lens over three offset cards. Home is one box; results are under All, People, Posts, Places and Images, drawn as web results that each lead to the item on the site that shows it (`public/search-links.ts`, from the hit's kind and the kinds it's in), paged by "More results". Results are only what the persona browsing may read.
 - **The address bar's default search.** Typed text that isn't an address (a URL, a site's name, a host with a dot or a port, `localhost`) goes to Rummage's results, and the first suggestion says "Search with Rummage". *Provisional:* the address-or-search test is the one browsers use roughly, not a public-suffix list.
@@ -450,3 +510,208 @@ The user asked for motion that is best in class, measured against the best real 
 - `scripts/browse.ts` takes `BROWSE_PORT`; its address-bar step types `threadh` (the forum's renamed name) instead of `thick`.
 
 Not done: replies inside a thread (`thread.tsx`) don't enter or collapse; the story viewer doesn't animate closing; tooltips are still the browser's `title`; skeletons are another fork's; the tab strip keeps its own drag animation (another agent's), to take the tokens when it rebases.
+
+## Round 14 — tab drag
+
+The user: "the tab animation kinda wack"; "shouldn't tabs go on the nth slot once they're in the bounds, rather than having to pass the middle of the bounds".
+
+- **Threshold** (`public/tab-drag.ts`). The dragged tab takes slot n as soon as its leading edge, in the direction it travels, crosses into the tab holding slot n: travelling forward, its end passes that tab's start as drawn with the dragged tab before it; travelling back, its start passes that tab's end as drawn with the dragged tab after it. The gap between tabs belongs to neither. Measured once, untransformed, when the press becomes a drag, along the strip's axis, so it is the same in both orientations and for any mix of sizes. A neighbour is entered after moving by the gap (2px), so with the 4px drag threshold the first neighbour gives way as the drag starts. There are no pinned tabs, no dragging out to detach, and no dragging between orientations (orientation is a setting), so none of those cases exist yet.
+- **Oscillation.** The direction of travel turns only when the pointer comes back more than `TURN_PX` *(P: 6px)* from the furthest point it reached; until then the slot is the one that furthest point gave. Jitter at a boundary changes nothing; coming back further turns the leading edge round, and the slot follows it. No middle is involved.
+- **Animation.** The pointer writes the dragged tab's transform directly on each move (no render, no transition on it). The tabs it passes get transforms with a CSS transition *(P: 160ms ease-out, the strip's `--tab-anim`)*, which continues from where a slide is when it reverses. Any change of where tabs are laid out (a drop, the keys moving a tab, a tab opened between others) is animated by one FLIP pass after the commit: each tab is drawn where it was, transform included, and slides to where it is now. The dropped tab stays above the others until it lands. A tab grabbed while settling is grabbed where it is drawn. Reduced motion: transitions are 0ms and the FLIP pass is skipped; the dragged tab still follows the pointer.
+- **A drag ends** on release (drop at the slot), on pointer cancel or lost capture (back to where it was), or, without a move, if the tabs change under it (every tab is put straight into its new place).
+- **interact's `drag`** (`packages/list/src/drag.js`) wasn't used. What's missing for this, against interact at `81546cb`:
+  1. `showing` gets `Dragging = { key, target, after }` (`drag.js:13`, called at `:67` and `:105`): no pointer position or offset from the press, so a feedback facet can't draw the dragged item following the pointer.
+  2. `gap` is asked with the pointer's point only (`drag.js:64`, typed at `:21`): not the dragged key, the point of the press, or the travel since. An entry-threshold Gap needs the dragged item's extent (where it was grabbed) and the direction of travel. `gaps` (`gaps.js:34`) is the half-of-the-item-under-the-pointer rule this round replaces.
+  3. `showing(undefined)` means both "over itself" and "ended" (already open in `docs/design.md`, case 7), and on release it is called before `reorder` (`drag.js:105–107`) with nothing saying whether the drag was dropped or cancelled. A settle animation needs to know the drop and to measure before the reorder lands.
+  Composing it anyway would mean the app listening to the same pointer events beside it to recover what it doesn't pass on.
+- **Tests.** `test/tab-drag.test.ts`: the rule and the turn on a layout of mixed sizes. `test/tab-drag-browser.test.ts`: real pointer drags in Chromium, both orientations, mixed sizes set per tab: slot changes at entry, jitter at the boundary, drawn exactly at the pointer, the drop's order, settling from where it was released, a reversed slide continuing without a jump, Ctrl+Shift+PageDown, and reduced motion. Frames go to `screenshots/tab-drag/`.
+
+### Reload, and the site-information popover
+
+- **Reload** draws the current tab's page afresh: the page's key carries a per-tab reload count (kept for the session, not stored), so it mounts again and makes every load again; the tab, its history and the address stay. The viewport's scroll is put back each frame as the content grows enough to allow it, until it's reached, the viewer scrolls (wheel, pointer, key, touch) or *(P: 10s)* pass. The viewport is the scroller on every site now; a scroller inside a space wouldn't be kept, as browsers don't keep inner scrollers.
+- **Bypassing caches** (Shift+click, Shift+F5, Ctrl+F5, Ctrl+Shift+R): the only HTTP cache a page goes through is its images (`/api/blob` answers `max-age=3600`; the API isn't cached and the service worker holds only the shell), so a hard reload fetches every image drawn in the page with `cache: "reload"` before drawing it again, and the new images come from the refreshed entries.
+- **Keys**: `page.reload` (F5, Ctrl+R) and `page.reloadHard` (Shift+F5, Ctrl+F5, Ctrl+Shift+R), through keybinds, so a page in a real browser keeps them. Neither browser keeps any of them from the page. Firefox: `browser/base/content/browser-sets.inc` (gecko-dev master, read 2026-11-14; that mirror may lag mozilla-central) marks only Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Shift+P and a few others `reserved`. Chromium: `kReservedCommandIds` in `chrome/browser/ui/accelerator_table.cc` (main at 0b21771a, read 2026-11-14), checked by `BrowserCommandController::IsReservedCommandOrKey`, holds new/close tab and window, restore tab, and next/previous tab: Ctrl+T, Ctrl+W, Ctrl+Shift+W, Ctrl+N, Ctrl+Shift+N, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp/PageDown. Reload, move tab (Ctrl+Shift+PageUp/PageDown) and Ctrl+L aren't in it. In an installed app's window, or full screen, Chromium keeps none of them. The shell's tab keys on kept keys (Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab) already have Alt defaults.
+
+The coordinator relayed that the user lets agents make the UI and architecture calls for these prototypes ("Agents decide, throwaway"); the calls below were made on that, and are all provisional.
+
+- **Loading and stop.** A tab is loading from a navigation (or reload) until its page's first reads have all answered. The page side declares the shape, `FirstReads` in `public/api.ts`: every read a page makes, through `useLoad` or the space's `world`, goes through `read(start)`, which hands it an `AbortSignal` while the first reads are still coming in, and counts it. The shell's side (`public/first-reads.ts`) gives each navigation one, through `FirstReadsContext` around the page. The first reads are over when none is out and two frames later (*(P)* or 200ms, past Preact's 100ms fallback for effects) none has started, since an answer's own reads start in effects after it's drawn. Reads after that (a world change asking again, the next page of a feed) aren't counted and get no signal. Stop aborts the first reads still out; a stopped read never answers, so the page keeps what it drew and nothing shows an error. The button is ✕ (stop) while loading and ↻ (reload) otherwise. Leaving a page (another tab, address, reload) stops its first reads too.
+- **Site information** (`public/site-info.tsx`, a module with commands `site.info`, Ctrl+I as Firefox's page info, and `site.ownerStyle`, no key). The lock in the address bar is a button on a site's pages and opens a popover (interact's `popover`, `dismiss` and `focusWhen`: Escape or a press outside closes it). Rows, each only where something is behind it: the site's name, glyph and domain; "Connection: this node" with the node's version (`/version`); the account signed in on this node, as the names of its beings, with a link to `/account` (only when `/account/api/me` says signed in); the owners' styles on this site, a checkbox; the declared slot `SiteStyleSlot` (`data-slot="site-style"`, drawn only when the shell passes a `style` renderer) for the viewer's own per-site style from the `fidelity` branch; and the site's settings page, from an optional `Site.settings`, which no site has yet, so the row never shows. Pages that aren't sites (new tab, keyboard settings, an unknown address) show ⌕ and no popover.
+- **Owners' styles per site.** Stored in the viewer's prefs thing as `plain`: the hosts whose owners' styles are off (`src/kinds.ts`, `setOwnerStyle` in `public/sites.tsx`). It applies to every space drawn on that site. The space bar's "Without their style" button writes the same pref, so the two never disagree; it was a per-space toggle that lasted until the page changed.
+- **Tests.** `test/shell-browser.test.ts`: loading lasts until the held first reads are let go; reads a world change asks again, held, leave the button at reload; stop aborts the held reads, keeps the page's markup as it was, shows no problem, and returns the button to reload; the lock by click and Ctrl+I, its rows against `/version`, no account or settings row for the signed-out demo viewer, Escape and an outside press close it, and no lock button on a new tab. `scripts/browse.ts`: on Wren's styled profile as Tomek, owners' styles off from the lock give the base look, are kept across navigations (and the space bar agrees), and on again bring her style back. The account row with someone signed in isn't tested: the demo's viewer has no account, and signing up is invite-only now.
+
+## Round 15 — look editor
+
+The user's verdict on the Round 6 editor was that it was a developer view: fields for CSS properties and native colour pickers. They asked for a state-of-the-art WYSIWYG editor that people use without seeing a property name. The CSS source stays as an advanced view. The prior art behind it is in `LOOK-EDITOR-SURVEY.md`, written before building. Everything below marked *provisional* is mine, for the user to confirm.
+
+### What was built
+
+**Entry point.** `public/style/index.ts` exports `LookEditor`, which takes:
+
+- `sheet`: `"owner"` or `"theme"`
+- `published`
+- `draftKey`
+- `root`: the space's shadow root, or null when there is no space to pick in
+- `preview`
+- `publish`
+- `commands`
+- `title`
+- `onClose`
+
+`public/sites.tsx` opens it for **Customise look** and **My theme**. Whatever opens it from space settings or the shell's theme calls it the same way.
+
+**Tokens, fixed at the root.** These are the theme inputs:
+
+- `--base`
+- `--accent`
+- `color-scheme`
+- `--density`
+- `--radius`
+- `--font`
+- `--font-heading`
+- `--backdrop`
+- `--motion`
+
+Every other token is derived from them in CSS: `--bg`, the surfaces, `--line`, the text tokens, `--accent-text`, `--chrome`, `--gap` and `--duration`. The derivations use `oklch(from …)`, `light-dark()` and `calc`.
+
+*Provisional*: the derived block is written twice, on `:root` in `chrome.css` and on `:host` in `space.css`. A custom property's `var()` is resolved where it is declared, so an owner's `--base` on `:host` wouldn't otherwise reach `--bg` in their space.
+
+In `space.css`:
+
+- Every padding, margin and gap scales with `--density`.
+- Every radius is a multiple of `--radius`. Pills are `--radius × 99`, so they square off at 0. Avatars stay round.
+- Headings use `--font-heading`.
+- Interactive elements transition over `--duration`.
+- The page's background is `--backdrop`.
+- `prefers-reduced-motion` sets motion to none, whatever the theme says.
+
+The default look moved slightly: the old hex tokens are now derived from `oklch(0.62 0.02 85)`.
+
+**Theme level (the default view).** These are *provisional* choices of mine:
+
+- Presets as a gallery of rendered previews. Each preview is a small page drawn by the real token derivation (`[data-theme-scope]`). There are eight presets: Daylight, Night, Moss, Ember, Ocean, Paper, Terminal and Bubblegum.
+- Accent and base colour.
+- Light, Dark or Follow device.
+- Density: Compact 0.7, Cosy 1, Roomy 1.35.
+- Corners, a slider from 0 to 28 px.
+- Nine font pairings, all system stacks, after modernfontstacks.com. The policy allows no `@font-face`.
+- Background: a colour, a two-stop gradient with an angle, or a pattern (dots, grid, stripes, checks) with ink and size. All of these are gradients, so the policy allows them.
+- Motion: None, Subtle, Normal or Lively.
+
+Each control writes one or two declarations in the token rule (`:host`, or `:root, :host` for a theme) and is read back from the text. A background the editor didn't write reads as "written in the CSS". **Every token** lets any derived colour token be set directly.
+
+**Element level.** Picking works as before: hover names the hook, and a press picks it. Three things are new:
+
+- **Use page** turns picking off.
+- Holding **Alt** lets one click through.
+- The handles are hidden while clicks go through.
+
+Scope (*provisional*):
+
+- **This one**: the hook under the nearest item's `data-id`, narrowed by `:nth-of-type` if needed. It follows the thing, and breaks if the markup around it changes.
+- **All like it**: the hook, which is the element's first class, as in Round 6.
+- **Its tokens**: a colour that comes from a token changes the token. The token is found as the last matching rule that sets the property to one `var()`, without weighing specificity.
+
+States are **Hover** (`:hover`), **Focus** (`:focus-visible`), **Pressed** (`:active`) and **Selected**. *Provisional*: Selected is `:is([aria-selected="true"], [aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-checked="true"], [data-state="selected"])`. A page can't force a pseudo-class, so the editor does two things:
+
+- It marks the reached elements `data-look-force`.
+- It previews copies of every rule for that state, from the root's sheets and the edited text, with the pseudo-class replaced by the attribute.
+
+The controls:
+
+- **Box diagram.** Margin, border, padding and content. Every side is a number that drags, with Each, Opposite or All sides. On the page, the margin and padding are tinted bands with a handle per side: Shift moves every side, Alt the opposite side too, as in Webflow. A side is written as its longhand. A shorthand in the same rule is first written out as longhands, so it can't override the new one.
+- **Corners.** A handle in each corner on the page (Alt moves one corner), and a radius scrubber.
+- **Fill.** Background and text colour.
+- **Type.**
+  - font, as previews
+  - size, line height and letter spacing, as scrubbers
+  - weight, as six rendered weights
+  - case and alignment, as icons
+- **Layout.**
+  - display, as icons
+  - for flex: direction, wrap, a 3×3 alignment box (mapped through the direction, as in Figma), distribution and gap
+  - for grid: column count (`repeat(n, minmax(0, 1fr))`), the alignment box and gap
+- **Border.** Width, a style choice drawn as lines, and colour.
+- **Shadow.** Six presets as preview tiles, and the first layer's x, y, blur, spread, colour and side. Further layers are kept as written.
+- **Effects.** An opacity slider, and blend modes as rendered previews.
+
+**Colour picker** (`picker.tsx`):
+
+- an OKLCH area (chroma × lightness, for the current hue) or an HSV area
+- a hue strip and an alpha strip, all canvas
+- hex, RGB or OKLCH entry; hsl is read but not written
+- an eyedropper: the EyeDropper API where the browser has it. Otherwise a click on the page gives that element's background as seen (composited up its ancestors), or its text colour if it has no background.
+- token swatches, and the 12 most recent colours, kept in localStorage
+- a gamut line: sRGB, Display P3, or beyond both. A colour outside sRGB is always written as `oklch()`.
+- WCAG 2 ratio and APCA Lc against what the colour is seen with: the element's seen background for a text colour, the element's text colour for a background
+- the WCAG AA edge drawn on the area, as in Chrome's devtools
+
+It opens in interact's `popover`, kept on screen through a fitted anchor, with `dismiss` and `focusWhen`. Everything in it works from the keyboard.
+
+**Headless controls** (`public/style/controls/`), each per interact's rules: one job, its own shapes, light DOM, state only as `aria-*`, and inline style only for the thumb's place.
+
+- `slider`: the WAI-ARIA slider
+- `area`: a 2D slider
+- `scrubber`: a label you drag, plus a spinbutton field
+- `choice`: a radio group, used for every segmented control and gallery
+
+No native `<input type=color>`, `<select>` or range input is left in the editor. The only `<input>`s are text fields. *Provisional*: they live here, not in interact, because interact wasn't to be changed this round. They are candidates to move there.
+
+**Editing.**
+
+- Every change previews at once.
+- Undo and redo (`history.ts`, ⌘/Ctrl+Z, ⇧⌘Z/Ctrl+Y, and buttons) cover every view. They are kept in localStorage per `draftKey`, so they survive a reload and reach back past a publish.
+- A drag is one step, and so is typing up to a pause of 800 ms.
+- CodeMirror's own history is bypassed, so there's one undo, not two.
+- **Publish** (or ⌘/Ctrl+S) publishes. *Provisional*: this replaces Round 6's autosave, since the requirement is that saving publishes. The draft is seen only by its author until it's published.
+- If the sheet was published from elsewhere since, the editor opens on what's published, as a new step: undo reaches the old draft.
+- What the policy drops is said on the control that set it ("Not applied: would load something from elsewhere"), summarised outside the CSS view, and listed with reasons in it.
+
+**Tests.**
+
+- `test/look.test.ts`:
+  - colour round trips through every format
+  - gamut
+  - WCAG and APCA against published values (black on white Lc 106.04, white on black −107.88)
+  - the history, including reopening and a publish from elsewhere
+  - every preset and pattern read back from what it writes
+- `test/look-editor.test.ts`, in Chromium, on a page of its own (`test/look-page.tsx`) with the real frame and stylesheets:
+  - the theme level, live
+  - the colour picker:
+    - area, hue and alpha by keyboard
+    - typed hex and OKLCH
+    - P3 gamut
+    - the eyedropper from the page
+    - contrast
+  - picking:
+    - clicks blocked
+    - Alt and Use page let them through
+  - widening a pick
+  - a box drag on the page
+  - a Shift drag over every side, undone as one step
+  - a drag on the diagram
+  - a corner drag
+  - a forced hover
+  - this-one scope
+  - a policy drop shown in place
+  - undo and redo after a reload, past a publish
+- `scripts/browse.ts` drives the editor in the real app as before, now through the picker and Publish.
+
+Screenshots go to `screenshots/look/`.
+
+### Left for the user
+
+1. **Autosave or Publish.** *Provisional*: Publish, with local drafts. Autosave would publish every step, which undo can't take back from viewers.
+2. **Where drafts live.** *Provisional*: in this browser only. They could be kept in the person's prefs thing so they follow them across devices. Then the history would need a size limit there too, and two devices editing at once would need merging.
+3. **"This one" selectors.** They tie an owner's sheet to item ids (`[data-id="…"]`) and to position. Whether owners should style single items at all is a product decision.
+4. **The default look's small colour shift**, and whether pills should square off at radius 0.
+5. **Where the editor sits.** It is still a side panel; the fidelity work is moving where it opens. Its layout (sections, order, the three views) is mine.
+6. **Moving the headless controls into interact.**
+
+### Not done
+
+- Width, height, position, transforms, filters, grid rows and areas, gradients of more than two stops, and editing shadow layers after the first.
+- Forcing a state for rules inside `@media` or nested rules. States other than the four (`:focus-within`, `:disabled`).
+- Keeping two tabs' histories in step: the last one written wins.
+- The element level when there is no space root (a theme opened from settings shows the theme level only).
+- Corner and side handles on very small elements cover the element. The diagram still works there.
+- The CSS view's cursor picks the first element its rule matches, not the one that was picked.

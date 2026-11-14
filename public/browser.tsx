@@ -4,7 +4,8 @@
  */
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { reload, type Devices, type Session } from "./api.ts";
+import { FirstReadsContext, type Devices, type Session } from "./api.ts";
+import { navigation, type Navigation } from "./first-reads.ts";
 import { SitePage, setPref, usePrefs, type SitePageProps } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
@@ -16,13 +17,21 @@ import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
 import { decodeOrder, makeIcon, makeIconElement, SETS, type IconFn, type SetName } from "./icons/icons.tsx";
 import { Rummage } from "./rummage.tsx";
-import { transition, type Navigation } from "./motion/navigate.ts";
+import { transition, type Navigation as Move } from "./motion/navigate.ts";
 import { MOTION_SETTINGS, type MotionSetting } from "./motion/motion.ts";
+import { SiteInfo } from "./site-info.tsx";
+import { shiftOf, slotOf, STILL, travel, type Extent, type Layout, type Travel } from "./tab-drag.ts";
 
 /**
- * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
- * browser/base/content/browser-sets.inc); Chromium's list wasn't read, and Ctrl+Tab is believed
- * reserved in both. Each command on one of those also has a default a page can receive.
+ * Keys a browser keeps from the page. Firefox: Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P
+ * (`reserved="true"` in browser/base/content/browser-sets.inc, gecko-dev master, read
+ * 2026-11-14); Ctrl+Tab is believed kept too. Chromium: the commands in `kReservedCommandIds`
+ * (chrome/browser/ui/accelerator_table.cc, checked by `BrowserCommandController::
+ * IsReservedCommandOrKey`, main at 0b21771a, read 2026-11-14): Ctrl+T, Ctrl+W, Ctrl+Shift+W,
+ * Ctrl+N, Ctrl+Shift+N, Ctrl+Shift+T, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp and Ctrl+PageDown,
+ * except in an installed app's window or full screen, where none of these are kept. Each command
+ * on a kept key also has a default a page can receive. F5, Ctrl+R, Shift+F5, Ctrl+F5,
+ * Ctrl+Shift+R, Ctrl+Shift+PageUp/PageDown and Ctrl+L are kept by neither.
  */
 export const browserCommands = [
   { id: "tab.new", label: "New tab", category: "Browser", keys: ["$mod+t", "alt+n"], typing: true },
@@ -34,6 +43,8 @@ export const browserCommands = [
   { id: "address.focus", label: "Go to address", category: "Browser", keys: ["$mod+l"], typing: true },
   { id: "history.back", label: "Back", category: "Browser", keys: ["alt+ArrowLeft"] },
   { id: "history.forward", label: "Forward", category: "Browser", keys: ["alt+ArrowRight"] },
+  { id: "page.reload", label: "Reload", category: "Browser", keys: ["F5", "$mod+r"], typing: true },
+  { id: "page.reloadHard", label: "Reload, bypassing caches", category: "Browser", keys: ["shift+F5", "$mod+F5", "$mod+shift+r"], typing: true },
   { id: "settings.keys", label: "Keyboard settings", category: "General", keys: [] },
   { id: "app.timeline", label: "Open Quipline", category: "Go to", keys: [] },
   { id: "app.chat", label: "Open Roomful", category: "Go to", keys: [] },
@@ -166,8 +177,7 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void; onArrange: () => void }) {
-  const [info, setInfo] = useState(false);
+function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; lock: ComponentChildren }) {
   const shown = props.url === NEW_TAB ? "" : props.url;
   const [text, setText] = useState(shown);
   const [editing, setEditing] = useState(false);
@@ -190,31 +200,7 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
   };
   return (
     <div class="omnibox">
-      <button type="button" class="omni-lock" data-styled={props.styledBy === null ? undefined : ""} aria-label="Site information" aria-expanded={info} disabled={props.url === NEW_TAB} onClick={() => { setInfo(!info); }}>
-        {props.url === NEW_TAB ? props.icon("search") : props.icon("lock")}
-      </button>
-      {info && (
-        <div class="site-info" role="dialog" aria-label="Site information" onMouseLeave={() => { setInfo(false); }}>
-          <p class="site-info-row">Connection is secure</p>
-          {props.styledBy === null ? (
-            <p class="site-info-row">This page uses the site's own look.</p>
-          ) : (
-            <label class="site-info-row" data-info="style">
-              <span>
-                Styled by <b>{props.styledBy}</b>
-              </span>
-              <span>
-                <input type="checkbox" checked={!props.plain} onChange={(e) => { props.onPlain(!e.currentTarget.checked); }} /> Show their style
-              </span>
-            </label>
-          )}
-          {siteOf(parseUrl(props.url)) !== null && (
-            <button type="button" class="site-info-row site-info-action" data-info="arrange" onClick={() => { setInfo(false); props.onArrange(); }}>
-              Arrange this page for yourself…
-            </button>
-          )}
-        </div>
-      )}
+      {props.lock ?? <span class="omni-lock">{props.icon("search")}</span>}
       <input
         ref={input}
         class="omni-input"
@@ -304,6 +290,9 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
               </button>
             ))}
           <div class="menu-label">Settings</div>
+          <a class="menu-row" href="/account" data-menu="account">
+            Account and sign-in
+          </a>
           <label class="menu-row">
             <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
           </label>
@@ -330,53 +319,111 @@ const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMe
 /** How long a tab takes to grow in or shrink out, in ms; matches `--tab-anim` in the stylesheet. */
 const TAB_ANIM_MS = 160;
 
+/**
+ * A press on a tab, and the drag it becomes. Kept out of component state: the pointer moves the
+ * dragged tab directly, and a render happens only when the drag starts and ends.
+ */
 interface Drag {
   id: number;
-  from: number;
-  /** Where the pointer went down, along the strip's axis, in px. */
-  start: number;
-  /** How far the pointer has moved along the axis since, in px. */
-  offset: number;
-  /** Each tab's start along the axis and its size, measured when the drag began. */
-  slots: { start: number; size: number }[];
-  moved: boolean;
+  pointer: number;
+  /** The pointer along the strip's axis at the press, in client px. */
+  press: number;
+  /** How far the tab was drawn from its slot at the press, as it is when grabbed while settling. */
+  base: number;
+  /** The tabs' ids in strip order at the press; a drag ends if they change under it. */
+  ids: string;
+  /** Measured when the press becomes a drag; null until then. */
+  layout: Layout | null;
+  travel: Travel;
+  slot: number;
 }
 
-/** The index a dragged tab would land at: the slot whose middle its own middle has passed. */
-function landing(d: Drag): number {
-  const own = d.slots[d.from];
-  if (!own) return d.from;
-  const mid = own.start + own.size / 2 + d.offset;
-  let at = 0;
-  for (let i = 0; i < d.slots.length; i++) {
-    const s = d.slots[i];
-    if (s && mid > s.start + s.size / 2) at = i;
-  }
-  return mid < (d.slots[0]?.start ?? 0) ? 0 : at;
-}
+/** How far, in px, the pointer moves before a press on a tab becomes a drag. */
+const DRAG_PX = 4;
 
 function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: number) => void; close: (id: number) => void; add: () => void; move: (from: number, to: number) => void }) {
   const { vertical } = props;
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
   const [closing, setClosing] = useState<Set<number>>(new Set());
   const strip = useRef<HTMLDivElement>(null);
-  const settle = useRef<{ id: number; by: number } | null>(null);
-  const axis = (r: DOMRect) => (vertical ? { start: r.top, size: r.height } : { start: r.left, size: r.width });
+  const drag = useRef<Drag | null>(null);
+  /** Where each tab was laid out at the last commit, by id, in px from the strip's start. */
+  const laidOut = useRef(new Map<number, number>());
+  /** The tab just dropped, which settles into its slot at the next commit whether or not the layout changed. */
+  const dropped = useRef<number | null>(null);
   const tabs = props.state.tabs;
+  const idsNow = tabs.map((t) => t.id).join(",");
 
-  // After a drop, the tab is drawn where the pointer left it and then eased into its new slot (FLIP).
+  const translate = (px: number): string => (px === 0 ? "" : vertical ? `translateY(${String(px)}px)` : `translateX(${String(px)}px)`);
+  const elements = (): HTMLElement[] => [...(strip.current?.querySelectorAll<HTMLElement>(":scope > [data-tab]") ?? [])];
+  const idOf = (el: HTMLElement): number => Number(el.dataset.tab);
+  const along = (e: PointerEvent): number => (vertical ? e.clientY : e.clientX);
+  /** How far `el` is drawn from where it is laid out: its transform now, part-way through any transition. */
+  const shiftNow = (el: HTMLElement): number => {
+    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return vertical ? m.m42 : m.m41;
+  };
+  /** Each tab's untransformed extent, in px from the strip's start. */
+  const measure = (els: HTMLElement[]): Extent[] => {
+    const s = strip.current;
+    if (!s) return [];
+    const sr = s.getBoundingClientRect();
+    return els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const start = vertical ? r.top - sr.top + s.scrollTop : r.left - sr.left + s.scrollLeft;
+      return { start: start - shiftNow(el), size: vertical ? r.height : r.width };
+    });
+  };
+
+  // Whenever tabs are laid out somewhere new, each is drawn where it was and slides to where it is now (FLIP).
   useLayoutEffect(() => {
-    const s = settle.current;
-    settle.current = null;
-    if (!s || reducedMotion()) return;
-    const el = strip.current?.querySelector<HTMLElement>(`[data-tab="${String(s.id)}"]`);
-    if (!el) return;
-    el.style.transition = "none";
-    el.style.transform = vertical ? `translateY(${String(s.by)}px)` : `translateX(${String(s.by)}px)`;
-    // Reading layout here makes the browser apply the start transform before the transition comes back.
-    el.getBoundingClientRect();
-    el.style.transition = "";
-    el.style.transform = "";
+    const els = elements();
+    const extents = measure(els);
+    const now = new Map(els.map((el, i) => [idOf(el), extents[i]?.start ?? 0]));
+    const before = laidOut.current;
+    laidOut.current = now;
+    const d = drag.current;
+    if (d !== null) {
+      if (d.layout !== null && d.ids !== idsNow) {
+        drag.current = null;
+        for (const el of els) el.style.transform = "";
+        setDragging(null);
+      }
+      return;
+    }
+    const settling = dropped.current;
+    dropped.current = null;
+    const changed = els.some((el) => {
+      const was = before.get(idOf(el));
+      return was !== undefined && Math.abs(was - (now.get(idOf(el)) ?? was)) > 0.5;
+    });
+    if (settling === null && !changed) return;
+    if (reducedMotion()) {
+      for (const el of els) el.style.transform = "";
+      return;
+    }
+    const from = els.map((el) => {
+      const was = before.get(idOf(el));
+      return was === undefined ? 0 : was + shiftNow(el) - (now.get(idOf(el)) ?? was);
+    });
+    els.forEach((el, i) => {
+      el.style.transition = "none";
+      el.style.transform = translate(from[i] ?? 0);
+      if (idOf(el) === settling) el.style.zIndex = "2";
+    });
+    // Reading style here makes the browser take the transforms above as where the transitions start.
+    for (const el of els) getComputedStyle(el).getPropertyValue("transform");
+    for (const el of els) {
+      el.style.transition = "";
+      el.style.transform = "";
+      if (idOf(el) === settling) {
+        const done = () => {
+          el.style.zIndex = "";
+        };
+        el.addEventListener("transitionend", done, { once: true });
+        el.addEventListener("transitioncancel", done, { once: true });
+      }
+    }
   });
 
   const close = (id: number) => {
@@ -395,85 +442,107 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
     }, TAB_ANIM_MS);
   };
 
-  const to = drag === null ? -1 : landing(drag);
-  const shiftFor = (i: number): number => {
-    if (drag === null || !drag.moved || i === drag.from) return 0;
-    const size = drag.slots[drag.from]?.size ?? 0;
-    if (drag.from < to && i > drag.from && i <= to) return -size;
-    if (drag.from > to && i < drag.from && i >= to) return size;
-    return 0;
+  const follow = (e: PointerEvent, el: HTMLElement) => {
+    const d = drag.current;
+    if (d?.pointer !== e.pointerId || d.id !== idOf(el)) return;
+    const moved = along(e) - d.press;
+    const els = elements();
+    if (d.layout === null) {
+      if (Math.abs(moved) < DRAG_PX) return;
+      d.layout = { tabs: measure(els), from: els.indexOf(el), gap: parseFloat(getComputedStyle(strip.current ?? el)[vertical ? "rowGap" : "columnGap"]) || 0 };
+      d.slot = d.layout.from;
+      setDragging(d.id);
+    }
+    const offset = d.base + moved;
+    el.style.transform = translate(offset);
+    d.travel = travel(d.travel, moved);
+    const slot = slotOf(d.layout, d.base, d.travel);
+    if (slot === d.slot) return;
+    d.slot = slot;
+    const layout = d.layout;
+    els.forEach((other, i) => {
+      if (other !== el) other.style.transform = translate(shiftOf(layout, slot, i));
+    });
+  };
+
+  const finish = (e: PointerEvent, drop: boolean) => {
+    const d = drag.current;
+    if (d?.pointer !== e.pointerId) return;
+    drag.current = null;
+    if (d.layout === null) return;
+    dropped.current = d.id;
+    setDragging(null);
+    const target = drop ? d.slot : d.layout.from;
+    const landed = tabs[target];
+    if (target !== d.layout.from && landed) props.move(d.id, landed.id);
   };
 
   return (
-    <div ref={strip} class={`${vertical ? "tabs-v" : "tabs-h"}${drag?.moved === true ? " dragging-strip" : ""}`} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
-      {tabs.map((t, i) => {
-        const dragged = drag !== null && drag.id === t.id && drag.moved;
-        const shift = drag !== null && dragged ? drag.offset : shiftFor(i);
-        return (
-          <div
-            key={t.id}
-            role="tab"
-            aria-selected={t.id === props.state.active}
-            tabIndex={t.id === props.state.active ? 0 : -1}
-            class={`btab${t.id === props.state.active ? " on" : ""}${dragged ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
-            data-tab={t.id}
-            title={t.title || defaultTitle(urlOf(t))}
-            style={shift === 0 ? undefined : { transform: vertical ? `translateY(${String(shift)}px)` : `translateX(${String(shift)}px)` }}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              props.select(t.id);
-              const slots = [...(strip.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])].map((el) => axis(el.getBoundingClientRect()));
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDrag({ id: t.id, from: i, start: vertical ? e.clientY : e.clientX, offset: 0, slots, moved: false });
-            }}
-            onPointerMove={(e) => {
-              if (drag?.id !== t.id) return;
-              const offset = (vertical ? e.clientY : e.clientX) - drag.start;
-              setDrag({ ...drag, offset, moved: drag.moved || Math.abs(offset) > 4 });
-            }}
-            onPointerUp={() => {
-              if (drag?.id !== t.id) return;
-              const target = landing(drag);
-              setDrag(null);
-              if (!drag.moved || target === drag.from) return;
-              const landed = tabs[target];
-              const ownStart = drag.slots[drag.from]?.start ?? 0;
-              const targetStart = drag.slots[target]?.start ?? 0;
-              const size = drag.slots[drag.from]?.size ?? 0;
-              // Where the tab's new slot begins once the others have closed the gap it left.
-              const slotStart = target > drag.from ? targetStart + (drag.slots[target]?.size ?? 0) - size : targetStart;
-              settle.current = { id: t.id, by: ownStart + drag.offset - slotStart };
-              if (landed) props.move(t.id, landed.id);
-            }}
-            onPointerCancel={() => { setDrag(null); }}
-            onAuxClick={(e) => {
-              if (e.button === 1) {
-                e.preventDefault();
-                close(t.id);
-              }
+    <div ref={strip} class={vertical ? "tabs-v" : "tabs-h"} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          role="tab"
+          aria-selected={t.id === props.state.active}
+          tabIndex={t.id === props.state.active ? 0 : -1}
+          class={`btab${t.id === props.state.active ? " on" : ""}${dragging === t.id ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
+          data-tab={t.id}
+          title={t.title || defaultTitle(urlOf(t))}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || drag.current !== null) return;
+            props.select(t.id);
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { id: t.id, pointer: e.pointerId, press: along(e), base: shiftNow(e.currentTarget), ids: idsNow, layout: null, travel: STILL, slot: -1 };
+          }}
+          onPointerMove={(e) => { follow(e, e.currentTarget); }}
+          onPointerUp={(e) => { finish(e, true); }}
+          onPointerCancel={(e) => { finish(e, false); }}
+          onLostPointerCapture={(e) => { finish(e, false); }}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              close(t.id);
+            }
+          }}
+        >
+          <Favicon url={urlOf(t)} />
+          <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
+          <button
+            class="btab-close"
+            title="Close tab"
+            onPointerDown={(e) => { e.stopPropagation(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              close(t.id);
             }}
           >
-            <Favicon url={urlOf(t)} />
-            <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
-            <button
-              class="btab-close"
-              title="Close tab"
-              onPointerDown={(e) => { e.stopPropagation(); }}
-              onClick={(e) => {
-                e.stopPropagation();
-                close(t.id);
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        );
-      })}
+            ✕
+          </button>
+        </div>
+      ))}
       <button class="btab-new" title="New tab (Ctrl+T)" onClick={props.add}>
         +
       </button>
     </div>
   );
+}
+
+/** Events that mean the viewer is scrolling a reloaded page themselves, so its old place isn't put back. */
+const BY_HAND = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+/** How long, in ms, a reloaded page's place is put back as its content arrives. */
+const RESTORE_MS = 10_000;
+
+/** Every image drawn in `root`, in shadow roots too. */
+function imagesIn(root: Element): string[] {
+  const out = new Set<string>();
+  const walk = (r: Element | ShadowRoot) => {
+    for (const el of r.querySelectorAll("*")) {
+      if (el instanceof HTMLImageElement && el.currentSrc !== "") out.add(el.currentSrc);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(root);
+  return [...out];
 }
 
 export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
@@ -488,17 +557,25 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const [inspect, setInspect] = useState(false);
   const [editingTheme, setEditingTheme] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
-  const [styledBy, setStyledBy] = useState<string | null>(null);
-  const [plain, setPlain] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   const prefs = usePrefs(props.session);
   const order = (prefs.icons ?? []).join(" ");
   const icon = useMemo(() => makeIcon(decodeOrder(order === "" ? null : order.split(" "))), [order]);
   const iconElement = useMemo(() => makeIconElement(decodeOrder(order === "" ? null : order.split(" "))), [order]);
+  const viewport = useRef<HTMLDivElement>(null);
+  /** How many times each tab has been reloaded, by id: part of its page's key, so a reload draws the page afresh. */
+  const [reloads, setReloads] = useState<Readonly<Record<number, number>>>({});
+  /** Where a reloaded page was scrolled, put back as its content grows enough to allow it. */
+  const restore = useRef<{ top: number; left: number } | null>(null);
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
-  useEffect(() => { setPlain(false); setEditingLayout(false); }, [url]);
+  const site = siteOf(route);
+  const reloaded = String(active ? (reloads[active.id] ?? 0) : 0);
+  // The page is kept across navigation (its frame and held answers stay, so no frame shows neither page); a reload makes it anew.
+  const viewKey = `${props.session.device}:${props.session.as}:${reloaded}`;
+  const pageKey = `${viewKey}:${url}`;
+  useEffect(() => { setEditingLayout(false); }, [url]);
   const shell: PageShell = {
     here: { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona },
     icon,
@@ -507,14 +584,42 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     onThemeClose: () => { setEditingTheme(false); },
     editingLayout,
     onLayoutClose: () => { setEditingLayout(false); },
-    onStyledBy: setStyledBy,
-    plain,
   };
-  const viewport = useRef<HTMLDivElement>(null);
-  // The page is drawn again in place rather than made anew, so a new address starts at the top as a loaded page would.
+  // A new address starts at the top, as a loaded page would.
   useLayoutEffect(() => {
     viewport.current?.scrollTo(0, 0);
   }, [url]);
+
+  useLayoutEffect(() => {
+    const to = restore.current;
+    restore.current = null;
+    const v = viewport.current;
+    if (!to || !v) return;
+    // The page's content arrives inside shadow roots, unseen by observers here, so its height is checked each frame.
+    const until = performance.now() + RESTORE_MS;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const t of BY_HAND) v.removeEventListener(t, stop);
+    };
+    const put = () => {
+      v.scrollTo(to.left, to.top);
+      if ((Math.abs(v.scrollTop - to.top) < 1 && Math.abs(v.scrollLeft - to.left) < 1) || performance.now() > until) stop();
+      else frame = requestAnimationFrame(put);
+    };
+    for (const t of BY_HAND) v.addEventListener(t, stop, { passive: true });
+    put();
+    return stop;
+  }, [pageKey]);
+
+  /** The navigation whose first reads have all answered or been stopped; the page is loading until it is the current one. */
+  const [settled, setSettled] = useState<Navigation | null>(null);
+  const nav = useMemo(() => {
+    const n: Navigation = navigation(() => { setSettled(n); });
+    return n;
+  }, [pageKey]);
+  useEffect(() => () => { nav.stop(); }, [nav]);
+  const loading = settled !== nav;
 
   // Each change applies to the state the last one made, not the one this render saw, so two in one tick (a step back, then a title from the page) don't undo each other.
   const latest = useRef(state);
@@ -527,14 +632,14 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     [setState],
   );
   /** Moves the page to what `fn` makes of the browser, as a view transition: `fn` is applied to the state as it is when the transition runs. */
-  const moveTo = useCallback((fn: (s: BrowserState) => BrowserState, how: Navigation) => {
+  const moveTo = useCallback((fn: (s: BrowserState) => BrowserState, how: Move) => {
     transition(() => { latest.current = fn(latest.current); setState(latest.current); }, how, document.querySelector(".browser-page"), () => document.querySelector(".viewport"));
   }, [setState]);
   const navigate = useCallback(
     (raw: string, opts?: { newTab?: boolean; background?: boolean }) => {
       const to = redirected(raw);
       const here = latest.current.tabs.find((t) => t.id === latest.current.active);
-      const how: Navigation = opts?.newTab === true || here === undefined || siteOf(parseUrl(to))?.host !== siteOf(parseUrl(urlOf(here)))?.host ? "site" : "forward";
+      const how: Move = opts?.newTab === true || here === undefined || siteOf(parseUrl(to))?.host !== siteOf(parseUrl(urlOf(here)))?.host ? "site" : "forward";
       const apply = (s: BrowserState): BrowserState => {
         const visits = [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
         if (opts?.newTab === true) {
@@ -555,6 +660,14 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   }, [navigate]);
 
   const select = (id: number) => { update((s) => ({ ...s, active: id })); };
+  /** Draws the current tab's page afresh, its loads made again; `hard` fetches its images again past the HTTP cache first. */
+  const reloadPage = async (hard: boolean) => {
+    if (!active) return;
+    const v = viewport.current;
+    restore.current = v ? { top: v.scrollTop, left: v.scrollLeft } : null;
+    if (hard && v) await Promise.allSettled(imagesIn(v).map((src) => fetch(src, { cache: "reload" })));
+    setReloads((r) => ({ ...r, [active.id]: (r[active.id] ?? 0) + 1 }));
+  };
   const close = (id: number) => {
     update((s) => {
       const i = s.tabs.findIndex((t) => t.id === id);
@@ -615,6 +728,8 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   useCommand(provide, "address.focus", () => { setFocusKey((k) => k + 1); });
   useCommand(provide, "history.back", () => { step(-1); });
   useCommand(provide, "history.forward", () => { step(1); });
+  useCommand(provide, "page.reload", () => { void reloadPage(false); });
+  useCommand(provide, "page.reloadHard", () => { void reloadPage(true); });
   useCommand(provide, "settings.keys", () => { navigate(KEYS_PAGE, { newTab: true }); });
   useCommands(provide, APP_SITES.map(([id, site]) => [id, () => { navigate(site, { newTab: true }); }]));
 
@@ -642,10 +757,24 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
       <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
         {icon("forward")}
       </button>
-      <button class="nav-btn" title="Reload" onClick={reload}>
-        {icon("reload")}
-      </button>
-      <AddressBar url={url} icon={icon} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} onArrange={() => { setEditingLayout(true); }} />
+      {loading ? (
+        <button class="nav-btn" title="Stop loading this page" data-nav="stop" onClick={() => { nav.stop(); }}>
+          {icon("close", "Stop")}
+        </button>
+      ) : (
+        <button class="nav-btn" title="Reload (F5)" data-nav="reload" onClick={(e) => { void reloadPage(e.shiftKey); }}>
+          {icon("reload", "Reload")}
+        </button>
+      )}
+      <AddressBar
+        url={url}
+        icon={icon}
+        state={state}
+        go={(to) => { navigate(to); }}
+        switchTo={select}
+        focusKey={focusKey}
+        lock={site === null ? null : <SiteInfo key={site.host} site={site} s={props.session} devices={props.devices} commands={props.commands} open={(to) => { navigate(to); }} style={() => <button type="button" class="site-info-action" data-info="arrange" onClick={() => { setEditingLayout(true); }}>Arrange this page for yourself…</button>} />}
+      />
       <ProfileButton devices={props.devices} session={props.session} icon={icon} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
@@ -666,10 +795,12 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
         <div class="browser-main">
           {vertical && toolbar}
           <div class="browser-page">
-            <div class="viewport" ref={viewport} onClick={onPageClick} onAuxClick={onPageClick} key={`${props.session.device}:${props.session.as}`}>
-              <TitleContext.Provider value={setTitle}>
-                <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} shell={shell} />
-              </TitleContext.Provider>
+            <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={viewKey}>
+              <FirstReadsContext.Provider value={nav.reads}>
+                <TitleContext.Provider value={setTitle}>
+                  <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} shell={shell} />
+                </TitleContext.Provider>
+              </FirstReadsContext.Provider>
             </div>
             {inspect && props.inspector(scope)}
           </div>

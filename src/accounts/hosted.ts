@@ -6,7 +6,8 @@
  * Configured from the environment (*provisional* names):
  *   ORIGIN            the node's origin as browsers see it; default http://localhost:PORT
  *   ACCOUNTS_PEPPER   keys recovery codes and pairwise subjects; random per start if unset
- *   SIGNUPS           open | invite (default open)
+ *   SIGNUPS           invite | open (default invite: a friend group's world is joined by invitation)
+ *   INVITES           members | owner: who may make invites to the node (default members)
  *   OIDC_PROVIDERS    JSON list of providers to sign in with (oidc-client.ts `Provider`)
  *   OIDC_CLIENTS      JSON list of apps that sign in with this node: {id, name, secret?, redirectUris}
  *   SMTP              host:port of a mail server taking unauthenticated mail (a local sink)
@@ -15,6 +16,7 @@
  */
 import { perform } from "../actions.ts";
 import { beingOf, Device } from "../device.ts";
+import type { InviteOptions } from "./accounts.ts";
 import { accountRoutes, type AccountRoutes } from "./http.ts";
 import { memoryStore } from "./store.ts";
 import { sendSmtp } from "./smtp.ts";
@@ -25,6 +27,10 @@ import type { Provider } from "./oidc-client.ts";
 export interface Hosted {
   device: Device;
   routes: AccountRoutes;
+  /** A new setup link, cancelling the one before; null once the node has an owner. */
+  setupLink: () => Promise<string | null>;
+  /** An invite link made as `by` (null: the operator), with no check of who may: the caller's. */
+  inviteLink: (by: string | null, o: InviteOptions) => Promise<string>;
 }
 
 function list(v: string | undefined, what: string): unknown[] {
@@ -54,7 +60,8 @@ function client(v: unknown): Client {
   return { id: o.id, name: typeof o.name === "string" ? o.name : o.id, secretDigest: typeof o.secret === "string" ? digest(o.secret) : null, redirectUris: o.redirectUris.filter((u): u is string => typeof u === "string") };
 }
 
-export async function hosted(o: { relay: string; origin: string; page: { html: string; js: string; css: string }; env: Record<string, string | undefined>; now?: () => number }): Promise<Hosted> {
+/** `others`: the node's other devices, whose beings may make invites whose grants are made through them. */
+export async function hosted(o: { relay: string; origin: string; page: { html: string; js: string; css: string }; env: Record<string, string | undefined>; now?: () => number; others?: Device[] }): Promise<Hosted> {
   const device = new Device("this node");
   await device.connect(o.relay);
   const env = o.env;
@@ -67,18 +74,20 @@ export async function hosted(o: { relay: string; origin: string; page: { html: s
     store: memoryStore(),
     pepper,
     now: o.now ?? Date.now,
-    signups: env.SIGNUPS === "invite" ? "invite" : "open",
+    signups: env.SIGNUPS === "open" ? "open" : "invite",
+    invites: env.INVITES === "owner" ? "owner" : "members",
     makeBeing: async (name) => {
       const being = beingOf(device.makeBeing(name));
       await device.settle();
       return being;
     },
     grant: async (as, scope, principal, role, until) => {
-      if (!device.beings.has(as)) return { ok: false, reason: "the node doesn't hold the inviter's key" };
-      const fetched = await perform(device, as, { do: "fetch", scope });
+      const holder = [device, ...(o.others ?? [])].find((d) => d.beings.has(as));
+      if (holder === undefined) return { ok: false, reason: "the node doesn't hold the inviter's key" };
+      const fetched = await perform(holder, as, { do: "fetch", scope });
       if (!fetched.ok) return fetched;
-      const r = await perform(device, as, { do: "grant", scope, principal, role, until });
-      await device.settle();
+      const r = await perform(holder, as, { do: "grant", scope, principal, role, until });
+      await holder.settle();
       return r.ok ? { ok: true } : r;
     },
     providers: list(env.OIDC_PROVIDERS, "OIDC_PROVIDERS").map(provider),
@@ -95,5 +104,13 @@ export async function hosted(o: { relay: string; origin: string; page: { html: s
     },
     page: o.page,
   });
-  return { device, routes };
+  return {
+    device,
+    routes,
+    setupLink: async () => {
+      const token = await routes.accounts.setupLink();
+      return token === null ? null : `${o.origin}/account#setup=${token}`;
+    },
+    inviteLink: async (by, opts) => `${o.origin}/account#invite=${await routes.accounts.mint(by, opts)}`,
+  };
 }

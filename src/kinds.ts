@@ -43,8 +43,8 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; banner: string | null; pronouns: string; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
-  /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
-  | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; patches: Record<string, Json>; settings: Record<string, Json> }
+  /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
+  | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
 
@@ -102,7 +102,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "prefs": {
       const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
       const motion = props.motion === "reduced" || props.motion === "full" ? props.motion : "system";
-      return { kind: "prefs", theme: str(props.theme) ?? "", icons, motion, patches: isObj(props.patches) ? props.patches : {}, settings: isObj(props.settings) ? props.settings : {} };
+      const plain = Array.isArray(props.plain) ? props.plain.filter((h): h is string => typeof h === "string") : [];
+      return { kind: "prefs", theme: str(props.theme) ?? "", icons, motion, plain, patches: isObj(props.patches) ? props.patches : {}, settings: isObj(props.settings) ? props.settings : {} };
     }
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };

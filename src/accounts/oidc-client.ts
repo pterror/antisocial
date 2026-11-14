@@ -13,9 +13,10 @@
  */
 import * as oauth from "oauth4webapi";
 import { digest, sameText, secret } from "./tokens.ts";
+import { LIFETIME } from "./lifetimes.ts";
 import type { AccountStore, Claim } from "./store.ts";
 
-export const FLOW_MS = 10 * 60 * 1000;
+export const FLOW_MS = LIFETIME.oidcFlow;
 
 export interface Provider {
   /** The node's own name for the provider, in URLs. */

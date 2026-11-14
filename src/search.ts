@@ -2,7 +2,7 @@
  * Full-text search over what one device holds, as one reader may read it.
  *
  * STAND-IN. This index lives in the prototype, not the core, and stands in until the core has a
- * search index (CORE-FINDINGS 13 has the shape it needs). It is an inverted index of tokens to
+ * search index (CORE-FINDINGS 14 has the shape it needs). It is an inverted index of tokens to
  * scopes with secondary indexes by author, kind and container chain, kept per device and updated on
  * change by re-reading only scopes whose heads moved. Finding which scopes moved still walks every
  * held scope's heads, and container chains are re-derived when the set of held scopes changes: both

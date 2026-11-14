@@ -23,6 +23,8 @@ export interface Site {
   /** The site's mark, its favicon and logo. */
   mark: SiteMark;
   home: string;
+  /** The site's own settings page, if it has one. */
+  settings?: string;
 }
 
 export const SITES: Site[] = [

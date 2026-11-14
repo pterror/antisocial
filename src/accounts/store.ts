@@ -37,7 +37,10 @@ export interface Session {
 }
 
 export interface Invite {
-  by: string;
+  /** The being it's made as, whose grants these are; null when the operator made it. */
+  by: string | null;
+  /** What it's an invite to, as the person opening it is told (a space's name); null for the node. */
+  to: string | null;
   expires: number;
   uses: number;
   maxUses: number;
@@ -88,6 +91,15 @@ export interface AccountStore {
   /** Gives back a use counted for a signup that then failed. */
   unuseInvite: (key: string) => Promise<void>;
   revokeInvite: (key: string) => Promise<void>;
+
+  /** The account that owns the node, once someone has opened a setup link. */
+  owner: () => Promise<string | null>;
+  /** Makes `key` the one live setup link, cancelling any before it; false once the node has an owner. */
+  putSetup: (key: string) => Promise<boolean>;
+  /** In one step: if `key` is the live setup link and there's no owner, `account` becomes the owner and the link is spent. */
+  claimSetup: (key: string, account: string) => Promise<boolean>;
+  /** Undoes a claim whose signup then failed: no owner again, and `key` live again unless another link replaced it. */
+  releaseSetup: (key: string, account: string) => Promise<void>;
 }
 
 export function memoryStore(): AccountStore {
@@ -100,6 +112,8 @@ export function memoryStore(): AccountStore {
   const once = new Map<string, { value: unknown; expires: number }>();
   const invites = new Map<string, Invite>();
   const records = new Map<string, { value: unknown; expires: number }>();
+  let owner: string | null = null;
+  let setup: string | null = null;
 
   const claim = (account: string, method: string, keys: Claim[]): boolean => {
     if (keys.some((k) => claims.has(k))) return false;
@@ -233,6 +247,28 @@ export function memoryStore(): AccountStore {
     revokeInvite(key) {
       const i = invites.get(key);
       if (i) i.revoked = true;
+      return Promise.resolve();
+    },
+
+    owner() {
+      return Promise.resolve(owner);
+    },
+    putSetup(key) {
+      if (owner !== null) return Promise.resolve(false);
+      setup = key;
+      return Promise.resolve(true);
+    },
+    claimSetup(key, account) {
+      if (owner !== null || setup !== key) return Promise.resolve(false);
+      owner = account;
+      setup = null;
+      return Promise.resolve(true);
+    },
+    releaseSetup(key, account) {
+      if (owner === account) {
+        owner = null;
+        setup ??= key;
+      }
       return Promise.resolve();
     },
   };

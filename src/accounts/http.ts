@@ -13,7 +13,7 @@
  * - Answers that could say whether an account exists don't: sign-in failures are all "not
  *   recognised", and magic links always "sent if it can be".
  */
-import { Accounts, AccountError, LIFETIME, type AccountsNeeds } from "./accounts.ts";
+import { Accounts, AccountError, LIFETIME, type AccountsNeeds, type Entry } from "./accounts.ts";
 import { deviceKeyChallenge, proveDeviceKey, type DeviceKeyNeeds } from "./device-key.ts";
 import { memoryLimiter, type Limiter } from "./limit.ts";
 import { requestLink, useLink, type LinkPurpose, type MagicNeeds } from "./magic.ts";
@@ -34,6 +34,7 @@ export interface AccountsConfig {
   pepper: string;
   now: () => number;
   signups: AccountsNeeds["signups"];
+  invites: AccountsNeeds["invites"];
   makeBeing: AccountsNeeds["makeBeing"];
   grant: AccountsNeeds["grant"];
   providers: Provider[];
@@ -106,7 +107,7 @@ function shown(m: Method): Record<string, unknown> {
 export function accountRoutes(c: AccountsConfig): AccountRoutes {
   const secure = c.origin.startsWith("https:");
   const store = c.store;
-  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, signups: c.signups });
+  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, signups: c.signups, invites: c.invites });
   const perClient = c.limits?.perClient ?? memoryLimiter({ burst: 30, every: 2000 });
   const recoveryLimit = c.limits?.recovery ?? memoryLimiter({ burst: 5, every: 60_000 });
   const rp = { id: new URL(c.origin).hostname, name: c.name, origin: c.origin };
@@ -139,16 +140,17 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
   };
 
   const signedIn = (r: Awaited<ReturnType<Accounts["signUp"]>>, extra: Record<string, unknown> = {}): Response =>
-    r.ok ? json({ ok: true, being: r.being, granted: r.granted, refused: r.refused, ...extra }, 200, { "set-cookie": sessionCookie(r.token) }) : json({ ok: false, reason: r.reason }, 400);
+    r.ok ? json({ ok: true, being: r.being, owner: r.owner, granted: r.granted, refused: r.refused, ...extra }, 200, { "set-cookie": sessionCookie(r.token) }) : json({ ok: false, reason: r.reason }, 400);
 
   /** Signs in by a claim, or signs up with `method` when the claim is unknown and the person gave a name. */
   const enter = async (found: { account: string; method: string } | null, method: Method, claims: string[], signup: Body | null) => {
-    if (found) return signedIn(await accounts.signIn(found));
+    if (found) return signedIn(await accounts.signIn(found), { existing: true });
     if (signup === null) return json({ ok: false, reason: "not recognised" }, 400);
-    return signedIn(await accounts.signUp(method, claims, str(signup, "name").slice(0, 64), optStr(signup, "invite")));
+    return signedIn(await accounts.signUp(method, claims, str(signup, "name").slice(0, 64), entryOf(signup)));
   };
 
   const signupOf = (b: Body): Body | null => (typeof b.signup === "object" && b.signup !== null ? (b.signup as Body) : null);
+  const entryOf = (signup: Body): Entry => ({ invite: optStr(signup, "invite"), setup: optStr(signup, "setup") });
 
   const post = async (req: Request, path: string, b: Body, client: string): Promise<Response> => {
     switch (path) {
@@ -172,7 +174,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         if (l && b.link === true) return json(await accounts.link(l, made.method, made.claims));
         const signup = signupOf(b);
         if (signup === null) return json({ ok: false, reason: "sign up needs a name" }, 400);
-        return signedIn(await accounts.signUp(made.method, made.claims, str(signup, "name").slice(0, 64), optStr(signup, "invite")));
+        return signedIn(await accounts.signUp(made.method, made.claims, str(signup, "name").slice(0, 64), entryOf(signup)));
       }
       case "passkey/options":
         return json(await authenticationOptions(passkeys));
@@ -227,10 +229,16 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       case "invite": {
         const l = await needLive(req);
         const grants = Array.isArray(b.grants) ? (b.grants as Body[]).map((g) => ({ scope: str(g, "scope"), role: str(g, "role"), until: typeof g.until === "number" ? g.until : null })) : [];
-        const lasts = typeof b.lasts === "number" ? b.lasts : 7 * 24 * 60 * 60 * 1000;
+        const lasts = typeof b.lasts === "number" ? b.lasts : LIFETIME.invite;
         const maxUses = typeof b.maxUses === "number" ? b.maxUses : 1;
         const token = await accounts.invite(l, str(b, "as"), { lasts, maxUses, grants });
         return json({ ok: true, token, link: `${c.origin}/account#invite=${token}` });
+      }
+      case "invite/about":
+        return json(await accounts.about(str(b, "token")));
+      case "invite/accept": {
+        const r = await accounts.accept(await needLive(req), str(b, "token"));
+        return json(r, r.ok ? 200 : 400);
       }
       case "invite/revoke":
         await accounts.revokeInvite(await needLive(req), str(b, "token"));
@@ -243,9 +251,19 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
   const me = async (req: Request): Promise<Response> => {
     const l = await live(req);
     const providers = c.providers.map((p) => ({ id: p.id, name: p.name }));
-    if (!l) return json({ signedIn: false, providers });
+    if (!l) return json({ signedIn: false, providers, signups: accounts.signups });
     const a = await store.account(l.session.account);
-    return json({ signedIn: true, providers, beings: a?.beings ?? [], methods: (await store.methods(l.session.account)).map(shown), session: { method: l.session.method, expires: l.session.expires, idleUntil: l.session.idleUntil } });
+    return json({
+      signedIn: true,
+      providers,
+      signups: accounts.signups,
+      custody: "node",
+      owner: await accounts.isOwner(l),
+      mayInvite: c.invites === "members" || (await accounts.isOwner(l)),
+      beings: a?.beings ?? [],
+      methods: (await store.methods(l.session.account)).map(shown),
+      session: { method: l.session.method, expires: l.session.expires, idleUntil: l.session.idleUntil },
+    });
   };
 
   const consent = (asked: Extract<ReturnType<NodeProvider["ask"]>, { ok: true }>, query: string) =>
@@ -312,7 +330,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       const purpose = l && url.searchParams.get("link") === "1" ? { do: "link" as const, account: l.session.account } : { do: "sign-in" as const };
       const name = url.searchParams.get("name");
       const { redirect, browser } = await oidc.start(start[1], purpose);
-      await store.putOnce(`oidc-signup:${digest(browser)}`, { name, invite: url.searchParams.get("invite") }, c.now() + 10 * 60_000);
+      await store.putOnce(`oidc-signup:${digest(browser)}`, { name, invite: url.searchParams.get("invite"), setup: url.searchParams.get("setup") }, c.now() + LIFETIME.oidcFlow);
       return new Response(null, { status: 302, headers: { location: redirect, "set-cookie": `as_flow=${browser}; HttpOnly; SameSite=Lax; Path=/account/oidc/callback; Max-Age=600${secure ? "; Secure" : ""}`, "cache-control": "no-store" } });
     }
     const back = /^\/account\/oidc\/callback\/([\w-]+)$/.exec(url.pathname);
@@ -331,7 +349,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       if (e instanceof OidcError) return done(`/account#error=${encodeURIComponent(e.message)}`);
       throw e;
     }
-    const signup = browser === null ? null : ((await store.takeOnce(`oidc-signup:${digest(browser)}`, c.now())) as { name: string | null; invite: string | null } | null);
+    const signup = browser === null ? null : ((await store.takeOnce(`oidc-signup:${digest(browser)}`, c.now())) as { name: string | null; invite: string | null; setup: string | null } | null);
     const method: Method = { kind: "oidc", id: crypto.randomUUID(), added: c.now(), issuer: who.issuer, subject: who.subject };
     if (who.purpose.do === "link") {
       const l = await live(req);
@@ -340,7 +358,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       return done(r.ok ? "/account#linked" : `/account#error=${encodeURIComponent(r.reason)}`);
     }
     const found = await store.claimed(who.claim);
-    const r = found ? await accounts.signIn(found) : signup?.name != null ? await accounts.signUp(method, [who.claim], signup.name.slice(0, 64), signup.invite) : { ok: false as const, reason: "no account yet: give a name to sign up" };
+    const r = found ? await accounts.signIn(found) : signup?.name != null ? await accounts.signUp(method, [who.claim], signup.name.slice(0, 64), { invite: signup.invite, setup: signup.setup }) : { ok: false as const, reason: "no account yet: give a name to sign up" };
     return r.ok ? done("/account#signed-in", [sessionCookie(r.token)]) : done(`/account#error=${encodeURIComponent(r.reason)}`);
   };
 

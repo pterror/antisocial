@@ -6,7 +6,7 @@
  * browser.
  */
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { Json } from "../src/actions.ts";
 import { encodeComposition, type Composition, type PresetName } from "../src/composition.ts";
 import { act, useProjection, useThing, type Session } from "./api.ts";
@@ -15,7 +15,7 @@ import { editorKeys } from "./keys.ts";
 import { Logo, type SiteMark } from "./logos.tsx";
 import { beingsIn, titleOf, type Thing } from "./things.ts";
 import { Closed, Empty, Show } from "./common.tsx";
-import { StyleEditor } from "./style/editor.tsx";
+import { LookEditor } from "./style/index.ts";
 import { compositionOf, Composed, load, useShown, type Here, type Links, type Me } from "./space/compose.tsx";
 import type { IconElementFn, IconFn } from "./icons/icons.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
@@ -24,7 +24,7 @@ import { CATALOG } from "./space/catalog.ts";
 import { LayoutEditor } from "./layout/editor.tsx";
 import { useTitle } from "./title.ts";
 import { useSettled } from "./space/read.ts";
-import { href, toUrl, type Route } from "./urls.ts";
+import { href, siteOf, toUrl, type Route } from "./urls.ts";
 import type { MotionSetting } from "./motion/motion.ts";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" }>;
@@ -124,6 +124,8 @@ export interface Prefs {
   /** The viewer's own composition of each space they keep one for, undecoded. */
   patches: Readonly<Record<string, Json>>;
   settings: Readonly<Record<string, Json>>;
+  /** The hosts of the sites where the viewer turned the owners' styles off. */
+  plain: readonly string[];
 }
 
 /** The viewer's prefs thing: their theme, icons, motion, their own compositions and their settings, kept in the core, read only by them. */
@@ -134,11 +136,11 @@ export function usePrefs(s: Session): Prefs {
   const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, motion: typed?.motion ?? "system", patches: typed?.patches ?? {}, settings: typed?.settings ?? {} };
+  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, motion: typed?.motion ?? "system", patches: typed?.patches ?? {}, settings: typed?.settings ?? {}, plain: typed?.plain ?? [] };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings", value: Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "motion" | "patches" | "settings" | "plain", value: Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -147,6 +149,12 @@ export async function setPref(s: Session, prefs: string | null, prop: "theme" | 
     if (!(await act(s, { do: "set", scope: s.as, prop: "prefs", value: id })).ok) return false;
   }
   return (await act(s, { do: "set", scope: id, prop, value })).ok;
+}
+
+/** Turns the owners' styles on every space of the site at `host` on or off for the viewer. */
+export function setOwnerStyle(s: Session, prefs: Prefs, host: string, on: boolean): Promise<boolean> {
+  const rest = prefs.plain.filter((h) => h !== host);
+  return setPref(s, prefs.id, "plain", on ? rest : [...rest, host]);
 }
 
 export interface SitePageProps {
@@ -160,10 +168,6 @@ export interface SitePageProps {
   /** The viewer is editing their own theme, opened from the browser. */
   editingTheme: boolean;
   onThemeClose: () => void;
-  /** Who styled the space shown, for the browser's site information; null when nobody did. */
-  onStyledBy: (name: string | null) => void;
-  /** Draw the space without its owner's style, as the viewer chose in the site information. */
-  plain: boolean;
   /** The viewer is arranging the page for themselves, opened from the browser's site information. */
   editingLayout: boolean;
   onLayoutClose: () => void;
@@ -212,16 +216,13 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
     setEditing(null);
     props.onLayoutClose();
   };
-  const styledBy = style.trim() === "" ? null : space.typed?.kind === "being" ? space.typed.name : (space.owner?.name ?? "");
-  useEffect(() => {
-    props.onStyledBy(styledBy);
-    return () => { props.onStyledBy(null); };
-  }, [styledBy]);
+  // Whether owners' styles are off for this site is the viewer's, per site, set from the browser's site information.
+  const plain = prefs.plain.includes(siteOf(props.route)?.host ?? "");
   const logo = (): JSX.Element => <Logo mark={p.mark} size={30} mono />;
   return (
     <div class="hosted" data-editing={editing ?? (props.editingTheme ? "theme" : undefined)}>
       <div class="hosted-body">
-        <Frame style={preview ?? style} plain={props.plain && editing !== "look"} onRoot={setRoot}>
+        <Frame style={preview ?? style} plain={plain && editing !== "look"} onRoot={setRoot}>
           <Composed
             table={MODULES}
             s={s}
@@ -245,28 +246,28 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
           />
         </Frame>
         {editing === "look" && root !== null && (
-          <StyleEditor
+          <LookEditor
+            sheet="owner"
             commands={editorKeys(props.commands, props.iconElement)}
             root={root}
-            initial={style}
+            published={style}
+            draftKey={`space:${space.id}`}
             preview={setPreview}
-            policed
             title={`${titleOf(space)}'s look`}
-            onSave={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
-            icon={props.icon}
+            publish={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
             onClose={() => { setEditing(null); }}
           />
         )}
         {props.editingTheme && root !== null && (
-          <StyleEditor
+          <LookEditor
+            sheet="theme"
             commands={editorKeys(props.commands, props.iconElement)}
             root={root}
-            initial={prefs.theme}
+            published={prefs.theme}
+            draftKey={`theme:${s.as}`}
             preview={(css) => { setTheme(css ?? prefs.theme); }}
-            policed={false}
             title="Your theme"
-            onSave={(css) => setPref(s, prefs.id, "theme", css)}
-            icon={props.icon}
+            publish={(css) => setPref(s, prefs.id, "theme", css)}
             onClose={props.onThemeClose}
           />
         )}
@@ -294,3 +295,4 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; compo
     </div>
   );
 }
+

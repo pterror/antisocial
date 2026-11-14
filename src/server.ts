@@ -8,6 +8,7 @@
  *
  * Both answer `GET /version` with what they speak, for update tooling and for peers to check.
  */
+import { adminSocket, serveAdmin } from "./accounts/admin.ts";
 import { hosted } from "./accounts/hosted.ts";
 import { api } from "./http.ts";
 import { PROTOCOL } from "./protocol.ts";
@@ -22,6 +23,8 @@ export const VERSION = pkg.version;
 
 export interface Running {
   url: string;
+  /** The node's setup link when it started with no owner; only a node that serves accounts has one. */
+  setupLink?: string | null;
   stop(): Promise<void>;
 }
 
@@ -42,8 +45,8 @@ export function serveRelay(o: { port: number; data: string | undefined }): Runni
 export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<string, string | undefined> }): Promise<Running> {
   const scenario = await buildWorld();
   const env = o.env ?? process.env;
-  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, page: o.ui.account, env });
-  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs } });
+  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, page: o.ui.account, env, others: [...scenario.devices.values()] });
+  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
   const ui = uiRoutes(o.ui, VERSION);
   const server = Bun.serve({
     port: o.port,
@@ -55,9 +58,15 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
     },
   });
   console.log(`antisocial-network ${VERSION} demo: http://localhost:${String(server.port)}  (relay at ${scenario.relay.url})`);
+  // Accounts are kept only in memory, so every start is a node with no owner.
+  const setupLink = await node.setupLink();
+  if (setupLink !== null) console.log(`Set up this node: open ${setupLink}\n  It works once and makes the owner's account. A new one, cancelling this: antisocial-network admin setup-link`);
+  const admin = serveAdmin(adminSocket(server.port ?? o.port, env), node);
   return {
     url: `http://localhost:${String(server.port)}`,
+    setupLink,
     stop: async () => {
+      await admin.stop();
       for (const d of scenario.devices.values()) d.close();
       node.device.close();
       await scenario.relay.stop();

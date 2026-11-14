@@ -74,6 +74,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
   "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),
+  invite: d("Invite", "A link inviting people to the space, over the page.", "layout"),
   "space-settings": d("Space settings", "The space's settings for whoever may change it, over the page.", "layout", spaceSettingsOptions.fields),
   "user-settings": d("User settings", "The viewer's account and appearance settings, over the page.", "layout", userSettingsOptions.fields),
   "community-header": d("Community header", "A banner, icon and name, with join and mod tools.", "layout"),
