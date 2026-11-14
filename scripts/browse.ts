@@ -1449,7 +1449,7 @@ async function main(): Promise<void> {
   await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
   await waitDeep(page, '.mention[data-mention="you"]');
   await check("a message mentioning the viewer is marked for them", (await deepCount(page, '.item:has(.mentioned[data-mentioned="you"])')) > 0);
-  await check("a server's own emoji is drawn in words", (await deepCount(page, ".custom-emoji")) > 0);
+  await page.waitForFunction(() => deepAll(".custom-emoji").length > 0, { timeout: 8000 }).then(() => check("a server's own emoji is drawn in words", true), () => check("a server's own emoji is drawn in words", false));
   await shot(page, "54-roomful-mention-emoji");
   await clickDeep(page, '.toggle[data-setting="roomful.inbox"]');
   await waitDeep(page, '.space-inbox[data-shown="true"] .notification');
@@ -1466,9 +1466,9 @@ async function main(): Promise<void> {
   await check("typing @ suggests people", await page.evaluate(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes("@tomek_ponds"))));
   await shot(page, "57-roomful-mention-suggestions");
   for (let i = 0; i < 8; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
   await page.keyboard.type(":frogw");
-  await waitDeep(page, ".cm-tooltip-autocomplete li");
-  await check("typing :name suggests the server's own emoji", await page.evaluate(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes(":frogwave:"))));
+  await page.waitForFunction(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes(":frogwave:")), { timeout: 8000 }).then(() => check("typing :name suggests the server's own emoji", true), () => check("typing :name suggests the server's own emoji", false));
   await page.keyboard.press("Escape");
   for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
   await clickDeep(page, '.items-scroll li:last-child [data-tool="share"]');
