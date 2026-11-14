@@ -125,6 +125,9 @@ import { channelThreads, ThreadsUnder } from "./modules/channel-threads.tsx";
 import { decodeThreadsBrowser, threadsBrowser } from "./modules/threads-browser.tsx";
 import { isThread, PARENT } from "./threads.ts";
 import { toUrl } from "../urls.ts";
+import { colourFor, decodeRoles, roles, rolesIn, rolesSection, type Role } from "./modules/roles.tsx";
+import { decodeOnboarding, onboarding } from "./modules/onboarding.tsx";
+import { answersIn, hiddenChannels, isAdmin, onboardingIn, type Answers, type Onboarding } from "../../src/onboarding.ts";
 
 const none = () => ({});
 
@@ -151,17 +154,23 @@ const openFor = (app: App, what: string) => {
 
 export const Sort = module({ decode: decodeSort, make: (o, app) => sort(o, { order: { get: () => app.order.get() ?? o.choices[0] ?? "newest", set: app.order.set }, focused: () => app.focus !== null }) });
 
-/** The space's own emoji, read once per space drawn and shared by everything offering or drawing them; none where the composition has no `emoji`. */
-const customReads = new WeakMap<App, () => readonly CustomEmoji[]>();
-const customOf = (app: App, of: Of): (() => readonly CustomEmoji[]) => {
-  if ((of(Emoji)?.most ?? 0) === 0) return () => [];
-  let read = customReads.get(app);
+/** The things born in the space drawn, read once per space drawn and shared by the parts that find their own kinds among them (emoji, roles, onboarding). */
+const itemReads = new WeakMap<App, () => readonly Thing[]>();
+const spaceItemsOf = (app: App): (() => readonly Thing[]) => {
+  let read = itemReads.get(app);
   if (read === undefined) {
     const loaded = createRead(app.world.changes, app.world.items, () => [app.space.id, 0]);
-    read = () => customIn(readyValue(loaded()) ?? [], app.world.blob);
-    customReads.set(app, read);
+    read = () => readyValue(loaded()) ?? [];
+    itemReads.set(app, read);
   }
   return read;
+};
+
+/** The space's own emoji, shared by everything offering or drawing them; none where the composition has no `emoji`. */
+const customOf = (app: App, of: Of): (() => readonly CustomEmoji[]) => {
+  if ((of(Emoji)?.most ?? 0) === 0) return () => [];
+  const items = spaceItemsOf(app);
+  return () => customIn(items(), app.world.blob);
 };
 
 /** The viewer's own being with its relations, read once per space drawn and shared by what reads it. */
@@ -194,6 +203,81 @@ const myRoles = (app: App) => (): string[] => [...new Set([app.space, ...(app.sh
 /** Role names held by anyone in the space drawn, for mentioning them. */
 const rolesHere = (app: App) => (): string[] => [...new Set(beingsIn(app.space).flatMap((b) => b.roles))].filter((r) => !(MEMBERSHIP as readonly string[]).includes(r) && r !== "admin");
 
+export const Roles = module({ decode: decodeRoles, make: () => roles() });
+
+/** The space's own roles, shared by what shows them; none where the composition has no `roles`. */
+const spaceRolesOf = (app: App, of: Of): (() => readonly Role[]) => {
+  const o = of(Roles);
+  if (o === undefined) return () => [];
+  const items = spaceItemsOf(app);
+  return () => rolesIn(items(), o.kind, app.space);
+};
+
+/** The colour a person's name takes in the space drawn, from the roles they hold there. */
+const roleColourOf = (app: App, of: Of) => {
+  const own = spaceRolesOf(app, of);
+  return (who: { id: string }): string | null => colourFor(own(), beingsIn(app.space).find((b) => b.id === who.id)?.roles ?? []);
+};
+
+/** What anyone may mention as a role here: the space's own mentionable roles by name, and roles held with no such role, by their own name. */
+const mentionableRoles = (app: App, of: Of) => {
+  const read = spaceRolesOf(app, of);
+  return (): { word: string; name: string }[] => {
+    const own = read();
+    return [...own.filter((r) => r.mentionable).map((r) => ({ word: r.key, name: r.name })), ...rolesHere(app)().filter((w) => !own.some((r) => r.key === w)).map((w) => ({ word: w, name: w }))];
+  };
+};
+
+export const OnboardingDef = module({ decode: decodeOnboarding, make: (o, app, of) => {
+  const read = onboardingOf(app, of);
+  return onboarding(o, {
+    ...read,
+    member: () => beingsIn(app.space).some((b) => b.id === app.me.id && b.roles.includes("read")),
+    admin: () => isAdmin(app.space, app.me.id),
+    space: () => ({ id: app.space.id, name: titleOf(app.space) }),
+    me: app.world.me,
+    act: app.world.act,
+    now: Date.now,
+    icon: iconOf(app),
+  });
+} });
+
+/**
+ * The space's onboarding and the viewer's own latest answers to it, read once per space drawn; none
+ * where the composition has no `onboarding`. Answers are found through the space's relations to
+ * them, each read as the viewer, who can read only their own.
+ */
+const onboardingReads = new WeakMap<App, { onboarding: () => Onboarding | null; mine: () => Answers | null }>();
+const onboardingOf = (app: App, of: Of): { onboarding: () => Onboarding | null; mine: () => Answers | null } => {
+  const o = of(OnboardingDef);
+  if (o === undefined) return { onboarding: () => null, mine: () => null };
+  let read = onboardingReads.get(app);
+  if (read === undefined) {
+    const items = spaceItemsOf(app);
+    const found = () => onboardingIn(items(), app.space);
+    const answered = () => (app.space.relations ?? []).filter((r) => r.rel === o.rel).map((r) => r.to.id);
+    const things = createRead(app.world.changes, (ids: string) => app.world.things(JSON.parse(ids) as string[], 0), () => (answered().length === 0 ? null : [JSON.stringify(answered())]));
+    read = {
+      onboarding: found,
+      mine: () => {
+        const ob = found();
+        return ob === null ? null : (answersIn((readyValue(things()) ?? []).filter((t) => t.owner?.id === app.me.id), ob.id).get(app.me.id) ?? null);
+      },
+    };
+    onboardingReads.set(app, read);
+  }
+  return read;
+};
+
+/** The space's places the viewer's own onboarding answers leave out of what they see. */
+const hiddenOf = (app: App, of: Of) => {
+  const read = onboardingOf(app, of);
+  return (): ReadonlySet<string> => {
+    const ob = read.onboarding();
+    return ob?.enabled !== true || isAdmin(app.space, app.me.id) ? new Set() : hiddenChannels(ob, read.mine());
+  };
+};
+
 /** An icon as an element, for what the editor draws outside Solid; a meaning no set has draws nothing. */
 const iconElementOf = (app: App) => (meaning: string): Element => app.editor.icon?.(meaning) ?? globalThis.document.createElement("span");
 
@@ -220,7 +304,7 @@ const suggestOf = (app: App, of: Of): Suggest[] => {
         const handle = h.thing.profile?.handle ?? "";
         return handle === "" ? [] : [{ handle, name: h.thing.name ?? "" }];
       }),
-      roles: rolesHere(app),
+      roles: mentionableRoles(app, of),
     })]),
     ...(of(Emoji) === undefined ? [] : [emojiSuggest(customOf(app, of))]),
   ];
@@ -286,7 +370,10 @@ export const SlashCommands = module({ decode: decodeSlashCommands, make: () => s
 
 export const PageLinks = module({ decode: decodePageLinks, make: () => pageLinks() });
 
-export const Mentions = module({ decode: decodeMentions, make: (o, app) => mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app) }) });
+export const Mentions = module({ decode: decodeMentions, make: (o, app, of) => {
+  const own = spaceRolesOf(app, of);
+  return mentions(o, { myHandle: myHandle(app), myRoles: myRoles(app), shownRoles: () => own().map((r) => ({ word: r.key, name: r.name, colour: r.colour })) });
+} });
 
 export const Emoji = module({ decode: decodeEmoji, make: (o, app, of) => emoji(o, { custom: customOf(app, of) }) });
 
@@ -371,6 +458,7 @@ export const SpaceSettings = module({ decode: decodeSpaceSettings, make: (o, app
   editLayout: () => app.tools.editLayout,
   more: () => of.all(Labels).filter((f, i, all) => all.findIndex((x) => x.set === f.set) === i).map((f) => ({ label: f.title, open: () => { opener(app, `labels:${f.set}`)(app.space.id); } })),
   sections: () => [
+    ...of.all(Roles).map((r) => ({ label: r.title, draw: rolesSection(r, { roles: spaceRolesOf(app, of), space: () => app.space, act: app.world.act, avatarOf: avatarOf(app, of), nameOf: nameOf(app, of), icon: iconOf(app) }) })),
     ...of.all(Emoji).filter((e) => e.most > 0).map((e) => ({ label: e.title, draw: emojiSettings(e, { custom: customOf(app, of), space: () => app.space.id, act: app.world.act, icon: iconOf(app) }) })),
     ...of.all(SpaceInvites).map((v) => ({ label: v.title, draw: spaceInvitesSection(v, { changes: app.world.changes, invites: app.world.invites, revoke: app.world.revokeInvite, act: app.world.act, space: () => app.space.id, now: Date.now, icon: iconOf(app) }) })),
     ...of.all(AuditLog).map((a) => ({ label: a.title, draw: auditLogSection(a, { changes: app.world.changes, audit: app.world.audit, space: () => app.space.id, icon: iconOf(app) }) })),
@@ -913,7 +1001,7 @@ const createChannelOf = (app: App, of: Of): ((list: string) => void) | null => (
 
 export const Channels = module({ decode: decodeChannels, target: channelTarget, make: (o, app, of) => {
   const under = { changes: app.world.changes, backlinks: app.world.backlinks, me: app.world.me, shown: () => app.shown?.id ?? null, linkTo: (id: string) => app.links.sub(id), now: Date.now, icon: iconOf(app) };
-  return channels(o, { avatarOf: avatarOf(app, of), pictureOf: placePictureOf(app, of), changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app), under: of(ChannelThreads) === undefined ? null : (c) => <ThreadsUnder n={under} channel={c} />, unreads: unreadCounts(app, of), add: createChannelOf(app, of) });
+  return channels(o, { avatarOf: avatarOf(app, of), pictureOf: placePictureOf(app, of), changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app), under: of(ChannelThreads) === undefined ? null : (c) => <ThreadsUnder n={under} channel={c} />, unreads: unreadCounts(app, of), add: createChannelOf(app, of), hidden: hiddenOf(app, of) });
 } });
 
 /** The icon a place is marked by wherever it's named, as the space's channel list marks it; none where the space has no list. */
@@ -991,12 +1079,14 @@ export const MODULES: Table = {
   events: module({ decode: decodeEvents, make: (o, app) => events(o, {
     changes: app.world.changes,
     items: app.world.items,
+    thing: app.world.thing,
     space: () => ({ id: app.space.id, places: (app.space.contains ?? []).map((c) => ({ id: c.id, name: titleOf(c), kind: c.kind ?? "" })) }),
     act: app.world.act,
     upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
     blob: app.world.blob,
     voters: (item, prop) => app.world.markers(item, prop),
     link: () => new URL(app.links.space(app.space.id), location.href).href,
+    me: app.world.me,
     icon: iconOf(app),
   }) }),
   publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
@@ -1033,7 +1123,7 @@ export const MODULES: Table = {
   sort: Sort,
   composer: Composer,
   avatar: module({ decode: decodeAvatar, make: (o, app, of) => avatar(o, { person: person(app, of), avatarOf: avatarOf(app, of) }) }),
-  byline: module({ decode: decodeByline, make: (o, app, of) => byline(o, { linkTo: (id) => app.links.focus(id), person: person(app, of), nameOf: nameOf(app, of), flairOf: flairOf(app, of), avatarOf: avatarOf(app, of) }) }),
+  byline: module({ decode: decodeByline, make: (o, app, of) => byline(o, { linkTo: (id) => app.links.focus(id), person: person(app, of), nameOf: nameOf(app, of), flairOf: flairOf(app, of), avatarOf: avatarOf(app, of), colourOf: roleColourOf(app, of) }) }),
   heading: module({ decode: none, make: (o, app) => heading(o, { focus: () => app.focus, linkTo: (id) => app.links.focus(id) }) }),
   reactions: Reactions,
   "who-reacted": WhoReacted,
@@ -1080,7 +1170,12 @@ export const MODULES: Table = {
   pins: Pins,
   "audit-log": AuditLog,
   "space-invites": SpaceInvites,
-  members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of), avatarOf: avatarOf(app, of), presence: presenceOf(app, of) }) }),
+  members: module({ decode: decodeMembers, make: (o, app, of) => {
+    const own = spaceRolesOf(app, of);
+    return members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of), avatarOf: avatarOf(app, of), presence: presenceOf(app, of), listed: () => own().filter((r) => r.hoist).map((r) => ({ key: r.key, name: r.name })), colourOf: (held) => colourFor(own(), held) });
+  } }),
+  roles: Roles,
+  onboarding: OnboardingDef,
   "person-card": PersonCard,
   "person-modal": module({ decode: none, make: (_o, app, of) => personModal(_o, { avatarOf: avatarOf(app, of), picture: app.world.picture, pictureOf: placePictureOf(app, of), changes: app.world.changes, thing: app.world.thing, held: app.world.held, me: app.world.me, open: () => openFor(app, "person-full")?.id ?? null, close: () => { app.open.set(null); }, linkToSpace: (id) => app.links.space(id), icon: iconOf(app) }) }),
   "space-settings": SpaceSettings,

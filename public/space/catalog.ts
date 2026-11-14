@@ -78,6 +78,8 @@ import { presenceOptions } from "./modules/presence.tsx";
 import { pollOptions } from "./modules/poll.tsx";
 import { eventsOptions } from "./modules/events.tsx";
 import { highlightsOptions } from "./modules/highlights.tsx";
+import { rolesOptions } from "./modules/roles.tsx";
+import { onboardingOptions } from "./modules/onboarding.tsx";
 
 export interface Described {
   label: string;
@@ -126,7 +128,7 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; the space's settings draw its emoji page.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
   poll: d("Poll", "Answers people choose among until a time, each person's latest vote counted once, with the results as of the end; in a composer, making one.", "item", pollOptions.fields),
-  events: d("Events", "The space's scheduled events: how many are coming, the list with who's interested, and making one in steps.", "layout", eventsOptions.fields),
+  events: d("Events", "The space's scheduled events: how many are coming, as a button opening their list or a card, each on a page of its own with who gave each answer, repeating by rule, shared into the space's places, and made in steps. Inside items, an event a message shares, as its card.", "either", eventsOptions.fields),
   highlights: d("Highlights", "Stories a person keeps on their profile, by reference, each set opening in the story viewer; their owner makes new ones.", "layout", highlightsOptions.fields),
   publish: d("Publish", "In a place others follow, sends an item to them: the place relates to it, which only its writers may do; a published item says so.", "item", publishOptions.fields),
   "follow-into": d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
@@ -160,6 +162,8 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   pins: d("Pins", "Pinning items in the place shown, from an item's menu: inside items the mark and the line a pin leaves; in the layout, the button opening the pinned items.", "either", pinsOptions.fields),
   "space-invites": d("Invites", "The space's invite links, for its admins: who made each, uses, expiry, revoke; and pausing them. Drawn in the space's settings.", "layout", spaceInvitesOptions.fields),
   "audit-log": d("Audit log", "The space's history worded by rules, filtered by who and by action. Drawn in the space's settings.", "layout", auditLogOptions.fields),
+  roles: d("Roles", "The space's named roles: each the core's role on the space, held by members an admin gives it to, shown with a name, a colour, apart in the member list or not, and mentionable or not. Names take the colour of the highest coloured role; the space's settings draw its page.", "layout", rolesOptions.fields),
+  onboarding: d("Onboarding", "What a newcomer meets on joining: the space's questions, each option naming channels and roles, then its rules to agree to; and a button to answer again. The answers are the member's own; the channels they see follow from them, and a program holding an admin's being gives the roles they name.", "layout", onboardingOptions.fields),
   members: d("Member list", "Who's in the space, grouped by role.", "layout", membersOptions.fields),
   "person-card": d("Profile card", "A person shown beside where their name was opened.", "layout"),
   "person-modal": d("Full profile", "A person's whole profile with what the viewer shares with them, over the page.", "layout"),

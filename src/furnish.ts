@@ -192,6 +192,12 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   // --- A chat server with channels, a thread, reactions and roles ---
   const server = await by(b.priya, make("place.server", { name: "pond people 🐸", readers: friends, writers: friends }));
   await run(b.priya, { do: "grant", scope: server, principal: b.dae, role: "mod", until: null });
+  // How the server shows its roles: its moderators listed apart, and a role for frog spotters, each a thing its admins write over the core's role.
+  const role = (name: string, key: string, colour: string, position: number, hoist: boolean) =>
+    by(b.priya, make("role", { in: server, props: { name, role: key, colour, position, hoist, mentionable: true }, readers: [`read@${server}`], writers: [`admin@${server}`] }));
+  await role("Moderators", "mod", "#2fb38f", 2, true);
+  await role("frog spotters", "rspot0f1a9c", "#e6b422", 1, false);
+  await run(b.priya, { do: "grant", scope: server, principal: b.tomek, role: "rspot0f1a9c", until: null });
   const channel = (name: string, topic: string) =>
     by(b.priya, make("place.channel", { in: server, name, props: { topic }, readers: [`read@${server}`], writers: [`write@${server}`], admins: [`mod@${server}`] }));
   const general = await channel("general", "be nice or be a frog");

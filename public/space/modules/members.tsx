@@ -1,7 +1,8 @@
 /**
- * Who holds roles in a space, grouped by the named roles. Opening a member shows them. Where the
- * wiring hands each person's status, the named roles hold only those online, and everyone else is
- * under Online and Offline, each with its count.
+ * Who holds roles in a space, grouped by the roles listed apart (the space's own, as the wiring hands
+ * them, then the options' names), each member once, under the first group they belong to. Opening a
+ * member shows them. Where the wiring hands each person's status, the groups hold only those online,
+ * and everyone else is under Online and Offline, each with its count.
  */
 import { For, Show } from "solid-js";
 import { beingsIn, type Thing } from "../../things.ts";
@@ -12,12 +13,15 @@ import type { Picture } from "../../../src/kinds.ts";
 
 export interface MembersOptions {
   roles: string[];
+  /** The roles that make someone a member; someone holding only others (a named role kept after a kick) isn't listed. */
+  membership: string[];
   /** Whose members: the space's, or the shown conversation's (a group DM's). */
   of: "space" | "shown";
 }
 
 export const membersOptions = options({
   roles: opt.texts([]),
+  membership: opt.texts(["read", "write", "admin"]),
   of: opt.choice(["space", "shown"] as const, "space"),
 });
 
@@ -33,6 +37,10 @@ export interface MembersNeeds {
   presence: ((id: string) => string) | null;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** The space's roles whose members are listed apart, highest first: the core's role name and what it's called. */
+  listed: () => readonly { key: string; name: string }[];
+  /** The colour a member's name is drawn in here, from the roles they hold, or null. */
+  colourOf: (roles: readonly string[]) => string | null;
 }
 
 export function members(o: MembersOptions, n: MembersNeeds) {
@@ -47,29 +55,37 @@ function Members(props: { o: MembersOptions; n: MembersNeeds }) {
   const groups = () => {
     const t = of();
     if (t === null) return [];
-    const holders = beingsIn(t).filter((h) => !h.name.includes("(not here)"));
+    const holders = beingsIn(t).filter((h) => !h.name.includes("(not here)") && h.roles.some((r) => o.membership.includes(r)));
     const status = n.presence;
     const online = status === null ? holders : holders.filter((h) => status(h.id) !== "offline");
-    const rest = online.filter((h) => !h.roles.some((r) => o.roles.includes(r)));
+    const own = n.listed();
+    const listed = [...own, ...o.roles.filter((r) => !own.some((l) => l.key === r)).map((r) => ({ key: r, name: LABELS[r] ?? r }))];
+    const placed = new Set<string>();
+    const take = (list: typeof holders) => {
+      const fresh = list.filter((h) => !placed.has(h.id));
+      for (const h of fresh) placed.add(h.id);
+      return fresh;
+    };
+    const group = (key: string, label: string, list: typeof holders) => ({ key, label, list });
     return [
-      ...o.roles.map((r): [string, typeof holders] => [r, online.filter((h) => h.roles.includes(r))]),
-      ...(status === null ? [["member", rest] as [string, typeof holders]] : [["online", rest] as [string, typeof holders], ["offline", holders.filter((h) => status(h.id) === "offline")] as [string, typeof holders]]),
-    ].filter(([, list]) => list.length > 0);
+      ...listed.map((l) => group(l.key, l.name, take(online.filter((h) => h.roles.includes(l.key))))),
+      ...(status === null ? [group("member", "Members", take(online))] : [group("online", "Online", take(online)), group("offline", "Offline", holders.filter((h) => status(h.id) === "offline"))]),
+    ].filter((g) => g.list.length > 0);
   };
   return (
     <Show when={of() !== null}>
       <aside class="members" aria-label="Members">
         <For each={groups()}>
-          {([role, list]) => (
-            <section class="members-group" data-role={role}>
+          {(g) => (
+            <section class="members-group" data-role={g.key}>
               <h2 class="members-label">
-                {LABELS[role] ?? role} <span class="members-count">— {list.length}</span>
+                {g.label} <span class="members-count">— {g.list.length}</span>
               </h2>
               <ul>
-                <For each={list}>
+                <For each={g.list}>
                   {(m) => (
                     <li>
-                      <button type="button" class="member" data-member={m.name} data-presence={n.presence?.(m.id)} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
+                      <button type="button" class="member" data-member={m.name} data-presence={n.presence?.(m.id)} data-coloured={n.colourOf(m.roles) === null ? undefined : ""} style={{ "--role-colour": n.colourOf(m.roles) ?? undefined }} onClick={(e) => { n.person(m.id, fromEvent(e)); }}>
                         <Avatar id={m.id} name={m.name} size={32} src={n.avatarOf(m)} presence={n.presence?.(m.id) ?? null} />
                         <span class="member-name">{n.nameOf(m)}</span>
                       </button>

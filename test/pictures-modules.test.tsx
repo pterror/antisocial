@@ -95,7 +95,7 @@ test("bylines and member lists draw the picture avatarOf gives, as the space sho
   const avatarOf = (who: { id: string; avatar?: Picture }) => (who.avatar === undefined ? null : url(who.avatar));
   const item: Thing = { id: "m1", held: true, kind: "message", owner: { id: "dae", name: "dae", avatar: pic("dae-profile") } };
   const bare: Thing = { id: "m2", held: true, kind: "message", owner: { id: "gloria", name: "Gloria" } };
-  const by = byline(decodeByline({}), { linkTo: () => "#", person: () => undefined, nameOf: (w) => w.name, flairOf: () => null, avatarOf });
+  const by = byline(decodeByline({}), { linkTo: () => "#", person: () => undefined, nameOf: (w) => w.name, flairOf: () => null, avatarOf, colourOf: () => null });
   const host = draw(() => (
     <>
       {by.item(item)}
@@ -108,7 +108,7 @@ test("bylines and member lists draw the picture avatarOf gives, as the space sho
 
   const space: Thing = { id: "s", held: true, kind: "place.server", roles: [{ principal: { id: "tomek", name: "tomek", avatar: pic("tomek-profile") }, roles: ["read"] }, { principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
   const here = { tomek: pic("tomek-server-profile") } as Record<string, Picture | undefined>;
-  const list = draw(() => members(decodeMembers({}), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: (who) => { const p = here[who.id] ?? who.avatar; return p === undefined ? null : url(p); }, presence: null }).draw());
+  const list = draw(() => members(decodeMembers({}), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: (who) => { const p = here[who.id] ?? who.avatar; return p === undefined ? null : url(p); }, presence: null, listed: () => [], colourOf: () => null }).draw());
   const shown = [...list.querySelectorAll(".member")].map((m) => [m.textContent, m.querySelector("img")?.getAttribute("src") ?? null]);
   expect(shown).toEqual([["Ttomek", "/pic/tomek-server-profile/avatar"], ["Ddae", null]]);
 });

@@ -1386,13 +1386,42 @@ button.user-panel-who:hover { background: color-mix(in srgb, var(--text) 10%, tr
 .event-where { display: flex; align-items: center; gap: 6px; color: var(--text-quiet); font-size: .9em; }
 .event-where svg { inline-size: 16px; block-size: 16px; }
 .event-actions { display: flex; gap: 8px; }
-.event-share { display: grid; place-items: center; inline-size: 34px; block-size: 32px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); }
-.event-interested { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
-.event-interested[aria-pressed="true"] { background: var(--good); color: #fff; }
-.event-interested svg, .event-share svg { inline-size: 16px; block-size: 16px; }
+.event-share { position: relative; display: flex; align-items: center; gap: 8px; }
+.event-share-open { display: grid; place-items: center; inline-size: 34px; block-size: 32px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.event-share-menu { position: absolute; inset-block-end: calc(100% + 6px); inset-inline-end: 0; z-index: 2; display: grid; gap: 2px; min-inline-size: 200px; margin: 0; padding: 6px; list-style: none; border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px var(--shadow-ink); }
+.event-share-menu button { display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 7px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: start; }
+.event-share-menu button:hover { background: var(--accent); color: var(--accent-text); }
+.event-answers { display: flex; gap: 6px; }
+.event-answer { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
+.event-answer[aria-pressed="true"] { background: var(--good); color: #fff; }
+.event-answer svg, .event-share svg, .event-info svg { inline-size: 16px; block-size: 16px; }
+.event-repeats { margin-inline-start: 6px; font-weight: 500; }
+.event-repeats::before { content: "· "; }
+.event-name-open { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; }
+.event-name-open:hover { text-decoration: underline; }
+.event-page { inline-size: min(560px, calc(100% - 32px)); display: grid; gap: 0; }
+.event-page > .event-cover { inline-size: 100%; margin: 0; border-radius: 8px 8px 0 0; }
+.event-page-head { position: relative; display: grid; gap: 6px; padding: 18px 18px 8px; }
+.event-page-head > .close { position: absolute; inset-block-start: 14px; inset-inline-end: 14px; }
+.event-page-name { margin: 0; font-size: 1.3em; }
+.event-tabs { display: flex; gap: 20px; padding-inline: 18px; border-block-end: 1px solid var(--line); }
+.event-tab { padding: 10px 0; border: 0; border-block-end: 2px solid transparent; background: transparent; color: var(--text-quiet); font-weight: 600; }
+.event-tab[aria-selected="true"] { border-color: var(--text); color: var(--text); }
+.event-tabpanel { display: grid; gap: 12px; min-block-size: 120px; padding: 16px 18px; }
+.event-info { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; }
+.event-info dt { display: flex; align-items: center; gap: 6px; color: var(--text-quiet); }
+.event-info dd { margin: 0; }
+.event-page-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-block-start: 1px solid var(--line); }
+.event-cancel { margin-inline-end: auto; padding: 6px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--bad); font-weight: 600; }
+.event-shared { max-inline-size: 432px; margin-block-start: 4px; }
+.events-card { display: grid; gap: 10px; }
+.events-upcoming { display: grid; gap: 6px; margin: 0; padding: 0 16px; list-style: none; }
+.events-upcoming .empty { color: var(--text-quiet); font-size: .9em; }
+.events-upcoming-open { display: grid; gap: 2px; inline-size: 100%; padding: 8px 10px; border: 0; border-radius: calc(var(--radius) * .6); background: var(--surface-2); color: var(--text); text-align: start; }
+.events-upcoming-name { font-weight: 600; }
+.events-upcoming-when, .events-upcoming-where { color: var(--text-quiet); font-size: .85em; }
+.events-card .events-create { justify-self: start; margin-inline: 16px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-weight: 600; }
 .event-copied { margin: 0; color: var(--good); font-size: .85em; overflow-wrap: anywhere; }
-.event-who { inline-size: min(380px, calc(100% - 32px)); padding: 20px; }
-.event-who-title { margin: 0 0 12px; font-size: 1.05em; }
 .event-who-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .event-who-person { padding: 6px 4px; }
 .event-make { inline-size: min(460px, calc(100% - 32px)); }
@@ -2004,3 +2033,85 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .friends-add-row .primary { padding: 6px 14px; border: 0; border-radius: 4px; font-weight: 600; }
 .friends-add-said { margin: 0; color: var(--bad); font-size: .85em; }
 .friends-add-said[data-ok] { color: var(--good); }
+/* Roles: names in their role's colour, and the space's Roles page. */
+.byline-name[data-coloured], .member[data-coloured] .member-name { color: var(--role-colour); }
+.mention[data-label] { font-size: 0; }
+.mention[data-label]::before { content: attr(data-label); font-size: 1rem; }
+.mention[data-label][style] { color: var(--role-colour); background: color-mix(in oklch, var(--role-colour) 18%, transparent); }
+.roles-settings { display: grid; gap: 14px; }
+.roles-bar { display: flex; gap: 12px; align-items: center; }
+.roles-search { flex: 1; }
+.roles-search input { inline-size: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .4); background: var(--bg); color: var(--text); }
+.roles-create, .role-members-add, .role-add-done { padding: 8px 16px; border: 0; border-radius: calc(var(--radius) * .4); font-weight: 600; }
+.roles-list { border-collapse: collapse; inline-size: 100%; }
+.roles-list th, .roles-list td { padding: 10px 8px; border-block-end: 1px solid var(--line); text-align: start; }
+.roles-list thead th { color: var(--text-quiet); font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.roles-row th { display: flex; align-items: center; gap: 10px; font-weight: 500; }
+.roles-members { color: var(--text-quiet); white-space: nowrap; }
+.roles-edit, .role-member-remove { padding: 6px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text-quiet); }
+.role-dot { inline-size: 12px; block-size: 12px; flex: none; border-radius: 50%; background: var(--role-colour, var(--text-quiet)); }
+.role-edit { display: grid; grid-template-columns: 200px 1fr; gap: 24px; }
+.role-edit-nav { display: grid; align-content: start; grid-template-columns: 1fr auto; gap: 6px; padding-inline-end: 16px; border-inline-end: 1px solid var(--line); }
+.role-edit-nav ul { grid-column: 1 / -1; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.role-edit-back, .role-edit-create { border: 0; background: transparent; color: var(--text-quiet); font-weight: 600; text-align: start; }
+.role-edit-pick { display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 6px 8px; border: 0; border-radius: calc(var(--radius) * .4); background: transparent; color: var(--text); text-align: start; }
+.role-edit-pick[aria-current="true"] { background: var(--surface-2); }
+.role-edit-body { display: grid; align-content: start; gap: 16px; }
+.role-edit-title { font-size: 1em; text-transform: uppercase; letter-spacing: .03em; }
+.role-tabs { display: flex; gap: 20px; border-block-end: 1px solid var(--line); }
+.role-tab { padding: 8px 0; border: 0; border-block-end: 2px solid transparent; background: transparent; color: var(--text-quiet); font-weight: 600; }
+.role-tab[aria-selected="true"] { border-color: var(--accent); color: var(--text); }
+.role-display, .role-members { display: grid; gap: 18px; }
+.role-colours { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; }
+.role-swatches { display: grid; grid-template-columns: repeat(10, 28px); gap: 8px; }
+.role-swatch { inline-size: 28px; block-size: 28px; border: 0; border-radius: calc(var(--radius) * .3); background: var(--role-colour); }
+.role-swatch[data-none] { grid-row: span 2; inline-size: 64px; block-size: 64px; border: 1px solid var(--line); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line) 6px 7px); }
+.role-swatches:has([data-none]) { grid-template-columns: 64px repeat(10, 28px); }
+.role-swatch[aria-checked="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.role-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 8px; border-block-end: 1px solid var(--line); font-weight: 500; }
+.role-toggle input { appearance: none; position: relative; inline-size: 40px; block-size: 24px; flex: none; margin: 0; border-radius: 12px; background: var(--text-quiet); cursor: pointer; }
+.role-toggle input::after { content: ""; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 18px; block-size: 18px; border-radius: 50%; background: var(--bg); transition: transform var(--duration) ease; }
+.role-toggle input:checked { background: var(--good); }
+.role-toggle input:checked::after { transform: translateX(16px); }
+.role-delete { justify-self: start; padding: 8px 16px; border: 1px solid var(--bad); border-radius: calc(var(--radius) * .4); background: transparent; color: var(--bad); font-weight: 600; }
+.role-members-list, .role-add-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.role-member { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: calc(var(--radius) * .4); }
+.role-member:hover { background: var(--surface-2); }
+.role-member-name { flex: 1; }
+.role-add { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .5); background: var(--surface-2); }
+.role-add-title { font-size: .9em; }
+.role-add-choice { display: flex; align-items: center; gap: 10px; padding: 4px; }
+.role-add-foot { display: flex; justify-content: flex-end; gap: 10px; }
+.role-add-foot button:not(.primary) { border: 0; background: transparent; color: var(--text); }
+
+/* Onboarding: a newcomer's questions over the space, each option a card, then the rules. */
+.onboarding-open { display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 8px 12px; border: 0; background: transparent; color: var(--text-quiet); font-weight: 600; text-align: start; }
+.onboarding-open:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.onboarding-open svg { inline-size: 18px; block-size: 18px; }
+.onboarding-flow { display: grid; inline-size: min(560px, calc(100% - 32px)); }
+.onboarding-head { position: relative; display: grid; gap: 8px; padding: 24px 24px 8px; text-align: center; }
+.onboarding-head > .close { position: absolute; inset-block-start: 14px; inset-inline-end: 14px; }
+.onboarding-welcome { margin: 0; font-size: 1.5em; }
+.onboarding-welcome-text { margin: 0; color: var(--text-quiet); }
+.onboarding-steps { display: flex; gap: 6px; justify-content: center; margin: 4px 0 0; padding: 0; list-style: none; }
+.onboarding-steps li { inline-size: 32px; block-size: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.onboarding-steps li[data-state] { background: var(--accent); }
+.onboarding-body { display: grid; gap: 12px; padding: 8px 24px 16px; max-block-size: 60vh; overflow-y: auto; }
+.onboarding-question { margin: 0; font-size: 1.15em; text-align: center; }
+.onboarding-hint { margin: 0; color: var(--text-quiet); font-size: .85em; text-align: center; }
+.onboarding-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.onboarding-option { display: flex; align-items: center; gap: 12px; inline-size: 100%; block-size: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .6); background: var(--surface-2); color: var(--text); text-align: start; }
+.onboarding-option[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 16%, var(--surface-2)); }
+.onboarding-emoji { font-size: 1.6em; }
+.onboarding-option-words { display: grid; gap: 2px; }
+.onboarding-option-title { font-weight: 600; }
+.onboarding-option-description { color: var(--text-quiet); font-size: .85em; }
+.onboarding-rules { display: grid; gap: 12px; }
+.onboarding-rules-list { display: grid; gap: 8px; margin: 0; padding: 12px 12px 12px 32px; border-radius: calc(var(--radius) * .6); background: var(--surface-2); }
+.onboarding-agree { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.onboarding-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 24px; border-block-start: 1px solid var(--line); background: var(--surface-2); }
+.onboarding-foot button { padding: 8px 18px; border: 0; border-radius: calc(var(--radius) * .4); font-weight: 600; }
+.onboarding-foot .onboarding-back, .onboarding-foot .onboarding-skip { background: transparent; color: var(--text); }
+.onboarding-foot .onboarding-next { margin-inline-start: auto; background: var(--accent); color: var(--accent-text); }
+.onboarding-foot .onboarding-next:disabled { opacity: .5; }
+.modal label.onboarding-agree { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: .95em; font-weight: 600; letter-spacing: 0; text-transform: none; }

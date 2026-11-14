@@ -13,6 +13,7 @@ import { deflateSync } from "node:zlib";
 import puppeteer, { type KeyInput, type Page } from "puppeteer-core";
 import { FONT_FILES } from "../src/fonts.ts";
 import { UI_API } from "../src/ui-api.ts";
+import { startOnboarder } from "../src/programs/onboarder.ts";
 
 const executablePath = process.env.CHROMIUM_PATH;
 if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
@@ -606,7 +607,7 @@ async function main(): Promise<void> {
   {
     await page.evaluate(() => { const a = deepAll("article.item").find((x) => x.textContent.includes("typing in #general from the browser")); a?.scrollIntoView({ block: "center" }); a?.querySelector<HTMLButtonElement>('.item-tool[data-tool="thread"]')?.click(); });
     await waitDeep(page, ".thread-start-name input");
-    await check("Create Thread opens beside the channel with the message it starts from", await page.evaluate(() => deepAll(".thread-start-starter").some((s) => s.textContent.includes("typing in #general from the browser"))));
+    await page.waitForFunction(() => deepAll(".thread-start-starter").some((s) => s.textContent.includes("typing in #general from the browser")), { timeout: 8000 }).then(() => check("Create Thread opens beside the channel with the message it starts from", true), () => check("Create Thread opens beside the channel with the message it starts from", false));
     await clickDeep(page, ".thread-start-name input");
     await page.keyboard.type("browser thread");
     await clickDeep(page, ".thread-start .composer .cm-content");
@@ -806,8 +807,8 @@ async function main(): Promise<void> {
   await clickDeep(page, ".space-menu-open");
   await clickDeep(page, '[data-menu="settings"]');
   await waitDeep(page, ".settings-layer");
-  await clickDeep(page, '.settings-nav [data-section="roles"]');
-  await waitDeep(page, ".roles-table");
+  await clickDeep(page, '.settings-nav [data-section="Roles"]');
+  await waitDeep(page, ".roles-list");
   await shot(page, "05-roomful-server-settings");
   await page.keyboard.press("Escape");
   await Bun.sleep(300);
@@ -2028,8 +2029,14 @@ async function main(): Promise<void> {
     await clickDeep(page, ".event-make-create");
     await page.waitForFunction(() => deepAll(".events-count")[0]?.textContent === "2 Events", { timeout: 8000 }).then(() => check("a made event is counted", true), () => check("a made event is counted", false));
     await page.waitForFunction(() => deepAll(".event-card").some((c) => c.textContent.includes("frog count night")), { timeout: 8000 });
-    await page.evaluate(() => { deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector<HTMLElement>(".event-interested")?.click(); });
-    await page.waitForFunction(() => deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector(".event-interested")?.getAttribute("aria-pressed") === "true", { timeout: 8000 }).then(() => check("interest in an event is the viewer's mark", true), () => check("interest in an event is the viewer's mark", false));
+    await page.evaluate(() => { deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector<HTMLElement>(".event-answer")?.click(); });
+    await page.waitForFunction(() => deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector(".event-answer")?.getAttribute("aria-pressed") === "true", { timeout: 8000 }).then(() => check("interest in an event is the viewer's mark", true), () => check("interest in an event is the viewer's mark", false));
+    // Taken back: the interest, then the event, cancelled by its maker.
+    await page.evaluate(() => { deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector<HTMLElement>(".event-answer")?.click(); });
+    await page.waitForFunction(() => deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector(".event-answer")?.getAttribute("aria-pressed") === "false", { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".event-card .event-name-open").find((e) => e.textContent.includes("frog count night"))?.click(); });
+    await clickDeep(page, ".event-page .event-cancel");
+    await page.waitForFunction(() => deepAll(".events-count")[0]?.textContent === "1 Event", { timeout: 8000 }).then(() => check("a cancelled event leaves the list", true), () => check("a cancelled event leaves the list", false));
     await page.keyboard.press("Escape");
 
     // Stories: posted from Your story, seen, answered privately; a highlight on a profile.
@@ -2532,6 +2539,230 @@ async function main(): Promise<void> {
   await shot(page, "76b-roomful-emoji");
   await page.keyboard.press("Escape");
   await graphSteps(page);
+
+  // --- Round 21, community (r21-community-*): roles, events and onboarding. Each step takes back what it made. ---
+  {
+    const onDevice = async (device: string) => {
+      await page.click("[data-profile-button]");
+      const other = await page.$(`[data-device="${device}"]`);
+      if (other === null) await page.keyboard.press("Escape");
+      else await other.click();
+      await Bun.sleep(800);
+    };
+    const pond = async () => {
+      await address(page, "roomful.chat");
+      await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+      await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+      await waitDeep(page, ".channel");
+    };
+    /** Shows the channel named `name`, unless it's the one shown. */
+    const channel = async (name: string) => {
+      await page.evaluate((n) => { const c = deepAll(".channel").find((e) => e.querySelector(".channel-name")?.textContent === n); if (c?.getAttribute("aria-current") === null) c.click(); }, name);
+      await Bun.sleep(400);
+    };
+    const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+    const being = (name: string) => {
+      for (const d of devices.devices) for (const b of d.beings) if (b.name.startsWith(name)) return { device: d.device, as: b.id };
+      throw new Error(`no demo device holds ${name}`);
+    };
+    // Tomek was kicked from pond people earlier; Dae, a moderator but not an admin, is the member here.
+    const [priya, dae] = [being("priya"), being("dae")];
+    const q = (who: { device: string; as: string }, extra: Record<string, string> = {}) => new URLSearchParams({ device: who.device, as: who.as, api: String(UI_API.speaks), ...extra }).toString();
+    const post = async (path: string, who: { device: string; as: string }, body: object) => (await (await fetch(`${base}${path}?${q(who)}`, { method: "POST", body: JSON.stringify(body) })).json()) as { ok: boolean; made?: string; link?: string; reason?: string };
+    const must = async (who: { device: string; as: string }, body: object): Promise<string> => {
+      const out = await post("/api/act", who, body);
+      if (!out.ok) throw new Error(`acting as a demo being failed: ${out.reason ?? ""}`);
+      return out.made ?? "";
+    };
+    const servers = (await (await fetch(`${base}/api/project?${q(priya, { fn: "held", kind: "place.server", depth: "1" })}`)).json()) as { things: { id: string; name?: string; contains?: { id: string; kind?: string; name?: string }[] }[] };
+    const server = servers.things.find((s) => s.name?.includes("pond") === true);
+    if (server === undefined) throw new Error("the demo has no pond server");
+    const channelId = (name: string) => server.contains?.find((c) => c.name === name)?.id ?? "";
+    const rolesHeld = async (who: string) => (((await (await fetch(`${base}/api/view?${q(priya, { scope: server.id, depth: "2" })}`)).json()) as { roles?: { principal: { id: string }; roles: string[] }[] }).roles ?? []).find((r) => r.principal.id === who)?.roles ?? [];
+
+    // Roles: names in their colours, the member list by the roles shown apart, Server Settings → Roles.
+    await onDevice("priya's phone");
+    await pond();
+    await channel("general");
+    await page.waitForFunction(() => deepAll(".byline-name[data-coloured]").length > 0, { timeout: 8000 }).then(() => check("names take the colour of their highest coloured role", true), () => check("names take the colour of their highest coloured role", false));
+    await check("the member list groups by the role shown apart", await page.evaluate(() => deepAll(".members-group .members-label").some((e) => e.textContent.startsWith("Moderators"))));
+    await settledMotion(page);
+    await page.waitForFunction(() => deepAll("article.item .byline-name[data-coloured]").length > 0, { timeout: 8000 });
+    await page.evaluate(() => { deepAll("article.item .byline-name[data-coloured]").at(-1)?.closest("article")?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-community-01-role-colours");
+    await clickDeep(page, ".space-menu-open");
+    await clickDeep(page, '[data-menu="settings"]');
+    await waitDeep(page, ".settings-layer");
+    await clickDeep(page, '.settings-nav [data-section="Roles"]');
+    await waitDeep(page, ".roles-row");
+    await check("Roles lists the server's roles", (await page.evaluate(() => deepAll(".roles-row .role-name").map((e) => e.textContent))).join(",") === "Moderators,frog spotters");
+    await settledMotion(page);
+    await shot(page, "r21-community-02-roles");
+    await clickDeep(page, ".roles-create");
+    await waitDeep(page, ".role-name-input");
+    await page.evaluate(() => {
+      const f = deepAll(".role-name-input")[0] as unknown as HTMLInputElement | undefined;
+      if (f === undefined) return;
+      f.value = "heron watchers";
+      f.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.waitForFunction(() => deepAll(".role-edit-title")[0]?.textContent === "Edit Role — heron watchers", { timeout: 8000 }).then(() => check("a new role is renamed on its thing", true), () => check("a new role is renamed on its thing", false));
+    await clickDeep(page, '.role-swatch[aria-label="#3d8fd9"]');
+    await page.waitForFunction(() => deepAll('.role-swatch[aria-label="#3d8fd9"]')[0]?.getAttribute("aria-checked") === "true", { timeout: 8000 });
+    await page.evaluate(() => { for (const t of deepAll(".role-toggle input")) if (!(t as unknown as HTMLInputElement).checked) t.click(); });
+    await page.waitForFunction(() => deepAll(".role-toggle input").every((t) => (t as unknown as HTMLInputElement).checked), { timeout: 8000 }).then(() => check("a role is shown apart and mentionable", true), () => check("a role is shown apart and mentionable", false));
+    await settledMotion(page);
+    await shot(page, "r21-community-03-role-display");
+    await page.evaluate(() => { deepAll(".role-tab")[1]?.click(); });
+    await clickDeep(page, ".role-members-add");
+    await page.evaluate(() => { for (const e of deepAll(".role-add-choice")) if (e.textContent.includes("dae") || e.textContent.includes("pondmother")) e.querySelector("input")?.click(); });
+    await clickDeep(page, ".role-add-done");
+    await page.waitForFunction(() => deepAll(".role-member").some((e) => e.textContent.includes("dae")), { timeout: 8000 }).then(() => check("a member given a role is listed under it", true), () => check("a member given a role is listed under it", false));
+    await settledMotion(page);
+    await shot(page, "r21-community-04-role-members");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => deepAll(".members-group .members-label").some((e) => e.textContent.startsWith("heron watchers")), { timeout: 8000 }).then(() => check("a role shown apart is a group of the member list", true), () => check("a role shown apart is a group of the member list", false));
+    await page.evaluate(() => { deepAll(".composer .cm-content")[0]?.focus(); });
+    await page.keyboard.type("@heron");
+    await page.waitForFunction(() => deepAll(".cm-tooltip-autocomplete li").some((li) => li.textContent.includes("@heron watchers")), { timeout: 8000 }).then(() => check("a mentionable role is suggested by its name", true), () => check("a mentionable role is suggested by its name", false));
+    await settledMotion(page);
+    await shot(page, "r21-community-05-role-hoisted-mention");
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
+    await clickDeep(page, ".space-menu-open");
+    await clickDeep(page, '[data-menu="settings"]');
+    await waitDeep(page, ".settings-layer");
+    await clickDeep(page, '.settings-nav [data-section="Roles"]');
+    await page.waitForFunction(() => deepAll(".roles-row .role-name").some((e) => e.textContent === "heron watchers"), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".roles-row").find((r) => r.textContent.includes("heron watchers"))?.querySelector<HTMLElement>(".roles-edit")?.click(); });
+    await clickDeep(page, ".role-delete");
+    await page.waitForFunction(() => deepAll(".roles-row").length === 2, { timeout: 8000 }).then(() => check("a deleted role leaves the list", true), () => check("a deleted role leaves the list", false));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !deepAll(".members-group .members-label").some((e) => e.textContent.startsWith("heron watchers")), { timeout: 8000 }).then(() => check("a deleted role is taken from its members", true), () => check("a deleted role is taken from its members", false));
+
+    // Events: an event's own page with who's interested, one that repeats, shared into a channel, then cancelled.
+    await clickDeep(page, ".events-open");
+    await waitDeep(page, ".event-card .event-name-open");
+    await page.evaluate(() => { deepAll(".event-card .event-name-open").find((e) => e.textContent.includes("reservoir"))?.click(); });
+    await waitDeep(page, ".event-page .event-info");
+    await settledMotion(page);
+    await shot(page, "r21-community-06-event-page");
+    await clickDeep(page, '.event-page .event-tab[data-answer="1"]');
+    await page.waitForFunction(() => deepAll(".event-page .event-who-person").length === 2, { timeout: 8000 }).then(() => check("an event's page lists who's interested", true), () => check("an event's page lists who's interested", false));
+    await shot(page, "r21-community-07-event-interested");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await clickDeep(page, ".events-create");
+    await clickDeep(page, ".event-make .event-field input");
+    await page.keyboard.type("the reeds");
+    await clickDeep(page, ".event-make-next");
+    await clickDeep(page, ".event-name-input");
+    await page.keyboard.type("heron watch 🪶");
+    await page.evaluate(() => {
+      const s = deepAll(".event-repeat")[0] as unknown as HTMLSelectElement | undefined;
+      if (s === undefined) return;
+      s.value = "weekly";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await clickDeep(page, ".event-make-next");
+    await waitDeep(page, ".event-make .event-repeats");
+    await check("the preview says how it repeats", (await page.evaluate(() => deepAll(".event-make .event-repeats")[0]?.textContent ?? "")).startsWith("Weekly on"));
+    await shot(page, "r21-community-08-event-repeats");
+    await clickDeep(page, ".event-make-create");
+    await page.waitForFunction(() => deepAll(".event-card").some((c) => c.textContent.includes("heron watch")), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".event-card").find((c) => c.textContent.includes("heron watch"))?.querySelector<HTMLElement>(".event-share-open")?.click(); });
+    await page.evaluate(() => { deepAll(".event-share-to").find((b) => b.textContent.includes("music"))?.click(); });
+    await page.waitForFunction(() => deepAll(".event-copied").some((e) => e.textContent.includes("music")), { timeout: 8000 }).then(() => check("an event is shared into a channel", true), () => check("an event is shared into a channel", false));
+    await page.keyboard.press("Escape");
+    await channel("🎶-music");
+    await page.waitForFunction(() => deepAll(".event-shared .event-name").some((e) => e.textContent.includes("heron watch")), { timeout: 8000 }).then(() => check("a shared event is drawn in the channel as its card", true), () => check("a shared event is drawn in the channel as its card", false));
+    await page.evaluate(() => { deepAll(".event-shared").find((e) => e.textContent.includes("heron watch"))?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-community-09-event-shared");
+    await page.evaluate(() => { deepAll(".event-shared .event-name-open").find((e) => e.textContent.includes("heron watch"))?.click(); });
+    await clickDeep(page, ".event-page .event-cancel");
+    await page.waitForFunction(() => deepAll(".event-shared .closed").some((e) => e.textContent === "This event was cancelled."), { timeout: 8000 }).then(() => check("a cancelled event says so where it was shared", true), () => check("a cancelled event says so where it was shared", false));
+    await page.waitForFunction(() => deepAll(".events-count")[0]?.textContent === "1 Event", { timeout: 8000 }).then(() => check("a cancelled event leaves the count", true), () => check("a cancelled event leaves the count", false));
+
+    // A community's events, as a card in its side column.
+    await address(page, "threadhouse.forum");
+    await waitDeep(page, ".events-card");
+    await clickDeep(page, ".events-card .events-create");
+    await clickDeep(page, ".event-make .event-field input");
+    await page.keyboard.type("the big pond");
+    await clickDeep(page, ".event-make-next");
+    await clickDeep(page, ".event-name-input");
+    await page.keyboard.type("frog census");
+    await clickDeep(page, ".event-make-next");
+    await clickDeep(page, ".event-make-create");
+    await page.waitForFunction(() => deepAll(".events-upcoming-name").some((e) => e.textContent === "frog census"), { timeout: 8000 }).then(() => check("a community's card lists its coming events", true), () => check("a community's card lists its coming events", false));
+    await settledMotion(page);
+    await shot(page, "r21-community-10-community-events");
+    await page.evaluate(() => { deepAll(".events-upcoming-open").find((e) => e.textContent.includes("frog census"))?.click(); });
+    await clickDeep(page, ".event-page .event-cancel");
+    await page.waitForFunction(() => !deepAll(".events-upcoming-name").some((e) => e.textContent === "frog census"), { timeout: 8000 }).then(() => check("a cancelled event leaves the community's card", true), () => check("a cancelled event leaves the community's card", false));
+
+    // Onboarding: a program Priya invites gives roles from answers; Dae meets the questions and the rules.
+    const invite = await post("/api/invite", priya, { scope: server.id, roles: ["read", "admin"], lasts: 60_000 });
+    if (!invite.ok || invite.link === undefined) throw new Error(`the onboarding program's invite: ${invite.reason ?? ""}`);
+    const program = await startOnboarder({ base, invite: invite.link, refused: (where, reason) => { problems.push(`onboarding program refused in ${where}: ${reason}`); } });
+    const newts = await must(priya, { do: "make", kind: "role", in: server.id, props: { name: "newt fans", role: "rnewt0c4f2a", colour: "#3fbf5f", position: 0, hoist: false, mentionable: true }, relations: [], readers: [`read@${server.id}`], writers: [`admin@${server.id}`], admins: [], until: null });
+    const onboarding = await must(priya, {
+      do: "make",
+      kind: "onboarding",
+      in: server.id,
+      props: {
+        enabled: true,
+        welcome: "a server for pond people and the frogs they know",
+        rules: ["be nice or be a frog", "no frog slander", "photos of pets go in #pets"],
+        defaults: [channelId("general"), channelId("announcements"), channelId("pond-log")],
+        prompts: [
+          { id: "why", title: "What brings you to the pond?", single: false, required: true, options: [
+            { id: "newts", title: "Newts", description: "the small ones by the reeds", emoji: "🦎", channels: [channelId("pets")], roles: ["rnewt0c4f2a"] },
+            { id: "games", title: "Rematches", description: "noughts and crosses, mostly", emoji: "🎲", channels: [channelId("games-n-stuff")], roles: [] },
+            { id: "music", title: "Music", description: "the roadtrip playlist", emoji: "🎶", channels: [channelId("🎶-music")], roles: [] },
+          ] },
+        ],
+      },
+      relations: [],
+      readers: [`read@${server.id}`],
+      writers: [`admin@${server.id}`],
+      admins: [],
+      until: null,
+    });
+    await onDevice("dae's tablet");
+    await pond();
+    await waitDeep(page, ".onboarding-flow .onboarding-option");
+    await settledMotion(page);
+    await shot(page, "r21-community-11-onboarding-question");
+    await clickDeep(page, '.onboarding-option[data-option="newts"]');
+    await clickDeep(page, '.onboarding-option[data-option="music"]');
+    await clickDeep(page, ".onboarding-next");
+    await waitDeep(page, ".onboarding-rules-list");
+    await shot(page, "r21-community-12-onboarding-rules");
+    await clickDeep(page, ".onboarding-agree input");
+    await clickDeep(page, ".onboarding-next");
+    await page.waitForFunction(() => deepAll(".onboarding-flow").length === 0, { timeout: 8000 }).then(() => check("finishing onboarding opens the server", true), () => check("finishing onboarding opens the server", false));
+    await page.waitForFunction(() => { const names = deepAll(".channel .channel-name").map((e) => e.textContent); return names.includes("pets") && names.includes("🎶-music") && !names.includes("games-n-stuff"); }, { timeout: 8000 }).then(() => check("the channels a newcomer sees follow their own answers", true), () => check("the channels a newcomer sees follow their own answers", false));
+    const granted = Date.now() + 8000;
+    while (!(await rolesHeld(dae.as)).includes("rnewt0c4f2a") && Date.now() < granted) await Bun.sleep(200);
+    await check("the program gives the role an answer names", (await rolesHeld(dae.as)).includes("rnewt0c4f2a"));
+    await settledMotion(page);
+    await shot(page, "r21-community-13-onboarding-done");
+    await clickDeep(page, ".onboarding-open");
+    await waitDeep(page, '.onboarding-option[data-option="newts"][aria-pressed="true"]');
+    await shot(page, "r21-community-14-channels-and-roles");
+    await page.keyboard.press("Escape");
+    // Taken back: the onboarding and the role hidden, the role and the program's grants revoked.
+    await must(priya, { do: "relate", scope: server.id, rel: "hides", to: onboarding });
+    await must(priya, { do: "revoke", scope: server.id, principal: dae.as, role: "rnewt0c4f2a", deny: false });
+    await must(priya, { do: "relate", scope: server.id, rel: "hides", to: newts });
+    program.stop();
+    for (const role of ["admin", "read"]) await must(priya, { do: "revoke", scope: server.id, principal: program.being, role, deny: false });
+    await page.waitForFunction(() => deepAll(".channel .channel-name").some((e) => e.textContent === "games-n-stuff"), { timeout: 8000 }).then(() => check("without the onboarding every channel is listed again", true), () => check("without the onboarding every channel is listed again", false));
+    await onDevice("priya's phone");
+  }
   await browser.close();
 }
 

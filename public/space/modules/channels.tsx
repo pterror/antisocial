@@ -92,6 +92,8 @@ export interface ChannelsNeeds {
   pictureOf: (place: Thing) => string | null;
   /** Opens making a channel in this list, as the space offers it (the list's name handed on), or null where it doesn't. */
   add: ((list: string) => void) | null;
+  /** The space's places the viewer chose not to see; the one shown is listed anyway. */
+  hidden: () => ReadonlySet<string>;
 }
 
 /** What a channel list shows of what's unread. */
@@ -110,7 +112,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
   const { o, n } = props;
   const held = createRead(n.changes, n.held, () => (o.from === "held" ? [o.kind, 2] : null));
   const [creating, setCreating] = createSignal(false);
-  const list = () => (o.from === "held" ? (readyValue(held()) ?? []).filter((t) => t.held) : (n.space().contains ?? []).filter((c) => c.kind === o.kind));
+  const list = () => (o.from === "held" ? (readyValue(held()) ?? []).filter((t) => t.held) : (n.space().contains ?? []).filter((c) => c.kind === o.kind && (!n.hidden().has(c.id) || c.id === n.shown())));
   const { unreads } = n;
   const counts = createRead(n.changes, (scopes: string) => (unreads === null ? Promise.resolve(NONE) : unreads(scopes)), () => (unreads === null ? null : [JSON.stringify(list().map((c) => c.id))] as const));
   const countOf = (id: string): Count | null => {

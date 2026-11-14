@@ -161,7 +161,7 @@ test("the space menu and the channel list's + open Create Channel where the spac
   const menu = draw(() => spaceMenu({}, { space: () => space, owns: () => false, settings: () => undefined, invite: () => null, removePeople: () => null, profile: () => null, createChannel: () => () => opened.push(""), icon }).draw());
   menu.querySelector<HTMLButtonElement>(".space-menu-open")?.click();
   menu.querySelector<HTMLButtonElement>('[data-menu="create-channel"]')?.click();
-  const list = draw(() => channels(decodeChannels({ label: "Text channels" }), { changes: () => () => undefined, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => space, shown: () => "g", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, pictureOf: () => null, add: (l) => opened.push(l), unreads: null }).draw());
+  const list = draw(() => channels(decodeChannels({ label: "Text channels" }), { changes: () => () => undefined, held: () => Promise.resolve([]), act: () => Promise.resolve({ ok: true }), me: () => "me", provide: () => () => undefined, go: () => undefined, space: () => space, shown: () => "g", linkTo: (id) => `/${id}`, icon, under: null, avatarOf: () => null, pictureOf: () => null, add: (l) => opened.push(l), hidden: () => new Set(), unreads: null }).draw());
   list.querySelector<HTMLButtonElement>(".channels-add")?.click();
   expect(opened).toEqual(["", "Text channels"]);
   const none = draw(() => spaceMenu({}, { space: () => space, owns: () => false, settings: () => undefined, invite: () => null, removePeople: () => null, profile: () => null, createChannel: () => null, icon }).draw());

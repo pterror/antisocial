@@ -38,6 +38,8 @@ export interface BylineNeeds {
   flairOf: (who: { id: string }) => { text: string; colours: FlairColours | null } | null;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** The colour a person's name is drawn in here (their highest coloured role's), or null. */
+  colourOf: (who: { id: string }) => string | null;
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -54,7 +56,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; item: Thing }) {
           <Avatar id={who().id} name={who().name} size={22} src={n.avatarOf(who())} />
         </button>
       </Show>
-      <button type="button" class="byline-name" onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
+      <button type="button" class="byline-name" data-coloured={n.colourOf(who()) === null ? undefined : ""} style={{ "--role-colour": n.colourOf(who()) ?? undefined }} onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
         {o.prefix === "" && o.name === "name" ? n.nameOf(who()) : `${o.prefix}${who().handle ?? n.nameOf(who())}`}
       </button>
       <Show when={who().tag}>{(t) => <span class="byline-tag">{t()}</span>}</Show>
