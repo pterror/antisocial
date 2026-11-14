@@ -1720,7 +1720,7 @@ async function main(): Promise<void> {
       await address(page, "roomful.chat");
       await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
       await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
-      await expectText(page, "saturday: what are we doing", "the seeded Discord poll shows in #general");
+      await expectText(page, "welcome to the pond", "the server opens on #general");
     };
     /** Clicks `sel` inside the poll asking `question`. */
     const inPoll = (question: string, sel: string, nth = 0) => page.evaluate((q, x, i) => { (deepAll(".poll").find((p) => p.querySelector(".poll-question")?.textContent === q)?.querySelectorAll<HTMLElement>(x)[i])?.click(); }, question, sel, nth);

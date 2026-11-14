@@ -335,8 +335,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   }
 
   // --- Polls and an event (Round 20) ---
-  // A Discord poll in #general: its own question, answers with emoji, votes as marks of the answers' keys.
-  const saturday = await by(b.tomek, say(general, "", { openTo: server, props: { poll: { question: "saturday: what are we doing", answers: [{ key: "0", text: "reservoir walk anyway", emoji: "🥾" }, { key: "1", text: "stay in and draw herons", emoji: "🖍️" }, { key: "2", text: "pond survey", emoji: "🐸" }], ends: Date.now() + 20 * 60 * 60_000, max: 1 }, ...at(100) } }));
+  // A Discord poll in #games-n-stuff: its own question, answers with emoji, votes as marks of the answers' keys.
+  const saturday = await by(b.tomek, say(games, "", { openTo: server, props: { poll: { question: "saturday: what are we doing", answers: [{ key: "0", text: "reservoir walk anyway", emoji: "🥾" }, { key: "1", text: "stay in and draw herons", emoji: "🖍️" }, { key: "2", text: "pond survey", emoji: "🐸" }], ends: Date.now() + 20 * 60 * 60_000, max: 1 }, ...at(100) } }));
   for (const [being, value] of [[b.priya, "1"], [b.dae, "0"]] as const) {
     await fetch(being, saturday);
     await by(being, mark(saturday, "poll", value));
