@@ -12,12 +12,8 @@ import { Show } from "./common.tsx";
 import { KeyOverlays } from "./keyui.tsx";
 import { usePrefs } from "./sites.tsx";
 import { loadSpaceSheet, setTheme } from "./space/frame.tsx";
-import type { IconFn } from "./space/compose.tsx";
 
 const commands = commandSet(APP_COMMANDS);
-
-/** Stands in for the icon sets until they are merged in from their branch. */
-const icon: IconFn = (meaning, label) => <span class="icon" data-icon={meaning} role={label === undefined ? undefined : "img"} aria-label={label} aria-hidden={label === undefined ? "true" : undefined} />;
 
 function Inspector(props: { s: Session; scope: string }) {
   const t = useThing(props.s, props.scope, 2);
@@ -65,7 +61,6 @@ function App() {
         devices={devices.value}
         session={s}
         commands={commands}
-        icon={icon}
         state={state}
         setState={(next) => {
           setBrowsers((m) => new Map(m).set(device, next));

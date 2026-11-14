@@ -11,7 +11,17 @@ export interface SiteNavOptions {
 
 export const decodeSiteNav = (o: Obj): SiteNavOptions => ({ items: get.strs(o, "items", []), action: get.strOrNull(o, "action") });
 
-const LABELS: Readonly<Record<string, string>> = { home: "Home", explore: "Explore", search: "Search", notifications: "Notifications", messages: "Messages", bookmarks: "Bookmarks", profile: "Profile", more: "More", create: "Create" };
+const PAGES: Readonly<Record<string, { label: string; icon: string }>> = {
+  home: { label: "Home", icon: "home" },
+  explore: { label: "Explore", icon: "explore" },
+  search: { label: "Search", icon: "search" },
+  notifications: { label: "Notifications", icon: "notifications" },
+  messages: { label: "Messages", icon: "messages" },
+  bookmarks: { label: "Bookmarks", icon: "bookmark" },
+  profile: { label: "Profile", icon: "profile" },
+  more: { label: "More", icon: "more" },
+  create: { label: "Create", icon: "plus-circle" },
+};
 
 export interface SiteNavNeeds {
   /** A page of the site by name, or null where it has none. */
@@ -40,17 +50,18 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
       <ul>
         {o.items.map((name) => {
           const to = n.linkTo(name);
-          const label = LABELS[name] ?? name;
+          const label = PAGES[name]?.label ?? name;
+          const icon = n.icon(PAGES[name]?.icon ?? "dot");
           return (
             <li key={name}>
               {to === null ? (
                 <span class="site-nav-item" data-page={name} aria-disabled="true" title={`${label} isn't built`}>
-                  {n.icon(name === "messages" ? "messages" : name)}
+                  {icon}
                   <span class="site-nav-label">{label}</span>
                 </span>
               ) : (
                 <a class="site-nav-item" data-page={name} href={to} aria-current={current === name ? "page" : undefined}>
-                  {n.icon(name)}
+                  {icon}
                   <span class="site-nav-label">{label}</span>
                 </a>
               )}

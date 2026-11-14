@@ -16,7 +16,8 @@ import { Logo, type SiteMark } from "./logos.tsx";
 import { titleOf, type Thing } from "./things.ts";
 import { Closed, Empty, Show } from "./common.tsx";
 import { StyleEditor } from "./style/editor.tsx";
-import { compositionOf, Composed, type Here, type IconFn, type Links, type Me } from "./space/compose.tsx";
+import { compositionOf, Composed, type Here, type Links, type Me } from "./space/compose.tsx";
+import type { IconElementFn, IconFn } from "./icons/icons.tsx";
 import { Frame, setTheme } from "./space/frame.tsx";
 import { FLAT_PLACES, MODULES } from "./space/modules.tsx";
 import { useTitle } from "./title.ts";
@@ -113,6 +114,8 @@ export interface Prefs {
   ready: boolean;
   id: string | null;
   theme: string;
+  /** The icon sets the viewer chose, in fallback order; null for the default. */
+  icons: readonly string[] | null;
   /** The viewer's own composition of each space they keep one for, undecoded. */
   patches: Readonly<Record<string, Json>>;
   settings: Readonly<Record<string, Json>>;
@@ -126,11 +129,11 @@ export function usePrefs(s: Session): Prefs {
   const typed = prefs.state === "ready" && prefs.value.typed?.kind === "prefs" ? prefs.value.typed : null;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", patches: typed?.patches ?? {}, settings: typed?.settings ?? {} };
+  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, patches: typed?.patches ?? {}, settings: typed?.settings ?? {} };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches" | "settings", value: Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "patches" | "settings", value: Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -147,6 +150,8 @@ export interface SitePageProps {
   route: SiteRoute;
   here: Here;
   icon: IconFn;
+  /** The same icons as DOM elements, for the editor's toolbar (CodeMirror draws outside Preact). */
+  iconElement: IconElementFn;
   /** The viewer is editing their own theme, opened from the browser. */
   editingTheme: boolean;
   onThemeClose: () => void;
@@ -208,29 +213,32 @@ function Hosted(props: SitePageProps & { plan: Plan; me: Me; space: Thing; prefs
             tools={{ editLook: mine ? () => { setEditing("look"); } : null, editLayout: mine ? () => { setEditing("layout"); } : null }}
             icon={props.icon}
             logo={logo}
+            iconElement={props.iconElement}
           />
         </Frame>
         {editing === "look" && root !== null && (
           <StyleEditor
-            commands={editorKeys(props.commands)}
+            commands={editorKeys(props.commands, props.iconElement)}
             root={root}
             initial={style}
             preview={setPreview}
             policed
             title={`${titleOf(space)}'s look`}
             onSave={(css) => act(s, { do: "set", scope: space.id, prop: "style", value: css }).then((o) => o.ok)}
+            icon={props.icon}
             onClose={() => { setEditing(null); }}
           />
         )}
         {props.editingTheme && root !== null && (
           <StyleEditor
-            commands={editorKeys(props.commands)}
+            commands={editorKeys(props.commands, props.iconElement)}
             root={root}
             initial={prefs.theme}
             preview={(css) => { setTheme(css ?? prefs.theme); }}
             policed={false}
             title="Your theme"
             onSave={(css) => setPref(s, prefs.id, "theme", css)}
+            icon={props.icon}
             onClose={props.onThemeClose}
           />
         )}

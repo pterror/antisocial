@@ -1,4 +1,5 @@
 /** Other spaces this person holds, of the given kinds, to move between. */
+import type { JSX } from "preact";
 import { titleOf, type Thing } from "../../things.ts";
 import { Avatar, Show } from "../../common.tsx";
 import { get, type Obj } from "../options.ts";
@@ -21,6 +22,8 @@ export interface SpacesNeeds {
   space: () => Thing;
   me: () => string;
   linkTo: (space: string) => string;
+  /** The site's mark, on the home entry. */
+  logo: () => JSX.Element | null;
 }
 
 export function spaces(o: SpacesOptions, n: SpacesNeeds) {
@@ -37,7 +40,9 @@ function Spaces(props: { o: SpacesOptions; n: SpacesNeeds }) {
         {o.home !== null && (
           <li>
             <a class="spaces-item" data-home href={n.linkTo(o.home)} aria-current={here === n.me() ? "page" : undefined} title="Home">
-              <span class="spaces-glyph" aria-hidden="true" />
+              <span class="spaces-glyph" aria-hidden="true">
+                {n.logo()}
+              </span>
               <span class="spaces-name">Home</span>
             </a>
           </li>

@@ -65,7 +65,8 @@ export interface Tools {
   editLayout: (() => void) | null;
 }
 
-export type IconFn = (meaning: string, label?: string) => JSX.Element;
+export type { IconFn } from "../icons/icons.tsx";
+import type { IconElementFn, IconFn } from "../icons/icons.tsx";
 
 /**
  * What the app has for a space's modules: what can be read and done as the viewer, the space, the
@@ -217,6 +218,7 @@ export interface ComposedProps {
   here: Here;
   tools: Tools;
   icon: IconFn;
+  iconElement: IconElementFn;
   logo: () => JSX.Element | null;
   page: string | null;
 }
@@ -230,7 +232,7 @@ export function Composed(props: ComposedProps) {
   const [replying, setReplying] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
   const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
-  const editor = useMemo(() => editorKeys(props.commands), [props.commands]);
+  const editor = useMemo(() => editorKeys(props.commands, props.iconElement), [props.commands, props.iconElement]);
   const { loaded, of } = load(props.table, composition);
   const at: At = { space, sub: props.sub };
   const chooser = loaded.find((l) => l.target !== undefined);

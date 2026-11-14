@@ -43,8 +43,8 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; banner: string | null; pronouns: string; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
-  /** A person's own settings: their client theme, their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
-  | { kind: "prefs"; theme: string; patches: Record<string, Json>; settings: Record<string, Json> }
+  /** A person's own settings: their client theme, their icon sets in fallback order, their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
+  | { kind: "prefs"; theme: string; icons: string[] | null; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
 
@@ -100,7 +100,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "being":
       return { kind: "being", name: str(props.name) ?? "", handle: str(props.handle), bio: str(props.bio) ?? "", posts: str(props.posts), follows: str(props.follows), stories: str(props.stories), notes: str(props.notes), gallery: str(props.gallery), prefs: str(props.prefs), banner: str(props.banner), pronouns: str(props.pronouns) ?? "", look: lookOf(props) };
     case "prefs": {
-      return { kind: "prefs", theme: str(props.theme) ?? "", patches: isObj(props.patches) ? props.patches : {}, settings: isObj(props.settings) ? props.settings : {} };
+      const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
+      return { kind: "prefs", theme: str(props.theme) ?? "", icons, patches: isObj(props.patches) ? props.patches : {}, settings: isObj(props.settings) ? props.settings : {} };
     }
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };

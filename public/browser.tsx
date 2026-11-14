@@ -6,7 +6,6 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { reload, type Devices, type Session } from "./api.ts";
 import { SitePage, setPref, usePrefs, type SitePageProps } from "./sites.tsx";
-import type { IconFn } from "./space/compose.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { Logo } from "./logos.tsx";
@@ -15,6 +14,7 @@ import { KEYS_PAGE, NEW_TAB, parseUrl, redirected, resolveTyped, setNavigator, s
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
+import { decodeOrder, makeIcon, makeIconElement, SETS, type IconFn, type SetName } from "./icons/icons.tsx";
 
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
@@ -75,9 +75,9 @@ export function newBrowser(): BrowserState {
 
 const urlOf = (t: Tab): string => t.history[t.index] ?? NEW_TAB;
 
-function Favicon(props: { url: string }) {
+function Favicon(props: { url: string; icon?: IconFn }) {
   const site = siteOf(parseUrl(props.url));
-  if (!site) return <span class="favicon blank" aria-hidden="true" />;
+  if (!site) return <span class="favicon blank">{props.icon?.("globe")}</span>;
   return <span class="favicon"><Logo mark={site.mark} size={16} /></span>;
 }
 
@@ -108,7 +108,7 @@ function Page(props: { s: Session; commands: Commands; route: Route; open: (url:
     case "unknown":
       return (
         <div class="unreachable">
-          <div class="unreachable-icon">☁︎</div>
+          <div class="unreachable-icon">{props.shell.icon("cloud-off")}</div>
           <h2>This site can't be reached</h2>
           <p class="unreachable-detail">{r.url} doesn't exist in this world.</p>
         </div>
@@ -160,7 +160,7 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   return out.slice(0, 8);
 }
 
-function AddressBar(props: { url: string; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void }) {
+function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go: (url: string) => void; switchTo: (id: number) => void; focusKey: number; styledBy: string | null; plain: boolean; onPlain: (v: boolean) => void }) {
   const [info, setInfo] = useState(false);
   const shown = props.url === NEW_TAB ? "" : props.url;
   const [text, setText] = useState(shown);
@@ -185,7 +185,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   return (
     <div class="omnibox">
       <button type="button" class="omni-lock" data-styled={props.styledBy === null ? undefined : ""} aria-label="Site information" aria-expanded={info} disabled={props.url === NEW_TAB} onClick={() => { setInfo(!info); }}>
-        {props.url === NEW_TAB ? "⌕" : "🔒"}
+        {props.url === NEW_TAB ? props.icon("search") : props.icon("lock")}
       </button>
       {info && (
         <div class="site-info" role="dialog" aria-label="Site information" onMouseLeave={() => { setInfo(false); }}>
@@ -254,7 +254,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
                 choose(s);
               }}
             >
-              <Favicon url={s.url} />
+              <Favicon url={s.url} icon={props.icon} />
               <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
               <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
             </div>
@@ -265,7 +265,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   );
 }
 
-function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; editTheme: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn; openKeys: () => void; editTheme: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const here = props.devices.devices.find((d) => d.device === props.session.device);
   const me = here?.beings.find((b) => b.id === props.session.as);
@@ -279,7 +279,7 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
           <div class="menu-label">Profiles on {props.session.device}</div>
           {(here?.beings ?? []).map((b) => (
             <button key={b.id} class="menu-row" data-persona={b.name} onClick={() => { props.onPersona(b.id); setOpen(false); }}>
-              <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as ? "✓" : ""}
+              <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as && props.icon("check", "current")}
             </button>
           ))}
           <div class="menu-label">Your other devices</div>
@@ -287,7 +287,7 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
             .filter((d) => d.device !== props.session.device)
             .map((d) => (
               <button key={d.device} class="menu-row" data-device={d.device} onClick={() => { props.onDevice(d.device); setOpen(false); }}>
-                ▭ {d.device}
+                {props.icon("device")} {d.device}
               </button>
             ))}
           <div class="menu-label">Settings</div>
@@ -301,8 +301,9 @@ function ProfileButton(props: { devices: Devices; session: Session; openKeys: ()
           <button class="menu-row" data-menu="theme" onClick={() => { setOpen(false); props.editTheme(); }}>
             Edit your theme on this page…
           </button>
+          <IconChoice s={props.session} icon={props.icon} />
           <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); props.openKeys(); }}>
-            ⌨ Keyboard shortcuts
+            {props.icon("keyboard")} Keyboard shortcuts
           </button>
         </div>
       )}
@@ -461,7 +462,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   );
 }
 
-export function Browser(props: { devices: Devices; session: Session; commands: Commands; icon: IconFn; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
+export function Browser(props: { devices: Devices; session: Session; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspector: (scope: string) => ComponentChildren }) {
   const { state, setState } = props;
   const [vertical, setVertical] = useState(() => {
     try {
@@ -475,13 +476,18 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const [styledBy, setStyledBy] = useState<string | null>(null);
   const [plain, setPlain] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
+  const prefs = usePrefs(props.session);
+  const order = (prefs.icons ?? []).join(" ");
+  const icon = useMemo(() => makeIcon(decodeOrder(order === "" ? null : order.split(" "))), [order]);
+  const iconElement = useMemo(() => makeIconElement(decodeOrder(order === "" ? null : order.split(" "))), [order]);
   const active = state.tabs.find((t) => t.id === state.active) ?? state.tabs[0];
   const url = active ? urlOf(active) : NEW_TAB;
   const route = useMemo(() => parseUrl(url), [url]);
   useEffect(() => { setPlain(false); }, [url]);
   const shell: PageShell = {
     here: { beings: props.devices.devices.find((d) => d.device === props.session.device)?.beings ?? [], switchTo: props.onPersona },
-    icon: props.icon,
+    icon,
+    iconElement,
     editingTheme,
     onThemeClose: () => { setEditingTheme(false); },
     onStyledBy: setStyledBy,
@@ -592,16 +598,16 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const toolbar = (
     <div class="toolbar">
       <button class="nav-btn" title="Back (Alt+←)" disabled={!active || active.index === 0} onClick={() => { step(-1); }}>
-        ←
+        {icon("back")}
       </button>
       <button class="nav-btn" title="Forward (Alt+→)" disabled={!active || active.index >= active.history.length - 1} onClick={() => { step(1); }}>
-        →
+        {icon("forward")}
       </button>
       <button class="nav-btn" title="Reload" onClick={reload}>
-        ↻
+        {icon("reload")}
       </button>
-      <AddressBar url={url} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} />
-      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+      <AddressBar url={url} icon={icon} state={state} go={(to) => { navigate(to); }} switchTo={select} focusKey={focusKey} styledBy={styledBy} plain={plain} onPlain={setPlain} />
+      <ProfileButton devices={props.devices} session={props.session} icon={icon} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");
@@ -653,6 +659,51 @@ function ThemeChoice(props: { s: Session }) {
           <input type="radio" name="theme" checked disabled /> Your own
         </label>
       )}
+    </fieldset>
+  );
+}
+
+/** The viewer's icon sets in fallback order: an icon the first set lacks comes from the next one listed. */
+function IconChoice(props: { s: Session; icon: IconFn }) {
+  const prefs = usePrefs(props.s);
+  if (!prefs.ready) return null;
+  const order = decodeOrder(prefs.icons);
+  const save = (next: readonly SetName[]) => void setPref(props.s, prefs.id, "icons", [...next]);
+  const move = (i: number, by: number) => {
+    const next = [...order];
+    const [set] = next.splice(i, 1);
+    if (set === undefined) return;
+    next.splice(i + by, 0, set);
+    save(next);
+  };
+  const off = SETS.filter((s) => !order.includes(s.name));
+  return (
+    <fieldset class="menu-icons">
+      <legend class="menu-label">Icons, in fallback order</legend>
+      <ol class="menu-icons-order">
+        {order.map((name, i) => {
+          const set = SETS.find((s) => s.name === name);
+          return (
+            <li key={name} class="menu-row" data-icon-set={name}>
+              <span class="menu-icons-name">{set?.label ?? name}</span>
+              <button type="button" class="menu-icons-move" disabled={i === 0} onClick={() => { move(i, -1); }}>
+                {props.icon("chevron-up", `Move ${set?.label ?? name} up`)}
+              </button>
+              <button type="button" class="menu-icons-move" disabled={i === order.length - 1} onClick={() => { move(i, 1); }}>
+                {props.icon("chevron-down", `Move ${set?.label ?? name} down`)}
+              </button>
+              <button type="button" class="menu-icons-drop" disabled={order.length === 1} onClick={() => { save(order.filter((n) => n !== name)); }}>
+                {props.icon("close", `Don't use ${set?.label ?? name}`)}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {off.map((s) => (
+        <button key={s.name} type="button" class="menu-row" data-icon-set-add={s.name} onClick={() => { save([...order, s.name]); }}>
+          {props.icon("add")} Use {s.label} last
+        </button>
+      ))}
     </fieldset>
   );
 }
