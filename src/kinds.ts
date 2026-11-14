@@ -1,7 +1,9 @@
 /**
  * Typed shapes for the kinds this prototype makes, decoded once from a scope's props where they
- * leave the core. Nothing past this point reads a prop by name or renders a raw value. A prop that
- * doesn't decode is reported as a `malformed` thing, never guessed at.
+ * leave the core. Past this point a prop is read by name only by the one module that declares it (a
+ * poll on a message, an event, a highlight), decoding it itself from `Thing.props`; a kind decoded
+ * nowhere here is `other`. A prop that doesn't decode is reported as a `malformed` thing, never
+ * guessed at.
  *
  * The core keeps props as JSON, and the tic-tac-toe kind (the spike's own) keeps its board as a
  * nine-character string; that is decoded here into cells and not passed on.

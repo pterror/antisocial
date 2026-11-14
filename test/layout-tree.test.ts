@@ -24,7 +24,7 @@ test("a module moves between regions, including into a later sibling of its own 
   const side = { tree: "layout" as const, at: [1] };
   const out = move(c0, { tree: "layout", at: [1, 0] }, header, 1);
   expect(names(nodeAt(out, header))).toEqual(["title", "space-menu", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
-  expect(names(nodeAt(out, side))).toEqual(["[channels]", "user-panel"]);
+  expect(names(nodeAt(out, side))).toEqual(["events", "[channels]", "user-panel"]);
   const into = move(c0, { tree: "layout", at: [0] }, { tree: "layout", at: [2, 0] }, 0);
   expect(names(nodeAt(into, { tree: "layout", at: [1, 0] }))).toEqual(["[rail]", "title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
 });

@@ -230,6 +230,32 @@ export function withInner(outer: Composition, inner: Composition): Composition {
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
 const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean; label?: string; when?: Record<string, boolean> } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), ...(extra.label === undefined ? {} : { label: extra.label }), ...(extra.when === undefined ? {} : { when: extra.when }), children });
 
+/** A poll's length choices, `unit` minutes each, from `from` to `to`, labelled by `label`. */
+const steps = (from: number, to: number, unit: number, label: (n: number) => string) => Array.from({ length: to - from + 1 }, (_, i) => ({ label: label(from + i), minutes: (from + i) * unit }));
+const HOUR = 60;
+const DAY = 24 * HOUR;
+
+/** Discord's poll: made in a dialog from the composer's "+", with its own question, emoji on answers, one or many answers, a vote button, results on the side. */
+const ROOMFUL_POLL = m("poll", {
+  answers: 10, answerLength: 55, question: "Question", questionLength: 300, answersLabel: "Answers", emoji: true, multiple: "Allow Multiple Answers",
+  length: [{ label: "Duration", choices: [{ label: "1 hour", minutes: HOUR }, { label: "4 hours", minutes: 4 * HOUR }, { label: "8 hours", minutes: 8 * HOUR }, { label: "24 hours", minutes: DAY }, { label: "3 days", minutes: 3 * DAY }, { label: "1 week", minutes: 7 * DAY }, { label: "2 weeks", minutes: 14 * DAY }], start: 3 }],
+  surface: "dialog", start: "Create Poll", title: "Create a Poll", placeholder: "Type your answer", add: "Add another answer", post: "Post",
+  vote: "Vote", change: "Remove Vote", peek: "Show results", back: "Go back to vote", end: "End Poll Now", voters: true, one: "Select one answer", many: "Select one or more answers", ended: "Poll closed", units: "narrow",
+});
+
+/** X's poll: choices under the post's words, which ask the question; a press votes, for good. */
+const QUIPLINE_POLL = m("poll", {
+  answers: 4, answerLength: 25,
+  length: [{ label: "Days", choices: steps(0, 7, DAY, String), start: 1 }, { label: "Hours", choices: steps(0, 23, HOUR, String), start: 0 }, { label: "Minutes", choices: steps(0, 59, 1, String), start: 0 }],
+  start: "Poll", placeholder: "Choice {n}", add: "Add a choice", remove: "Remove poll", ended: "Final results", units: "long",
+});
+
+/** Reddit's poll post: options under the title and body, a vote button, results once voted. */
+const THREADHOUSE_POLL = m("poll", {
+  answers: 6, answerLength: 120, length: [{ label: "Voting length", choices: steps(1, 7, DAY, (n) => `${String(n)} ${n === 1 ? "Day" : "Days"}`), start: 2 }],
+  start: "Poll", placeholder: "Option {n}", add: "Add Option", vote: "Vote", votes: ["{n} total vote", "{n} total votes"], ended: "Voting closed", units: "long",
+});
+
 /** X's Mute and Block over the primitives: a block is a mute, no notices, and a deny on one's own places. */
 const QUIPLINE_PERSON = [
   { label: "Mute {name}", undo: "Unmute {name}", does: ["mute"] },
@@ -244,7 +270,7 @@ const postItem = (actions: Node[]) =>
       r("side", "column", [m("avatar")], { size: 40 }),
       r("content", "column", [
         r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 }), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]),
-        r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
+        r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("media"), m("attachments", { layout: "grid", altBadge: true }), QUIPLINE_POLL, m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
         r("foot", "row", actions),
       ]),
     ]),
@@ -258,7 +284,7 @@ const chatItem = (threads: Node[]) => r("item", "column", [
     r("content", "column", [
       r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins", { mark: "" })]),
-      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("attachments"), m("link-preview", { max: 5 }), m("embeds"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
+      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), ROOMFUL_POLL, m("attachments"), m("link-preview", { max: 5 }), m("embeds"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", threads),
     ]),
@@ -351,7 +377,7 @@ const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], as
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024 })])]),
+      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" })])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       ...beside,
       r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
@@ -517,7 +543,7 @@ export const PRESETS = {
     preset: "server",
     layout: r("space", "row", [
       rail,
-      r("side", "column", [m("space-menu"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
+      r("side", "column", [m("space-menu"), m("events"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
       chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
       chatOverlay,
     ]),
@@ -548,14 +574,14 @@ export const PRESETS = {
       r("body", "row", [
         r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
         r("main", "column", [
-          r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post", attach: "media", attachMax: 20, alt: true })])]),
+          r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post", attach: "media", attachMax: 20, alt: true, kinds: "Text" })])]),
           r("items", "column", [m("feed", { source: "items", order: "hot", empty: "No posts yet." })]),
         ]),
         r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair", colours: FLAIR_COLOURS }), m("moderators")], { size: 312 }),
       ]),
       r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair", { colours: FLAIR_COLOURS }), m("audit-log", { title: "Mod log", rules: THREADHOUSE_AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." })]),
     ]),
-    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), r("follow", "row", [m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })], { when: { focused: true } })])])]),
+    item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), THREADHOUSE_POLL, m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), r("follow", "row", [m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })], { when: { focused: true } })])])]),
   },
   /** An image feed with stories (photoloop.pics). */
   photos: {
@@ -573,7 +599,7 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "" }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
       r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,

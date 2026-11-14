@@ -1706,6 +1706,161 @@ async function main(): Promise<void> {
   await settledMotion(page);
   await shot(page, "62-threadhouse-flair");
 
+  // --- Round 20: polls, events, stories and highlights ---------------------------------------------
+  {
+    /** Looks through `device`, which the profile menu lists only when it isn't the one already in use. */
+    const onDevice = async (device: string) => {
+      await page.click("[data-profile-button]");
+      const other = await page.$(`[data-device="${device}"]`);
+      if (other === null) await page.keyboard.press("Escape");
+      else await other.click();
+      await Bun.sleep(800);
+    };
+    const pond = async () => {
+      await address(page, "roomful.chat");
+      await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+      await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+      await expectText(page, "welcome to the pond", "the server opens on #general");
+    };
+    /** Clicks `sel` inside the poll asking `question`. */
+    const inPoll = (question: string, sel: string, nth = 0) => page.evaluate((q, x, i) => { (deepAll(".poll").find((p) => p.querySelector(".poll-question")?.textContent === q)?.querySelectorAll<HTMLElement>(x)[i])?.click(); }, question, sel, nth);
+    const pollState = (question: string) => page.evaluate((q) => deepAll(".poll").find((p) => p.querySelector(".poll-question")?.textContent === q)?.getAttribute("data-state") ?? "", question);
+    /** Chooses the `nth` answer of the poll asking `question` and sends it, once the choice has taken. */
+    const vote = async (question: string, nth: number) => {
+      await page.waitForFunction((q) => deepAll(".poll").some((p) => p.querySelector(".poll-question")?.textContent === q && p.getAttribute("data-state") === "open"), { timeout: 8000 }, question);
+      await inPoll(question, ".poll-choose", nth);
+      await page.waitForFunction((q) => deepAll(".poll").find((p) => p.querySelector(".poll-question")?.textContent === q)?.querySelector<HTMLButtonElement>(".poll-vote")?.disabled === false, { timeout: 8000 }, question);
+      await inPoll(question, ".poll-vote");
+    };
+    const pollText = (question: string, sel: string) => page.evaluate((q, x) => deepAll(".poll").find((p) => p.querySelector(".poll-question")?.textContent === q)?.querySelector(x)?.textContent ?? "", question, sel);
+
+    // Discord's poll: made from the composer's +, its own question and answers; voted on two devices, a vote changed.
+    await onDevice("priya's phone");
+    await pond();
+    await clickDeep(page, ".composer-menu-open");
+    await clickText(page, ".composer-menu-panel .composer-part", "Create Poll");
+    await waitDeep(page, ".poll-question-input");
+    await page.keyboard.type("bring what?");
+    await clickDeep(page, ".poll-make-answer:nth-of-type(1) .poll-answer-input");
+    await page.keyboard.type("thermos");
+    await clickDeep(page, ".poll-make-answer:nth-of-type(2) .poll-answer-input");
+    await page.keyboard.type("biscuits");
+    await shot(page, "81-roomful-poll-composer");
+    await clickDeep(page, ".poll-post");
+    await page.waitForFunction(() => deepAll(".poll-question").some((e) => e.textContent === "bring what?"), { timeout: 8000 }).then(() => check("a poll made from the composer's + is posted with its own question", true), () => check("a poll made from the composer's + is posted with its own question", false));
+    await vote("bring what?", 0);
+    await page.waitForFunction(() => deepAll(".poll").some((p) => p.querySelector(".poll-question")?.textContent === "bring what?" && p.querySelector(".poll-answer[data-mine]") !== null), { timeout: 8000 }).catch(() => undefined);
+    await check("voting shows the results, the voter's answer marked", (await pollState("bring what?")) === "results" && (await pollText("bring what?", ".poll-answer[data-mine] .poll-text")) === "thermos");
+    await onDevice("tomek's laptop");
+    await pond();
+    await page.waitForFunction(() => deepAll(".poll-question").some((e) => e.textContent === "bring what?"), { timeout: 8000 });
+    await vote("bring what?", 1);
+    await page.waitForFunction(() => deepAll(".poll").some((p) => p.querySelector(".poll-question")?.textContent === "bring what?" && p.querySelector(".poll-total")?.textContent === "2 votes"), { timeout: 8000 }).then(() => check("a second person's vote on another device is counted", true), () => check("a second person's vote on another device is counted", false));
+    await inPoll("bring what?", ".poll-unvote");
+    await vote("bring what?", 0);
+    await page.waitForFunction(() => deepAll(".poll").some((p) => p.querySelector(".poll-question")?.textContent === "bring what?" && p.querySelector('.poll-answer[data-key="0"] .poll-share')?.textContent === "100%"), { timeout: 8000 }).then(() => check("a changed vote replaces the one before: both on thermos", true), () => check("a changed vote replaces the one before: both on thermos", false));
+    await inPoll("bring what?", ".poll-total");
+    await waitDeep(page, ".poll-voters .poll-voter");
+    await check("who voted is listed per answer", (await page.evaluate(() => deepAll(".poll-voters .poll-voter").map((e) => e.textContent))).length === 2);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => { const items = deepAll(".space-items")[0]; if (items) items.scrollTop = items.scrollHeight; });
+    await shot(page, "81b-roomful-poll-results");
+
+    // X's poll on Quipline: choices in the composer, a press is the vote, results as bars.
+    await onDevice("priya's phone");
+    await address(page, "quipline.social");
+    await waitDeep(page, ".space-lead .composer-bar .composer-part");
+    await clickDeep(page, ".space-lead .composer .cm-content");
+    await page.keyboard.type("tea or coffee for the walk");
+    await clickDeep(page, ".space-lead .composer-bar .composer-part");
+    await clickDeep(page, ".space-lead .poll-make-answer:nth-of-type(1) .poll-answer-input");
+    await page.keyboard.type("tea");
+    await clickDeep(page, ".space-lead .poll-make-answer:nth-of-type(2) .poll-answer-input");
+    await page.keyboard.type("coffee");
+    await shot(page, "82-quipline-poll-composer");
+    await clickDeep(page, ".space-lead .composer-submit");
+    await expectText(page, "tea or coffee for the walk", "an X poll is posted with the post's words as its question");
+    await onDevice("tomek's laptop");
+    await address(page, "quipline.social");
+    await expectText(page, "tea or coffee for the walk", "the poll reaches a follower");
+    await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("tea or coffee for the walk"))?.querySelector<HTMLElement>(".poll-choose")?.click(); });
+    await page.waitForFunction(() => deepAll("article.item").find((a) => a.textContent.includes("tea or coffee for the walk"))?.querySelector(".poll")?.getAttribute("data-state") === "results", { timeout: 8000 }).then(() => check("on Quipline a press is the vote, and the results show at once", true), () => check("on Quipline a press is the vote, and the results show at once", false));
+    await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("tea or coffee for the walk"))?.scrollIntoView({ block: "center" }); });
+    await shot(page, "82b-quipline-poll-results");
+
+    // Events: the count above the channels, the list, interest, and making one in steps.
+    await onDevice("priya's phone");
+    await pond();
+    await check("the events button counts the coming event", (await page.evaluate(() => deepAll(".events-count")[0]?.textContent ?? "")) === "1 Event");
+    await clickDeep(page, ".events-open");
+    await waitDeep(page, ".event-card");
+    await check("the seeded event shows with two interested", (await page.evaluate(() => deepAll(".event-card .event-interested-count")[0]?.textContent ?? "")).includes("2"));
+    await shot(page, "83-roomful-events");
+    await clickDeep(page, ".events-create");
+    await clickDeep(page, ".event-make .event-field input");
+    await page.keyboard.type("the big pond");
+    await clickDeep(page, ".event-make-next");
+    await clickDeep(page, ".event-name-input");
+    await page.keyboard.type("frog count night 🐸");
+    await clickDeep(page, ".event-make textarea");
+    await page.keyboard.type("torches, notebooks, quiet voices");
+    await clickDeep(page, ".event-make-next");
+    await waitDeep(page, ".event-make .event-card");
+    await shot(page, "83b-roomful-event-review");
+    await clickDeep(page, ".event-make-create");
+    await page.waitForFunction(() => deepAll(".events-count")[0]?.textContent === "2 Events", { timeout: 8000 }).then(() => check("a made event is counted", true), () => check("a made event is counted", false));
+    await page.waitForFunction(() => deepAll(".event-card").some((c) => c.textContent.includes("frog count night")), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector<HTMLElement>(".event-interested")?.click(); });
+    await page.waitForFunction(() => deepAll(".event-card").find((c) => c.textContent.includes("frog count night"))?.querySelector(".event-interested")?.getAttribute("aria-pressed") === "true", { timeout: 8000 }).then(() => check("interest in an event is the viewer's mark", true), () => check("interest in an event is the viewer's mark", false));
+    await page.keyboard.press("Escape");
+
+    // Stories: posted from Your story, seen, answered privately; a highlight on a profile.
+    await address(page, "photoloop.pics");
+    await waitDeep(page, ".story-add");
+    await clickDeep(page, ".story-add");
+    const storyPicker = await page.$(">>> .story-new input.story-new-input");
+    await storyPicker?.uploadFile(frogSvg);
+    await waitDeep(page, ".story-new-text");
+    await clickDeep(page, ".story-new-text");
+    await page.keyboard.type("frog spotted");
+    await clickDeep(page, ".story-new-share");
+    await page.waitForFunction(() => deepAll('.story[data-own]').some((e) => !e.hasAttribute("data-empty")), { timeout: 8000 }).then(() => check("a story posted from Your story is in the tray", true), () => check("a story posted from Your story is in the tray", false));
+    await clickDeep(page, '.story[data-story="tomek"]');
+    await waitDeep(page, ".story-card .story-image");
+    await clickDeep(page, ".story-pause");
+    await clickDeep(page, ".story-reply-input");
+    await page.keyboard.type("so loud!!");
+    await page.keyboard.press("Enter");
+    await expectText(page, "Message sent", "a reply to a story is sent");
+    await shot(page, "84-photoloop-story-viewer");
+    await page.keyboard.press("Escape");
+    await clickDeep(page, ".story-step[data-step='next']").catch(() => undefined);
+    await page.keyboard.press("Escape");
+    await address(page, "roomful.chat");
+    await page.evaluate(() => { deepAll(".channel").find((c) => c.querySelector(".channel-name")?.textContent === "tomek")?.click(); });
+    await expectText(page, "so loud!!", "the story's reply arrives in the conversation with its author");
+    await address(page, "photoloop.pics");
+    await waitDeep(page, ".byline-name");
+    await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("tomek"))?.click(); });
+    await page.waitForFunction(() => deepAll(".highlight-name").some((e) => e.textContent === "ponds 🐸"), { timeout: 8000 }).then(() => check("a profile shows its highlights", true), () => check("a profile shows its highlights", false));
+    await settledMotion(page);
+    await shot(page, "84b-photoloop-highlights");
+    await clickDeep(page, '.highlight:not([data-new])');
+    await waitDeep(page, ".story-card .story-image");
+    await check("a highlight opens its stories in the viewer", (await page.evaluate(() => deepAll(".story-head .story-name")[0]?.textContent ?? "")) === "ponds 🐸");
+    await page.keyboard.press("Escape");
+    await clickDeep(page, '.site-nav-item[data-page="profile"]');
+    await waitDeep(page, ".highlight[data-new]");
+    await clickDeep(page, ".highlight[data-new]");
+    await clickDeep(page, ".highlight-new-name");
+    await page.keyboard.type("frogs");
+    await clickDeep(page, ".highlight-new-next");
+    await waitDeep(page, ".highlight-new-story");
+    await clickDeep(page, ".highlight-new-story");
+    await clickDeep(page, ".highlight-new-done");
+    await page.waitForFunction(() => deepAll(".highlight-name").some((e) => e.textContent === "frogs"), { timeout: 8000 }).then(() => check("a story kept in a new highlight on one's own profile", true), () => check("a story kept in a new highlight on one's own profile", false));
+    await shot(page, "84c-photoloop-own-highlight");
+  }
   // --- Pictures (the images agent): avatars, banners and icons as uploaded pictures, changed where each platform changes them. ---
   {
     const src = (sel: string) => page.evaluate((s) => deepAll(s).map((e) => e.querySelector("img")?.getAttribute("src") ?? null), sel);

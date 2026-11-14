@@ -91,6 +91,10 @@ import { decodeSpaceInvites, spaceInvites, spaceInvitesSection } from "./modules
 import type { CustomEmoji } from "../emoji/emoji.ts";
 import type { Suggest } from "../text/editor.tsx";
 import { decodeProvenance, provenance } from "./modules/provenance.tsx";
+import { decodePoll, poll, pollPart } from "./modules/poll.tsx";
+import { decodeEvents, events } from "./modules/events.tsx";
+import { decodeHighlights, highlights } from "./modules/highlights.tsx";
+import { make, say } from "../../src/inputs.ts";
 import { decodePublish, publish } from "./modules/publish.tsx";
 import { decodeFollow, follow } from "./modules/follow.tsx";
 import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
@@ -481,6 +485,8 @@ export const Moderation = module({ decode: decodeModeration, make: (o, app, of) 
 
 export const Invite = module({ decode: none, make: (_o, app) => invite(_o, { invite: () => app.world.invite(app.space.id), name: () => titleOf(app.space), isOpen: () => openFor(app, "invite") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
 
+export const Poll = module({ decode: decodePoll, make: (o, app) => poll(o, { changes: app.world.changes, voters: (item, prop, before) => app.world.markers(item, prop, before), act: app.world.act, me: app.world.me, icon: iconOf(app) }) });
+
 export const Composer = module({ decode: decodeComposer, make: (o, app, of) => composer(o, {
   act: app.world.act,
   provide: app.provide,
@@ -504,6 +510,7 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   suggest: suggestOf(app, of),
   icon: iconOf(app),
   upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
+  parts: of.all(Poll).slice(0, 1).map((p) => () => pollPart(p, { icon: iconOf(app) })),
 }) });
 
 export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
@@ -624,6 +631,25 @@ const amongOf = (app: App): (() => readonly string[]) => {
   return read;
 };
 
+/**
+ * Writing to one person about one of their things (a story): in the conversation the viewer has with
+ * them alone, made first where there's none. The message answers the thing (`replyTo`).
+ */
+const answerPrivately = (app: App) => async (to: string, about: Thing, text: string): Promise<Outcome> => {
+  const me = app.me.id;
+  const chats = await app.world.held("place.chat", 2);
+  const alone = chats.find((c) => {
+    const people = beingsIn(c).map((b) => b.id);
+    return people.length === 2 && people.includes(me) && people.includes(to);
+  });
+  let chat = alone?.id;
+  if (chat === undefined) {
+    const made = await app.world.act(make("place.chat", { props: { name: "" }, readers: [to], writers: [me, to] }));
+    if (!made.ok || made.made === undefined) return made.ok ? { ok: false, reason: "the conversation wasn't made" } : made;
+    chat = made.made;
+  }
+  return app.world.act(say(chat, text, { openTo: chat, props: { replyTo: about.id } }));
+};
 const PostModal = module({ decode: none, make: (_o, app) => postModal(_o, {
   changes: app.world.changes,
   thing: app.world.thing,
@@ -674,6 +700,18 @@ export const MODULES: Table = {
   mentions: Mentions,
   emoji: Emoji,
   "share-to": module({ decode: decodeShareTo, make: (o, app) => shareTo(o, { changes: app.world.changes, held: app.world.held, thing: app.world.thing, act: app.world.act, bytes: blobOf(app), attach: (scope, prop, bytes) => app.world.upload(scope, prop, bytes, () => undefined), sharing: () => openFor(app, "share-to")?.id ?? null, open: (item) => { app.open.set({ what: "share-to", id: item, from: null }); }, close: () => { app.open.set(null); }, here: () => app.shown, placeName: placeName(app), icon: iconOf(app) }) }),
+  poll: Poll,
+  events: module({ decode: decodeEvents, make: (o, app) => events(o, {
+    changes: app.world.changes,
+    items: app.world.items,
+    space: () => ({ id: app.space.id, places: (app.space.contains ?? []).map((c) => ({ id: c.id, name: titleOf(c), kind: c.kind ?? "" })) }),
+    act: app.world.act,
+    upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
+    blob: app.world.blob,
+    voters: (item, prop) => app.world.markers(item, prop),
+    link: () => new URL(app.links.space(app.space.id), location.href).href,
+    icon: iconOf(app),
+  }) }),
   publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
   follow: module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
@@ -768,7 +806,37 @@ export const MODULES: Table = {
   "community-header": module({ decode: decodeCommunityHeader, make: (o, app, of) => communityHeader(o, { space: () => app.space, me: app.world.me, act: app.world.act, owns: () => owns(app) && of(SpaceSettings) !== undefined, settings: () => { opener(app, "space-settings")(app.space.id); }, icon: iconOf(app), picture: app.world.picture }) }),
   moderators: module({ decode: decodeModerators, make: (o, app, of) => moderators(o, { space: () => app.space, person: (id) => app.links.person(id), avatarOf: avatarOf(app, of) }) }),
   about: module({ decode: none, make: (o, app) => about(o, { space: () => app.space }) }),
-  stories: module({ decode: decodeStories, make: (o, app, of) => stories(o, { changes: app.world.changes, held: app.world.held, provide: app.provide, avatarOf: avatarOf(app, of) }) }),
+  stories: module({ decode: decodeStories, make: (o, app, of) => stories(o, {
+    changes: app.world.changes,
+    held: app.world.held,
+    me: () => {
+      const b = myBeing(app)()?.typed;
+      return { id: app.me.id, name: app.me.name, place: b?.kind === "being" ? b.stories : null };
+    },
+    act: app.world.act,
+    upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
+    picture: pictureOf(app),
+    seen: app.setting("stories.seen"),
+    reply: answerPrivately(app),
+    provide: app.provide,
+    icon: iconOf(app),
+    avatarOf: avatarOf(app, of),
+  }) }),
+  highlights: module({ decode: decodeHighlights, make: (o, app, of) => highlights(o, {
+    changes: app.world.changes,
+    items: app.world.items,
+    things: app.world.things,
+    person: () => {
+      const b = app.space.typed;
+      return b?.kind === "being" ? { id: app.space.id, name: titleOf(app.space), place: b.stories, mine: app.space.id === app.me.id } : null;
+    },
+    act: app.world.act,
+    picture: pictureOf(app),
+    avatarOf: avatarOf(app, of),
+    reply: answerPrivately(app),
+    provide: app.provide,
+    icon: iconOf(app),
+  }) }),
   "site-nav": module({ decode: decodeSiteNav, make: (o, app, of) => siteNav(o, { linkTo: (id) => app.links.named(id), current: () => app.page, act: of.all(Composer).some((c) => c.surface === "dialog") ? () => { opener(app, "compose")(app.me.id); } : of(Composer) === undefined ? () => { const home = app.links.named("home"); if (home !== null) app.go(home); } : null, logo: () => app.logo(), badge: badgeOf(app, o.items.includes("notifications"), o.notices), icon: iconOf(app), setting: app.setting }) }),
   account: module({ decode: decodeAccount, make: (o, app, of) => account(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, accounts: () => app.here.beings, switchTo: (id) => { app.here.switchTo(id); }, icon: iconOf(app) }) }),
   "who-to-follow": module({ decode: decodeWhoToFollow, make: (o, app, of) => whoToFollow(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, held: app.world.held, act: app.world.act, me: app.world.me, follows: () => app.me.follows, person: (id) => app.links.person(id), icon: iconOf(app) }) }),

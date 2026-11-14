@@ -69,6 +69,9 @@ import { mutedOptions } from "./modules/muted.tsx";
 import { notificationsOptions } from "./modules/notifications.tsx";
 import { notifySettingsOptions } from "./modules/notify-settings.tsx";
 import { emojiOptions } from "./modules/emoji.tsx";
+import { pollOptions } from "./modules/poll.tsx";
+import { eventsOptions } from "./modules/events.tsx";
+import { highlightsOptions } from "./modules/highlights.tsx";
 
 export interface Described {
   label: string;
@@ -112,6 +115,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   mentions: d("Mentions", "@name, @role and the words for everyone: suggested while writing, drawn in words, and the items that mention the viewer marked.", "either", mentionsOptions.fields),
   emoji: d("Emoji", "Every emoji by name and the space's own: suggested while writing after a colon, drawn in words, offered on pickers; the space's settings draw its emoji page.", "either", emojiOptions.fields),
   "share-to": d("Share to", "Puts an item into another place as a new item of the viewer's: copied parts, relations to the source, and a record of where it came from read by whoever the options name. In an item it's the button; in the layout, the dialog.", "either", shareToOptions.fields),
+  poll: d("Poll", "Answers people choose among until a time, each person's latest vote counted once, with the results as of the end; in a composer, making one.", "item", pollOptions.fields),
+  events: d("Events", "The space's scheduled events: how many are coming, the list with who's interested, and making one in steps.", "layout", eventsOptions.fields),
+  highlights: d("Highlights", "Stories a person keeps on their profile, by reference, each set opening in the story viewer; their owner makes new ones.", "layout", highlightsOptions.fields),
   publish: d("Publish", "In a place others follow, sends an item to them: the place relates to it, which only its writers may do; a published item says so.", "item", publishOptions.fields),
   follow: d("Follow into", "Following the shown place into a place of the viewer's own: a record of the follow, and grants to whoever posts the place's copies; listed with Unfollow, and counted for those who manage it.", "layout", followOptions.fields),
   "export-data": d("Download your data", "An archive of what the viewer made, read through the API as them, to save as a zip; offered as a section of their settings.", "layout", exportDataOptions.fields),

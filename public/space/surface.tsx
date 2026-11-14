@@ -101,8 +101,10 @@ export function Modal(props: { label: string; class: string; onClose: () => void
   });
   return (
     <div class="modal-backdrop" data-surface="backdrop" data-state="open">
-      <div ref={box} class={`modal ${props.class}`} role="dialog" aria-modal="true" aria-label={props.label} data-surface="modal" data-state="open">
-        {props.children}
+      <div class="modal-stage">
+        <div ref={box} class={`modal ${props.class}`} role="dialog" aria-modal="true" aria-label={props.label} data-surface="modal" data-state="open">
+          {props.children}
+        </div>
       </div>
     </div>
   );
