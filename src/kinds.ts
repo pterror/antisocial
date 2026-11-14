@@ -58,12 +58,14 @@ export interface ProfileFields {
   /** A CSS colour, or empty for one derived from the being. */
   banner: string;
   flair: string;
+  /** A label shown by the name, as a platform marks what isn't a person (Discord's APP and SERVER). */
+  tag: string;
 }
 
-export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair"] as const satisfies readonly (keyof ProfileFields)[];
+export const PROFILE_FIELDS = ["name", "handle", "bio", "pronouns", "banner", "flair", "tag"] as const satisfies readonly (keyof ProfileFields)[];
 
 export function profileFields(props: Record<string, Json>): ProfileFields {
-  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: str(props.flair) ?? "" };
+  return { name: str(props.name) ?? "", handle: str(props.handle) ?? "", bio: str(props.bio) ?? "", pronouns: str(props.pronouns) ?? "", banner: str(props.banner) ?? "", flair: str(props.flair) ?? "", tag: str(props.tag) ?? "" };
 }
 
 export type Typed =
@@ -75,7 +77,7 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[] }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; /** Where those who follow it record their follows: a container of its own (an announcement channel). */ followers?: string }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
@@ -85,7 +87,7 @@ export type Typed =
   /** One of a space's own emoji: a picture (`image`) used by name, written `:name:`. */
   | { kind: "emoji"; name: string; image: BlobRef | null }
   /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
-  | { kind: "provenance"; label: string; at: number }
+  | { kind: "provenance"; label: string; at: number; /** How its maker words the copy ("Forwarded"), where it says; empty for no word. */ verb?: string }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
   | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
@@ -150,7 +152,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       return { kind: "emoji", name: str(props.name) ?? "", image };
     }
     case "provenance":
-      return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
+      return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0, ...(typeof props.verb === "string" ? { verb: props.verb } : {}) };
     case "profile":
       return { kind: "profile", for: str(props.for), fields: profileFields(props) };
     case "prefs": {
@@ -163,7 +165,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
       const flairs = Array.isArray(props.flairs) ? props.flairs.filter((f): f is string => typeof f === "string" && f !== "") : [];
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }) };
+      const followers = str(props.followers);
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...(followers === null ? {} : { followers }) };
     }
   }
 }

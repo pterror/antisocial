@@ -189,7 +189,7 @@ test("provenance says where a copy came from to the record's readers, and offers
 
 test("who presents a profile: adding someone names them on the profile, and a profile shared with the viewer can be presented", async () => {
   const acts: Action[] = [];
-  const shared: Thing = { id: "team", held: true, kind: "profile", owner: { id: "ana", name: "ana" }, typed: { kind: "profile", for: null, fields: { name: "pond council", handle: "", bio: "", pronouns: "", banner: "", flair: "" } } };
+  const shared: Thing = { id: "team", held: true, kind: "profile", owner: { id: "ana", name: "ana" }, typed: { kind: "profile", for: null, fields: { name: "pond council", handle: "", bio: "", pronouns: "", banner: "", flair: "", tag: "" } } };
   const host = draw(() => (
     <Presenters
       me={{ id: "me", profile: "p-me", name: "me", handle: null, pronouns: "", bio: "", banner: null, since: 0 }}

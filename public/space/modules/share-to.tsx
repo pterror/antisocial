@@ -13,8 +13,8 @@
  * quoting the source; a reblog without words is a reference.
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
-import type { Action, Json, Outcome } from "../../../src/actions.ts";
-import { make } from "../../../src/inputs.ts";
+import type { Action, Outcome } from "../../../src/actions.ts";
+import { shareActions } from "../../../src/share.ts";
 import type { Thing } from "../../things.ts";
 import { Modal } from "../surface.tsx";
 import { Failed, useFailure } from "../../failure.tsx";
@@ -63,29 +63,7 @@ export function shareTo(o: ShareToOptions, n: ShareToNeeds) {
   };
 }
 
-type Make = Extract<Action, { do: "make" }>;
-
-/** The new item's parts, from the source and the options, as the actions that make them; the provenance record is made in the new item once it exists. */
-export function shareActions(o: ShareToOptions, source: Thing, from: { id: string; label: string } | null, into: string, title: string): { item: Make; provenance: (made: string) => Make | null } {
-  const props: Record<string, Json> = {};
-  for (const p of o.copy) {
-    const v = source.props?.[p];
-    if (v !== undefined) props[p] = v;
-  }
-  if (o.title && title !== "") props.title = title;
-  if (props.text === undefined) props.text = "";
-  const item = make("message", { in: into, props, readers: [`read@${into}`], relations: o.relate.map((rel) => ({ rel, to: source.id })) });
-  const provenance = (made: string) =>
-    o.provenance.length === 0
-      ? null
-      : make("provenance", {
-          in: made,
-          props: { label: from?.label ?? "", at: source.at ?? 0 },
-          readers: o.provenance.flatMap((p) => (p.includes("{from}") && from === null ? [] : [p.replaceAll("{into}", into).replaceAll("{from}", from?.id ?? "")])),
-          relations: [{ rel: "source", to: source.id }],
-        });
-  return { item, provenance };
-}
+export { shareActions };
 
 function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: string }) {
   const { o, n } = props;

@@ -277,11 +277,13 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         if (typeof b.scope !== "string") throw new BadRequest("missing scope");
         const scope = b.scope;
         if (!holdsAdmin(device, as, scope)) return json({ ok: false, reason: "only an admin of this space can invite to it" }, 403);
+        const roles = b.roles === undefined ? MEMBERSHIP : Array.isArray(b.roles) && b.roles.length > 0 && b.roles.every((r): r is string => typeof r === "string" && r !== "") ? b.roles : null;
+        if (roles === null) throw new BadRequest("roles must be a list of role names");
         const name = device.world.state(scope)?.props.name;
         const link = await served.hosted.inviteLink(as, {
           lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite,
           maxUses: typeof b.maxUses === "number" ? b.maxUses : 1,
-          grants: MEMBERSHIP.map((role) => ({ scope, role, until: null })),
+          grants: roles.map((role) => ({ scope, role, until: null })),
           to: typeof name === "string" ? name : null,
         });
         return json({ ok: true, link, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.invite });
