@@ -161,7 +161,7 @@ function Settings(props: { o: EmojiOptions; n: EmojiSettingsNeeds }) {
       <p class="settings-note">{o.intro.replace("{most}", String(o.most))}</p>
       <Show when={o.requirements.length > 0}>
         <section class="emoji-requirements">
-          <h3>Upload requirements</h3>
+          <h2>Upload requirements</h2>
           <ul>
             <For each={o.requirements}>{(r) => <li>{r}</li>}</For>
           </ul>

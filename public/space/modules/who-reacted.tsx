@@ -1,5 +1,6 @@
 /** Who marked an item, by value: the people behind each reaction. */
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { roving } from "../../roving.ts";
 import { Avatar, Ready } from "../../common.tsx";
 import type { Picture } from "../../../src/kinds.ts";
 import { createRead } from "../read.ts";
@@ -47,18 +48,19 @@ function Opened(props: { n: WhoReactedNeeds; item: string; prop: string }) {
           };
           return (
             <div class="who-reacted-body">
-              <ul class="who-reacted-tabs" role="tablist" aria-label="Reactions">
+              <ul class="who-reacted-tabs" role="tablist" aria-label="Reactions" aria-orientation="vertical" ref={(el) => { onCleanup(roving(el, { items: '[role="tab"]', orientation: "vertical", select: true })); }}>
                 <For each={values()}>
                   {(v) => (
-                    <li>
-                      <button type="button" role="tab" aria-selected={v === current()} onClick={() => { setTab(v); }}>
+                    <li role="none">
+                      <button type="button" role="tab" id={`who-reacted-tab-${String(values().indexOf(v))}`} aria-controls="who-reacted-panel" aria-selected={v === current()} onClick={() => { setTab(v); }}>
                         <span class="who-reacted-value">{v}</span> <span class="who-reacted-count">{all.filter((m) => m.value === v).length}</span>
                       </button>
                     </li>
                   )}
                 </For>
               </ul>
-              <ul class="who-reacted-people" role="tabpanel">
+              <div class="who-reacted-people" id="who-reacted-panel" role="tabpanel" aria-labelledby={`who-reacted-tab-${String(values().indexOf(current() ?? ""))}`}>
+              <ul class="who-reacted-list">
                 <For each={all.filter((m) => m.value === current())}>
                   {(m) => (
                     <li>
@@ -70,6 +72,7 @@ function Opened(props: { n: WhoReactedNeeds; item: string; prop: string }) {
                   )}
                 </For>
               </ul>
+              </div>
               <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
                 {n.icon("close")}
               </button>

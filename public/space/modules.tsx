@@ -67,6 +67,7 @@ import { decodeThread, thread } from "./modules/thread.tsx";
 import { threadPanel, threadPanelCommands } from "./modules/thread-panel.tsx";
 import { decodeTitle, title } from "./modules/title.tsx";
 import { decodeToggle, toggle } from "./modules/toggle.tsx";
+import { decodeSkipLink, skipLink } from "./modules/skip-link.tsx";
 import { decodeTree, tree, treeTarget } from "./modules/tree.tsx";
 import { userPanel } from "./modules/user-panel.tsx";
 import { decodeUserSettings, userSettings } from "./modules/user-settings.tsx";
@@ -107,8 +108,10 @@ import { placeOf } from "./modules/following.tsx";
 import type { World } from "../api.ts";
 import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
 import type { ExportApi } from "../../src/export.ts";
-import { beingsIn, messages, titleOf, type Thing } from "../things.ts";
+import { beingsIn, messages, textOf, titleOf, type Thing } from "../things.ts";
 import { placePicture } from "./people.ts";
+import { owner } from "../common.tsx";
+import { speak } from "../live.ts";
 import { createReadState, decodeUnreads, unreads, unreadsCommands, unreadsList, type ReadState } from "./modules/unreads.tsx";
 import { decodeTyping, typing, typingSender } from "./modules/typing.tsx";
 import { decodePresence, presence, statusOf, type Audience, type Status } from "./modules/presence.tsx";
@@ -648,6 +651,7 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     motion: app.motion,
     reached: of(Unreads) === undefined ? null : readStateOf(app).reached,
     startAt: of(Unreads) === undefined ? null : async (place) => (await readStateOf(app).opened(place))?.first?.item ?? null,
+    say: (t) => { speak(`${nameOf(app, of)(owner(t))}: ${textOf(t)}`); },
   });
 } });
 
@@ -1105,6 +1109,7 @@ export const MODULES: Table = {
   "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, status: myStatus(app, of), icon: iconOf(app) }) }),
   title: module({ decode: decodeTitle, make: (o, app, of) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, mark: placeMarkOf(of), icon: iconOf(app) }) }),
   toggle: module({ decode: decodeToggle, make: (o, app) => toggle(o, { setting: app.setting(o.setting), icon: iconOf(app) }) }),
+  "skip-link": module({ decode: decodeSkipLink, make: (o) => skipLink(o) }),
   profile: module({ decode: decodeProfile, target: profileTarget, make: (o, app, of) => profile(o, {
     avatarOf: avatarOf(app, of),
     picture: app.world.picture,

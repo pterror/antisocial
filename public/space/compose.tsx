@@ -449,7 +449,7 @@ function reveal(item: string): boolean {
   for (const host of document.querySelectorAll(".space-host")) {
     const el = host.shadowRoot?.querySelector(`article.item[data-id="${CSS.escape(item)}"]`);
     if (!(el instanceof HTMLElement)) continue;
-    el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el.scrollIntoView({ block: "center", behavior: motion.reduced() ? "auto" : "smooth" });
     el.dataset.flash = "";
     setTimeout(() => { delete el.dataset.flash; }, 1600);
     return true;

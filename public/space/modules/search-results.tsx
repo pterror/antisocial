@@ -196,7 +196,7 @@ function Hits(props: { show: SearchTab["show"]; hits: readonly SearchHit[]; n: S
   return (
     <Switch>
       <Match when={props.show === "items"}>
-        <ol class="search-items items" role="feed">
+        <ol class="search-items items" aria-label="Results">
           <For each={props.hits}>{(h) => <li>{n.drawItem(h.thing, 0)}</li>}</For>
         </ol>
       </Match>

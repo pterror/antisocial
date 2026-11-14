@@ -6,6 +6,7 @@ import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
+import { menuInPlace } from "../../menu.ts";
 
 export interface AccountOptions {
   /** Drawn as a row with a "Switch" link (a side column), rather than a button that opens a menu. */
@@ -38,6 +39,7 @@ export function account(o: AccountOptions, n: AccountNeeds) {
 function Account(props: { o: AccountOptions; n: AccountNeeds }) {
   const { o, n } = props;
   const [open, setOpen] = createSignal(false);
+  let button: HTMLButtonElement | undefined;
   const t = createRead(n.changes, n.thing, () => [n.me(), 0]);
   const p = () => {
     const v = readyValue(t());
@@ -46,7 +48,7 @@ function Account(props: { o: AccountOptions; n: AccountNeeds }) {
   const others = () => n.accounts().filter((a) => a.id !== n.me());
   return (
     <section class="account" data-compact={o.compact ? "" : undefined}>
-      <button type="button" class="account-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
+      <button ref={button} type="button" class="account-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
         <Avatar id={n.me()} name={p()?.name ?? ""} size={o.compact ? 44 : 40} src={n.avatarOf(p() ?? { id: n.me() })} />
         <span class="account-names">
           <span class="account-name">{p()?.name ?? ""}</span>
@@ -58,10 +60,10 @@ function Account(props: { o: AccountOptions; n: AccountNeeds }) {
         {o.compact ? <span class="account-switch">Switch</span> : n.icon("more")}
       </button>
       <Show when={open()}>
-        <menu class="account-menu" role="menu" data-surface="menu" data-state="open">
+        <menu ref={(el) => { menuInPlace(el, button, () => setOpen(false)); }} class="account-menu" role="menu" aria-label="Accounts" data-surface="menu" data-state="open">
           <For each={others()}>
             {(a) => (
-              <li>
+              <li role="none">
                 <button type="button" role="menuitem" onClick={() => { setOpen(false); n.switchTo(a.id); }}>
                   <Avatar id={a.id} name={a.name} size={32} src={n.avatarOf(a)} /> Switch to {a.name}
                 </button>
@@ -69,7 +71,7 @@ function Account(props: { o: AccountOptions; n: AccountNeeds }) {
             )}
           </For>
           <Show when={others().length === 0}>
-            <li class="account-none">No other accounts on this device</li>
+            <li role="none" class="account-none"><span role="menuitem" aria-disabled="true">No other accounts on this device</span></li>
           </Show>
         </menu>
       </Show>

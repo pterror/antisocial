@@ -1,6 +1,7 @@
 /** The space's name over its side column, opening what can be done to it: settings for its owner, inviting, one's profile here, a new channel. */
 import { createSignal, Show, type JSX } from "solid-js";
 import { titleOf, type Thing } from "../../things.ts";
+import { menuInPlace } from "../../menu.ts";
 
 export interface SpaceMenuNeeds {
   space: () => Thing;
@@ -26,20 +27,21 @@ function Menu(props: { n: SpaceMenuNeeds }) {
   const { n } = props;
   const [open, setOpen] = createSignal(false);
   const entry = (what: string, label: string, icon: string, run: () => void) => (
-    <li>
+    <li role="none">
       <button type="button" role="menuitem" data-menu={what} onClick={() => { setOpen(false); run(); }}>
         {label} {n.icon(icon)}
       </button>
     </li>
   );
+  let button: HTMLButtonElement | undefined;
   return (
     <header class="space-menu">
-      <button type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
+      <button ref={button} type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open()} onClick={() => { setOpen(!open()); }}>
         <span class="space-menu-name">{titleOf(n.space())}</span>
         {open() ? n.icon("close") : n.icon("chevron-down")}
       </button>
       <Show when={open()}>
-        <menu class="space-menu-list" role="menu" data-surface="menu" data-state="open">
+        <menu ref={(el) => { menuInPlace(el, button, () => setOpen(false)); }} class="space-menu-list" role="menu" aria-label={titleOf(n.space())} data-surface="menu" data-state="open">
           <Show when={n.owns()}>{entry("settings", "Server settings", "settings", n.settings)}</Show>
           <Show when={n.invite()}>{(invite) => entry("invite", "Invite people", "user-plus", invite())}</Show>
           <Show when={n.removePeople()}>{(remove) => entry("remove-people", "Remove people", "members", remove())}</Show>

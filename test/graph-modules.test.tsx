@@ -259,6 +259,7 @@ test("a feed reads the source it's handed: a key asked of a read, merged message
     motion: { settle: () => undefined } as unknown as import("../public/space/modules/feed.tsx").FeedNeeds["motion"],
     reached: null,
     startAt: null,
+    say: () => undefined,
   }).draw());
   await settled();
   expect(asked).toEqual([JSON.stringify(["my-follows", "follows", ["gallery"], ["me"]])]);
@@ -399,6 +400,7 @@ test("a feed over a place the viewer may not read says so, in the site's words",
     motion: { settle: () => undefined } as unknown as import("../public/space/modules/feed.tsx").FeedNeeds["motion"],
     reached: null,
     startAt: null,
+    say: () => undefined,
   }).draw());
   expect(host.querySelector(".closed-title")?.textContent).toBe("These posts are protected");
   expect(host.querySelector(".closed-note")?.textContent).toBe("Only approved followers can see these posts.");

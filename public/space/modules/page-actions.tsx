@@ -38,13 +38,13 @@ function PageActions(props: { n: PageActionsNeeds }) {
           <button ref={menu.button} type="button" class="page-actions-open" aria-haspopup="menu" aria-expanded={menu.open()} aria-label="Page actions" onClick={() => { menu.toggle(); }}>
             {n.icon("more")}
           </button>
-          <menu ref={menu.panel} popover="manual" class="page-actions-list" role="menu" data-surface="menu" data-state={menu.open() ? "open" : "closed"}>
-            <li>
+          <menu ref={menu.panel} popover="manual" class="page-actions-list" role="menu" aria-label="Page actions" data-surface="menu" data-state={menu.open() ? "open" : "closed"}>
+            <li role="none">
               <button type="button" role="menuitem" data-menu="sub-page" onClick={() => { menu.set(false); void acting.attempt(n.act(make("page", { in: p().id, props: { title: "Untitled" }, readers: [`read@${p().id}`] }))).then(opened); }}>
                 {n.icon("add")} Add a page inside
               </button>
             </li>
-            <li>
+            <li role="none">
               <button type="button" role="menuitem" data-menu="duplicate" onClick={() => { menu.set(false); void acting.attempt(n.act({ do: "copy", scope: p().id, in: n.space().id })).then(opened); }}>
                 {n.icon("duplicate")} Duplicate
               </button>

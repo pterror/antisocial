@@ -27,6 +27,10 @@ export interface Entry {
 /** How a region's children are laid out: along a row, down a column, as layers over each other, or one at a time under a list of tabs naming each child region by its `label`. */
 export type Direction = "row" | "column" | "stack" | "tabs";
 
+/** The ARIA landmarks a region can be, so assistive technology can list a page's parts and go to one. */
+export const LANDMARKS = ["main", "navigation", "complementary", "region", "search", "banner", "contentinfo"] as const;
+export type Landmark = (typeof LANDMARKS)[number];
+
 /**
  * A named place in the layout. `size` is its extent along its parent's direction, in px (none: it
  * takes what's left). `toggle` names a per-person setting that shows or hides it (shown by default).
@@ -40,8 +44,10 @@ export interface Region {
   hidden?: boolean;
   /** The inside of every item drawn by what's placed in this region, where it isn't the composition's own (a forum channel's posts inside a server). */
   item?: Region;
-  /** What the region is called where people choose it: the tab of a `tabs` region's child. */
+  /** What the region is called where people choose it or hear it: the tab of a `tabs` region's child, a landmark's name. */
   label?: string;
+  /** The landmark the region is, named by its `label`. A page has one `main`; a `region` needs a label to be one. */
+  landmark?: Landmark;
   /**
    * Inside items only: the states the item must be in (true) or not be in (false) for the region to
    * be drawn, by name: `focused` (the item opened on its own, on its page or over the page), `mine`
@@ -98,6 +104,8 @@ function region(v: Obj, where: string, problems: string[]): Region {
   });
   const item = isObj(v.item) && typeof v.item.region === "string" ? { item: region(v.item, `${where}.${name}.item`, problems) } : {};
   const label = typeof v.label === "string" && v.label !== "" ? v.label : null;
+  const landmark = LANDMARKS.find((l) => l === v.landmark) ?? null;
+  if (v.landmark !== undefined && landmark === null) problems.push(`${where} region ${name}: landmark must be one of ${LANDMARKS.join(", ")}`);
   let when: Record<string, boolean> | null = null;
   if (v.when !== undefined) {
     const states = isObj(v.when) ? Object.entries(v.when) : null;
@@ -105,7 +113,7 @@ function region(v: Obj, where: string, problems: string[]): Region {
     if (states !== null && held.length === states.length) when = Object.fromEntries(held);
     else problems.push(`${where} region ${name}: when must map item states to true or false`);
   }
-  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(when === null ? {} : { when }), ...item, children };
+  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(landmark === null ? {} : { landmark }), ...(when === null ? {} : { when }), ...item, children };
 }
 
 /**
@@ -118,7 +126,7 @@ export type Place = (e: Entry) => { region: string; entry: Entry }[];
 export function standardLayout(): { layout: Region; item: Region } {
   const r = (name: string, dir: Direction, children: Node[] = []): Region => ({ region: name, dir, size: null, toggle: null, children });
   return {
-    layout: r("space", "row", [r("nav", "row"), r("main", "column", [r("header", "row"), r("lead", "column"), r("items", "column"), r("trail", "column")]), r("aside", "column"), r("overlay", "stack")]),
+    layout: r("space", "row", [{ ...r("nav", "row"), landmark: "navigation" }, { ...r("main", "column", [r("header", "row"), r("lead", "column"), r("items", "column"), r("trail", "column")]), landmark: "main" }, { ...r("aside", "column"), landmark: "complementary" }, r("overlay", "stack")]),
     item: r("item", "row", [r("side", "column"), r("content", "column", [r("head", "row"), r("body", "column"), r("foot", "row")])]),
   };
 }
@@ -186,6 +194,7 @@ function encodeNode(n: Node): Json {
   if (n.hidden === true) out.hidden = true;
   if (n.item !== undefined) out.item = encodeNode(n.item);
   if (n.label !== undefined) out.label = n.label;
+  if (n.landmark !== undefined) out.landmark = n.landmark;
   if (n.when !== undefined) out.when = { ...n.when };
   return out;
 }
@@ -228,7 +237,7 @@ export function withInner(outer: Composition, inner: Composition): Composition {
 }
 
 const m = (module: string, options: Obj = {}): Entry => ({ module, options });
-const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean; label?: string; when?: Record<string, boolean> } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), ...(extra.label === undefined ? {} : { label: extra.label }), ...(extra.when === undefined ? {} : { when: extra.when }), children });
+const r = (name: string, dir: Direction, children: Node[], extra: { size?: number; toggle?: string; hidden?: boolean; label?: string; landmark?: Landmark; when?: Record<string, boolean> } = {}): Region => ({ region: name, dir, size: extra.size ?? null, toggle: extra.toggle ?? null, ...(extra.hidden === true ? { hidden: true } : {}), ...(extra.label === undefined ? {} : { label: extra.label }), ...(extra.landmark === undefined ? {} : { landmark: extra.landmark }), ...(extra.when === undefined ? {} : { when: extra.when }), children });
 
 /** A poll's length choices, `unit` minutes each, from `from` to `to`, labelled by `label`. */
 const steps = (from: number, to: number, unit: number, label: (n: number) => string) => Array.from({ length: to - from + 1 }, (_, i) => ({ label: label(from + i), minutes: (from + i) * unit }));
@@ -283,7 +292,7 @@ const chatItem = (threads: Node[]) => r("item", "column", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
       r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
-      r("head", "row", [m("byline", { time: "day", avatar: false }), m("pins", { mark: "" })]),
+      r("head", "row", [m("byline", { time: "day", avatar: false, heading: true }), m("pins", { mark: "" })]),
       r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), ROOMFUL_POLL, m("attachments"), m("link-preview", { max: 5 }), m("embeds"), m("events"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["👍", "❤️", "😂", "🐸", "🎉", "😮", "😢", "🙏", "🔥", "👀", "💯", "✨"], show: "count", open: true, quick: 3, any: true }), m("mentions")]),
       r("threads", "row", threads),
@@ -305,7 +314,7 @@ const THREAD_SIDE = r("thread", "column", [
   r("thread-tools", "row", [m("thread-join"), m("thread-archive")]),
   m("thread-start", { title: "New Thread", name: "Thread Name", message: "Enter a message to start the conversation!", archiveAfter: THREAD_ARCHIVE }),
   m("thread-view", { label: "Message {name}" }),
-], { size: 420 });
+], { size: 420, landmark: "complementary", label: "Thread sidebar" });
 
 /**
  * A Discord forum channel, drawn in place of the server's conversation: a post is a thread born in
@@ -389,19 +398,19 @@ const ROOMFUL_CHANNEL_TYPES: Obj[] = [
 const ROOMFUL_FRIENDS = m("following", { rel: "friends", part: "friends", places: [], friends: "Friends", all: "All", pending: "Pending", add: "Add Friend", allHeading: "All friends — {n}", pendingHeading: "Pending — {n}", addNote: "You can add friends with their Roomful username.", send: "Send Friend Request", sent: "Success! Your friend request to {name} was sent.", notFound: "Hm, didn't work. Double check that the username is correct.", incoming: "Incoming Friend Request", outgoing: "Outgoing Friend Request", accept: "Accept", ignore: "Ignore", cancelRequest: "Cancel", message: "Message", remove: "Remove Friend" });
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
-const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm", homeCounts: ["place.chat"] }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
+const rail = r("rail", "column", [m("skip-link", { label: "Skip to content", to: "main" }), m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm", homeCounts: ["place.chat"] }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72, landmark: "navigation", label: "Servers sidebar" });
 
 /** A chat's main column: the header, the conversation (with `home` first, for when none is open), search results, `beside` it, and the side column with `aside` over the member list. */
 const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], aside: Node[], kinds: string[], home: Node[] = []): Region =>
   r("main", "column", [
-    r("header", "row", header),
+    r("header", "row", header, { landmark: "region", label: "Channel header" }),
     r("body", "row", [
-      r("conversation", "column", [...home, r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
+      r("conversation", "column", [...home, r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, announce: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       ...beside,
       r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
     ]),
-  ]);
+  ], { landmark: "main" });
 
 /** Discord's Inbox: what concerns the viewer, in a layer under the header's button, hidden until opened. */
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
@@ -455,9 +464,11 @@ const QUIPLINE_LISTS = { places: ["posts"], title: "Your Lists", create: "Create
 const POST_COMPOSER = { enter: "newline", limit: 280, label: "What's happening?", avatar: true, tools: "off", attach: "media", attachMax: 4, alt: true };
 const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Search", suggest: true }), m("trends", { title: "Trending now" }), m("who-to-follow")]): Region =>
   r("space", "row", [
-    r("nav", "column", QUIPLINE_NAV, { size: 260 }),
+    m("skip-link", { label: "Skip to main content", to: "main" }),
+    m("skip-link", { label: "Skip to trending", to: "aside" }),
+    r("nav", "column", QUIPLINE_NAV, { size: 260, landmark: "banner" }),
     main,
-    r("aside", "column", aside, { size: 350 }),
+    r("aside", "column", aside, { size: 350, landmark: "complementary", label: "Sidebar" }),
     r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 }), QUIPLINE_FOLLOWING, m("confirm"), m("lists", { ...QUIPLINE_LISTS, part: "dialog" })]),
   ]);
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
@@ -513,20 +524,20 @@ export const PRESETS = {
         r("header", "column", [m("title", { text: "Home" })]),
         r("lead", "column", [m("composer", { ...POST_COMPOSER, into: "own" })]),
         r("items", "column", [m("feed", { source: "followed", order: "newest", keys: true, empty: "Nothing here yet. Follow someone from their profile." })]),
-      ], { size: 600 }),
+      ], { size: 600, landmark: "main" }),
     ),
     item: QUIP,
   },
   /** A person's profile and posts (quipline.social/@…). */
   profile: {
     preset: "profile",
-    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet.", closed: "These posts are protected", closedNote: "Only approved followers can see these posts. To request access, click Follow." })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("header", "column", [m("profile"), m("person-actions", { label: "More", actions: QUIPLINE_PERSON })]), r("items", "column", [m("feed", { source: "items", order: "newest", empty: "Nothing you can see yet.", closed: "These posts are protected", closedNote: "Only approved followers can see these posts. To request access, click Follow." })])], { size: 600, landmark: "main" })),
     item: QUIP,
   },
   /** What concerns the viewer (quipline.social/notifications). */
   notifications: {
     preset: "notifications",
-    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: QUIPLINE_HEARD, within: QUIPLINE_PLACES, requests: ["rel/follows"], above: ["follow-requests"] })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("items", "column", [m("notifications", { tabs: [{ label: "All", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: QUIPLINE_HEARD, within: QUIPLINE_PLACES, requests: ["rel/follows"], above: ["follow-requests"] })])], { size: 600, landmark: "main" })),
     item: QUIP,
   },
   /**
@@ -547,7 +558,7 @@ export const PRESETS = {
           r("sports", "column", [m("search-results", { text: "sports ", tabs: [{ id: "sports", label: "Sports", kinds: ["message"], places: ["posts"], sort: "newest" }], n: 20, empty: "Nothing about sports yet." })], { label: "Sports" }),
           r("entertainment", "column", [m("search-results", { text: "entertainment ", tabs: [{ id: "entertainment", label: "Entertainment", kinds: ["message"], places: ["posts"], sort: "newest" }], n: 20, empty: "Nothing about entertainment yet." })], { label: "Entertainment" }),
         ]),
-      ], { size: 600 }),
+      ], { size: 600, landmark: "main" }),
       [m("who-to-follow")],
     ),
     item: QUIP,
@@ -574,24 +585,25 @@ export const PRESETS = {
   /** The viewer's saved posts (quipline.social/i/bookmarks). */
   bookmarks: {
     preset: "bookmarks",
-    layout: quipline(r("main", "column", [r("items", "column", [m("saved", { title: "Bookmarks" })])], { size: 600 })),
+    layout: quipline(r("main", "column", [r("items", "column", [m("saved", { title: "Bookmarks" })])], { size: 600, landmark: "main" })),
     item: QUIP,
   },
   /** Direct messages, the conversations beside the one open (quipline.social/messages). */
   messages: {
     preset: "messages",
     layout: r("space", "row", [
-      r("nav", "column", QUIPLINE_NAV, { size: 260 }),
-      r("conversations", "column", [m("title", { text: "Messages" }), m("channels", { kind: "place.chat", label: "Conversations", from: "held", create: true })], { size: 390 }),
+      m("skip-link", { label: "Skip to main content", to: "main" }),
+      r("nav", "column", QUIPLINE_NAV, { size: 260, landmark: "banner" }),
+      r("conversations", "column", [m("title", { text: "Messages" }), m("channels", { kind: "place.chat", label: "Conversations", from: "held", create: true })], { size: 390, landmark: "region", label: "Messages" }),
       r("main", "column", [
         r("header", "row", [m("title", { rename: true })]),
-        r("items", "column", [m("feed", { source: "items", order: "oldest", empty: "Choose a conversation, or start a new one." })]),
+        r("items", "column", [m("feed", { source: "items", order: "oldest", announce: true, empty: "Choose a conversation, or start a new one." })]),
         r("trail", "column", [m("typing", { one: "", two: "", three: "", many: "" }), m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4 })]),
-      ]),
+      ], { landmark: "main" }),
       r("overlay", "stack", [m("emoji", { most: 0 }), m("confirm"), m("unreads", { bar: "", line: "", keys: false })]),
     ]),
     item: r("item", "column", [
-      r("head", "row", [m("byline", { time: "ago", avatar: true })]),
+      r("head", "row", [m("byline", { time: "ago", avatar: true, heading: true })]),
       r("body", "column", [m("attachments", { layout: "grid" }), m("link-preview", { max: 1 }), m("mentions", { roles: false, broadcast: [] })]),
       r("foot", "row", [m("reactions", { prop: "react", values: ["😂", "😲", "😢", "🔥", "👍", "👎"], show: "count", open: true, any: true })]),
     ]),
@@ -601,7 +613,7 @@ export const PRESETS = {
     preset: "server",
     layout: r("space", "row", [
       rail,
-      r("side", "column", [m("space-menu"), m("events"), m("onboarding"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240 }),
+      r("side", "column", [m("space-menu"), m("events"), m("onboarding"), r("channels", "column", [m("channels", { kind: "place.channel", label: "Text channels", followed: "announce", icons: [{ preset: "forum-channel", icon: "forum" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
       chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow-into", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}", readers: ["admin@{source}"] }), m("threads-browser", { label: "Threads" }), roomfulBell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE], [], ["message", "notice", "place.thread"]),
       { ...chatOverlay, children: [...chatOverlay.children, m("create-channel", { types: ROOMFUL_CHANNEL_TYPES })] },
     ]),
@@ -612,8 +624,8 @@ export const PRESETS = {
     preset: "dms",
     layout: r("space", "row", [
       rail,
-      r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240 }),
-      chatMain([m("title", { rename: true }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown", [], [m("thread-panel")], ["message", "notice"], [ROOMFUL_FRIENDS]),
+      r("side", "column", [r("channels", "column", [m("channels", { kind: "place.chat", label: "Direct messages", from: "held", create: true })]), m("user-panel")], { size: 240, landmark: "navigation", label: "Private channels" }),
+      chatMain([m("title", { rename: true, empty: "Direct Messages" }), roomfulBell("All direct messages", { shown: "Mute Conversation", space: "" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "shown", [], [m("thread-panel")], ["message", "notice"], [ROOMFUL_FRIENDS]),
       chatOverlay,
     ]),
     item: chatItem([m("thread", { show: "panel", depth: 1 })]),
@@ -622,20 +634,21 @@ export const PRESETS = {
   forum: {
     preset: "forum",
     layout: r("space", "column", [
+      m("skip-link", { label: "Skip to main content", to: "main" }),
       r("banner", "column", [
         m("community-header", { parts: ["banner"] }),
         r("community", "row", [
           m("community-header", { parts: ["name"] }),
           r("actions", "row", [m("community-header", { parts: ["mod"] }), m("notify-settings", { label: "Community notifications", space: "{name}", levels: [{ label: "Frequent", causes: ["in", "mention", "born", "rel"] }, { label: "Low", causes: ["mention", "born/message/message"] }, { label: "Off", causes: [] }] }), m("community-header", { parts: ["join"] })]),
         ]),
-      ]),
+      ], { landmark: "region", label: "Community" }),
       r("body", "row", [
-        r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240 }),
+        r("nav", "column", [m("spaces", { kinds: ["community"], label: "Communities", home: null }), m("create-space", { kind: "community", label: "Create a community" })], { size: 240, landmark: "navigation", label: "Sidebar" }),
         r("main", "column", [
           r("lead", "column", [r("bar", "row", [m("sort", { choices: ["hot", "newest", "top"] }), m("composer", { enter: "newline", title: true, label: "Text (optional)", collapsed: "Create post", attach: "media", attachMax: 20, alt: true, kinds: "Text" })])]),
           r("items", "column", [m("feed", { source: "items", order: "hot", empty: "No posts yet." })]),
-        ]),
-        r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair", colours: FLAIR_COLOURS }), m("events", { surface: "card", title: "Upcoming events", answers: [], channels: [], shareTo: "", repeats: ["once", "weekly", "monthly", "yearly"], create: "Add event", empty: "No upcoming events." }), m("moderators")], { size: 312 }),
+        ], { landmark: "main" }),
+        r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair", colours: FLAIR_COLOURS }), m("events", { surface: "card", title: "Upcoming events", answers: [], channels: [], shareTo: "", repeats: ["once", "weekly", "monthly", "yearly"], create: "Add event", empty: "No upcoming events." }), m("moderators")], { size: 312, landmark: "complementary", label: "About this community" }),
       ]),
       r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair", { colours: FLAIR_COLOURS }), m("audit-log", { title: "Mod log", rules: THREADHOUSE_AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." })]),
     ]),
@@ -646,8 +659,8 @@ export const PRESETS = {
     preset: "photos",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "followed", order: "newest", empty: "No photos from people you follow yet." })])], { size: 630 }),
-      r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you", count: 5 })], { size: 320 }),
+      r("main", "column", [r("lead", "column", [m("stories", { kind: "stories" })]), r("items", "column", [m("feed", { source: "followed", order: "newest", empty: "No photos from people you follow yet." })])], { size: 630, landmark: "main" }),
+      r("aside", "column", [m("account", { compact: true }), m("search-box", { label: "Search", suggest: true }), m("who-to-follow", { label: "Suggested for you", count: 5 })], { size: 320, landmark: "complementary", label: "Suggestions" }),
       r("overlay", "stack", [m("post-modal"), m("emoji", { most: 0 }), PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
@@ -657,7 +670,7 @@ export const PRESETS = {
     preset: "photo-profile",
     layout: r("space", "row", [
       PHOTO_NAV,
-      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4", closed: "This account is private", closedNote: "Follow to see their photos and videos." })])], { size: 935 }),
+      r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON }), m("highlights")]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4", closed: "This account is private", closedNote: "Follow to see their photos and videos." })])], { size: 935, landmark: "main" }),
       r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 }), PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
@@ -671,7 +684,7 @@ export const PRESETS = {
         r("header", "column", [m("title", { text: "Settings" })]),
         r("privacy", "column", [m("title", { text: "Account privacy" }), m("following", { ...PHOTO_FOLLOWS, part: "privacy" })]),
         r("notifications", "column", [m("notify-from", { title: "Notifications", rows: [{ label: "Likes", cause: "born/message/mark/like", choices: PHOTO_FROM }, { label: "Comments", cause: "born/message/message", choices: PHOTO_FROM }, { label: "New followers", cause: "rel/follows", choices: [{ label: "Off", from: "none" }, { label: "From everyone", from: "everyone" }] }] })]),
-      ], { size: 600 }),
+      ], { size: 600, landmark: "main" }),
       r("overlay", "stack", [PHOTO_FOLLOWING, m("confirm")]),
     ]),
     item: PHOTO,
@@ -680,8 +693,8 @@ export const PRESETS = {
   notes: {
     preset: "notes",
     layout: r("space", "row", [
-      r("nav", "column", [m("note-search"), m("tree", { kinds: ["page", "journal", "database"] })], { size: 260 }),
-      r("main", "column", [r("bar", "row", [m("page-actions")]), r("items", "column", [m("document", { handles: true }), m("slash-commands"), m("page-links"), m("table"), m("graph", { kind: "page", rel: "links" })])]),
+      r("nav", "column", [m("note-search"), m("tree", { kinds: ["page", "journal", "database"] })], { size: 260, landmark: "navigation", label: "Sidebar" }),
+      r("main", "column", [r("bar", "row", [m("page-actions")]), r("items", "column", [m("document", { handles: true }), m("slash-commands"), m("page-links"), m("table"), m("graph", { kind: "page", rel: "links" })])], { landmark: "main" }),
       r("aside", "column", [m("links", { rel: "links" })], { size: 300, toggle: "jotter.side" }),
     ]),
     item: r("item", "column", []),

@@ -4,7 +4,8 @@
  * what they draw is the app's; nothing here knows any module.
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
-import { isRegion, type Entry, type Node, type Region } from "../../src/composition.ts";
+import { Dynamic } from "solid-js/web";
+import { isRegion, type Entry, type Landmark, type Node, type Region } from "../../src/composition.ts";
 import { markdownOf, type Thing } from "../things.ts";
 import { Markdown, type Overlay } from "../text/reader.tsx";
 
@@ -33,16 +34,33 @@ export interface RegionsProps {
   marks?: boolean;
 }
 
+/**
+ * The element a landmark region is drawn as. Its own element, not a role on a `div`: a `header` or
+ * `footer` a module draws is a page's banner or contentinfo unless it is inside one of these
+ * elements, which a role doesn't change.
+ */
+const ELEMENT: Readonly<Record<Landmark, { tag: string; role?: string }>> = {
+  main: { tag: "main" },
+  navigation: { tag: "nav" },
+  complementary: { tag: "aside" },
+  region: { tag: "section" },
+  search: { tag: "div", role: "search" },
+  banner: { tag: "header" },
+  contentinfo: { tag: "footer" },
+};
+const tagOf = (r: Region): string => (r.landmark === undefined ? "div" : ELEMENT[r.landmark].tag);
+const roleOf = (r: Region): string | undefined => (r.landmark === undefined ? undefined : ELEMENT[r.landmark].role);
+
 const sizeOf = (r: Region): JSX.CSSProperties | undefined => (r.size === null ? undefined : { "--region-size": `${String(r.size)}px` });
 
 export function Regions(props: RegionsProps) {
   const flags = () => Object.fromEntries(Object.entries(props.flags).map(([k, v]) => [`data-set-${k.replace(/[^a-z0-9]+/gi, "-")}`, v]));
   return (
-    <div class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={props.layout.region} data-dir={props.layout.dir} data-path={props.marks === true ? "layout" : undefined} data-marks={props.marks === true ? "" : undefined} {...flags()}>
+    <Dynamic component={tagOf(props.layout)} class="space" data-composition={props.preset} data-kind={props.kind} data-modules={props.names.join(" ")} data-region={props.layout.region} data-dir={props.layout.dir} data-path={props.marks === true ? "layout" : undefined} data-marks={props.marks === true ? "" : undefined} role={roleOf(props.layout)} aria-label={props.layout.landmark === undefined ? undefined : props.layout.label} {...flags()}>
       <Show when={props.layout.dir === "tabs"} fallback={<Children r={props.layout} p={props} at="layout" />}>
         <Tabs r={props.layout} p={props} at="layout" />
       </Show>
-    </div>
+    </Dynamic>
   );
 }
 
@@ -93,7 +111,8 @@ interface Panel {
 function RegionView(props: { r: Region; p: RegionsProps; at: string; panel?: Panel }) {
   const hidden = () => (props.r.toggle !== null && !props.p.shown(props.r.toggle, props.r.hidden === true)) || props.panel?.shown === false;
   return (
-    <div
+    <Dynamic
+      component={props.panel === undefined ? tagOf(props.r) : "div"}
       class={`space-${props.r.region}`}
       data-region={props.r.region}
       data-dir={props.r.dir}
@@ -103,13 +122,14 @@ function RegionView(props: { r: Region; p: RegionsProps; at: string; panel?: Pan
       inert={hidden()}
       data-path={props.p.marks === true ? props.at : undefined}
       id={props.panel?.id}
-      role={props.panel === undefined ? undefined : "tabpanel"}
+      role={props.panel === undefined ? roleOf(props.r) : "tabpanel"}
       aria-labelledby={props.panel?.tab}
+      aria-label={props.panel === undefined && props.r.landmark !== undefined ? props.r.label : undefined}
     >
       <Show when={props.r.dir === "tabs"} fallback={<Children r={props.r} p={props.p} at={props.at} />}>
         <Tabs r={props.r} p={props.p} at={props.at} />
       </Show>
-    </div>
+    </Dynamic>
   );
 }
 

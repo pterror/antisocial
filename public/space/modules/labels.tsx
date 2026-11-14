@@ -8,7 +8,8 @@
  * (its colours with it); it's matched to the place's by text. Who may edit the list is the core's
  * call: anyone who may write the place, until rights per prop (FEATURES AG-2) let a moderator alone.
  */
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { roving } from "../../roving.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { labelsJson, labelsValue, type FlairColours, type Label } from "../../../src/kinds.ts";
 import type { Thing } from "../../things.ts";
@@ -94,10 +95,10 @@ export function Chooser(props: { offered: readonly Label[]; value: readonly stri
     else if (props.value.length < props.max) props.onChange([...props.value, text]);
   };
   return (
-    <div class="label-chooser" role="group" aria-label={props.label}>
+    <div class="label-chooser" role={one() ? "radiogroup" : "group"} aria-label={props.label} ref={(el) => { if (one()) onCleanup(roving(el, { items: '[role="radio"]', orientation: "both", select: true })); }}>
       <For each={props.offered}>
         {(l) => (
-          <button type="button" class="label-choice" role={one() ? "menuitemradio" : "menuitemcheckbox"} aria-checked={props.value.includes(l.text)} disabled={!one() && !props.value.includes(l.text) && props.value.length >= props.max} onClick={() => { toggle(l.text); }}>
+          <button type="button" class="label-choice" role={one() ? "radio" : undefined} aria-checked={one() ? props.value.includes(l.text) : undefined} aria-pressed={one() ? undefined : props.value.includes(l.text)} disabled={!one() && !props.value.includes(l.text) && props.value.length >= props.max} onClick={() => { toggle(l.text); }}>
             <Pill label={l} />
           </button>
         )}
@@ -125,14 +126,14 @@ function Pills(props: { o: LabelsOptions; n: LabelsNeeds; item: Thing }) {
       <span class="labels" data-prop={o.on}>
         <For each={shown()}>{(l) => <Pill label={l} />}</For>
         <Show when={mine()}>
-          <button ref={menu.button} type="button" class="labels-open" aria-haspopup="menu" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
+          <button ref={menu.button} type="button" class="labels-open" aria-haspopup="dialog" aria-expanded={menu.open()} onClick={() => { menu.toggle(); }}>
             {shown().length === 0 ? `Add ${o.label.toLowerCase()}` : n.icon("edit", `Change ${o.label.toLowerCase()}`)}
           </button>
-          <div ref={menu.panel} class="labels-menu" popover="manual" role="menu" aria-label={o.title}>
+          <div ref={menu.panel} class="labels-menu" popover="manual" role="dialog" aria-label={o.title} tabIndex={-1}>
             <Show when={menu.open()}>
               <Chooser offered={list()} value={carried(props.item, o.on)} max={o.max} label={o.title} onChange={choose} />
               <Show when={o.max <= 1}>
-                <button type="button" class="label-choice" role="menuitemradio" aria-checked={shown().length === 0} onClick={() => { choose([]); }}>
+                <button type="button" class="label-choice" aria-pressed={shown().length === 0} onClick={() => { choose([]); }}>
                   None
                 </button>
               </Show>

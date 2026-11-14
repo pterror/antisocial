@@ -115,6 +115,8 @@ export interface WindowedProps {
   startAt: ((container: string) => Promise<string | null>) | null;
   /** Whether the viewer wrote an item: when one of theirs arrives as the newest, the list goes to it, as a chat does after you send. */
   own: (item: Thing) => boolean;
+  /** Told of each item someone else wrote that arrives as the newest while the list is drawn. */
+  arrived: ((item: Thing) => void) | null;
 }
 
 /** How near the newest end, in px, the list counts as scrolled to it. */
@@ -256,19 +258,23 @@ export function Windowed(props: WindowedProps) {
     const busy = () => {
       list.setAttribute("aria-busy", String(windowed.keys().length === 0 && source.count.get() > 0));
     };
-    const { reached, startAt, own } = props;
+    const { reached, startAt, own, arrived } = props;
     let started = startAt === null;
     let newestSeen: string | undefined;
     /** Stops placing the list at the item it starts at. */
     let stopStart = (): void => undefined;
-    /** Goes to the newest item when it's a new one of the viewer's own. */
+    /** Goes to the newest item when it's a new one of the viewer's own; tells of it when it's someone else's. */
     const toOwn = () => {
       const newest = byRank().get(0);
       const t = newest === undefined ? undefined : things[newest];
       if (t === undefined || newest === newestSeen) return;
       const first = newestSeen === undefined;
       newestSeen = newest;
-      if (first || !own(t)) return;
+      if (first) return;
+      if (!own(t)) {
+        arrived?.(t);
+        return;
+      }
       stopStart();
       started = true;
       scroller.scrollTop = fromEnd ? scroller.scrollHeight : 0;
@@ -391,7 +397,7 @@ export function Windowed(props: WindowedProps) {
 
   return (
     <div class="items-scroll" data-from={fromEnd ? "end" : "start"} ref={scroller}>
-      <ol class="items" role="feed" aria-label={props.label} ref={list} />
+      <ol class="items" aria-label={props.label} ref={list} />
     </div>
   );
 }

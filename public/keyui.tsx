@@ -35,7 +35,7 @@ export function KeyOverlays(props: { commands: Commands }) {
   return (
     <>
       <div ref={p} />
-      <div ref={c} class="cheatsheet" aria-label="Keyboard shortcuts" />
+      <div ref={c} class="cheatsheet" role="dialog" aria-label="Keyboard shortcuts" />
     </>
   );
 }

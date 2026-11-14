@@ -127,9 +127,11 @@ function Nav(props: { o: SiteNavOptions; n: SiteNavNeeds }) {
   const { o, n } = props;
   return (
     <nav class="site-nav" aria-label="Primary">
-      <a class="site-nav-logo" href={n.linkTo("home") ?? undefined} aria-label="Home">
-        {n.logo()}
-      </a>
+      <h1 class="site-nav-heading">
+        <a class="site-nav-logo" href={n.linkTo("home") ?? undefined} aria-label="Home">
+          {n.logo()}
+        </a>
+      </h1>
       <ul>
         <For each={o.items}>
           {(name) => {

@@ -5,7 +5,7 @@
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { grammarLanguage, keyHints, lookDecorations, suggestions, textEditor, toolbar } from "@pterror/interact-editor";
+import { grammarLanguage, keyHints, lookDecorations, suggestions, textEditor, toolbar, toolbarKeys } from "@pterror/interact-editor";
 import type { Suggest } from "@pterror/interact-editor/suggestions";
 import type { Tool } from "@pterror/interact-editor/tool-buttons";
 import { hasStyle, inLink, inList, inQuote, link, list, markdownPaste, overtype, quote, toggleStyle } from "@pterror/interact-markdown";
@@ -180,8 +180,10 @@ export function Editor(props: EditorProps) {
     if (props.tools === true) {
       const bar = toolbar({ view, tools: { get: () => formatTools, watch: () => () => undefined } });
       bar.element.classList.add("editor-tools");
+      bar.element.setAttribute("aria-label", "Formatting");
       host.append(bar.element);
       stops.push(bar.stop);
+      stops.push(toolbarKeys({ element: bar.element, buttons: bar.buttons }));
       stops.push(
         keyHints({
           buttons: bar.buttons,

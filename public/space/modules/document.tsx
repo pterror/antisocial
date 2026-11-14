@@ -801,6 +801,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; page: (
     <article class="page document">
       <Show when={o.title ? props.page() : null}>
         {(t) => (
+          <h1 class="page-heading">
           <input
             class="page-title"
             aria-label="Title"
@@ -816,6 +817,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; page: (
               void saveField(changing.attempt, () => n.act({ do: "set", scope: id, prop: t().typed?.kind === "page" ? "title" : "name", value }), e.currentTarget, () => titleOf(t()));
             }}
           />
+          </h1>
         )}
       </Show>
       <Show when={day() !== null}>

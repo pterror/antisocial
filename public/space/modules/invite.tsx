@@ -48,7 +48,7 @@ function Invite(props: { n: InviteNeeds }) {
             {(m) => (
               <>
                 <span class="space-invite-row">
-                  <input class="space-invite-link" readOnly value={m().link} onFocus={(e) => { e.currentTarget.select(); }} />
+                  <input class="space-invite-link" aria-label="Invite link" readOnly value={m().link} onFocus={(e) => { e.currentTarget.select(); }} />
                   <button type="button" class="primary" onClick={() => { void navigator.clipboard.writeText(m().link).then(() => { setCopied(true); }, () => undefined); }}>
                     {copied() ? "Copied" : "Copy"}
                   </button>

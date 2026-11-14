@@ -4,7 +4,8 @@
  * component's own failures have a key of its own; actions taken away from their control (a key
  * press, a double-click) name a key the control's component also reads, so it says them.
  */
-import { createSignal, onCleanup, Show, type Accessor } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
+import { speak } from "./live.ts";
 
 /** What an action answers: done, or failed with a reason in plain words. */
 export type Answered = { ok: true } | { ok: false; reason: string };
@@ -75,6 +76,16 @@ export function Failed(props: { reason: string | null }) {
       )}
     </Show>
   );
+}
+
+/**
+ * What an action came to, drawn beside the control by `children` while there is something to say,
+ * and said to assistive technology each time it changes (a live region drawn with its words is often
+ * not heard; `speak` says it from one that's already there).
+ */
+export function Said(props: { text: string | null; children: (text: string) => JSX.Element }) {
+  createEffect(on(() => props.text, (t) => { if (t !== null) speak(t); }));
+  return <Show when={props.text} keyed>{(t) => props.children(t)}</Show>;
 }
 
 /**

@@ -17,7 +17,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Action, Json, Outcome } from "../../../src/actions.ts";
 import { createMenu } from "../../menu.ts";
-import { Failed, useFailure, type Answered } from "../../failure.tsx";
+import { Failed, Said, useFailure, type Answered } from "../../failure.tsx";
 import { Bad, opt, options, type Obj } from "../options.ts";
 import type { Thing } from "../../things.ts";
 
@@ -161,7 +161,7 @@ function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: { id
           <Failed reason={doing.failed()} />
         </Show>
       </div>
-      <Show when={said()}>{(s) => <span class="person-actions-said" role="status">{s()}</span>}</Show>
+      <Said text={said()}>{(s) => <span class="person-actions-said">{s}</span>}</Said>
     </span>
   );
 }

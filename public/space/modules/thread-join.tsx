@@ -57,7 +57,7 @@ function Join(props: { n: ThreadJoinNeeds; thread: Thing }) {
       </button>
       <div ref={menu.panel} class="thread-members" popover="manual" role="dialog" aria-label="Thread members">
         <Show when={menu.open()}>
-          <h3>{`${String(members().length)} ${members().length === 1 ? "member" : "members"}`}</h3>
+          <h2>{`${String(members().length)} ${members().length === 1 ? "member" : "members"}`}</h2>
           <ul>
             <For each={members()}>
               {(id) => (

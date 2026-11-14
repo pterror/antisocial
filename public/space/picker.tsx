@@ -4,7 +4,8 @@
  * modules that offer reacting. It is a menu as the shell's are (`public/menu.ts`): opened by its
  * button, it stays open until a value is chosen, Escape, or a press outside.
  */
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import { roving } from "../roving.ts";
 import { EMOJI, findEmoji, GROUPS, written, type CustomEmoji } from "../emoji/emoji.ts";
 
 export interface PickerProps {
@@ -49,7 +50,7 @@ function Choices(props: PickerProps) {
   const offered = () => props.values.filter((v) => words() === "" || String(v).includes(words()) || (nameOf.get(String(v)) ?? "").includes(words()));
   const found = () => (props.any ? findEmoji(words(), props.custom) : { custom: [], unicode: [] });
   const button = (v: string | number, title: string) => (
-    <li>
+    <li role="none">
       <button type="button" role="option" aria-selected={props.mine === v} title={title} onClick={() => { props.onPick(v); }}>
         <Value v={v} custom={props.custom} />
       </button>
@@ -58,35 +59,35 @@ function Choices(props: PickerProps) {
   const none = () => offered().length === 0 && found().custom.length === 0 && found().unicode.length === 0;
   return (
     <>
-      <input class="reaction-picker-search" type="search" placeholder="Find the perfect reaction" aria-label="Find a reaction" value={q()} onInput={(e) => { setQ(e.currentTarget.value); }} />
-      <div class="reaction-picker-sections">
+      <input ref={(el) => { requestAnimationFrame(() => { el.focus(); }); }} class="reaction-picker-search" type="search" placeholder="Find the perfect reaction" aria-label="Find a reaction" value={q()} onInput={(e) => { setQ(e.currentTarget.value); }} />
+      <div class="reaction-picker-sections" role="listbox" aria-label="Reactions" hidden={none()} ref={(el) => { onCleanup(roving(el, { items: '[role="option"]', orientation: "both" })); }}>
         <Show when={offered().length > 0}>
-          <section class="reaction-picker-section" data-group="offered">
-            <h3 class="reaction-picker-group">{props.any ? "Frequently used" : "Reactions"}</h3>
-            <ul class="reaction-picker-grid" role="listbox" aria-label="Reactions">
+          <div class="reaction-picker-section" data-group="offered">
+            <h3 class="reaction-picker-group" aria-hidden="true">{props.any ? "Frequently used" : "Reactions"}</h3>
+            <ul class="reaction-picker-grid" role="group" aria-label={props.any ? "Frequently used" : "Reactions"}>
               <For each={offered()}>{(v) => button(v, nameOf.get(String(v))?.split(" ")[0] ?? String(v))}</For>
             </ul>
-          </section>
+          </div>
         </Show>
         <Show when={found().custom.length > 0}>
-          <section class="reaction-picker-section" data-group="custom">
-            <h3 class="reaction-picker-group">This space</h3>
-            <ul class="reaction-picker-grid" role="listbox" aria-label="This space's emoji">
+          <div class="reaction-picker-section" data-group="custom">
+            <h3 class="reaction-picker-group" aria-hidden="true">This space</h3>
+            <ul class="reaction-picker-grid" role="group" aria-label="This space's emoji">
               <For each={found().custom}>{(e) => button(written(e.name), written(e.name))}</For>
             </ul>
-          </section>
+          </div>
         </Show>
         <For each={GROUPS}>
           {(g) => {
             const inGroup = () => found().unicode.filter((e) => e[2] === g[0]);
             return (
               <Show when={inGroup().length > 0}>
-                <section class="reaction-picker-section" data-group={g[1]}>
-                  <h3 class="reaction-picker-group">{g[2]}</h3>
-                  <ul class="reaction-picker-grid" role="listbox" aria-label={g[2]}>
+                <div class="reaction-picker-section" data-group={g[1]}>
+                  <h3 class="reaction-picker-group" aria-hidden="true">{g[2]}</h3>
+                  <ul class="reaction-picker-grid" role="group" aria-label={g[2]}>
                     <For each={inGroup()}>{(e) => button(e[0], e[1])}</For>
                   </ul>
-                </section>
+                </div>
               </Show>
             );
           }}

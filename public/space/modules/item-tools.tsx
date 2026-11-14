@@ -1,6 +1,7 @@
 /** The tools on a message under the pointer: react, reply, start a thread. */
-import { For, Show, type JSX } from "solid-js";
+import { For, onCleanup, Show, type JSX } from "solid-js";
 import { createMenu } from "../../menu.ts";
+import { roving } from "../../roving.ts";
 import { mine, type Thing } from "../../things.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { ReactionPicker, Value } from "../picker.tsx";
@@ -42,19 +43,19 @@ function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
   const r = n.reacting;
   const { reply, thread } = n;
   return (
-    <menu class="message-tools" aria-label="Message actions" data-open={picker.open() ? "" : undefined}>
+    <menu class="message-tools" role="toolbar" aria-label="Message actions" ref={(el) => { onCleanup(roving(el, { items: ".item-tool", orientation: "horizontal" })); }} data-open={picker.open() ? "" : undefined}>
       {o.react && r !== null && (
         <>
           <For each={r.values.slice(0, 3)}>
             {(v) => (
-              <li>
+              <li role="none">
                 <button type="button" class="item-tool" data-tool="quick-react" aria-label={`React ${String(v)}`} onClick={() => { r.toggle(item, v); }}>
                   <Value v={v} custom={n.custom()} />
                 </button>
               </li>
             )}
           </For>
-          <li class="item-tool-anchor">
+          <li role="none" class="item-tool-anchor">
             <button ref={picker.button} type="button" class="item-tool" data-tool="react" aria-haspopup="dialog" aria-expanded={picker.open()} onClick={() => { picker.toggle(); }}>
               {n.icon("emoji", "Add reaction")}
             </button>
@@ -63,14 +64,14 @@ function Tools(props: { o: ItemToolsOptions; n: ItemToolsNeeds; item: Thing }) {
         </>
       )}
       <Show when={o.reply && reply !== null}>
-        <li>
+        <li role="none">
           <button type="button" class="item-tool" data-tool="reply" onClick={() => { reply?.(item.id); }}>
             {n.icon("reply", "Reply")}
           </button>
         </li>
       </Show>
       <Show when={o.thread && thread !== null}>
-        <li>
+        <li role="none">
           <button type="button" class="item-tool" data-tool="thread" onClick={() => { thread?.(item.id); }}>
             {n.icon("threads", "Create thread")}
           </button>

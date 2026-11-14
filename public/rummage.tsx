@@ -44,14 +44,14 @@ export function Rummage(props: { s: Session; q: string | null; tab: string | nul
       when={props.q}
       keyed
       fallback={
-        <div class="rummage" data-page="home">
+        <main class="rummage" data-page="home">
           <header class="rummage-brand">
             <RummageMark size={72} />
             <h1 class="rummage-name">Rummage</h1>
           </header>
           {box("")}
           <p class="rummage-note">Finds only what this persona may read.</p>
-        </div>
+        </main>
       }
     >
       {(q) => {
@@ -70,10 +70,12 @@ export function Rummage(props: { s: Session; q: string | null; tab: string | nul
         return (
           <div class="rummage" data-page="results">
             <header class="rummage-top">
-              <a class="rummage-home" href={toUrl({ app: "search", q: null, tab: null })} aria-label="Rummage home">
-                <RummageMark size={34} />
-                <span class="rummage-name">Rummage</span>
-              </a>
+              <h1 class="rummage-heading">
+                <a class="rummage-home" href={toUrl({ app: "search", q: null, tab: null })} aria-label="Rummage home">
+                  <RummageMark size={34} />
+                  <span class="rummage-name">Rummage</span>
+                </a>
+              </h1>
               {box(q)}
             </header>
             <main class="rummage-results">{results.draw()}</main>

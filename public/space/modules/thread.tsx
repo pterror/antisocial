@@ -118,7 +118,7 @@ function countText(o: ThreadOptions, count: number): string {
 function Nested(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: number; replies: Thing[]; open: boolean; setOpen: (v: boolean) => void; replying: boolean; setReplying: (v: boolean) => void }) {
   const { o, n, item, depth } = props;
   return (
-    <section class="replies" aria-label="Replies">
+    <div role="group" class="replies" aria-label="Replies">
       <Show when={depth > 0 && props.replies.length > 0}>
         <button type="button" class="replies-toggle" aria-expanded={props.open} aria-label={props.open ? "Collapse" : "Expand"} onClick={() => { props.setOpen(!props.open); }} />
       </Show>
@@ -141,7 +141,7 @@ function Nested(props: { o: ThreadOptions; n: ThreadNeeds; item: Thing; depth: n
           </For>
         </ol>
       </Show>
-    </section>
+    </div>
   );
 }
 

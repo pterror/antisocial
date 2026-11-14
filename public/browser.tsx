@@ -14,6 +14,7 @@ import { TitleContext } from "./title.ts";
 import { addressOf, KEYS_PAGE, NEW_TAB, nodeOrigin, nodeSite, parseUrl, realPath, redirected, resolveTyped, setNavigator, siteOf, SITES, type GoOptions, type Route } from "./urls.ts";
 import { realHistory, traverse } from "./real-history.ts";
 import { createMenu } from "./menu.ts";
+import { roving } from "./roving.ts";
 import { Failed, useFailure } from "./failure.tsx";
 import { AccountPage } from "./account/page.tsx";
 import { NodeSettingsPage } from "./account/node.tsx";
@@ -23,7 +24,7 @@ import { KeySettings } from "./keyui.tsx";
 import { decodeOrder, makeIcon, makeIconElement, SETS, type IconFn, type SetName } from "./icons/icons.tsx";
 import { Rummage } from "./rummage.tsx";
 import { transition, type Navigation as Move } from "./motion/navigate.ts";
-import { MOTION_SETTINGS, type MotionSetting } from "./motion/motion.ts";
+import { duration, MOTION_SETTINGS, reduced, type MotionSetting } from "./motion/motion.ts";
 import { SiteInfo } from "./site-info.tsx";
 import { shiftOf, slotOf, STILL, travel, type Extent, type Layout, type Travel } from "./tab-drag.ts";
 
@@ -194,7 +195,8 @@ function Page(props: { s: Session; commands: Commands; route: Route; url: string
 
 function NewTab(props: { open: (url: string) => void }) {
   return (
-    <div class="newtab">
+    <main class="newtab" aria-label="New tab">
+      <h1 class="visually-hidden">New tab</h1>
       <div class="dial">
         <For each={SITES}>
           {(s) => (
@@ -210,7 +212,7 @@ function NewTab(props: { open: (url: string) => void }) {
       <button type="button" class="newtab-start" onClick={() => { props.open(SITES[0]?.home ?? NEW_TAB); }}>
         Start somewhere
       </button>
-    </div>
+    </main>
   );
 }
 
@@ -271,6 +273,12 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
       <input
         ref={input}
         class="omni-input"
+        role="combobox"
+        aria-label="Address and search"
+        aria-autocomplete="list"
+        aria-controls="omni-list"
+        aria-expanded={list().length > 0}
+        aria-activedescendant={list().length > 0 ? `omni-option-${String(sel())}` : undefined}
         value={editing() ? text() : shown()}
         placeholder="Search or type a URL"
         spellcheck={false}
@@ -308,11 +316,12 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
         }}
       />
       <Show when={list().length > 0}>
-        <div class="omni-list" role="listbox">
+        <div class="omni-list" id="omni-list" role="listbox" aria-label="Suggestions">
           <For each={list()}>
             {(s, i) => (
               <div
                 role="option"
+                id={`omni-option-${String(i())}`}
                 aria-selected={i() === sel()}
                 class={i() === sel() ? "omni-item on" : "omni-item"}
                 onMouseDown={(e) => {
@@ -340,15 +349,15 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
   const avatar = (b: { id: string; avatar?: Picture } | undefined) => (b?.avatar === undefined ? null : paths.picture({ device: props.session.device, as: b.id }, b.avatar));
   return (
     <div class="menu-anchor">
-      <button ref={menu.button} class="profile-btn" title={`${me()?.name ?? ""} · profile`} data-profile-button aria-haspopup="menu" aria-expanded={menu.open()} onClick={menu.toggle}>
+      <button ref={menu.button} class="profile-btn" title={`${me()?.name ?? ""} · profile`} data-profile-button aria-haspopup="dialog" aria-expanded={menu.open()} onClick={menu.toggle}>
         <Avatar id={props.session.as} name={me()?.name ?? "?"} size={26} src={avatar(me())} />
       </button>
-      <div ref={menu.panel} class="browser-menu" popover="manual" role="menu" tabIndex={-1} data-menu-panel="profile">
+      <div ref={menu.panel} class="browser-menu" popover="manual" role="dialog" aria-label="Profiles and settings" tabIndex={-1} data-menu-panel="profile">
         <Show when={menu.open()}>
           <div class="menu-label">Profiles on {props.session.device}</div>
           <For each={here()?.beings ?? []}>
             {(b) => (
-              <button class="menu-row" role="menuitemradio" aria-checked={b.id === props.session.as} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
+              <button class="menu-row" aria-current={b.id === props.session.as ? "true" : undefined} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
                 <Avatar id={b.id} name={b.name} size={22} src={avatar(b)} /> {b.name} <Show when={b.id === props.session.as}>{props.icon("check", "current")}</Show>
               </button>
             )}
@@ -356,13 +365,13 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
           <div class="menu-label">Your other devices</div>
           <For each={props.devices.devices.filter((d) => d.device !== props.session.device)}>
             {(d) => (
-              <button class="menu-row" role="menuitem" data-device={d.device} onClick={() => { props.onDevice(d.device); menu.set(false); }}>
+              <button class="menu-row" data-device={d.device} onClick={() => { props.onDevice(d.device); menu.set(false); }}>
                 {props.icon("device")} {d.device}
               </button>
             )}
           </For>
           <div class="menu-label">Settings</div>
-          <a class="menu-row" role="menuitem" href={nodeSite().home} data-menu="account" onClick={(e) => { e.preventDefault(); menu.set(false); props.openAccount(); }}>
+          <a class="menu-row" href={nodeSite().home} data-menu="account" onClick={(e) => { e.preventDefault(); menu.set(false); props.openAccount(); }}>
             Account and sign-in
           </a>
           <label class="menu-row">
@@ -372,12 +381,12 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
             <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); menu.set(false); }} /> Developer: inspect
           </label>
           <ThemeChoice s={props.session} chosen={() => { menu.set(false); }} />
-          <button class="menu-row" role="menuitem" data-menu="theme" onClick={() => { menu.set(false); props.editTheme(); }}>
+          <button class="menu-row" data-menu="theme" onClick={() => { menu.set(false); props.editTheme(); }}>
             Edit your theme on this page…
           </button>
           <IconChoice s={props.session} icon={props.icon} />
           <MotionChoice s={props.session} />
-          <button class="menu-row" role="menuitem" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
+          <button class="menu-row" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
             {props.icon("keyboard")} Keyboard shortcuts
           </button>
         </Show>
@@ -386,10 +395,6 @@ function ProfileButton(props: { devices: Devices; session: Session; icon: IconFn
   );
 }
 
-const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** How long a tab takes to grow in or shrink out, in ms; matches `--tab-anim` in the stylesheet. */
-const TAB_ANIM_MS = 160;
 
 /**
  * A press on a tab, and the drag it becomes. Kept out of reactive state: the pointer moves the
@@ -471,7 +476,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
       return was !== undefined && Math.abs(was - (now.get(idOf(el)) ?? was)) > 0.5;
     });
     if (settling === null && !changed) return;
-    if (reducedMotion()) {
+    if (reduced()) {
       for (const el of els) el.style.transform = "";
       return;
     }
@@ -501,7 +506,8 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   );
 
   const close = (id: number) => {
-    if (reducedMotion()) {
+    const ms = duration(strip, "--tab-anim");
+    if (ms === 0) {
       props.close(id);
       return;
     }
@@ -513,7 +519,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
         return n;
       });
       props.close(id);
-    }, TAB_ANIM_MS);
+    }, ms);
   };
 
   const follow = (e: PointerEvent, el: HTMLElement) => {
@@ -555,7 +561,8 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   };
 
   return (
-    <div ref={strip} class={vertical ? "tabs-v" : "tabs-h"} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
+    <div class={vertical ? "tabs-v" : "tabs-h"} role="region" aria-label="Tabs">
+    <div ref={(el) => { strip = el; onCleanup(roving(el, { items: '[role="tab"]', orientation: vertical ? "vertical" : "horizontal", select: true })); }} class="tabs-strip" role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
       <For each={ids()}>
         {(id) => {
           const url = () => {
@@ -585,6 +592,13 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
               onPointerUp={(e) => { finish(e, true); }}
               onPointerCancel={(e) => { finish(e, false); }}
               onLostPointerCapture={(e) => { finish(e, false); }}
+              onClick={() => { props.select(id); }}
+              onKeyDown={(e) => {
+                if (e.key === "Delete") {
+                  e.preventDefault();
+                  close(id);
+                }
+              }}
               onAuxClick={(e) => {
                 if (e.button === 1) {
                   e.preventDefault();
@@ -594,9 +608,10 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
             >
               <Favicon url={url()} />
               <span class="btab-title">{title()}</span>
-              <button
+              <span
                 class="btab-close"
-                title="Close tab"
+                title="Close tab (Delete)"
+                aria-hidden="true"
                 onPointerDown={(e) => { e.stopPropagation(); }}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -604,12 +619,13 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
                 }}
               >
                 ✕
-              </button>
+              </span>
             </div>
           );
         }}
       </For>
-      <button class="btab-new" title="New tab (Ctrl+T)" onClick={() => { props.add(); }}>
+    </div>
+      <button class="btab-new" title="New tab (Ctrl+T)" aria-label="New tab" onClick={() => { props.add(); }}>
         +
       </button>
     </div>
@@ -900,7 +916,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   };
 
   const toolbar = () => (
-    <div class="toolbar">
+    <nav class="toolbar" aria-label="Browser">
       <button class="nav-btn" title="Back (Alt+←)" disabled={(active()?.index ?? 0) === 0} onClick={() => { step(-1); }}>
         {icon("back")}
       </button>
@@ -940,7 +956,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
           // a per-viewer preference; nothing depends on it being kept
         }
       }} />
-    </div>
+    </nav>
   );
   const tabs = () => <Tabs state={props.state} vertical={vertical()} select={select} close={close} add={add} move={move} />;
 

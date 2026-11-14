@@ -103,8 +103,8 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
     const pressed = () => my() === single;
     return (
       <div class="reactions" data-show="count">
-        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed()} aria-label={o.prop} data-celebrate={celebrated(single)} onAnimationEnd={ended(single)} onClick={() => { toggle(item, single); }}>
-          {pressed() ? n.icon("liked") : n.icon("like")}
+        <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed()} data-celebrate={celebrated(single)} onAnimationEnd={ended(single)} onClick={() => { toggle(item, single); }}>
+          {pressed() ? n.icon("liked", o.prop) : n.icon("like", o.prop)}
           <Count class="reaction-count" value={counts().byValue[String(single)] ?? 0} hideZero />
         </button>
         <Failed reason={marking.failed()} />

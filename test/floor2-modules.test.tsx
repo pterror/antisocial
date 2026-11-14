@@ -162,7 +162,7 @@ test("post flair is labels by default: a pill for everyone, the choice for the p
   const mine = draw(() => labels(decodeLabels({}), n).item(message("p", ""), 0));
   mine.querySelector<HTMLButtonElement>(".labels-open")?.click();
   await settled();
-  mine.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.click();
+  mine.querySelector<HTMLButtonElement>('.label-chooser [role="radio"]')?.click();
   await settled();
   expect(acts).toEqual([{ do: "set", scope: "p", prop: "flair", value: "art" }]);
   expect(mine.textContent).toContain("You aren't allowed");
