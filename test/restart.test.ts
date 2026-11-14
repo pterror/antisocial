@@ -175,7 +175,8 @@ test("accounts, sessions, settings and invites are kept across a restart", async
   const again = new Browser(second);
   for (const [k, v] of owner.cookies) again.cookies.set(k, v);
   const after = await again.me();
-  expect(after.account).toBe(me.account);
+  expect(after.signedIn).toBe(true);
+  expect(after.owner).toBe(true);
   expect(after.beings).toEqual(me.beings);
   expect(await second.setupLink()).toBeNull();
   const settings = (await again.post("node/settings", {})).body.settings as { invites: { value: string } };
@@ -190,7 +191,21 @@ test("accounts, sessions, settings and invites are kept across a restart", async
   // The same device key signs in again to the same account.
   const back = new Browser(second);
   expect((await withDeviceKey(back, key)).body.ok).toBe(true);
-  expect((await back.me()).account).toBe(me.account);
+  expect((await back.me()).beings).toEqual(me.beings);
+
+  const members = (await again.post("node/members", {})).body.members as { id: string; names: string[] }[];
+  const joined = members.find((m) => m.names.includes("joiner"))?.id;
+  expect((await again.post("node/remove", { account: joined })).body).toMatchObject({ ok: true });
+  second.device.close();
+  second.close();
+  const third = await start();
+  cleanup.push(() => {
+    third.device.close();
+    third.close();
+  });
+  const removed = new Browser(third);
+  for (const [k, v] of joiner.cookies) removed.cookies.set(k, v);
+  expect((await removed.me()).signedIn).toBe(false);
 }, 30_000);
 
 test("an account store killed with SIGKILL mid-write keeps every write it acknowledged", async () => {

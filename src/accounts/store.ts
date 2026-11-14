@@ -175,6 +175,7 @@ export interface Snapshot {
   admins: string[];
   settings: unknown;
   signingKeys: SigningKey[];
+  received: [string, Received[]][];
 }
 
 function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; load: (s: Snapshot) => void } {
@@ -414,6 +415,7 @@ function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; 
     admins: [...admins],
     settings,
     signingKeys,
+    received: [...received],
   });
   const load = (s: Snapshot): void => {
     for (const a of s.accounts) accounts.set(a.id, a);
@@ -434,6 +436,7 @@ function memoryState(): { store: AccountStore; dump: (now: number) => Snapshot; 
     for (const a of s.admins) admins.add(a);
     settings = s.settings;
     signingKeys = s.signingKeys;
+    for (const [a, r] of s.received) received.set(a, r);
   };
   return { store, dump, load };
 }
@@ -476,6 +479,8 @@ const CHANGES: Record<keyof AccountStore, boolean> = {
   putSettings: true,
   signingKeys: false,
   putSigningKeys: true,
+  addReceived: true,
+  removeAccount: true,
 };
 
 type Operation = (...args: unknown[]) => Promise<unknown>;
