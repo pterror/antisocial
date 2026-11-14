@@ -55,6 +55,9 @@ interface Tab {
   end: number;
   cross: number;
   transform: string;
+  sliding: boolean;
+  settling: boolean;
+  z: string;
 }
 
 async function strip(page: Page, vertical: boolean): Promise<Tab[]> {
@@ -63,7 +66,7 @@ async function strip(page: Page, vertical: boolean): Promise<Tab[]> {
     (els, v) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
-        return { id: el.getAttribute("data-tab") ?? "", start: v ? r.top : r.left, end: v ? r.bottom : r.right, cross: v ? r.left + 30 : r.top + r.height / 2, transform: (el as HTMLElement).style.translate };
+        return { id: el.getAttribute("data-tab") ?? "", start: v ? r.top : r.left, end: v ? r.bottom : r.right, cross: v ? r.left + 30 : r.top + r.height / 2, transform: (el as HTMLElement).style.translate, sliding: el.getAnimations().some((a) => a.playState === "running"), settling: el.hasAttribute("data-settling"), z: getComputedStyle(el).zIndex };
       }),
     vertical,
   );
@@ -150,6 +153,8 @@ for (const vertical of [false, true]) {
     // On release it starts from where it was drawn, not from its slot.
     const released = await strip(page, vertical);
     const dropped = released.find((t) => t.id === a.id);
+    // It settles over its neighbours.
+    expect([dropped?.settling, dropped?.z]).toEqual([true, "2"]);
     expect(Math.abs((dropped?.start ?? 0) - (a.start + (edge - 3) - grab))).toBeLessThan(25);
     await frames(page, `${o}-settle`, 3);
     await Bun.sleep(400);
@@ -184,7 +189,6 @@ for (const vertical of [false, true]) {
     expect(Math.abs((path.at(-1) ?? 0) - b.start)).toBeLessThan(0.6);
     await page.mouse.up();
     await Bun.sleep(300);
-    expect((await strip(page, vertical)).map((t) => t.id)).toEqual((await strip(page, vertical)).map((t) => t.id));
     expect((await strip(page, vertical))[0]?.id).toBe(a.id);
     // Ctrl+Shift+PageDown moves the active tab, the one just pressed, one place on.
     await page.keyboard.down("Control");
@@ -192,8 +196,13 @@ for (const vertical of [false, true]) {
     await page.keyboard.press("PageDown");
     await page.keyboard.up("Shift");
     await page.keyboard.up("Control");
+    // Both tabs it swaps slide to their places rather than jump.
+    const swapping = await strip(page, vertical);
+    expect(swapping.slice(0, 2).map((t) => [t.id, t.sliding])).toEqual([[b.id, true], [a.id, true]]);
+    expect(swapping.slice(2).every((t) => !t.sliding)).toBe(true);
     await Bun.sleep(300);
     const moved = await strip(page, vertical);
+    expect(moved.every((t) => !t.sliding && !t.settling)).toBe(true);
     expect(moved.map((t) => t.id).slice(0, 2)).toEqual([b.id, a.id]);
     expect(moved.map((t) => t.transform).every((t) => t === "")).toBe(true);
     expect(errors).toEqual([]);

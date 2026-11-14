@@ -67,7 +67,8 @@ button { cursor: pointer; }
 .tabs-v .btab { inline-size: auto; border-radius: 8px; }
 .btab:hover { background: color-mix(in srgb, var(--chrome-2) 60%, transparent); }
 .btab[aria-selected="true"] { background: var(--chrome-2); }
-.btab[data-dragging] { z-index: 2; box-shadow: 0 2px 10px rgb(0 0 0 / .15); background: var(--chrome-2); }
+.btab[data-dragging], .btab[data-settling] { z-index: 2; }
+.btab[data-dragging] { box-shadow: 0 2px 10px rgb(0 0 0 / .15); background: var(--chrome-2); }
 .btab.closing { inline-size: 0; padding-inline: 0; opacity: 0; overflow: hidden; }
 .btab-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .btab-close { border: 0; background: transparent; border-radius: 50%; inline-size: 20px; block-size: 20px; font-size: 11px; color: var(--text-quiet); }

@@ -15,7 +15,7 @@ import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
 import { SiteInfo } from "./site-info.tsx";
-import { cell, drag, follow, leadingGaps, makeRoom, mark } from "@pterror/interact-list";
+import { cell, drag, follow, leadingGaps, makeRoom, mark, slideMoved } from "@pterror/interact-list";
 
 /**
  * Keys a browser keeps from the page. Firefox: Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P
@@ -306,18 +306,58 @@ const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMe
 const TAB_ANIM_MS = 160;
 
 /**
- * The tab strip's drag, from interact's list: `drag` with `leadingGaps` (a tab takes a slot once
- * its leading edge enters it), `follow` (the dragged tab drawn at the pointer, sliding into place
- * when dropped) and `makeRoom` (the tabs it passes moved aside), and `mark` for the dragged tab.
- * Preact draws the tabs; the facets are applied to them here after each commit, and own their
- * `translate` and `data-dragging`, which Preact never sets.
+ * The tab strip as interact's list sees it: the drawn tabs changing, told after the commit that
+ * changes them, so the new order is in the DOM by then; and the key a drag holds, let go of when
+ * its tab is closed.
  */
-function useTabDrag(strip: { current: HTMLDivElement | null }, vertical: boolean, ids: readonly number[], move: (key: number, target: number, after: boolean) => void) {
+function stripList() {
+  const changes = new Set<() => void>();
+  const holds = new Set<() => void>();
+  let held: number | undefined;
+  const tell = (listeners: Set<() => void>) => {
+    for (const listener of [...listeners]) listener();
+  };
+  const listen = (listeners: Set<() => void>) => (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  return {
+    drawn: { watch: listen(changes) },
+    held: {
+      get: () => held,
+      set: (key: number | undefined) => {
+        if (key === held) return;
+        held = key;
+        tell(holds);
+      },
+      watch: listen(holds),
+    },
+    changed: (ids: readonly number[]) => {
+      if (held !== undefined && !ids.includes(held)) {
+        held = undefined;
+        tell(holds);
+      }
+      tell(changes);
+    },
+  };
+}
+
+/**
+ * The tab strip's motion, from interact's list: `drag` with `leadingGaps` (a tab takes a slot once
+ * its leading edge enters it), `follow` (the dragged tab drawn at the pointer, settling into place
+ * when let go, marked `data-settling` meanwhile), `makeRoom` (the tabs it passes moved aside),
+ * `slideMoved` (tabs moved outside a drag, by the keys or a tab opened or closed, sliding to their
+ * place) and `mark` for the dragged tab. Preact draws the tabs; the facets are applied to them here
+ * after each commit, and own their `translate`, `data-dragging` and `data-settling`, which Preact
+ * never sets.
+ */
+function useTabMotion(strip: { current: HTMLDivElement | null }, vertical: boolean, ids: readonly number[], move: (key: number, target: number, after: boolean) => void) {
   const order = useRef(ids);
   order.current = ids;
   const reorder = useRef(move);
   reorder.current = move;
   const axis = vertical ? "y" : "x";
+  const list = useMemo(stripList, []);
 
   const wired = useMemo(() => {
     const duration = reducedMotion() ? 0 : TAB_ANIM_MS;
@@ -327,23 +367,29 @@ function useTabDrag(strip: { current: HTMLDivElement | null }, vertical: boolean
       const at = order.current.indexOf(key);
       return at < 0 ? undefined : at;
     } });
+    const slid = slideMoved<number>({ drawn: list.drawn, duration });
     const marked = mark<number>({ attribute: "data-dragging", on: "", test: { has: (key) => dragged.get() === key, watch: (listener) => dragged.watch((keys) => { listener(keys); }) } });
-    return { dragged, followed, room, facets: [followed, room, marked] as const };
-  }, [axis]);
+    return { dragged, followed, room, facets: [followed, room, slid, marked] as const, dropping: [followed, room, slid] as const };
+  }, [axis, list]);
 
   /** The element each tab is drawn in, as last applied to the facets. */
   const drawn = useRef(new Map<number, Element>());
+  const told = useRef("");
 
   useLayoutEffect(() => {
     const now = new Map<number, Element>();
     for (const el of strip.current?.querySelectorAll(":scope > [data-tab]") ?? []) now.set(Number(el.getAttribute("data-tab")), el);
     for (const [key, el] of drawn.current) {
       if (now.get(key) === el) continue;
-      wired.followed.drop(key, el);
-      wired.room.drop(key, el);
+      for (const facet of wired.dropping) facet.drop(key, el);
     }
     for (const [key, el] of now) for (const facet of wired.facets) facet.apply(key, el);
     drawn.current = now;
+    const keys = [...now.keys()];
+    if (keys.join(",") !== told.current) {
+      told.current = keys.join(",");
+      list.changed(keys);
+    }
   });
 
   useEffect(() => {
@@ -363,6 +409,8 @@ function useTabDrag(strip: { current: HTMLDivElement | null }, vertical: boolean
     );
     const stop = drag<number>({
       element,
+      drawn: list.drawn,
+      held: list.held,
       itemOf,
       gap: leadingGaps<number>({ axis, element, itemOf }),
       reorder: (key, target, after) => { reorder.current(key, target, after); },
@@ -376,7 +424,7 @@ function useTabDrag(strip: { current: HTMLDivElement | null }, vertical: boolean
       stop();
       for (const h of heard) h();
     };
-  }, [wired, axis, strip]);
+  }, [wired, axis, strip, list]);
 }
 
 function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: number) => void; close: (id: number) => void; add: () => void; move: (from: number, to: number) => void }) {
@@ -386,7 +434,7 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
   const tabs = props.state.tabs;
   const ids = tabs.map((t) => t.id);
 
-  useTabDrag(strip, vertical, ids, (key, target, after) => {
+  useTabMotion(strip, vertical, ids, (key, target, after) => {
     // `move` puts a tab at the index another holds; a drop names the tab it lands next to.
     const rest = ids.filter((id) => id !== key);
     const to = tabs[rest.indexOf(target) + (after ? 1 : 0)];
