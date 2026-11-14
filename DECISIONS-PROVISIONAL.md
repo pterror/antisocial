@@ -398,3 +398,180 @@ The user: "the tab animation kinda wack"; "shouldn't tabs go on the nth slot onc
 - **Not built, waiting on decisions:**
   1. *Stop while loading.* Nothing says when a page is loading: each `useLoad` in `public/api.ts` fetches on its own, windowed lists load more on scroll, and nothing counts what is in flight. Needed: what "the page is loading" means (its first loads after a navigation or reload, or any load in flight), the contract that tells the shell, and what stop does to a load it cuts off (the page shows what it has, or the load's error).
   2. *The site-information popover.* What the lock opens has no backing yet for most of what was asked: there is no connection state for a site in this world (sites are the device's own views; whether it means the device's link to its relay, or something else, is open); sites have no permissions; there are no cookies or site data per site; and there is no settings page per site to link to. The owner's CSS on or off exists, but per space and only for the moment (`plain` in `Hosted`, `public/sites.tsx`), while the popover is per site, and a site shows many spaces, each with its own owner. Needed: what each row means here, whether "the owner's CSS" means the space on screen, and whether that choice is kept, and where; and the popover's contents and controls, which are the user's to decide. The place for the viewer's own per-site style (from the `fidelity` branch) would be decided with it.
+
+## Round 15 — look editor
+
+The user's verdict on the Round 6 editor was that it was a developer view: fields for CSS properties and native colour pickers. They asked for a state-of-the-art WYSIWYG editor that people use without seeing a property name. The CSS source stays as an advanced view. The prior art behind it is in `LOOK-EDITOR-SURVEY.md`, written before building. Everything below marked *provisional* is mine, for the user to confirm.
+
+### What was built
+
+**Entry point.** `public/style/index.ts` exports `LookEditor`, which takes:
+
+- `sheet`: `"owner"` or `"theme"`
+- `published`
+- `draftKey`
+- `root`: the space's shadow root, or null when there is no space to pick in
+- `preview`
+- `publish`
+- `commands`
+- `title`
+- `onClose`
+
+`public/sites.tsx` opens it for **Customise look** and **My theme**. Whatever opens it from space settings or the shell's theme calls it the same way.
+
+**Tokens, fixed at the root.** These are the theme inputs:
+
+- `--base`
+- `--accent`
+- `color-scheme`
+- `--density`
+- `--radius`
+- `--font`
+- `--font-heading`
+- `--backdrop`
+- `--motion`
+
+Every other token is derived from them in CSS: `--bg`, the surfaces, `--line`, the text tokens, `--accent-text`, `--chrome`, `--gap` and `--duration`. The derivations use `oklch(from …)`, `light-dark()` and `calc`.
+
+*Provisional*: the derived block is written twice, on `:root` in `chrome.css` and on `:host` in `space.css`. A custom property's `var()` is resolved where it is declared, so an owner's `--base` on `:host` wouldn't otherwise reach `--bg` in their space.
+
+In `space.css`:
+
+- Every padding, margin and gap scales with `--density`.
+- Every radius is a multiple of `--radius`. Pills are `--radius × 99`, so they square off at 0. Avatars stay round.
+- Headings use `--font-heading`.
+- Interactive elements transition over `--duration`.
+- The page's background is `--backdrop`.
+- `prefers-reduced-motion` sets motion to none, whatever the theme says.
+
+The default look moved slightly: the old hex tokens are now derived from `oklch(0.62 0.02 85)`.
+
+**Theme level (the default view).** These are *provisional* choices of mine:
+
+- Presets as a gallery of rendered previews. Each preview is a small page drawn by the real token derivation (`[data-theme-scope]`). There are eight presets: Daylight, Night, Moss, Ember, Ocean, Paper, Terminal and Bubblegum.
+- Accent and base colour.
+- Light, Dark or Follow device.
+- Density: Compact 0.7, Cosy 1, Roomy 1.35.
+- Corners, a slider from 0 to 28 px.
+- Nine font pairings, all system stacks, after modernfontstacks.com. The policy allows no `@font-face`.
+- Background: a colour, a two-stop gradient with an angle, or a pattern (dots, grid, stripes, checks) with ink and size. All of these are gradients, so the policy allows them.
+- Motion: None, Subtle, Normal or Lively.
+
+Each control writes one or two declarations in the token rule (`:host`, or `:root, :host` for a theme) and is read back from the text. A background the editor didn't write reads as "written in the CSS". **Every token** lets any derived colour token be set directly.
+
+**Element level.** Picking works as before: hover names the hook, and a press picks it. Three things are new:
+
+- **Use page** turns picking off.
+- Holding **Alt** lets one click through.
+- The handles are hidden while clicks go through.
+
+Scope (*provisional*):
+
+- **This one**: the hook under the nearest item's `data-id`, narrowed by `:nth-of-type` if needed. It follows the thing, and breaks if the markup around it changes.
+- **All like it**: the hook, which is the element's first class, as in Round 6.
+- **Its tokens**: a colour that comes from a token changes the token. The token is found as the last matching rule that sets the property to one `var()`, without weighing specificity.
+
+States are **Hover** (`:hover`), **Focus** (`:focus-visible`), **Pressed** (`:active`) and **Selected**. *Provisional*: Selected is `:is([aria-selected="true"], [aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-checked="true"], [data-state="selected"])`. A page can't force a pseudo-class, so the editor does two things:
+
+- It marks the reached elements `data-look-force`.
+- It previews copies of every rule for that state, from the root's sheets and the edited text, with the pseudo-class replaced by the attribute.
+
+The controls:
+
+- **Box diagram.** Margin, border, padding and content. Every side is a number that drags, with Each, Opposite or All sides. On the page, the margin and padding are tinted bands with a handle per side: Shift moves every side, Alt the opposite side too, as in Webflow. A side is written as its longhand. A shorthand in the same rule is first written out as longhands, so it can't override the new one.
+- **Corners.** A handle in each corner on the page (Alt moves one corner), and a radius scrubber.
+- **Fill.** Background and text colour.
+- **Type.**
+  - font, as previews
+  - size, line height and letter spacing, as scrubbers
+  - weight, as six rendered weights
+  - case and alignment, as icons
+- **Layout.**
+  - display, as icons
+  - for flex: direction, wrap, a 3×3 alignment box (mapped through the direction, as in Figma), distribution and gap
+  - for grid: column count (`repeat(n, minmax(0, 1fr))`), the alignment box and gap
+- **Border.** Width, a style choice drawn as lines, and colour.
+- **Shadow.** Six presets as preview tiles, and the first layer's x, y, blur, spread, colour and side. Further layers are kept as written.
+- **Effects.** An opacity slider, and blend modes as rendered previews.
+
+**Colour picker** (`picker.tsx`):
+
+- an OKLCH area (chroma × lightness, for the current hue) or an HSV area
+- a hue strip and an alpha strip, all canvas
+- hex, RGB or OKLCH entry; hsl is read but not written
+- an eyedropper: the EyeDropper API where the browser has it. Otherwise a click on the page gives that element's background as seen (composited up its ancestors), or its text colour if it has no background.
+- token swatches, and the 12 most recent colours, kept in localStorage
+- a gamut line: sRGB, Display P3, or beyond both. A colour outside sRGB is always written as `oklch()`.
+- WCAG 2 ratio and APCA Lc against what the colour is seen with: the element's seen background for a text colour, the element's text colour for a background
+- the WCAG AA edge drawn on the area, as in Chrome's devtools
+
+It opens in interact's `popover`, kept on screen through a fitted anchor, with `dismiss` and `focusWhen`. Everything in it works from the keyboard.
+
+**Headless controls** (`public/style/controls/`), each per interact's rules: one job, its own shapes, light DOM, state only as `aria-*`, and inline style only for the thumb's place.
+
+- `slider`: the WAI-ARIA slider
+- `area`: a 2D slider
+- `scrubber`: a label you drag, plus a spinbutton field
+- `choice`: a radio group, used for every segmented control and gallery
+
+No native `<input type=color>`, `<select>` or range input is left in the editor. The only `<input>`s are text fields. *Provisional*: they live here, not in interact, because interact wasn't to be changed this round. They are candidates to move there.
+
+**Editing.**
+
+- Every change previews at once.
+- Undo and redo (`history.ts`, ⌘/Ctrl+Z, ⇧⌘Z/Ctrl+Y, and buttons) cover every view. They are kept in localStorage per `draftKey`, so they survive a reload and reach back past a publish.
+- A drag is one step, and so is typing up to a pause of 800 ms.
+- CodeMirror's own history is bypassed, so there's one undo, not two.
+- **Publish** (or ⌘/Ctrl+S) publishes. *Provisional*: this replaces Round 6's autosave, since the requirement is that saving publishes. The draft is seen only by its author until it's published.
+- If the sheet was published from elsewhere since, the editor opens on what's published, as a new step: undo reaches the old draft.
+- What the policy drops is said on the control that set it ("Not applied: would load something from elsewhere"), summarised outside the CSS view, and listed with reasons in it.
+
+**Tests.**
+
+- `test/look.test.ts`:
+  - colour round trips through every format
+  - gamut
+  - WCAG and APCA against published values (black on white Lc 106.04, white on black −107.88)
+  - the history, including reopening and a publish from elsewhere
+  - every preset and pattern read back from what it writes
+- `test/look-editor.test.ts`, in Chromium, on a page of its own (`test/look-page.tsx`) with the real frame and stylesheets:
+  - the theme level, live
+  - the colour picker:
+    - area, hue and alpha by keyboard
+    - typed hex and OKLCH
+    - P3 gamut
+    - the eyedropper from the page
+    - contrast
+  - picking:
+    - clicks blocked
+    - Alt and Use page let them through
+  - widening a pick
+  - a box drag on the page
+  - a Shift drag over every side, undone as one step
+  - a drag on the diagram
+  - a corner drag
+  - a forced hover
+  - this-one scope
+  - a policy drop shown in place
+  - undo and redo after a reload, past a publish
+- `scripts/browse.ts` drives the editor in the real app as before, now through the picker and Publish.
+
+Screenshots go to `screenshots/look/`.
+
+### Left for the user
+
+1. **Autosave or Publish.** *Provisional*: Publish, with local drafts. Autosave would publish every step, which undo can't take back from viewers.
+2. **Where drafts live.** *Provisional*: in this browser only. They could be kept in the person's prefs thing so they follow them across devices. Then the history would need a size limit there too, and two devices editing at once would need merging.
+3. **"This one" selectors.** They tie an owner's sheet to item ids (`[data-id="…"]`) and to position. Whether owners should style single items at all is a product decision.
+4. **The default look's small colour shift**, and whether pills should square off at radius 0.
+5. **Where the editor sits.** It is still a side panel; the fidelity work is moving where it opens. Its layout (sections, order, the three views) is mine.
+6. **Moving the headless controls into interact.**
+
+### Not done
+
+- Width, height, position, transforms, filters, grid rows and areas, gradients of more than two stops, and editing shadow layers after the first.
+- Forcing a state for rules inside `@media` or nested rules. States other than the four (`:focus-within`, `:disabled`).
+- Keeping two tabs' histories in step: the last one written wins.
+- The element level when there is no space root (a theme opened from settings shows the theme level only).
+- Corner and side handles on very small elements cover the element. The diagram still works there.
+- The CSS view's cursor picks the first element its rule matches, not the one that was picked.
