@@ -3,7 +3,8 @@
  * and the URLs that lead into them; it has no behaviour of its own. Everything in a page is the
  * space's modules, drawn in the space's frame, under a bar the page owns.
  */
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import { useMenu } from "./menu.ts";
 import type { Patch, PresetName } from "../src/composition.ts";
 import { encodeComposition, encodePatch } from "../src/composition.ts";
 import { act, inviteTo, useProjection, useThing, type Session } from "./api.ts";
@@ -20,7 +21,7 @@ import { useTitle } from "./title.ts";
 import { href, siteOf, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
 
-type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
+type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "account" } | { app: "node" }>;
 
 /** Which space a route shows, before anything is loaded: an id, or one of the viewer's own places. */
 type Where = { id: string | null } | { mine: "follows" | "notes" | "self" } | { first: string };
@@ -235,44 +236,46 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
 
 /** "Invite people", as a server's or group's invite button is on chat platforms: a link to copy, with how long it lasts. */
 function InvitePeople(props: { s: Session; space: Thing; name: string }) {
-  const [open, setOpen] = useState(false);
+  const menu = useMenu<HTMLButtonElement, HTMLDivElement>();
   const [made, setMade] = useState<{ link: string; lasts: number } | { reason: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    setCopied(false);
-    if (next && made === null)
-      void inviteTo(props.s, props.space.id).then((r) => {
-        setMade(r.ok ? { link: r.link, lasts: r.lasts } : { reason: r.reason });
-      });
-  };
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  useEffect(() => {
+    if (!menu.open) return;
+    setCopied(null);
+    if (made !== null) return;
+    void inviteTo(props.s, props.space.id).then((r) => {
+      setMade(r.ok ? { link: r.link, lasts: r.lasts } : { reason: r.reason });
+    });
+  }, [menu.open]);
   const days = made !== null && "lasts" in made ? Math.round(made.lasts / 86_400_000) : 0;
   return (
     <>
-      <button type="button" class="space-bar-invite" data-tool="invite" aria-expanded={open} onClick={toggle}>
+      <button ref={menu.button} type="button" class="space-bar-invite" data-tool="invite" aria-haspopup="dialog" aria-expanded={menu.open} onClick={menu.toggle}>
         Invite people
       </button>
-      {open && (
-        <div class="space-invite" role="dialog" aria-label={`Invite people to ${props.name}`}>
-          <b>Invite people to {props.name}</b>
-          {made === null && <span class="loading">Making a link…</span>}
-          {made !== null && "reason" in made && <span class="problem">{made.reason}</span>}
-          {made !== null && "link" in made && (
-            <>
-              <span class="space-invite-row">
-                <input class="space-invite-link" readOnly value={made.link} onFocus={(e) => { e.currentTarget.select(); }} />
-                <button type="button" onClick={() => { void navigator.clipboard.writeText(made.link).then(() => { setCopied(true); }, () => undefined); }}>
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </span>
-              <p class="space-invite-note">
-                Works once and expires in {days} {days === 1 ? "day" : "days"}. Whoever opens it gets an account on this node if they need one, and joins {props.name}.
-              </p>
-            </>
-          )}
-        </div>
-      )}
+      <div ref={menu.panel} class="space-invite" popover="manual" role="dialog" aria-label={`Invite people to ${props.name}`} tabIndex={-1}>
+        {menu.open && (
+          <>
+            <b>Invite people to {props.name}</b>
+            {made === null && <span class="loading">Making a link…</span>}
+            {made !== null && "reason" in made && <span class="problem" role="alert">{made.reason}</span>}
+            {made !== null && "link" in made && (
+              <>
+                <span class="space-invite-row">
+                  <input class="space-invite-link" readOnly value={made.link} onFocus={(e) => { e.currentTarget.select(); }} />
+                  <button type="button" onClick={() => { void navigator.clipboard.writeText(made.link).then(() => { setCopied("yes"); }, () => { setCopied("no"); }); }}>
+                    {copied === "yes" ? "Copied" : "Copy"}
+                  </button>
+                </span>
+                {copied === "no" && <span class="problem" role="alert">This browser didn't let the page copy. Select the link and copy it yourself.</span>}
+                <p class="space-invite-note">
+                  Works once and expires in {days} {days === 1 ? "day" : "days"}. Whoever opens it gets an account on this node if they need one, and joins {props.name}.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </>
   );
 }

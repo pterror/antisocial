@@ -1,5 +1,5 @@
 /** One prop marked by many people: likes, emoji reactions, votes. */
-import { useState } from "preact/hooks";
+import { useMenu } from "../../menu.ts";
 import { mark } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { marked, mine, type Thing } from "../../things.ts";
@@ -43,7 +43,7 @@ export function reactions(o: ReactionsOptions, n: ReactionsNeeds) {
 
 function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing }) {
   const { o, n, item } = props;
-  const [picking, setPicking] = useState(false);
+  const picker = useMenu<HTMLButtonElement, HTMLSpanElement>();
   const counts = marked(item, o.prop);
   const my = mine(item, o.prop);
   const clear = typeof o.values[0] === "number" ? 0 : "";
@@ -80,16 +80,15 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
       ))}
       {o.open && (
         <span class="reaction-add">
-          <button type="button" class="reaction-open" aria-expanded={picking} aria-label="Add reaction" onClick={() => { setPicking(!picking); }} />
-          {picking && (
-            <span class="reaction-picker" role="menu">
-              {o.values.map((v) => (
-                <button key={v} type="button" role="menuitem" onClick={() => { setPicking(false); toggle(v); }}>
+          <button ref={picker.button} type="button" class="reaction-open" aria-haspopup="menu" aria-expanded={picker.open} aria-label="Add reaction" onClick={picker.toggle} />
+          <span ref={picker.panel} class="reaction-picker" popover="manual" role="menu" tabIndex={-1}>
+            {picker.open &&
+              o.values.map((v) => (
+                <button key={v} type="button" role="menuitem" onClick={() => { picker.set(false); toggle(v); }}>
                   {v}
                 </button>
               ))}
-            </span>
-          )}
+          </span>
         </span>
       )}
     </div>

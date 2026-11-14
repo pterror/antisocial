@@ -10,7 +10,11 @@ import { SitePage, setPref, usePrefs } from "./sites.tsx";
 import { THEMES } from "./themes.ts";
 import { Avatar } from "./common.tsx";
 import { TitleContext } from "./title.ts";
-import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES, type Route } from "./urls.ts";
+import { addressOf, KEYS_PAGE, NEW_TAB, nodeOrigin, nodeSite, parseUrl, realPath, resolveTyped, setNavigator, siteOf, SITES, type GoOptions, type Route } from "./urls.ts";
+import { realHistory, traverse } from "./real-history.ts";
+import { useMenu } from "./menu.ts";
+import { AccountPage } from "./account/page.tsx";
+import { NodeSettingsPage } from "./account/node.tsx";
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
@@ -82,6 +86,30 @@ export function newBrowser(): BrowserState {
   return { tabs, active: tabs[0]?.id ?? 0, visits: [] };
 }
 
+/** A browser opened at one address, as a link opened in a new window is; with none, the start tabs. */
+export function browserAt(address: string | null): BrowserState {
+  if (address === null) return newBrowser();
+  const tab = { id: nextTab++, history: [address], index: 0, title: "" };
+  return { tabs: [tab], active: tab.id, visits: [] };
+}
+
+/** Takes a browser kept from before a reload: new tabs get ids past its own. */
+export function keptBrowser(s: BrowserState): BrowserState {
+  for (const t of s.tabs) nextTab = Math.max(nextTab, t.id + 1);
+  return s;
+}
+
+function openTab(s: BrowserState, address: string, background: boolean): BrowserState {
+  const tab = { id: nextTab++, history: [address], index: 0, title: "" };
+  const i = s.tabs.findIndex((t) => t.id === s.active);
+  return { ...s, tabs: [...s.tabs.slice(0, i + 1), tab, ...s.tabs.slice(i + 1)], active: background ? s.active : tab.id };
+}
+
+/** The active tab's current position becomes `address`, adding no history. */
+function putInActive(s: BrowserState, address: string): BrowserState {
+  return { ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: t.history.map((h, i) => (i === t.index ? address : h)), title: "" } : t)) };
+}
+
 const urlOf = (t: Tab): string => t.history[t.index] ?? NEW_TAB;
 
 function Favicon(props: { url: string }) {
@@ -97,10 +125,13 @@ function Favicon(props: { url: string }) {
 function defaultTitle(url: string): string {
   if (url === NEW_TAB) return "New Tab";
   if (url === KEYS_PAGE) return "Keyboard shortcuts";
+  const r = parseUrl(url);
+  if (r.app === "account") return "Your account";
+  if (r.app === "node") return "Node settings";
   return siteOf(parseUrl(url))?.name ?? url;
 }
 
-function Page(props: { s: Session; commands: Commands; route: Route; open: (url: string) => void }) {
+function Page(props: { s: Session; commands: Commands; route: Route; url: string; open: (url: string, opts?: GoOptions) => void }) {
   const r = props.route;
   switch (r.app) {
     case "home":
@@ -115,6 +146,10 @@ function Page(props: { s: Session; commands: Commands; route: Route; open: (url:
       return <NewTab open={props.open} />;
     case "keys":
       return <KeySettings commands={props.commands} />;
+    case "account":
+      return <AccountPage address={props.url} magic={r.page === "magic"} go={props.open} />;
+    case "node":
+      return <NodeSettingsPage section={r.section} go={props.open} />;
     case "unknown":
       return (
         <div class="unreachable">
@@ -255,47 +290,49 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
   );
 }
 
-function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
-  const [open, setOpen] = useState(false);
+function ProfileButton(props: { devices: Devices; session: Session; openKeys: () => void; openAccount: () => void; onPersona: (id: string) => void; onDevice: (name: string) => void; inspect: boolean; onInspect: (v: boolean) => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+  const menu = useMenu<HTMLButtonElement, HTMLDivElement>();
   const here = props.devices.devices.find((d) => d.device === props.session.device);
   const me = here?.beings.find((b) => b.id === props.session.as);
   return (
     <div class="menu-anchor">
-      <button class="profile-btn" title={`${me?.name ?? ""} · profile`} data-profile-button onClick={() => { setOpen(!open); }}>
+      <button ref={menu.button} class="profile-btn" title={`${me?.name ?? ""} · profile`} data-profile-button aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
         <Avatar id={props.session.as} name={me?.name ?? "?"} size={26} />
       </button>
-      {open && (
-        <div class="browser-menu" onMouseLeave={() => { setOpen(false); }}>
-          <div class="menu-label">Profiles on {props.session.device}</div>
-          {(here?.beings ?? []).map((b) => (
-            <button key={b.id} class="menu-row" data-persona={b.name} onClick={() => { props.onPersona(b.id); setOpen(false); }}>
-              <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as ? "✓" : ""}
-            </button>
-          ))}
-          <div class="menu-label">Your other devices</div>
-          {props.devices.devices
-            .filter((d) => d.device !== props.session.device)
-            .map((d) => (
-              <button key={d.device} class="menu-row" data-device={d.device} onClick={() => { props.onDevice(d.device); setOpen(false); }}>
-                ▭ {d.device}
+      <div ref={menu.panel} class="browser-menu" popover="manual" role="menu" tabIndex={-1} data-menu-panel="profile">
+        {menu.open && (
+          <>
+            <div class="menu-label">Profiles on {props.session.device}</div>
+            {(here?.beings ?? []).map((b) => (
+              <button key={b.id} class="menu-row" role="menuitemradio" aria-checked={b.id === props.session.as} data-persona={b.name} onClick={() => { props.onPersona(b.id); menu.set(false); }}>
+                <Avatar id={b.id} name={b.name} size={22} /> {b.name} {b.id === props.session.as ? "✓" : ""}
               </button>
             ))}
-          <div class="menu-label">Settings</div>
-          <a class="menu-row" href="/account" data-menu="account">
-            Account and sign-in
-          </a>
-          <label class="menu-row">
-            <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
-          </label>
-          <label class="menu-row">
-            <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
-          </label>
-          <ThemeChoice s={props.session} />
-          <button class="menu-row" data-menu="keys" onClick={() => { setOpen(false); props.openKeys(); }}>
-            ⌨ Keyboard shortcuts
-          </button>
-        </div>
-      )}
+            <div class="menu-label">Your other devices</div>
+            {props.devices.devices
+              .filter((d) => d.device !== props.session.device)
+              .map((d) => (
+                <button key={d.device} class="menu-row" role="menuitem" data-device={d.device} onClick={() => { props.onDevice(d.device); menu.set(false); }}>
+                  ▭ {d.device}
+                </button>
+              ))}
+            <div class="menu-label">Settings</div>
+            <a class="menu-row" role="menuitem" href={nodeSite().home} data-menu="account" onClick={(e) => { e.preventDefault(); menu.set(false); props.openAccount(); }}>
+              Account and sign-in
+            </a>
+            <label class="menu-row">
+              <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); }} /> Vertical tabs
+            </label>
+            <label class="menu-row">
+              <input type="checkbox" checked={props.inspect} onChange={(e) => { props.onInspect(e.currentTarget.checked); }} /> Developer: inspect
+            </label>
+            <ThemeChoice s={props.session} />
+            <button class="menu-row" role="menuitem" data-menu="keys" onClick={() => { menu.set(false); props.openKeys(); }}>
+              ⌨ Keyboard shortcuts
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -572,16 +609,15 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   const loading = settled !== nav;
 
   const update = useCallback((fn: (s: BrowserState) => BrowserState) => { setState(fn(state)); }, [state, setState]);
+  /** How the next change of the active tab's position is written to the real history (real-history.ts has the rule). */
+  const intent = useRef<"push" | "replace">("replace");
   const navigate = useCallback(
-    (to: string, opts?: { newTab?: boolean; background?: boolean }) => {
+    (to: string, opts?: GoOptions) => {
+      if (opts?.background !== true) intent.current = opts?.replace === true ? "replace" : "push";
       update((s) => {
-        const visits = [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
-        if (opts?.newTab === true) {
-          const tab = { id: nextTab++, history: [to], index: 0, title: "" };
-          const i = s.tabs.findIndex((t) => t.id === s.active);
-          const tabs = [...s.tabs.slice(0, i + 1), tab, ...s.tabs.slice(i + 1)];
-          return { tabs, active: opts.background === true ? s.active : tab.id, visits };
-        }
+        const visits = opts?.replace === true ? s.visits : [...s.visits, { url: to, title: defaultTitle(to), at: Date.now() }].slice(-200);
+        if (opts?.newTab === true) return { ...openTab(s, to, opts.background === true), visits };
+        if (opts?.replace === true) return putInActive(s, to);
         return { ...s, visits, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, history: [...t.history.slice(0, t.index + 1), to], index: t.index + 1, title: "" } : t)) };
       });
     },
@@ -590,6 +626,37 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
   useEffect(() => {
     setNavigator(navigate);
   }, [navigate]);
+
+  const real = useMemo(() => realHistory(window), []);
+  /** The tab, position and address last written to the real history, so a position is written once. */
+  const written = useRef("");
+  const latest = useRef({ state, setState });
+  latest.current = { state, setState };
+  useEffect(() => {
+    if (!active) return;
+    const key = `${String(active.id)}:${String(active.index)}:${url}`;
+    const how = intent.current;
+    intent.current = "replace";
+    if (written.current === key) return;
+    written.current = key;
+    real.write({ tab: active.id, index: active.index }, realPath(url), how);
+  }, [active?.id, active?.index, url]);
+  useEffect(
+    () =>
+      real.traversed((e) => {
+        const address = addressOf(new URL(location.href)) ?? NEW_TAB;
+        const { state: s, setState: set } = latest.current;
+        const r = traverse(s, e, address, (b, a) => openTab(b, a, false), putInActive);
+        const now = r.state.tabs.find((t) => t.id === r.state.active);
+        if (!r.rewrite && now) written.current = `${String(now.id)}:${String(now.index)}:${now.history[now.index] ?? NEW_TAB}`;
+        intent.current = "replace";
+        set(r.state);
+      }),
+    [real],
+  );
+  useEffect(() => {
+    document.title = active ? active.title || defaultTitle(url) : "antisocial";
+  }, [active?.title, url]);
 
   const select = (id: number) => { update((s) => ({ ...s, active: id })); };
   /** Draws the current tab's page afresh, its loads made again; `hard` fetches its images again past the HTTP cache first. */
@@ -629,7 +696,15 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     });
   };
   const step = (by: number) => {
-    update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: Math.min(t.history.length - 1, Math.max(0, t.index + by)), title: "" } : t)) }));
+    if (!active) return;
+    const to = active.index + by;
+    if (to < 0 || to >= active.history.length) return;
+    const n = real.neighbour(by < 0 ? -1 : 1);
+    if (Math.abs(by) === 1 && n?.tab === active.id && n.index === to) {
+      real.go(by);
+      return;
+    }
+    update((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === s.active ? { ...t, index: to, title: "" } : t)) }));
   };
   const setTitle = useCallback(
     (title: string) => {
@@ -672,7 +747,9 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
     const a = inner instanceof Element ? inner.closest("a[href]") : null;
     if (!(a instanceof HTMLAnchorElement)) return;
     const to = a.getAttribute("href") ?? "";
-    if (!to.startsWith("https://") && to !== NEW_TAB) return;
+    // The node's own pages open in the shell too; its other paths (a sign-in provider's start) are left to the real browser.
+    const inShell = to.startsWith("https://") || to.startsWith("about:") || (to.startsWith(`${nodeOrigin()}/`) && parseUrl(to).app !== "unknown");
+    if (!inShell) return;
     e.preventDefault();
     const background = e.button === 1 || e.ctrlKey || e.metaKey;
     const otherSite = siteOf(parseUrl(to))?.host !== siteOf(route)?.host;
@@ -706,7 +783,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
         focusKey={focusKey}
         lock={site === null ? null : <SiteInfo key={site.host} site={site} s={props.session} devices={props.devices} commands={props.commands} open={(to) => { navigate(to); }} />}
       />
-      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
+      <ProfileButton devices={props.devices} session={props.session} openKeys={() => { props.commands.run("settings.keys"); }} openAccount={() => { navigate(nodeSite().home, { newTab: true }); }} onPersona={props.onPersona} onDevice={props.onDevice} inspect={inspect} onInspect={setInspect} vertical={vertical} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");
@@ -729,7 +806,7 @@ export function Browser(props: { devices: Devices; session: Session; commands: C
             <div ref={viewport} class="viewport" onClick={onPageClick} onAuxClick={onPageClick} key={pageKey}>
               <FirstReadsContext.Provider value={nav.reads}>
                 <TitleContext.Provider value={setTitle}>
-                  <Page s={props.session} commands={props.commands} route={route} open={(to) => { navigate(to); }} />
+                  <Page s={props.session} commands={props.commands} route={route} url={url} open={navigate} />
                 </TitleContext.Provider>
               </FirstReadsContext.Provider>
             </div>

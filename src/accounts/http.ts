@@ -268,7 +268,12 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         return json({ ok: true, settings: await c.settings.shown(), origin: c.origin, version: c.version, update: null });
       case "node/change": {
         await needAdmin(req);
-        const r = await c.settings.change(b.change as Change);
+        if (typeof b.change !== "object" || b.change === null) throw new Refused("no change given");
+        // The change is the browser's JSON: a field of the wrong type is refused, not a server error.
+        const r = await c.settings.change(b.change as Change).catch((e: unknown) => {
+          if (e instanceof TypeError) return { ok: false as const, reason: "That change isn't well formed." };
+          throw e;
+        });
         return json(r, r.ok ? 200 : 400);
       }
       case "node/smtp/test": {

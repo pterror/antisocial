@@ -221,7 +221,7 @@ export class NodeSettings {
       switch (c.set) {
         case "signups":
           if (o.signups !== undefined) return { ok: false, reason: "Who may sign up is set by the operator (SIGNUPS)." };
-          if (c.value !== "open" && c.value !== "invite") return { ok: false, reason: "Sign-ups are open or by invite." };
+          if (!["open", "invite"].includes(c.value)) return { ok: false, reason: "Sign-ups are open or by invite." };
           return done({ ...s, signups: c.value });
         case "invites":
           if (o.invites !== undefined) return { ok: false, reason: "Who may invite is set by the operator (INVITES)." };
@@ -232,13 +232,12 @@ export class NodeSettings {
           if (fixed.length > 0) return { ok: false, reason: `Set by the operator: ${fixed.map((k) => `${k} (${o.smtp[k]?.env ?? ""})`).join(", ")}.` };
           const problem = checkSmtp(c.value);
           if (problem !== null) return { ok: false, reason: problem };
-          const next: Partial<Smtp> = { ...s.smtp };
+          const merged: Record<string, unknown> = { ...s.smtp };
           for (const [k, v] of Object.entries(c.value) as [keyof Smtp, Smtp[keyof Smtp] | undefined][]) {
-            if (v === undefined) continue;
-            if (typeof v === "string" && v.trim() === "" && k !== "password") delete next[k];
-            else Object.assign(next, { [k]: typeof v === "string" && k !== "password" ? v.trim() : v });
+            if (v !== undefined) merged[k] = typeof v === "string" && k !== "password" ? v.trim() : v;
           }
-          if (next.password === "") delete next.password;
+          // An empty field is one not set, so its default applies.
+          const next = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== "")) as Partial<Smtp>;
           return done({ ...s, smtp: next });
         }
         case "provider": {

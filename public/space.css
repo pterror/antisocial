@@ -112,7 +112,8 @@ h2.heading { font-size: 1.4em; }
 .reaction-add { position: relative; }
 .reaction-open { padding: calc(2px * var(--density)) calc(8px * var(--density)); border: 1px dashed var(--line); border-radius: calc(var(--radius) * 99); background: transparent; color: var(--text-quiet); }
 .reaction-open::before { content: "☺+"; }
-.reaction-picker { position: absolute; inset-block-end: 110%; inset-inline-start: 0; z-index: 5; display: flex; gap: calc(2px * var(--density)); padding: calc(4px * var(--density)); border-radius: calc(var(--radius) * 99); background: var(--surface); box-shadow: 0 4px 14px var(--shadow-ink); }
+.reaction-picker { border: 0; color: var(--text); gap: calc(2px * var(--density)); padding: calc(4px * var(--density)); border-radius: calc(var(--radius) * 99); background: var(--surface); box-shadow: 0 4px 14px var(--shadow-ink); }
+.reaction-picker:popover-open { display: flex; }
 .reaction-picker button { border: 0; background: transparent; font-size: 1.2em; border-radius: 50%; }
 .thread-link { display: inline-flex; gap: calc(4px * var(--density)); border: 0; background: transparent; padding: 0; color: var(--text-quiet); text-decoration: none; }
 a.thread-link::before { content: "◯"; }
@@ -125,7 +126,8 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 .repost { position: relative; }
 .repost-open { display: inline-flex; gap: calc(4px * var(--density)); border: 0; background: transparent; padding: 0; color: var(--text-quiet); }
 .repost-open::before { content: "⟲"; }
-.repost-menu { position: absolute; inset-block-start: 110%; z-index: 5; display: grid; padding: calc(4px * var(--density)) 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 4px 14px var(--shadow-ink); }
+.repost-menu { border: 0; color: var(--text); padding: calc(4px * var(--density)) 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 4px 14px var(--shadow-ink); }
+.repost-menu:popover-open { display: grid; }
 .repost-menu button { padding: calc(6px * var(--density)) calc(16px * var(--density)); border: 0; background: transparent; text-align: start; }
 .repost-menu button:hover { background: var(--surface-2); }
 
