@@ -1150,8 +1150,8 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 
 ### Provisional choices, by area
 
-- **Kinds (AG-1).** `poll` is a part of a message, and `event` and `highlight` are decoded by their own modules from a thing's props, with no case in `src/kinds.ts`; `notice`, `place.thread` and `reads` did get entries there. AG-1 is half-answered: modules can decode their own kinds, at the cost of reading raw props, which `Thing.props` once reserved for the inspector.
-- **Read state.** Above. Counting stops at the position, at most "100+", over what the device holds; a server sums its channels.
+- **Kinds (AG-1).** `poll` is a part of a message, and `event` and `highlight` are decoded by their own modules from a thing's props, with no case in `src/kinds.ts`; `notice` and `place.thread` did get entries there. AG-1 is half-answered: modules can decode their own kinds, at the cost of reading raw props, which `Thing.props` once reserved for the inspector.
+- **Read state.** Above. Counting stops at the position, at most "100+", over what the device holds; a server sums its channels. A conversation opens at the viewer's first unread message, and goes to the newest when the viewer's own message arrives there, as Discord does.
 - **Presence.** The chosen status is a setting; the live one a signal on one's own being, so it's said once whatever spaces show it, and is visible to everyone who reads the being.
 - **Forward.** The note is a separate message after each copy; at most five places (both from memory).
 - **Pins.** The "pinned a message" line is an item the pinner writes, so a program that pins writes it too; unpinning leaves none.
