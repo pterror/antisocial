@@ -1205,3 +1205,69 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
 5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
 6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.
+
+## Round 21 — floor
+
+### Social graph, privacy and notifications (floor4-graph)
+
+Following, follow requests and private accounts, friends, lists, and whom notices come from, as floor modules every site uses. Everything marked *provisional* is mine (the graph helper's), for the user to confirm. Platform details not checked against the live platforms this round are marked *(from memory)*: help.instagram.com rendered nothing to a fetch, and earlier rounds found help.x.com and support.discord.com refuse fetches.
+
+#### Built
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `following` (`public/space/modules/following.tsx`) | One capability for following a person or a place: the viewer's follows place relates by `rel` to what's followed, and a follow tells a person of it by the core's `invite` (read on the follows place, through their inbox). The button (Follow, Follow back, Following with Unfollow under the pointer, Requested/Pending), the counts, suggestions, notices' Follow back and the source of a feed of what's followed all read that relation, wired once in the table (`followingNeeds`, `followButton`). Parts placed by `part`: none (the entry says how the site follows), `button`, `requests` (Confirm and Delete), `privacy` (a private-account switch), `friends` (All, Pending, Add Friend). Its draw also takes up the viewer's invitations (`TakeUp`: their inbox asked for once, each invitation not held fetched), so follows of the viewer reach their device | `timeline`, `profile`, `notifications`, `explore`, `bookmarks`, `lists`, `settings` (Quipline), `photos`, `photo-profile`, `photo-settings` (Photoloop), `dms` (Roomful's friends) |
+| `lists` (`lists.tsx`) | Lists of people: a `people-list` thing in the viewer's lists place (named on their being as `lists`) relating to each member by `member`; public (`*` reads) or private (no readers); Your Lists with Create a new List, a list's header, Pick a List from the menu on a person; a list's timeline is a feed source (`listKey`) | `lists`, every Quipline page (the dialog) |
+| `notify-from` (`notify-from.tsx`) | Whom each kind of notice is heard from: off, only those the viewer follows, or everyone, per cause, kept in their `notify.from`, which the notices stand-in honours (`heardFrom` in `src/notifications.ts`) | `settings` (Quipline: Notifications from), `photo-settings` (Photoloop: Likes, Comments, New followers) |
+
+Options added to existing modules, each data: `feed` `source` is now an open name the app resolves to a source value it hands the feed (`items`, `followed`, `held`, or `list`, brought by `lists`; AG-12), and `closed`/`closedNote`; `gallery` `closed`/`closedNote`; `profile` `counts` (which counts, in order, with their words) and Needs `follow`/`counts` in place of its own follow code; `who-to-follow` Needs `followed`/`follow`; `notifications` `requests` (follow rows of a pending request left to the requests list), `above` (lists other parts bring drawn above every tab: `follow-requests`), Need `person` (a follow row leads to who followed), and its own Follow back replaced by the site's button (`follow`); `site-nav` `more` (More as a menu of pages), `labels`, `heard` (the causes the badge counts, as the page's `defaults`), pages `lists` and `settings`; `person-actions` Need `personMore` (entries other parts offer on the person shown).
+
+Not modules: the `feed` projection (`src/views.ts`, `/api/project?fn=feed`) takes `places` (a being related to is read as those of its places) and `also` (more scopes, the viewer's own); a being's view carries its `inbox` for the device holding its key; Quipline gained `/i/lists[/<list>]` and `/settings`, Photoloop `/accounts/settings/`.
+
+#### The name clash
+
+Discord's announcement follow was the module `follow`. It is now `follow-into` (its catalog label already said "Follow into"), with `follow` kept in the table as its earlier name, as Round 20 kept `post-flair` for `labels`: a stored composition naming `follow` loads Discord's follow as before. The floor capability is `following`. The `server` preset now names `follow-into`; its behaviour and options are unchanged (the roomful helper is changing its followers' visibility on the same line of `src/composition.ts`, and the table line moved to `const FollowInto` in `public/space/modules.tsx`, so the merge may need that line by hand).
+
+#### Provisional choices
+
+- *Provisional:* **a person is followed as a person**: the relation is to their being, not to one of their places, and each site's feed reads the places it shows (`places`: Quipline `posts`, Photoloop `gallery`). So the world has one follow graph: following someone on Quipline follows them on Photoloop too. The alternative, a graph per site, is a follows place per site. Follows stored before this round relate to a posts place; a feed still reads those (a place is read as it is), but profiles don't count them.
+- *Provisional:* **a private account is one whose followed places nobody may read without a grant**; there is no "private" flag. A follow of it is a request until the account grants the follower read on its `grants` places (Photoloop: pictures and stories; Quipline: posts). Going private grants each current follower read, then revokes `*`'s read; going public grants `*` read (the per-follower grants stay, and change nothing). The seed's accounts are private (friends-only places) except wren's posts and, this round, dae's pictures (an artist's public account), so both cases are on Photoloop.
+- *Provisional:* **a request is the follow itself**, seen by its owner through the invite; Delete/Decline/Ignore lists the person in the owner's own setting `<rel>.declined`. The requester can't see that, so their button keeps saying Requested until they take it back (Instagram makes it Follow again, *from memory*).
+- *Provisional:* **approval reaches the follower when they look**: a Requested button asks for the places again once per page drawn (a fetch), since nothing tells the follower of a grant.
+- *Provisional:* **friends are two relations** (`friends`, each in its maker's follows place; AG-21's first option). Remove Friend takes back one's own half and ignores the other's, which stays theirs: they see an outgoing request where Discord would show nothing.
+- *Provisional:* **follows places are readable by anyone** (a list of whom someone follows is public on X; Instagram hides a private account's, which isn't built). Lists places likewise; each list has its own readers.
+- *Provisional:* **lists relate to members by `member`**, a relation the member's notices see ("added you to a list"), only where they may read the list (a private list tells no one).
+- *Provisional:* **Quipline's home is drawn over the viewer's being**, not their follows place: a viewer with no follows place (any new account) had a page that never finished loading.
+- *Provisional:* **a place the viewer may not read is drawn around**: `Composed` no longer replaces the whole page with "This space isn't shared with you"; the parts that list its items say so in the site's words (X's "These posts are protected", Instagram's "This account is private", *from memory*), and the header and its Follow stand. Visiting a place not held asks the relay for it once.
+- *Provisional:* the badge on a nav's Notifications counts the causes its page hears (`heard`), so relations to a being that aren't news on that site (`restricts`) aren't counted there.
+- *Provisional:* where things are: X's Lists and Settings and privacy under More (*from memory*: X's left nav puts Lists there for many accounts); Settings and privacy on one column with Protect your posts, Follower requests (Accept, Decline) and Notifications from (X has a list of sections beside the open one, and its notification filters are checkboxes of whom to mute, *from memory*); Instagram's Settings under More with Account privacy and per-cause notifications (Off / From profiles I follow / From everyone, *from memory*); follow requests as a line at the top of Instagram's notifications that opens the list; Discord's friends where no conversation is open (*from memory*). Instagram's notices of follows are one row each, so each has its Follow Back.
+
+#### Defects fixed, with causes
+
+- **Photoloop's Follow back never appeared.** The notices' Follow back and the profile's Follow asked whether the viewer related to the person's *posts* place (Quipline's), and Photoloop had no follow; a follow notice's row needed the follower's follows place held by the followed device, which nothing delivered. Now one relation, to the being, delivered by invite and taken up from the inbox.
+- **The notices stand-in never saw relations to the being itself**: a being's owner is its key, so `ownedBy(being)` left the being out. The being is now among its own things.
+- **Quipline's home never loaded for someone with no follows place** (above).
+- **A protected profile was a blank page**, and a profile whose places weren't held showed "isn't shared" until something else fetched them (above).
+- Found on the way: "1 posts" on profiles; the requests list's avatars drew initials (owners' pictures weren't passed).
+
+#### CORE-FINDINGS, continued
+
+29+? **Nothing tells a requester they were approved.** Approval is a grant on the account's places; grants aren't relations, so neither the requester's notices nor their device hear of it, and the follower's client asks again for what it follows. Instagram's "accepted your follow request" needs either a relation the approver makes as well, or the core delivering a grant to its grantee (the inbox, as `invite` does).
+
+30+? **A being's inbox isn't heard until asked for.** Invites written to it reach the device only after something fetches the inbox (`src/world.ts` does it by hand for tomek); the device doesn't subscribe to its own beings' inboxes. The UI now asks once per page.
+
+#### Blocked on the core, and not worked around
+
+- **Who may message, mention or tag you** (PRV-12, GRA-17): a DM is a place its maker names the reader in, and a mention is words; nothing the recipient sets refuses either (OVR, INBOX request handling). Not offered in any settings page.
+- **Remove a follower of a public account** (GRA-04, AG-19 / finding 22): nothing to revoke where `*` reads. For a private account it would be revoking their read; there is no followers list to do it from yet.
+- **Hiding a private account's follower and following lists**: they're relations in places anyone may read; readers per relation would need FIELD (AG-8).
+- **Trusted counts** (CNT, CF3): follower counts are what the viewer's device holds (Gloria sees wren's followers as 1).
+- **Deletion** (AG-5): a list can't be deleted, so the click-through can't take a list it made back; it uses the seed's list instead.
+- **"Accepted your follow request"** (finding 29+? above).
+
+#### Remaining defects, by looking at each surface against its platform
+
+- **Photoloop:** a profile's Following button has no menu (Instagram's opens Close Friends, Mute, Restrict, Unfollow, *from memory*) and there's no Message button beside it; posts, followers and following aren't in one row; followers and following counts don't open lists; Suggested for you suggests the announcement program's being; Requested stays after a request is deleted; no "accepted your follow request"; the settings page is one column, not Instagram's list of settings beside the one open.
+- **Quipline:** a protected account's header shows the fallback handle and no picture to a viewer whose device hasn't fetched the account's profile (Gloria on tomek); the Pending button has no hover state; Settings and privacy is one column; X's notification filters are mute checkboxes, here a choice; no list pinning, list following, list members page or list banner; lists can't be renamed or deleted.
+- **Roomful:** the header keeps the conversation's tools (bell, pins, member list, search) at home where Discord shows the Friends tabs there; no Online or Blocked tab (presence isn't wired to the list); no Friends entry at the top of the DM list; no Active Now column; Remove Friend isn't behind a menu or asked first.
+- **Every site:** a person whose profile the device doesn't hold shows a made-up handle (`@0semdk`) in suggestions and requests.
