@@ -92,7 +92,7 @@ export function SiteInfo(props: { site: Site; s: Session; devices: Devices; comm
       >
         🔒
       </button>
-      <div ref={panel} class="site-info" role="dialog" aria-label={`About ${site.name}`} tabIndex={-1}>
+      <div ref={panel} class="site-info" popover="manual" role="dialog" aria-label={`About ${site.name}`} tabIndex={-1}>
         <div class="site-info-head">
           <span class="favicon" style={{ "--site-hue": String(site.hue) }}>{site.glyph}</span>
           <span class="site-info-name">{site.name}</span>

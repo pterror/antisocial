@@ -426,9 +426,9 @@ async function main(): Promise<void> {
     if (box) await page.mouse.click(box.x + 40, box.y + box.height / 2, { button: "middle" });
   }
   await Bun.sleep(300);
-  await check("middle-click closes a tab", (await tabCount(page)) === n - 1);
+  await check(`middle-click closes a tab (${String(n)} -> ${String(await tabCount(page))})`, (await tabCount(page)) === n - 1);
   await chord(page, "w");
-  await check("Ctrl+W closes the current tab", (await tabCount(page)) === n - 2);
+  await check(`Ctrl+W closes the current tab (${String(n)} -> ${String(await tabCount(page))})`, (await tabCount(page)) === n - 2);
 
   // Drag a tab along the strip: it follows the pointer, the others slide aside, it settles on release.
   const order = async () => page.$$eval("[data-tab]", (ts) => ts.map((t) => t.getAttribute("data-tab")).join(","));
@@ -446,8 +446,8 @@ async function main(): Promise<void> {
       await Bun.sleep(40);
       if (i === 4 || i === 8) await shot(page, `15-tab-drag-frame-${String(i)}`);
     }
-    const shifted = await page.$$eval("[data-tab]", (ts) => ts.filter((t) => (t as HTMLElement).style.transform !== "").length);
-    await check(`while dragging, the dragged tab and the ones it passes are moved by transforms (${String(shifted)})`, shifted >= 2);
+    const shifted = await page.$$eval("[data-tab]", (ts) => ts.filter((t) => (t as HTMLElement).style.translate !== "").length);
+    await check(`while dragging, the dragged tab and the ones it passes are moved by their translate (${String(shifted)})`, shifted >= 2);
     await page.mouse.up();
     await Bun.sleep(60);
     await shot(page, "16-tab-drop-settling");
