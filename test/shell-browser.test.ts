@@ -63,7 +63,7 @@ async function strip(page: Page, vertical: boolean): Promise<Tab[]> {
     (els, v) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
-        return { id: el.getAttribute("data-tab") ?? "", start: v ? r.top : r.left, end: v ? r.bottom : r.right, cross: v ? r.left + 30 : r.top + r.height / 2, transform: (el as HTMLElement).style.transform };
+        return { id: el.getAttribute("data-tab") ?? "", start: v ? r.top : r.left, end: v ? r.bottom : r.right, cross: v ? r.left + 30 : r.top + r.height / 2, transform: (el as HTMLElement).style.translate };
       }),
     vertical,
   );
