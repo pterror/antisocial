@@ -210,7 +210,39 @@ Left for the user:
 8. The registry namespace for images.
 9. A UI for a page told to update, for a relay that refused to start, and for "an update is ready" beyond the existing notice.
 
-## CORE-FINDINGS
+## Round 11 — accounts
+
+The user asked for OAuth, OIDC, PKCE, magic links, invites, expiry, and signups that don't need an email, every method at full strength alongside the others. Everything below marked *provisional* is mine, for the user to confirm.
+
+### How a login maps onto the core (written before building)
+
+What the core settles (spike core 005f877):
+
+- A principal is an Ed25519 key, nothing more (`keys.rs`). A being is a scope; a key acts as it only if the being grants it `self`. A second device is a second key granted `self`. `delegate` lets one being act for another (`via`, history shows "priya (via app)"), and read on its behalf. Grants take `until`, judged by each op's own time; `revoke` affects ops made after it; `cancel` stops ops made concurrently; a ban is `revoke *` with `deny`.
+- Nothing in the core knows about logins. The relay authorizes nothing by account: every read carries a proof signed by a key (`proveSession`) and every write is a signed op. So **a relay needs no accounts at all**; a person with keys reads and writes through any relay that will carry their ops.
+- A key's secret lives inside a `World`. The wrapper can make a key (`newKey`) and sign with it, but can't import a secret, export one, or sign with a signer outside the World (CORE-FINDINGS 9).
+- Sealed content is opened by a being's box key. Whoever holds it reads.
+
+So a login is never a principal. It's how a node decides to use keys it holds for someone, or to give them node services. Where the being's key lives is what decides who can act and read, and there are three places it can be. They aren't alternatives; one account can have beings in each, and the person moves between them.
+
+1. **Hosted custody.** The node's own device holds the being's key, and a sign-in lets the person use it through the node. This is what the prototype's browser-as-a-view needs today, since the browser runs no core. The operator can act as the being and read everything sealed to it, whatever method was used to sign in. A session is node state; ending it is node-local and immediate.
+2. **A delegated key per session.** At sign-in the node makes a fresh key and the being grants it `self` with `until` set to the session's end; signing out is a `revoke`. Gains: history says which session acted, every replica enforces the end and the revocation, and expiry is the core's (an `act` grant, so the known "expiry ignored at create" finding doesn't apply). Costs: one or two ops on the being's scope per sign-in, readable by everyone who can read the being (friends and every relay learn how often and when someone signs in); being histories grow with logins, which at billions of sign-ins a day is billions of ops on being scopes, so it needs checkpoints; and while the node holds the being's own key too, it protects nothing against the node. `self` is the whole identity, so the session key could also grant itself more (there's no "self except admin": CORE-FINDINGS 10). *Not built.*
+3. **Local-first.** The key is made on the person's device and never leaves it; the node knows only public keys. Signing in to a node is then only for what the node itself offers (storage quota, rate limits, notification mail, being findable there), and the relay checks proofs regardless. Only the person's devices read sealed data. A recovery code here is naturally another key granted `self` and kept on paper, which the core already supports, except that a key can't be rebuilt from a code (CORE-FINDINGS 9). Needs the core running in the browser (the wasm backend exists; the prototype doesn't use it). *Not built.*
+
+Third-party apps signing in with the node (the node as provider) map the same way: the token an app gets is node-local, good for what the node does for it. If an app should act in the world for the person, its in-world counterpart is the app's own key granted `delegate` by the being, with `until`, so history shows "priya (via app)" and any replica stops it after a revoke. Only the token side is built.
+
+Who can read sealed data, by method, under custody (1): the operator always. Beyond that, whoever can pass the method: a passkey or a device key, only who holds the device; recovery codes, whoever holds the paper; a magic link, whoever controls the mailbox, which includes the mail provider; an external OIDC provider, the provider itself, which can sign in as the person by issuing a token for them; an invite, nobody new for existing accounts (an invite only makes a new account). Under local-first (3), sign-in methods read nothing; only key holders do.
+
+What signing up without an email still shows the admin, with any method: IP addresses and when every request comes, the user agent, which beings an account acts as and everything posted through custody. With a passkey: the credential's public key, its signature counter, the transports the browser reports, and whether it's backed up (synced). The prototype asks for no attestation and stores no AAGUID, so it doesn't learn the authenticator's make. With a device key: a public key. What the person loses: recovery. The admin can't tell them from a stranger, so a lost passkey, cleared site data or lost codes with no other method linked is a lost account. Mitigations are more than one method: a second passkey, recovery codes, a device key on another device.
+
+Questions the model doesn't settle, with what each option costs:
+
+- **Which of 1-3 a node offers by default.** All three can run together; the prototype builds 1 because the browser runs no core. Making 3 work needs the core in the browser and key import/export.
+- **Whether a session should be a core key (2).** Cost above. The alternative, node sessions only, makes revocation node-local: fine under custody, meaningless under local-first, where there's nothing for the node to revoke.
+- **What an account is.** *Provisional:* a node-local record, opaque id, holding methods and the beings it may act as. The core has no account; making one a being (an account being whose delegates are its personas) would put account structure in shared history, visible to readers, which contradicts personas being unlinkable by default.
+
+### Building on it
+
 
 Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native backend. Nothing in the core was changed; each item says what it would take.
 

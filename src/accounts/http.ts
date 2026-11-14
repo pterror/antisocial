@@ -1,0 +1,390 @@
+/**
+ * Accounts over HTTP: the sign-in page, the account API, the OIDC callback, and the node's own
+ * provider endpoints. This is where the method modules are made and handed what they declare.
+ *
+ * - Cookies: the session is `as_session` (HttpOnly, SameSite=Lax, Path=/, Secure on https). An OIDC
+ *   flow's browser binding is `as_flow`, scoped to the callback path, Lax so it survives the
+ *   top-level redirect back from the provider.
+ * - CSRF (OWASP CSRF Prevention Cheat Sheet): every state-changing request with cookies must carry
+ *   the node's own `Origin` and a JSON body; SameSite=Lax is a second layer. The token and
+ *   revocation endpoints take no cookies and authenticate the client instead.
+ * - Rate limits per client on every account POST, stricter for recovery codes, and per address for
+ *   magic links (in `magic.ts`). Over the limit is 429, except for magic links, which answer as usual.
+ * - Answers that could say whether an account exists don't: sign-in failures are all "not
+ *   recognised", and magic links always "sent if it can be".
+ */
+import { Accounts, AccountError, LIFETIME, type AccountsNeeds } from "./accounts.ts";
+import { deviceKeyChallenge, proveDeviceKey, type DeviceKeyNeeds } from "./device-key.ts";
+import { memoryLimiter, type Limiter } from "./limit.ts";
+import { requestLink, useLink, type LinkPurpose, type MagicNeeds } from "./magic.ts";
+import { OidcClient, OidcError, type Provider } from "./oidc-client.ts";
+import { authenticationOptions, finishAuthentication, finishRegistration, registrationOptions, type PasskeyNeeds } from "./passkeys.ts";
+import { NodeProvider, ProviderError, type Client } from "./provider.ts";
+import { makeCodes, spendCode, type RecoveryNeeds } from "./recovery.ts";
+import type { AccountStore, Method } from "./store.ts";
+import type { Mail } from "./smtp.ts";
+import { digest } from "./tokens.ts";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+
+export interface AccountsConfig {
+  /** The node's origin as browsers see it (`https://node.example`), which is also its issuer. */
+  origin: string;
+  name: string;
+  store: AccountStore;
+  pepper: string;
+  now: () => number;
+  signups: AccountsNeeds["signups"];
+  makeBeing: AccountsNeeds["makeBeing"];
+  grant: AccountsNeeds["grant"];
+  providers: Provider[];
+  clients: Client[];
+  send: (mail: Mail) => Promise<void>;
+  from: string;
+  /** Who's asking, for rate limits: the peer address, or a trusted proxy's word for it. */
+  clientOf: (req: Request, peer: string) => string;
+  page: { html: string; js: string; css: string };
+  limits?: { perClient?: Limiter; recovery?: Limiter; perAddress?: Limiter };
+}
+
+export interface AccountRoutes {
+  answer: (req: Request, peer: string) => Promise<Response | null>;
+  accounts: Accounts;
+  provider: NodeProvider;
+  /** The live session a request carries, if any. */
+  sessionOf: (req: Request) => Promise<{ account: string } | null>;
+  mayActAs: (req: Request, being: string) => Promise<boolean>;
+}
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
+
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+
+function cookie(req: Request, name: string): string | null {
+  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return null;
+}
+
+type Body = Record<string, unknown>;
+
+function str(b: Body, k: string): string {
+  const v = b[k];
+  if (typeof v !== "string") throw new Refused(`missing ${k}`);
+  return v;
+}
+
+function optStr(b: Body, k: string): string | null {
+  const v = b[k];
+  return typeof v === "string" && v !== "" ? v : null;
+}
+
+/** The parts of a method a person sees about their own account; no secrets, no claims. */
+function shown(m: Method): Record<string, unknown> {
+  switch (m.kind) {
+    case "passkey":
+      return { id: m.id, kind: m.kind, added: m.added, backedUp: m.backedUp };
+    case "device-key":
+      return { id: m.id, kind: m.kind, added: m.added };
+    case "recovery":
+      return { id: m.id, kind: m.kind, added: m.added, left: m.left };
+    case "email":
+      return { id: m.id, kind: m.kind, added: m.added, address: m.address };
+    case "oidc":
+      return { id: m.id, kind: m.kind, added: m.added, issuer: m.issuer };
+  }
+}
+
+export function accountRoutes(c: AccountsConfig): AccountRoutes {
+  const secure = c.origin.startsWith("https:");
+  const store = c.store;
+  const accounts = new Accounts({ store, now: c.now, makeBeing: c.makeBeing, grant: c.grant, signups: c.signups });
+  const perClient = c.limits?.perClient ?? memoryLimiter({ burst: 30, every: 2000 });
+  const recoveryLimit = c.limits?.recovery ?? memoryLimiter({ burst: 5, every: 60_000 });
+  const rp = { id: new URL(c.origin).hostname, name: c.name, origin: c.origin };
+  const passkeys: PasskeyNeeds = { rp, now: c.now, putOnce: store.putOnce, takeOnce: store.takeOnce, claimed: store.claimed, methods: store.methods, updateMethod: store.updateMethod };
+  const deviceKeys: DeviceKeyNeeds = { origin: c.origin, now: c.now, putOnce: store.putOnce, takeOnce: store.takeOnce };
+  const recovery: RecoveryNeeds = { pepper: c.pepper, now: c.now, takeClaim: store.takeClaim };
+  const magic: MagicNeeds = {
+    origin: c.origin,
+    from: c.from,
+    now: c.now,
+    send: c.send,
+    putOnce: store.putOnce,
+    takeOnce: store.takeOnce,
+    perAddress: c.limits?.perAddress ?? memoryLimiter({ burst: 3, every: 5 * 60_000 }),
+    perClient,
+    failed: (e) => {
+      console.error("sending a sign-in link failed:", e instanceof Error ? e.message : e);
+    },
+  };
+  const oidc = new OidcClient({ providers: c.providers, callback: `${c.origin}/account/oidc/callback`, now: c.now, putOnce: store.putOnce, takeOnce: store.takeOnce });
+  const provider = new NodeProvider({ issuer: c.origin, pepper: c.pepper, clients: c.clients, now: c.now, store });
+
+  const sessionCookie = (token: string) => `as_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${String(LIFETIME.session / 1000)}${secure ? "; Secure" : ""}`;
+  const clearSession = `as_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? "; Secure" : ""}`;
+  const live = (req: Request) => accounts.current(cookie(req, "as_session"));
+  const needLive = async (req: Request) => {
+    const l = await live(req);
+    if (!l) throw new Refused("not signed in", 401);
+    return l;
+  };
+
+  const signedIn = (r: Awaited<ReturnType<Accounts["signUp"]>>, extra: Record<string, unknown> = {}): Response =>
+    r.ok ? json({ ok: true, being: r.being, granted: r.granted, refused: r.refused, ...extra }, 200, { "set-cookie": sessionCookie(r.token) }) : json({ ok: false, reason: r.reason }, 400);
+
+  /** Signs in by a claim, or signs up with `method` when the claim is unknown and the person gave a name. */
+  const enter = async (found: { account: string; method: string } | null, method: Method, claims: string[], signup: Body | null) => {
+    if (found) return signedIn(await accounts.signIn(found));
+    if (signup === null) return json({ ok: false, reason: "not recognised" }, 400);
+    return signedIn(await accounts.signUp(method, claims, str(signup, "name").slice(0, 64), optStr(signup, "invite")));
+  };
+
+  const signupOf = (b: Body): Body | null => (typeof b.signup === "object" && b.signup !== null ? (b.signup as Body) : null);
+
+  const post = async (req: Request, path: string, b: Body, client: string): Promise<Response> => {
+    switch (path) {
+      case "device-key/challenge":
+        return json({ challenge: await deviceKeyChallenge(deviceKeys) });
+      case "device-key": {
+        const proven = await proveDeviceKey(deviceKeys, { publicKey: b.publicKey, challenge: str(b, "challenge"), signature: str(b, "signature") });
+        if (!proven.ok) return json({ ok: false, reason: "not recognised" }, 400);
+        const l = await live(req);
+        if (l && b.link === true) return json(await accounts.link(l, proven.method, [proven.claim]));
+        return enter(await store.claimed(proven.claim), proven.method, [proven.claim], signupOf(b));
+      }
+      case "passkey/register-options": {
+        const l = await live(req);
+        return json(await registrationOptions(passkeys, optStr(b, "name") ?? "account", l ? await store.methods(l.session.account) : []));
+      }
+      case "passkey/register": {
+        const made = await finishRegistration(passkeys, b.response as RegistrationResponseJSON);
+        if (!made.ok) return json({ ok: false, reason: made.reason }, 400);
+        const l = await live(req);
+        if (l && b.link === true) return json(await accounts.link(l, made.method, made.claims));
+        const signup = signupOf(b);
+        if (signup === null) return json({ ok: false, reason: "sign up needs a name" }, 400);
+        return signedIn(await accounts.signUp(made.method, made.claims, str(signup, "name").slice(0, 64), optStr(signup, "invite")));
+      }
+      case "passkey/options":
+        return json(await authenticationOptions(passkeys));
+      case "passkey": {
+        const r = await finishAuthentication(passkeys, b.response as AuthenticationResponseJSON);
+        return r.ok ? signedIn(await accounts.signIn(r)) : json({ ok: false, reason: "not recognised" }, 400);
+      }
+      case "recovery/codes": {
+        const l = await needLive(req);
+        const old = (await store.methods(l.session.account)).filter((m) => m.kind === "recovery");
+        const made = makeCodes(recovery);
+        const linked = await accounts.link(l, made.method, made.claims);
+        if (!linked.ok) return json(linked, 400);
+        for (const m of old) await accounts.unlink(l, m.id);
+        return json({ ok: true, codes: made.codes });
+      }
+      case "recovery": {
+        if (!recoveryLimit.take(client, c.now())) throw new Refused("too many attempts; wait a minute", 429);
+        const found = await spendCode(recovery, str(b, "code"));
+        if (found) {
+          const m = (await store.methods(found.account)).find((x) => x.id === found.method);
+          if (m?.kind === "recovery") await store.updateMethod(found.account, { ...m, left: Math.max(0, m.left - 1) });
+        }
+        return signedIn(await accounts.signIn(found));
+      }
+      case "magic/request": {
+        const l = await live(req);
+        const purpose: LinkPurpose = l && b.link === true ? { do: "link", account: l.session.account } : { do: "sign-in" };
+        const r = await requestLink(magic, str(b, "address"), client, purpose);
+        return r.ok ? json({ ok: true, said: "If that address can get mail from us, a link is on its way." }) : json({ ok: false, reason: "that isn't an email address" }, 400);
+      }
+      case "magic/use": {
+        const r = await useLink(magic, str(b, "token"));
+        if (!r.ok) return json(r, 400);
+        if (r.purpose.do === "link") {
+          const l = await needLive(req);
+          if (l.session.account !== r.purpose.account) throw new Refused("this link was asked for by another account", 403);
+          return json(await accounts.link(l, r.method, [r.claim]));
+        }
+        return enter(await store.claimed(r.claim), r.method, [r.claim], signupOf(b));
+      }
+      case "unlink":
+        return json(await accounts.unlink(await needLive(req), str(b, "method")));
+      case "sign-out": {
+        const l = await live(req);
+        if (l) await accounts.signOut(l);
+        return json({ ok: true }, 200, { "set-cookie": clearSession });
+      }
+      case "sign-out-everywhere":
+        await accounts.signOutEverywhere(await needLive(req));
+        return json({ ok: true }, 200, { "set-cookie": clearSession });
+      case "invite": {
+        const l = await needLive(req);
+        const grants = Array.isArray(b.grants) ? (b.grants as Body[]).map((g) => ({ scope: str(g, "scope"), role: str(g, "role"), until: typeof g.until === "number" ? g.until : null })) : [];
+        const lasts = typeof b.lasts === "number" ? b.lasts : 7 * 24 * 60 * 60 * 1000;
+        const maxUses = typeof b.maxUses === "number" ? b.maxUses : 1;
+        const token = await accounts.invite(l, str(b, "as"), { lasts, maxUses, grants });
+        return json({ ok: true, token, link: `${c.origin}/account#invite=${token}` });
+      }
+      case "invite/revoke":
+        await accounts.revokeInvite(await needLive(req), str(b, "token"));
+        return json({ ok: true });
+      default:
+        return json({ error: "not found" }, 404);
+    }
+  };
+
+  const me = async (req: Request): Promise<Response> => {
+    const l = await live(req);
+    const providers = c.providers.map((p) => ({ id: p.id, name: p.name }));
+    if (!l) return json({ signedIn: false, providers });
+    const a = await store.account(l.session.account);
+    return json({ signedIn: true, providers, beings: a?.beings ?? [], methods: (await store.methods(l.session.account)).map(shown), session: { method: l.session.method, expires: l.session.expires, idleUntil: l.session.idleUntil } });
+  };
+
+  const consent = (asked: Extract<ReturnType<NodeProvider["ask"]>, { ok: true }>, query: string) =>
+    new Response(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in to ${escape(asked.client.name)}</title><link rel="stylesheet" href="/account/page.css"><main class="account"><h1>Sign in to ${escape(asked.client.name)}?</h1><p>${escape(asked.client.name)} will get an id for you that only it uses. It gets no name and no email.</p><form method="post" action="/oauth/authorize?${escape(query)}"><button name="decision" value="allow">Continue</button> <button name="decision" value="deny">Cancel</button></form></main>`,
+      { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'" } },
+    );
+
+  const oauth = async (req: Request, url: URL): Promise<Response | null> => {
+    switch (url.pathname) {
+      case "/.well-known/openid-configuration":
+        return json(provider.discovery());
+      case "/oauth/jwks":
+        return json(await provider.jwks());
+      case "/oauth/authorize": {
+        const asked = provider.ask(url.searchParams);
+        if (!asked.ok) return asked.redirect === null ? json({ error: asked.error }, 400) : Response.redirect(asked.redirect, 302);
+        const l = await live(req);
+        if (!l) return Response.redirect(`${c.origin}/account?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
+        if (req.method === "GET") return consent(asked, url.searchParams.toString());
+        if (req.method !== "POST" || req.headers.get("origin") !== c.origin) return json({ error: "cross-site request refused" }, 403);
+        const form = new URLSearchParams(await req.text());
+        if (form.get("decision") !== "allow") {
+          const back = new URL(asked.redirectUri);
+          back.searchParams.set("error", "access_denied");
+          if (asked.state !== null) back.searchParams.set("state", asked.state);
+          back.searchParams.set("iss", c.origin);
+          return Response.redirect(back.href, 302);
+        }
+        return Response.redirect(await provider.approve(asked, l.session.account, l.session.authAt), 302);
+      }
+      case "/oauth/token": {
+        if (req.method !== "POST") return json({ error: "invalid_request" }, 405);
+        try {
+          return json(await provider.token(new URLSearchParams(await req.text()), req.headers.get("authorization")), 200, { pragma: "no-cache" });
+        } catch (e) {
+          if (e instanceof ProviderError) return json({ error: e.error, error_description: e.message }, e.status);
+          throw e;
+        }
+      }
+      case "/oauth/userinfo": {
+        const info = await provider.userinfo(req.headers.get("authorization"));
+        return info ? json(info) : json({ error: "invalid_token" }, 401, { "www-authenticate": 'Bearer error="invalid_token"' });
+      }
+      case "/oauth/revoke": {
+        if (req.method !== "POST") return json({ error: "invalid_request" }, 405);
+        try {
+          await provider.revoke(new URLSearchParams(await req.text()), req.headers.get("authorization"));
+          return new Response(null, { status: 200 });
+        } catch (e) {
+          if (e instanceof ProviderError) return json({ error: e.error }, e.status);
+          throw e;
+        }
+      }
+      default:
+        return null;
+    }
+  };
+
+  const oidcRoutes = async (req: Request, url: URL): Promise<Response | null> => {
+    const start = /^\/account\/oidc\/start\/([\w-]+)$/.exec(url.pathname);
+    if (start?.[1] !== undefined) {
+      const l = await live(req);
+      const purpose = l && url.searchParams.get("link") === "1" ? { do: "link" as const, account: l.session.account } : { do: "sign-in" as const };
+      const name = url.searchParams.get("name");
+      const { redirect, browser } = await oidc.start(start[1], purpose);
+      await store.putOnce(`oidc-signup:${digest(browser)}`, { name, invite: url.searchParams.get("invite") }, c.now() + 10 * 60_000);
+      return new Response(null, { status: 302, headers: { location: redirect, "set-cookie": `as_flow=${browser}; HttpOnly; SameSite=Lax; Path=/account/oidc/callback; Max-Age=600${secure ? "; Secure" : ""}`, "cache-control": "no-store" } });
+    }
+    const back = /^\/account\/oidc\/callback\/([\w-]+)$/.exec(url.pathname);
+    if (back?.[1] === undefined) return null;
+    const browser = cookie(req, "as_flow");
+    const done = (to: string, extra: string[] = []) => {
+      const h = new Headers({ location: to, "cache-control": "no-store" });
+      h.append("set-cookie", `as_flow=; HttpOnly; SameSite=Lax; Path=/account/oidc/callback; Max-Age=0${secure ? "; Secure" : ""}`);
+      for (const e of extra) h.append("set-cookie", e);
+      return new Response(null, { status: 302, headers: h });
+    };
+    let who: Awaited<ReturnType<OidcClient["finish"]>>;
+    try {
+      who = await oidc.finish(back[1], url, browser);
+    } catch (e) {
+      if (e instanceof OidcError) return done(`/account#error=${encodeURIComponent(e.message)}`);
+      throw e;
+    }
+    const signup = browser === null ? null : ((await store.takeOnce(`oidc-signup:${digest(browser)}`, c.now())) as { name: string | null; invite: string | null } | null);
+    const method: Method = { kind: "oidc", id: crypto.randomUUID(), added: c.now(), issuer: who.issuer, subject: who.subject };
+    if (who.purpose.do === "link") {
+      const l = await live(req);
+      if (l?.session.account !== who.purpose.account) return done("/account#error=signed%20out%20before%20linking");
+      const r = await accounts.link(l, method, [who.claim]);
+      return done(r.ok ? "/account#linked" : `/account#error=${encodeURIComponent(r.reason)}`);
+    }
+    const found = await store.claimed(who.claim);
+    const r = found ? await accounts.signIn(found) : signup?.name != null ? await accounts.signUp(method, [who.claim], signup.name.slice(0, 64), signup.invite) : { ok: false as const, reason: "no account yet: give a name to sign up" };
+    return r.ok ? done("/account#signed-in", [sessionCookie(r.token)]) : done(`/account#error=${encodeURIComponent(r.reason)}`);
+  };
+
+  const answer = async (req: Request, peer: string): Promise<Response | null> => {
+    const url = new URL(req.url);
+    const client = c.clientOf(req, peer);
+    try {
+      const o = await oauth(req, url);
+      if (o) return o;
+      if (url.pathname.startsWith("/account/oidc/")) return await oidcRoutes(req, url);
+      if (url.pathname === "/account" || url.pathname === "/account/magic") return new Response(c.page.html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer" } });
+      if (url.pathname === "/account/page.css") return new Response(c.page.css, { headers: { "content-type": "text/css" } });
+      if (url.pathname === "/account/page.js") return new Response(c.page.js, { headers: { "content-type": "text/javascript" } });
+      if (url.pathname === "/account/api/me") return await me(req);
+      if (!url.pathname.startsWith("/account/api/")) return null;
+      if (req.method !== "POST") return json({ error: "POST only" }, 405);
+      if (req.headers.get("origin") !== c.origin || req.headers.get("content-type")?.startsWith("application/json") !== true) return json({ error: "cross-site request refused" }, 403);
+      if (!perClient.take(client, c.now())) return json({ error: "too many requests" }, 429, { "retry-after": "2" });
+      const body: unknown = await req.json();
+      if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Refused("expected a JSON object");
+      return await post(req, url.pathname.slice("/account/api/".length), body as Body, client);
+    } catch (e) {
+      if (e instanceof Refused) return json({ ok: false, reason: e.message }, e.status);
+      if (e instanceof AccountError) return json({ ok: false, reason: e.message }, 403);
+      if (e instanceof SyntaxError) return json({ ok: false, reason: "bad JSON" }, 400);
+      throw e;
+    }
+  };
+
+  return {
+    answer,
+    accounts,
+    provider,
+    sessionOf: async (req) => {
+      const l = await live(req);
+      return l ? { account: l.session.account } : null;
+    },
+    mayActAs: async (req, being) => {
+      const l = await live(req);
+      return l !== null && (await accounts.mayActAs(l, being));
+    },
+  };
+}
+
+function escape(s: string): string {
+  return s.replace(/[&<>"']/g, (ch) => `&#${String(ch.charCodeAt(0))};`);
+}

@@ -23,12 +23,15 @@ const core = `${root}deps/antisocial/bindings`;
 await rm(`${root}dist`, { recursive: true, force: true });
 await mkdir(`${out}/ui`, { recursive: true });
 await Bun.write(`${out}/ui/app.js`, await bundleApp(true));
+await Bun.write(`${out}/ui/account.js`, await bundleApp(true, "public/account/page.ts"));
 for (const [from, to] of [
   ["public/index.html", "index.html"],
   ["public/chrome.css", "chrome.css"],
   ["public/space.css", "space.css"],
   ["public/pwa/manifest.webmanifest", "manifest.webmanifest"],
   ["public/pwa/sw.js", "sw.js"],
+  ["public/account/index.html", "account.html"],
+  ["public/account/page.css", "account.css"],
 ] as const) {
   await Bun.write(`${out}/ui/${to}`, Bun.file(`${root}${from}`));
 }

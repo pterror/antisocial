@@ -14,6 +14,8 @@ import type { Directory } from "./world.ts";
 export interface Served {
   devices: Map<string, Device>;
   directory: Directory;
+  /** The node's own device, holding accounts' beings: used only by a request whose session may act as the being it names. */
+  hosted?: { device: Device; mayActAs: (req: Request, being: string) => Promise<boolean> };
 }
 
 class BadRequest extends Error {}
@@ -43,6 +45,7 @@ function depthFrom(url: URL): number {
 export function api(served: Served): (req: Request) => Promise<Response> {
   const deviceFrom = (url: URL): Device => {
     const name = url.searchParams.get("device");
+    if (name !== null && name === served.hosted?.device.name) return served.hosted.device;
     const device = name === null ? undefined : served.devices.get(name);
     if (!device) throw new BadRequest(`no device ${String(name)}`);
     return device;
@@ -87,6 +90,12 @@ export function api(served: Served): (req: Request) => Promise<Response> {
   };
 
   const route = async (req: Request, url: URL): Promise<Response> => {
+    const hosted = served.hosted;
+    const named = url.searchParams.get("device");
+    if (hosted !== undefined && named !== null && named === hosted.device.name) {
+      const as = url.searchParams.get("as");
+      if (as === null || url.pathname === "/api/meet" || !(await hosted.mayActAs(req, as))) return json({ error: "sign in as that being first" }, 403);
+    }
     switch (url.pathname) {
       case "/api/devices":
         return json({ devices: [...served.devices.values()].map((d) => here(d)), directory: served.directory.entries });

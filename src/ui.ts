@@ -11,6 +11,7 @@ export interface UiFiles {
   spaceCss: string;
   manifest: string;
   serviceWorker: string;
+  account: { html: string; js: string; css: string };
 }
 
 const root = new URL("..", import.meta.url).pathname;
@@ -27,8 +28,8 @@ export const onePerPage: BunPlugin = {
   },
 };
 
-export async function bundleApp(minify: boolean): Promise<string> {
-  const built = await Bun.build({ entrypoints: [`${root}public/main.tsx`], target: "browser", minify, plugins: [onePerPage] });
+export async function bundleApp(minify: boolean, entry = "public/main.tsx"): Promise<string> {
+  const built = await Bun.build({ entrypoints: [`${root}${entry}`], target: "browser", minify, plugins: [onePerPage] });
   if (!built.success) throw new AggregateError(built.logs, "building the UI failed");
   const [bundle] = built.outputs;
   if (!bundle) throw new Error("building the UI produced nothing");
@@ -44,6 +45,7 @@ export async function buildUi(): Promise<UiFiles> {
     spaceCss: await text("public/space.css"),
     manifest: await text("public/pwa/manifest.webmanifest"),
     serviceWorker: await text("public/pwa/sw.js"),
+    account: { html: await text("public/account/index.html"), js: await bundleApp(false, "public/account/page.ts"), css: await text("public/account/page.css") },
   };
 }
 
@@ -53,7 +55,7 @@ export async function buildUi(): Promise<UiFiles> {
  * build exactly; the worker is given the build's hash, so a new build is a new worker (see
  * public/pwa/sw.js).
  */
-export function uiRoutes(ui: UiFiles, version: string): (url: URL) => Response | null {
+export function uiRoutes(ui: Omit<UiFiles, "account">, version: string): (url: URL) => Response | null {
   const hash = (s: string) => Bun.hash(s).toString(36);
   const app = `/app.${hash(ui.appJs)}.js`;
   const chrome = `/chrome.${hash(ui.chromeCss)}.css`;

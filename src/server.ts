@@ -8,6 +8,7 @@
  *
  * Both answer `GET /version` with what they speak, for update tooling and for peers to check.
  */
+import { hosted } from "./accounts/hosted.ts";
 import { api } from "./http.ts";
 import { PROTOCOL } from "./protocol.ts";
 import { startRelay } from "./relay.ts";
@@ -38,17 +39,19 @@ export function serveRelay(o: { port: number; data: string | undefined }): Runni
   return { url: relay.url, stop: () => relay.stop() };
 }
 
-export async function serveDemo(o: { port: number; ui: UiFiles }): Promise<Running> {
+export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<string, string | undefined> }): Promise<Running> {
   const scenario = await buildWorld();
-  const answer = api(scenario);
+  const env = o.env ?? process.env;
+  const node = await hosted({ relay: scenario.relay.url, origin: env.ORIGIN ?? `http://localhost:${String(o.port)}`, page: o.ui.account, env });
+  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs } });
   const ui = uiRoutes(o.ui, VERSION);
   const server = Bun.serve({
     port: o.port,
     idleTimeout: 0,
-    fetch(req) {
+    async fetch(req, server) {
       const url = new URL(req.url);
       if (url.pathname === "/version") return about();
-      return ui(url) ?? answer(req);
+      return ui(url) ?? (await node.routes.answer(req, server.requestIP(req)?.address ?? "unknown")) ?? answer(req);
     },
   });
   console.log(`antisocial-network ${VERSION} demo: http://localhost:${String(server.port)}  (relay at ${scenario.relay.url})`);
@@ -56,6 +59,7 @@ export async function serveDemo(o: { port: number; ui: UiFiles }): Promise<Runni
     url: `http://localhost:${String(server.port)}`,
     stop: async () => {
       for (const d of scenario.devices.values()) d.close();
+      node.device.close();
       await scenario.relay.stop();
       await server.stop(true);
     },

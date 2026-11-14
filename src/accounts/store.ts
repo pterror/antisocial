@@ -1,0 +1,239 @@
+/**
+ * What a node keeps about accounts, as the operations the account modules need. Every operation is a
+ * lookup by key or a write to one record and its indexes, never a scan, so it maps onto a sharded
+ * key-value store; each operation that must be atomic (taking a one-time record, using an invite,
+ * claiming an index) is one operation here, for a store to do as one conditional write.
+ *
+ * Times are milliseconds since the epoch, from the caller's clock.
+ */
+
+/** A way into an account. Ids are opaque. */
+export type Method =
+  | { kind: "passkey"; id: string; added: number; credential: string; publicKey: string; counter: number; transports: string[]; backedUp: boolean }
+  | { kind: "device-key"; id: string; added: number; publicKey: JsonWebKey }
+  | { kind: "recovery"; id: string; added: number; left: number }
+  | { kind: "email"; id: string; added: number; address: string }
+  | { kind: "oidc"; id: string; added: number; issuer: string; subject: string };
+
+export interface Account {
+  id: string;
+  created: number;
+  /** Beings this account may act as, held by the node (custody). */
+  beings: string[];
+  /** Raised by "sign out everywhere"; a session or token made under an older epoch is dead. */
+  epoch: number;
+}
+
+export interface Session {
+  account: string;
+  /** The method that made it; unlinking that method ends it. */
+  method: string;
+  created: number;
+  /** When the person last proved a method, for actions that need a recent sign-in. */
+  authAt: number;
+  expires: number;
+  idleUntil: number;
+  epoch: number;
+}
+
+export interface Invite {
+  by: string;
+  expires: number;
+  uses: number;
+  maxUses: number;
+  grants: { scope: string; role: string; until: number | null }[];
+  revoked: boolean;
+}
+
+export type InviteUse = { ok: true; invite: Invite } | { ok: false; reason: "unknown" | "expired" | "used up" | "revoked" };
+
+/** Where a method is found from what a person presents (a credential id, an issuer and subject). A method claims its keys or is refused. */
+export type Claim = string;
+
+export interface AccountStore {
+  createAccount: (account: Account, first: Method, claims: Claim[]) => Promise<boolean>;
+  account: (id: string) => Promise<Account | null>;
+  methods: (account: string) => Promise<Method[]>;
+  claimed: (claim: Claim) => Promise<{ account: string; method: string } | null>;
+  addMethod: (account: string, method: Method, claims: Claim[]) => Promise<boolean>;
+  /** Replaces a method's record, keeping its claims. */
+  updateMethod: (account: string, method: Method) => Promise<void>;
+  /** Removes the method and every claim pointing at it, unless it's the account's last. */
+  removeMethod: (account: string, method: string) => Promise<boolean>;
+  /** Removes one claim (a used recovery code) and answers whose it was, in one step; the method stays. */
+  takeClaim: (claim: Claim) => Promise<{ account: string; method: string } | null>;
+  addBeing: (account: string, being: string) => Promise<void>;
+  bumpEpoch: (account: string) => Promise<void>;
+
+  putSession: (key: string, session: Session) => Promise<void>;
+  session: (key: string) => Promise<Session | null>;
+  dropSession: (key: string) => Promise<void>;
+  /** Every session key of an account; what "sign out everywhere" reaches. */
+  sessionsOf: (account: string) => Promise<string[]>;
+
+  /** A record that can be taken once (a challenge, a sign-in flow, a magic link). */
+  putOnce: (key: string, value: unknown, expires: number) => Promise<void>;
+  /** The record, removed in the same step; null if never put, already taken, or expired. */
+  takeOnce: (key: string, now: number) => Promise<unknown>;
+
+  /** A record read many times until it expires or is dropped (an access token). */
+  put: (key: string, value: unknown, expires: number) => Promise<void>;
+  get: (key: string, now: number) => Promise<unknown>;
+  drop: (key: string) => Promise<void>;
+
+  putInvite: (key: string, invite: Invite) => Promise<void>;
+  invite: (key: string) => Promise<Invite | null>;
+  /** Counts one use if the invite is live; the check and the count are one step. */
+  useInvite: (key: string, now: number) => Promise<InviteUse>;
+  /** Gives back a use counted for a signup that then failed. */
+  unuseInvite: (key: string) => Promise<void>;
+  revokeInvite: (key: string) => Promise<void>;
+}
+
+export function memoryStore(): AccountStore {
+  const accounts = new Map<string, Account>();
+  const methods = new Map<string, Map<string, Method>>();
+  const claims = new Map<Claim, { account: string; method: string }>();
+  const claimsOf = new Map<string, Set<Claim>>();
+  const sessions = new Map<string, Session>();
+  const sessionsByAccount = new Map<string, Set<string>>();
+  const once = new Map<string, { value: unknown; expires: number }>();
+  const invites = new Map<string, Invite>();
+  const records = new Map<string, { value: unknown; expires: number }>();
+
+  const claim = (account: string, method: string, keys: Claim[]): boolean => {
+    if (keys.some((k) => claims.has(k))) return false;
+    const mine = claimsOf.get(method) ?? new Set();
+    for (const k of keys) {
+      claims.set(k, { account, method });
+      mine.add(k);
+    }
+    claimsOf.set(method, mine);
+    return true;
+  };
+
+  return {
+    createAccount(account, first, keys) {
+      if (accounts.has(account.id) || !claim(account.id, first.id, keys)) return Promise.resolve(false);
+      accounts.set(account.id, { ...account, beings: [...account.beings] });
+      methods.set(account.id, new Map([[first.id, first]]));
+      return Promise.resolve(true);
+    },
+    account(id) {
+      const a = accounts.get(id);
+      return Promise.resolve(a ? { ...a, beings: [...a.beings] } : null);
+    },
+    methods(account) {
+      return Promise.resolve([...(methods.get(account)?.values() ?? [])]);
+    },
+    claimed(k) {
+      return Promise.resolve(claims.get(k) ?? null);
+    },
+    addMethod(account, method, keys) {
+      const mine = methods.get(account);
+      if (!mine || !claim(account, method.id, keys)) return Promise.resolve(false);
+      mine.set(method.id, method);
+      return Promise.resolve(true);
+    },
+    updateMethod(account, method) {
+      const mine = methods.get(account);
+      if (mine?.has(method.id) === true) mine.set(method.id, method);
+      return Promise.resolve();
+    },
+    removeMethod(account, method) {
+      const mine = methods.get(account);
+      if (!mine?.has(method) || mine.size <= 1) return Promise.resolve(false);
+      mine.delete(method);
+      for (const k of claimsOf.get(method) ?? []) claims.delete(k);
+      claimsOf.delete(method);
+      return Promise.resolve(true);
+    },
+    takeClaim(k) {
+      const owner = claims.get(k);
+      claims.delete(k);
+      if (owner) claimsOf.get(owner.method)?.delete(k);
+      return Promise.resolve(owner ?? null);
+    },
+    addBeing(account, being) {
+      accounts.get(account)?.beings.push(being);
+      return Promise.resolve();
+    },
+    bumpEpoch(account) {
+      const a = accounts.get(account);
+      if (a) a.epoch += 1;
+      return Promise.resolve();
+    },
+
+    putSession(key, session) {
+      sessions.set(key, session);
+      const mine = sessionsByAccount.get(session.account) ?? new Set();
+      mine.add(key);
+      sessionsByAccount.set(session.account, mine);
+      return Promise.resolve();
+    },
+    session(key) {
+      return Promise.resolve(sessions.get(key) ?? null);
+    },
+    dropSession(key) {
+      const s = sessions.get(key);
+      sessions.delete(key);
+      if (s) sessionsByAccount.get(s.account)?.delete(key);
+      return Promise.resolve();
+    },
+    sessionsOf(account) {
+      return Promise.resolve([...(sessionsByAccount.get(account) ?? [])]);
+    },
+
+    putOnce(key, value, expires) {
+      once.set(key, { value, expires });
+      return Promise.resolve();
+    },
+    takeOnce(key, now) {
+      const r = once.get(key);
+      once.delete(key);
+      return Promise.resolve(r && r.expires > now ? r.value : null);
+    },
+
+    put(key, value, expires) {
+      records.set(key, { value, expires });
+      return Promise.resolve();
+    },
+    get(key, now) {
+      const r = records.get(key);
+      if (r && r.expires <= now) records.delete(key);
+      return Promise.resolve(r && r.expires > now ? r.value : null);
+    },
+    drop(key) {
+      records.delete(key);
+      return Promise.resolve();
+    },
+
+    putInvite(key, invite) {
+      invites.set(key, { ...invite, grants: [...invite.grants] });
+      return Promise.resolve();
+    },
+    invite(key) {
+      const i = invites.get(key);
+      return Promise.resolve(i ? { ...i } : null);
+    },
+    useInvite(key, now) {
+      const i = invites.get(key);
+      if (!i) return Promise.resolve({ ok: false, reason: "unknown" });
+      if (i.revoked) return Promise.resolve({ ok: false, reason: "revoked" });
+      if (now >= i.expires) return Promise.resolve({ ok: false, reason: "expired" });
+      if (i.uses >= i.maxUses) return Promise.resolve({ ok: false, reason: "used up" });
+      i.uses += 1;
+      return Promise.resolve({ ok: true, invite: { ...i } });
+    },
+    unuseInvite(key) {
+      const i = invites.get(key);
+      if (i && i.uses > 0) i.uses -= 1;
+      return Promise.resolve();
+    },
+    revokeInvite(key) {
+      const i = invites.get(key);
+      if (i) i.revoked = true;
+      return Promise.resolve();
+    },
+  };
+}
