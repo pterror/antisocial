@@ -113,8 +113,10 @@ test("the demo's own devices are the same API to a program as to the page", asyn
   const being = laptop?.beings[0];
   if (laptop === undefined || being === undefined) throw new Error("no demo device holds a being");
   const q = new URLSearchParams({ device: laptop.device, as: being.id, api: String(UI_API.speaks) }).toString();
-  const set = (await (await fetch(`${base}/api/act?${q}`, { method: "POST", body: JSON.stringify({ do: "set", scope: being.id, prop: "bio", value: "set by a script" }) })).json()) as Body;
+  const viewed = async () => (await (await fetch(`${base}/api/view?${q}&scope=${encodeURIComponent(being.id)}`)).json()) as { profile: { id: string | null; bio: string } };
+  const shown = (await viewed()).profile.id;
+  if (shown === null) throw new Error("the demo's being presents no profile");
+  const set = (await (await fetch(`${base}/api/act?${q}`, { method: "POST", body: JSON.stringify({ do: "set", scope: shown, prop: "bio", value: "set by a script" }) })).json()) as Body;
   expect(set.ok).toBe(true);
-  const seen = (await (await fetch(`${base}/api/view?${q}&scope=${encodeURIComponent(being.id)}`)).json()) as { typed: { bio: string } };
-  expect(seen.typed.bio).toBe("set by a script");
+  expect((await viewed()).profile.bio).toBe("set by a script");
 });
