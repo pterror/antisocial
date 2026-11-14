@@ -149,7 +149,7 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined} data-unread={countOf(c.id) === null ? undefined : ""}>
-                <Show when={channelIcon(o, c)} fallback={<Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={n.pictureOf(c)} />}>{(m) => n.icon(m())}</Show>
+                <Show when={channelIcon(o, c)} keyed fallback={<Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={n.pictureOf(c)} />}>{(m) => n.icon(m)}</Show>
                 <span class="channel-name">{nameIn(c, n.me())}</span>
                 <Show when={(countOf(c.id)?.mentions ?? 0) > 0}>
                   <span class="channel-mentions" aria-label={`${String(countOf(c.id)?.mentions ?? 0)} mentions`}>{countOf(c.id)?.mentions}</span>

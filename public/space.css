@@ -354,7 +354,7 @@ button.thread-link { color: var(--accent-ink); font-weight: 600; font-size: .9em
 .block-handle .icon { --icon-size: 18px; inline-size: 18px; block-size: 18px; }
 /* The ghost is the block where it was taken, moved with the pointer and seen through, under the drop line */
 .block-drop { position: absolute; z-index: 31; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
-.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; border-radius: calc(var(--radius) * 1); background: color-mix(in srgb, var(--accent) 6%, transparent); opacity: .45; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
+.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; border-radius: calc(var(--radius) * 1); background: color-mix(in srgb, var(--accent) 6%, transparent); color: var(--text); white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
 .document-frame:has(.block-ghost) { cursor: grabbing; }
 /* The block menu: a search over its actions, beside the handle */
 .block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 265px; }

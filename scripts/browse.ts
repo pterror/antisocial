@@ -565,6 +565,10 @@ async function main(): Promise<void> {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
+  // A console error for a failed load names no address; this does, for answers no step asked for.
+  page.on("response", (r) => {
+    if (r.status() === 400) problems.push(`400 from ${r.request().method()} ${r.url().replace(base, "")}`);
+  });
   page.on("console", (m) => {
     // The 426 and 503 that steps answer on purpose are logged by the browser itself.
     if (m.type() === "error" && m.text().includes("Failed to load resource")) log.push(`loading failed: ${m.location().url ?? ""}`);

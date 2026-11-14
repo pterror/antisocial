@@ -1287,9 +1287,6 @@ Screenshots `r21-roomful-01-forward-icons` to `r21-roomful-07-new-and-day`, agai
 ### Social graph, privacy and notifications (floor4-graph)
 
 Following, follow requests and private accounts, friends, lists, and whom notices come from, as floor modules every site uses. Everything marked *provisional* is mine (the graph helper's), for the user to confirm. Platform details not checked against the live platforms this round are marked *(from memory)*: help.instagram.com rendered nothing to a fetch, and earlier rounds found help.x.com and support.discord.com refuse fetches.
-### Events, roles and onboarding (floor4-community)
-
-Built on `floor4` at 529a169. Everything marked *provisional* is this helper's choice, for the user to confirm. Facts about Discord's data come from its developer docs, read this round (the scheduled event's recurrence rule and its limits, the onboarding, prompt and option objects, the role object); Discord's UI wording and layout (Server Settings → Roles, the onboarding pages, the event's page, the repeat choices) are **from memory**: `support.discord.com` refused automated fetches (403), and so did Reddit's and Meetup's help centres, Facebook's returned only its title, and the web archive couldn't be fetched.
 
 #### Built
 
@@ -1331,9 +1328,9 @@ Discord's announcement follow was the module `follow`. It is now `follow-into` (
 
 #### CORE-FINDINGS, continued
 
-29+? **Nothing tells a requester they were approved.** Approval is a grant on the account's places; grants aren't relations, so neither the requester's notices nor their device hear of it, and the follower's client asks again for what it follows. Instagram's "accepted your follow request" needs either a relation the approver makes as well, or the core delivering a grant to its grantee (the inbox, as `invite` does).
+29. **Nothing tells a requester they were approved.** Approval is a grant on the account's places; grants aren't relations, so neither the requester's notices nor their device hear of it, and the follower's client asks again for what it follows. Instagram's "accepted your follow request" needs either a relation the approver makes as well, or the core delivering a grant to its grantee (the inbox, as `invite` does).
 
-30+? **A being's inbox isn't heard until asked for.** Invites written to it reach the device only after something fetches the inbox (`src/world.ts` does it by hand for tomek); the device doesn't subscribe to its own beings' inboxes. The UI now asks once per page.
+30. **A being's inbox isn't heard until asked for.** Invites written to it reach the device only after something fetches the inbox (`src/world.ts` does it by hand for tomek); the device doesn't subscribe to its own beings' inboxes. The UI now asks once per page.
 
 #### Blocked on the core, and not worked around
 
@@ -1342,7 +1339,7 @@ Discord's announcement follow was the module `follow`. It is now `follow-into` (
 - **Hiding a private account's follower and following lists**: they're relations in places anyone may read; readers per relation would need FIELD (AG-8).
 - **Trusted counts** (CNT, CF3): follower counts are what the viewer's device holds (Gloria sees wren's followers as 1).
 - **Deletion** (AG-5): a list can't be deleted, so the click-through can't take a list it made back; it uses the seed's list instead.
-- **"Accepted your follow request"** (finding 29+? above).
+- **"Accepted your follow request"** (finding 29 above).
 
 #### Remaining defects, by looking at each surface against its platform
 
@@ -1350,6 +1347,15 @@ Discord's announcement follow was the module `follow`. It is now `follow-into` (
 - **Quipline:** a protected account's header shows the fallback handle and no picture to a viewer whose device hasn't fetched the account's profile (Gloria on tomek); the Pending button has no hover state; Settings and privacy is one column; X's notification filters are mute checkboxes, here a choice; no list pinning, list following, list members page or list banner; lists can't be renamed or deleted.
 - **Roomful:** the header keeps the conversation's tools (bell, pins, member list, search) at home where Discord shows the Friends tabs there; no Online or Blocked tab (presence isn't wired to the list); no Friends entry at the top of the DM list; no Active Now column; Remove Friend isn't behind a menu or asked first.
 - **Every site:** a person whose profile the device doesn't hold shows a made-up handle (`@0semdk`) in suggestions and requests.
+
+### Events, roles and onboarding (floor4-community)
+
+Built on `floor4` at 529a169. Everything marked *provisional* is this helper's choice, for the user to confirm. Facts about Discord's data come from its developer docs, read this round (the scheduled event's recurrence rule and its limits, the onboarding, prompt and option objects, the role object); Discord's UI wording and layout (Server Settings → Roles, the onboarding pages, the event's page, the repeat choices) are **from memory**: `support.discord.com` refused automated fetches (403), and so did Reddit's and Meetup's help centres, Facebook's returned only its title, and the web archive couldn't be fetched.
+
+#### Built
+
+| Module | What | Presets using it |
+| --- | --- | --- |
 | `roles` (new) | A space's named roles: each the core's role on the space by an opaque key (`r` and 12 hex digits, so `@<key>` is one mention word and never a handle), shown by a thing of kind `role` born in the space (`name`, `colour`, `hoist`, `mentionable`, `position`), read by the space's readers, written by its admins (`admin@<space>`); a role thing counts only when its maker made the space or holds `admin` there. Server Settings → Roles: the list with member counts and search, Create Role, Display (name, colour swatches, shown apart, mentionable, Delete Role) and Manage Members (search, Add Members, remove). Deleting revokes the role from every holder and the space hides the thing | `server`, `dms` (the chat overlay) |
 | `onboarding` (new), with `src/onboarding.ts` and `src/programs/onboarder.ts` | Discord's server onboarding: the welcome, each question asked while joining (options as cards with emoji and description, one or several, required or skippable), then the rules to agree to; Channels & Roles in the side column to answer again. Answers are a thing the member makes (`in: null`, read by them and `admin@<space>`, the space relating to it by `answered`); their latest counts. The channels they see follow from their own answers; the roles are given by the onboarding program | `server` |
 | `events` (extended) | Answers as data (`answers`: Discord's Interested by default; Facebook's or Meetup's Going, Maybe, Can't go are the same option), the first counted on cards; an event's own page (Event Info, who gave each answer, who made it); repeats by Discord's rule (`recurrence`, worked out by readers: `startsOf`, `occurrenceOf`); sharing into one of the space's places as a message relating to the event (`shared`), drawn there as its card by the same module placed inside items; Cancel Event for its maker (`cancelled`); `surface: card`, a side card of coming events | `server` (button, and inside messages), `forum` (Threadhouse's side card) |
@@ -1384,8 +1390,8 @@ Seed: pond people's roles as things (Moderators over the core's `mod`, green, sh
 
 #### CORE-FINDINGS, continued
 
-29+?. **No grant waits for its grantee.** Reddit's moderator invite makes someone a moderator only once they accept; the core's `invite` grants at once and drops a note in the inbox. A pending grant would need a program to finish it (as onboarding's roles do), or a grant that holds only once its principal relates back (as profiles' two halves).
-30+?. **Nothing says when someone joined.** Onboarding shows to every member who hasn't answered, since nothing records when a being was first granted `read` in a form a view returns.
+31. **No grant waits for its grantee.** Reddit's moderator invite makes someone a moderator only once they accept; the core's `invite` grants at once and drops a note in the inbox. A pending grant would need a program to finish it (as onboarding's roles do), or a grant that holds only once its principal relates back (as profiles' two halves).
+32. **Nothing says when someone joined.** Onboarding shows to every member who hasn't answered, since nothing records when a being was first granted `read` in a form a view returns.
 
 #### Blocked on the core, and not worked around
 
@@ -1399,7 +1405,7 @@ Seed: pond people's roles as things (Moderators over the core's `mod`, green, sh
 #### Not done
 
 - Server Settings → Onboarding (no editor: the click-through makes one through the API, as an admin's program would), default channels' limits, the server guide, to-dos and resource pages, Browse Channels.
-- Reddit's moderator list in Mod tools and invites (needs CORE-FINDINGS 29+? or a program); Threadhouse keeps its table granting `mod`.
+- Reddit's moderator list in Mod tools and invites (needs CORE-FINDINGS 31 or a program); Threadhouse keeps its table granting `mod`.
 - First-run on a site (X's or Bluesky's interests at sign-up): no site has a sign-up here to put it after.
 - Facebook- and Meetup-style events on a site: answers, the event page and the card are options any site can use, tested with Going, Maybe and Can't go, but no site imitates Facebook or Meetup, so none draws them. Whether to add such a site is the user's.
 - Events on a person's page; calendar views and export (EVT-04); exceptions to a repeating event.
@@ -1424,6 +1430,7 @@ Seed: pond people's roles as things (Moderators over the core's `mod`, green, sh
 3. Whether onboarding's roles should come from a program holding `admin` (as built), or wait for the core's rules that grant on request (RULEX), and whether the demo node should start it.
 4. Whether to add a site that imitates Facebook or Meetup, where Going, Maybe and Can't go, events on a person's page and an event's own page would be drawn.
 5. Which of the from-memory details to check: Discord's Roles page wording, onboarding's pages, the repeat choices' words, Reddit's calendar widget.
+
 ### Jotter blocks (floor4-jotter)
 
 Settled choice 4 built: a Jotter block's type is a prop; markdown is an input shortcut in the editor and an edge format. Then to-dos as checkboxes, the block menu beside the handle, and Round 20's other Jotter defects. Everything marked *provisional* is mine, for the user to confirm.
@@ -1475,9 +1482,9 @@ Blocks stored before this round (no `type`, the type as markdown at the text's s
 
 #### CORE-FINDINGS, continued
 
-29+?. **No op sets several props at once.** A block turned and changed in one move of the person's (a migration taking the markdown off and setting the type; Turn into with text) is two or three ops, so a reader between them sees half (an old block's text without its markdown and no type yet reads as text), and a failure between leaves half. The document reads what's stored by one rule, so it shows whichever half landed. The change: a `set` of several props in one op.
+33. **No op sets several props at once.** A block turned and changed in one move of the person's (a migration taking the markdown off and setting the type; Turn into with text) is two or three ops, so a reader between them sees half (an old block's text without its markdown and no type yet reads as text), and a failure between leaves half. The document reads what's stored by one rule, so it shows whichever half landed. The change: a `set` of several props in one op.
 
-30+?. **An item can't move to another container.** Where an item was born is fixed (and not even askable, finding 20), and placing it elsewhere by `contains` keeps the readers it was made with, so Notion's Move to, which keeps the block, is a new block here.
+34. **An item can't move to another container.** Where an item was born is fixed (and not even askable, finding 20), and placing it elsewhere by `contains` keeps the readers it was made with, so Notion's Move to, which keeps the block, is a new block here.
 
 #### Blocked on the core, and not worked around
 

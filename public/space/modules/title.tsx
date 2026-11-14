@@ -61,7 +61,7 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
         };
         return (
           <header class="title">
-            <Show when={n.mark(t())}>{(m) => <span class="title-mark" data-mark={m()}>{n.icon(m())}</span>}</Show>
+            <Show when={n.mark(t())} keyed>{(m) => <span class="title-mark" data-mark={m}>{n.icon(m)}</span>}</Show>
             <Switch
               fallback={
                 <h1 class="title-name" data-kind={t().kind}>
