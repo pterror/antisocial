@@ -85,7 +85,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/paging.ts`: pages of a container's items by cursor; `src/store.ts`: a relay's log on disk
 - `src/link.ts`: a device's connection to its relay, kept across restarts; `src/memory.ts`: whether a log fits in memory; `src/notify.ts`: readiness for systemd; `src/ui-api.ts`: the UI's API version
 - `src/launcher/`: the launcher (versions, channel manifests, trust roots, updates); `deploy/`: compose with Caddy, Fly, a systemd unit, a Quadlet; `nix/`: the core and release builds, the NixOS module and its test
-- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
+- `src/accounts/`: accounts (`accounts.ts`), what a node keeps (`store.ts`), lifetimes with their sources (`lifetimes.ts`), the operator's socket (`admin.ts`), each method (`passkeys.ts`, `device-key.ts`, `recovery.ts`, `magic.ts` with `smtp.ts`, `oidc-client.ts`), the node as a provider (`provider.ts`), rate limits (`limit.ts`), tokens (`tokens.ts`), the HTTP routes (`http.ts`) and the node's own device (`hosted.ts`); `public/account/`: the sign-in page
 - `public/space/draft.ts`: taking what's written out of its field when it's sent
 - `src/composition.ts`: compositions, patches and the platform presets, decoded from the core's JSON; it knows no module
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
@@ -136,7 +136,18 @@ All styling is two stylesheets over semantic markup: `chrome.css` for the page a
 
 The demo node also serves accounts at `/account` (DECISIONS-PROVISIONAL Round 11 has how a login maps onto the core's principals, what was built and tested, and what's left for you). Every method works alongside the others and an account can have any number of them: passkeys, a key held only on the device, recovery codes, magic links, any OIDC provider (PKCE always), and invites with an expiry, a use limit and optional roles. None needs an email. The node is also an OpenID provider (`/.well-known/openid-configuration`). A new account's being is held by the node's own device, "this node"; the API answers for it only to a session holding that being.
 
-Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`open` or `invite`), `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
+Defaults (Round 12): signup is by invite only (`SIGNUPS=open` lets anyone in, with every method). A node with no owner prints a one-time **setup link** when it starts (`Set up this node: open …`); opening it asks only for a name and makes the owner's account. It has no time limit, and a newer one cancels it; once there's an owner there are none. An **invite link** works the same way: a name, and the account exists, with a key made in the browser without asking; a passkey, an email or a provider is offered afterwards. Invites are made on `/account` (by any member, or only the owner with `INVITES=owner`) and from a space: **Invite people** in the bar over a server, chat, forum or vault you're an admin of, which also makes the newcomer a member. The node holds each account's key, and the account page says so. The shell's profile menu links to `/account`.
+
+The operator talks to a running node through its socket (`ADMIN_SOCKET`, default `$XDG_RUNTIME_DIR/antisocial-network/admin-<port>.sock`):
+
+```sh
+nix develop -c bun run src/cli.ts admin setup-link            # a new setup link, while there's no owner
+nix develop -c bun run src/cli.ts admin invite --uses 3 --days 2
+```
+
+Lifetimes and their sources are in `src/accounts/lifetimes.ts`.
+
+Configured by environment: `ORIGIN`, `ACCOUNTS_PEPPER`, `SIGNUPS` (`invite` or `open`), `INVITES` (`members` or `owner`), `ADMIN_SOCKET`, `OIDC_PROVIDERS`, `OIDC_CLIENTS`, `SMTP` (`host:port`), `MAIL_FROM`, `TRUST_PROXY` (see `src/accounts/hosted.ts`). With mailpit from the dev shell:
 
 ```sh
 nix develop -c mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 &

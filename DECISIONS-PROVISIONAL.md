@@ -314,3 +314,63 @@ Measured against the spike core at `~/git/exoplace/antisocial` (005f877), native
 10. **`self` is all or nothing.** A key granted `self` acts as the being in every way, including granting more keys `self` and revoking the others. A key per session (Round 11, placement 2) or per app would want `self` limited to some verbs or scopes, so a stolen session key can't take over the being. The core would need either roles narrower than `self` that still make a key act as the being (`self` with a verb or scope list), or delegation (`via`) used for sessions, which today shows a second being in history rather than the same one.
 11. **Passkeys can't sign ops.** A WebAuthn assertion signs `authenticatorData ‖ SHA-256(clientDataJSON)` with P-256 (usually), not an op's canonical bytes with Ed25519. Letting a passkey act directly in the world would need ops that carry a WebAuthn assertion as their signature (the challenge being the op's hash), checked by the core alongside Ed25519. Without that, a passkey only ever unlocks a key someone holds (the node, under custody).
 12. **Expiry at create** (already known on the `storage` branch: `until` on genesis grants is ignored). Round 11 doesn't depend on it: invite grants and their `until` are `act` grants made after the scope exists.
+13. **No way to ask whether a being may do something.** The core judges an op when it's made or received, but offers no "may `being` do `verb` on `scope`". Round 12's space invites need it when the invite is made (only an admin of the space may invite), so the prototype reads `state(scope).roles[being]` for `admin` directly (`holdsAdmin` in `src/http.ts`). That sees only a direct grant: admin held through another principal (`mod@server`, `read@related:contains`) is missed, and it reimplements a sliver of the core's rule outside it. The grants are judged by the core again when the invite is used, so nothing is granted that the core refuses. The fix is `may(being, scope, verb) → boolean` on the wrapper, from the access state the core already keeps per op.
+
+## Round 12 — account defaults
+
+The user set the defaults by the use case (a friend group's private world: intensely personal, small groups, multiaccounting, "nothing is forced one way or another, account linking included") and by zero friction, with lifetimes from NIST and OWASP. The coordinator then added: the setup link has no time limit, and invites are made from the thing being joined. Everything below marked *provisional* is mine or the coordinator's, for the user to confirm.
+
+### What each default is, and where it came from
+
+| Default | Value | From |
+| --- | --- | --- |
+| Signup | invite only; `SIGNUPS=open` lets anyone in, every method at full strength | the user: a private world is joined by invitation |
+| Joining by an invite | a name, then a working account; the key is made in the browser without asking (a device key) | the user: zero friction |
+| The first account | a setup link printed at start while there's no owner; one at a time, a new one cancels the last; single-use; makes the owner | the user; *provisional, the coordinator:* no time limit, since only someone who can read the node's output sees it |
+| Operator commands | `antisocial-network admin setup-link`, `admin invite [--uses] [--days]`, through a Unix socket (0600) | the user asked for the command; the socket is *provisional* (accounts are in the node's memory, so a separate command can only reach them through the running node) |
+| Who may invite to the node | any member; `INVITES=owner` for only the owner | *provisional, the coordinator:* it's a friend group |
+| Who may invite to a space | whoever holds `admin` on it, as the core requires to grant | the coordinator; see finding 13 |
+| What a space invite grants | `read` and `write` on the space, as the inviter, when it's used | *provisional:* what the demo's servers, chats, forums and vaults give their members |
+| Invite expiry | 7 days unless the maker says; single-use unless the maker says | *provisional:* 7 days is Discord's default invite expiry; single-use is mine (Discord's default is unlimited uses) |
+| Key placement | the node holds the key (custody, Round 11 placement 1); the page says so | the user: local-first is intended, not built (below) |
+| Email from a provider | never finds or links an account; linking is by hand, signed in | the user; OpenID Connect Core 1.0 §5.7 (only `iss` + `sub` identify an end-user; `email` isn't unique or stable) and the OIDC spec's note that `email_verified` depends on the provider's own process; account takeover through a provider that asserts unverified or reassigned addresses is the known attack (the 2023 "nOAuth" Microsoft Entra case) |
+| Session, absolute | 30 days | NIST SP 800-63B-4 §2.1.3: at AAL1 reauthentication SHOULD be no more than 30 days |
+| Session, idle | none shorter than the session | NIST SP 800-63B-4 §2.1.3: at AAL1 an inactivity timeout MAY be applied but isn't required. *Decision for the user:* OWASP Session Management ("Idle Timeout") says every session should have one, 15-30 minutes for low-risk applications. That would sign a friend out after half an hour away, which no social platform does |
+| Recent sign-in to add or remove a method | 10 minutes (was 15) | NIST SP 800-63B-4 §4.1.2.1 requires authentication before binding another authenticator and OWASP asks for reauthentication after high-risk events, neither with a time; 10 minutes is NIST's binding-code validity (§4.1.2.2) |
+| Magic link | 10 minutes (was 15), once | NIST SP 800-63B-4 §3.1.3.2: an out-of-band authentication is invalid unless completed within 10 minutes, and its secret is accepted once. NIST doesn't allow email as out-of-band (§3.1.3.1), so this is the nearest limit, not a sanction; OWASP Forgot Password gives no number ("single use and expire after an appropriate period") |
+| Provider codes, access tokens | 1 minute, 10 minutes (unchanged) | RFC 6749 §4.1.2 (code at most 10 minutes RECOMMENDED) |
+| Device-key and passkey challenges, OIDC flows | 5 and 10 minutes (unchanged) | no source sets these; they bound one ceremony |
+
+The risk level taken is NIST's AAL1 (*provisional*). Under custody the operator reads everything sealed anyway, which caps what a stronger session policy buys; AAL2 would be 24 hours and 1 hour idle (§2.2.3).
+
+### Key placement: intended and blocking
+
+Intended default: local-first (Round 11, placement 3). The key is made on the person's device, never leaves it, and the operator can't read what's sealed to them; in a friend group the operator is one of the friends. With zero friction the browser makes the key without asking, as the device key already is.
+
+What blocks it, all in the core, all queued: importing and exporting a key, or a signer the World calls for a key it doesn't hold (CORE-FINDINGS 9); the core running in the browser (the WebAssembly backend exists, the prototype doesn't use it); and passkeys signing ops (finding 11). Until then the node holds the key, and the account page and the join form say: "This node holds your key. Whoever runs it can act as you and read anything sealed to you."
+
+### What was built
+
+- `src/accounts/lifetimes.ts`: every lifetime, with its source. The method modules take theirs from it.
+- Owner and setup link in the store (`owner`, `putSetup`, `claimSetup`, `releaseSetup`, each one step for a store's conditional write). A signup by the setup link claims ownership before making the account and gives it back if the account can't be made.
+- `src/accounts/admin.ts`: the operator's socket and the `admin` command. The demo prints the setup link to stdout at start, which is where the launcher's stdout, the systemd journal, `docker logs` and a NixOS unit's journal take it from.
+- Invites carry what they're to (`to`, a space's name, shown when the link is opened) and may be made by the operator (`by: null`, granting nothing). `invite/about` says whether one is live and what it's to; `invite/accept` uses one for an account that already exists. An invite opened in a browser whose key already has an account here is accepted by that account.
+- `/api/invite` (the demo's API): an invite to a space, by its admin, through the account invites, so one link makes the account if needed and grants membership. The grants are made through whichever device on the node holds the inviter.
+- The account page: a join form (a name) for invite and setup links, an accept button when signed in, "invite-only" in place of the signup form, the custody line, the invite form only for those who may. Its sections were never really hidden (`display: grid` beat `[hidden]`); they are now.
+- The shell: "Account and sign-in" in the profile menu links to `/account`; "Invite people" in the bar over a space you're an admin of, with a link to copy and how long it lasts, as Discord's server invite.
+
+### Tested
+
+- `test/defaults.test.ts`: invite-only refusal by default, open signup; the setup link makes the owner with a name only, works once, is cancelled by a newer one, still works after a year, and is gone once there's an owner; node invite policy both ways; the operator's socket (mode 0600, setup link, 409 after an owner, invites granting nothing); space invites (a member who isn't admin refused, the admin's link makes an account that holds read and write and can fetch the server, an existing account accepts another space's invite, expiry at the default); lifetimes at their ends (recent sign-in, the session's absolute end).
+- `test/linking.test.ts`: all 25 pairs of signed-in method × linked method (passkey, device key, email, provider, recovery codes), each followed by signing in with the linked method alone into the same account; and an email reported verified by Dex neither finds nor links the account with that address, while linking that provider account by hand does. Passkeys there are a software authenticator (`test/soft-passkey.ts`); the Chromium passkey tests remain.
+- The click-through: "Invite people" on the server, the profile menu's link to `/account` (invite-only shown), the printed setup link making the owner and refused once used, and the server invite opened in a fresh browser making a working account with a name.
+
+### Not done, or left for the user
+
+1. **The install paths don't run a node with accounts.** The launcher, the systemd unit, the image and the NixOS module all run `relay`, which has no accounts (Round 11: "a relay needs no accounts at all"); only `demo` serves `/account`. So the setup link is printed by the node kind that serves accounts, to stdout, which each of those paths captures, but none of them runs that kind today. Whether an installed node serves accounts (and the UI), which command it is, and where its accounts are kept are the user's: accounts are in memory, so every restart is a node with no owner and a new setup link, and every account is lost.
+2. Idle timeout: NIST AAL1 (none) or OWASP (15-30 minutes). And whether AAL1 is the right level.
+3. Linking two accounts that both exist (each with its own methods) isn't linking a method: a method already in another account is refused. Whether two accounts can be joined, switched between, or linked without merging (multiaccounting) is a model decision.
+4. Multiaccounting in one browser: a browser has one device key, so a second invite opened there goes to the account that key has. A second account in the same browser needs a passkey, an email or a provider, or a key per account, which is a UI decision.
+5. A newcomer by a space invite gets membership, but the shell doesn't look through "this node" (Round 11, decision 7), so they can't see the space in the shell yet.
+6. Space invites can't be listed or revoked from the shell; they can be through `/account/api/invite/revoke` only by an account holding the inviter, which demo personas aren't.
+7. Admin through another role (finding 13) doesn't let someone invite.
