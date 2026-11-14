@@ -373,6 +373,7 @@ export function LookEditor(props: LookEditorProps) {
 
   return (
     <aside class="tool-panel look-editor" ref={panel} aria-label={`Look editor: ${props.title}`} data-status={status()} data-view={view()}>
+      <div class="look-top">
       <header class="tool-panel-head look-head">
         <h2>{props.title}</h2>
         <button type="button" class="look-undo" aria-label="Undo" title={`Undo (${isMac ? "⌘" : "Ctrl+"}Z)`} disabled={state().past.length === 0} onClick={() => { hist.undo(); }} />
@@ -396,6 +397,7 @@ export function LookEditor(props: LookEditorProps) {
           </div>
         )}
       </Show>
+      </div>
       <div class="look-modes">
         <Choice<View>
           label="View"
