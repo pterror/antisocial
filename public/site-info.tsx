@@ -1,7 +1,8 @@
 /**
  * What the lock in the address bar opens: which site this is, how it is reached, who the viewer is
  * on this node, and whether the site's owners' styles are on for them. Only what exists is shown:
- * a row with nothing behind it is left out, not drawn empty.
+ * a row with nothing behind it is left out, not drawn empty. A row whose answer is still coming is
+ * drawn busy in its place, so nothing moves under the pointer once the popover is open.
  */
 import { createEffect, createSignal, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { createMenu } from "./menu.ts";
@@ -107,13 +108,16 @@ export function SiteInfo(props: { site: Site; s: Session; devices: Devices; comm
             <a href={account} onClick={openAccount}>Sign in</a>
           </div>
         </Show>
-        <Show when={prefs().ready}>
-          <label class="site-info-row" data-row="owner-style">
-            <input type="checkbox" checked={ownerStyle()} onChange={(e) => { e.currentTarget.checked = ownerStyle(); void flipOwnerStyle(); }} />
-            Owners' styles on {props.site.name}
-            <Failed reason={styling.failed()} />
-          </label>
+        <Show when={me() === null && !unreachable()}>
+          <div class="site-info-row" data-row="account-pending" aria-busy="true">
+            <span>Your account here</span>
+          </div>
         </Show>
+        <label class="site-info-row" data-row="owner-style" aria-busy={!prefs().ready}>
+          <input type="checkbox" checked={ownerStyle()} disabled={!prefs().ready} onChange={(e) => { e.currentTarget.checked = ownerStyle(); void flipOwnerStyle(); }} />
+          Owners' styles on {props.site.name}
+          <Failed reason={styling.failed()} />
+        </label>
         <Show when={props.style}>
           {(style) => <section class="site-info-slot" data-slot="site-style">{style()({ site: props.site, s: props.s })}</section>}
         </Show>
