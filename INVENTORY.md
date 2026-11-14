@@ -1,5 +1,7 @@
 # Inventory: the real platforms, what the prototype has, what's missing
 
+For every feature of every platform, by feature, with counts, see `FEATURES.md`. This file is the screen-level survey of the five sites.
+
 Written before Round 13's building, from memory of the real products as of 2025-2026; nothing was looked up this round. Lines marked **(unsure)** are details I'm not confident of. No real brand, logo, name or artwork is used in the prototype; only layout and UX are imitated.
 
 The mapping, confirmed in the code (`public/urls.ts` `siteOf`, `public/sites.tsx` `plan`, `src/composition.ts` `PRESETS`):
