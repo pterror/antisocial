@@ -69,7 +69,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 
 - `test/social.test.ts`: timeline (follow, feed, reply, repost, quote), reblog chain, channel server (channels, threads, a moderator role, bans), DMs and group DMs, forum (nested comments, votes, score), image posts, stories, profiles, friend graph, reactions, pins and moderation
 - `test/notes.test.ts`: personal notes as a vault with one reader, nested pages and ordered blocks, wiki-links and backlinks, link graph, daily notes, tags, databases as tables, templates
-- `test/adapters.test.ts`: a markdown-folder vault imported through the one adapter interface, with its losses listed
+- `test/adapters.test.ts`: a markdown-folder vault imported through the one adapter interface as pages of typed blocks, with its losses listed, and pages written back as a folder
 - `test/world.test.ts`: the startup world, including that a refused post leaves nothing on the relay
 
 ## Layout
@@ -79,7 +79,8 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/device.ts`: a device. Keys, fetching as a given being, sending every write to the relay.
 - `src/actions.ts`: what anyone can do to anything, written once
 - `src/inputs.ts`: shorthand for the inputs to `make`
-- `src/adapters/`: the adapter interface and the markdown-folder import
+- `src/adapters/`: the adapter interface and the markdown folder (imported as pages of typed blocks, and written back by `folderOf`)
+- `src/blocks.ts`: a notes block as every reader reads it (its `type` and `checked` props, blocks stored before Round 21 with their type as markdown in their text), and markdown at the edges
 - `src/views.ts`: read-only projections of one replica
 - `src/world.ts`: the test world
 - `src/cli.ts`: the command line (`relay`, `demo`, `version`)
@@ -95,7 +96,7 @@ Every shape is the same generic actions with different inputs (`src/actions.ts`,
 - `src/notifications.ts`: what concerns a being (a stand-in, as `src/search.ts` is); `src/preview.ts`: link previews fetched at the node's edge
 - `public/emoji/`: every Unicode emoji, generated from emojibase-data by `scripts/emoji.ts`; `public/illustrations.ts`: each site's own illustration for its empty states
 - `src/owner-css.ts`: the policy for a stylesheet an owner gives their space
-- `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules, its rows Solid components made by the bridge's `componentItems`), `read.ts` (reads whose answers are stores reconciled by id), `frame.tsx` (the shadow root and the frame around it), `picture.tsx` (changing a picture where it's drawn, with its upload and crop), `threads.ts` (what readers make of a thread: activity, archive, members), `story-viewer.tsx` (the viewer stories and highlights share), `block-handle.tsx` (the handle beside a document's blocks: add, drag, the block menu)
+- `public/space/`: the module system's UI: `modules/` (one file per module, each with its options, decoder and the shapes it needs), `modules.tsx` (the app's table: each module's name and how the app wires it), `compose.tsx` (loading a composition through a table and making its modules), `space.tsx` (drawing what modules made into regions), `windowed.tsx` (a windowed list from interact list's modules, its rows Solid components made by the bridge's `componentItems`), `read.ts` (reads whose answers are stores reconciled by id), `frame.tsx` (the shadow root and the frame around it), `picture.tsx` (changing a picture where it's drawn, with its upload and crop), `threads.ts` (what readers make of a thread: activity, archive, members), `story-viewer.tsx` (the viewer stories and highlights share), `block-handle.tsx` (the handle beside a document's blocks: add, drag, the block menu beside it with its search, Turn into and Move to)
 - `public/sites.tsx`: the sites: which preset and which space each URL shows, their named pages and marks (`public/logos.tsx`), and the tools beside a space
 - `public/style/`: the look editor, entered through `index.ts` (`LookEditor`). It holds the editor itself (`editor.tsx`), its theme and element levels (`theme-panel.tsx`, `element-panel.tsx`) and what it draws over the page (`canvas.tsx`). It also holds the colour picker (`picker.tsx`, with the maths in `colour.ts`), the headless controls (`controls/`: slider, area, scrubber, choice), the kept undo history (`history.ts`), the theme settings and presets (`theme.ts`), the stylesheet model (`model.ts`), the token list, and the parts panel
 - `public/chrome.css`, `public/space.css`: all the styling, over the hooks below
@@ -157,7 +158,7 @@ Every spacing scales with `--density`, and every radius is a multiple of `--radi
 | media, embeds | `.media-image`, `.embeds`, `.embed[data-embed=game\|list]`, `.board`, `.cell[data-mark]` |
 | composer | `form.composer[data-enter]`, `.composer-title`, `.editor[data-editor][data-language]`, `.composer-bar`, `.composer-count[data-state=near\|over]`, `.composer-submit` |
 | places | `.spaces`, `.spaces-item[aria-current]`, `.channels`, `.channel[data-kind][aria-current]`, `.title`, `.title-name`, `.title-topic`, `.profile`, `.profile-banner`, `.profile-name`, `.profile-handle`, `.profile-bio`, `.following-button[data-state][aria-pressed]`, `.members`, `.members-group[data-role]`, `.member`, `.about`, `.sort`, `.sort-choice[aria-checked]`, `.stories`, `.story`, `dialog.story-viewer`, `.story-progress li[data-state]` |
-| notes | `.tree`, `.tree-node[aria-expanded][data-kind]`, `.tree-row`, `.tree-link[aria-current]`, `.page`, `.page-title`, `.blocks`, `.block`, `.links`, `.link`, `.tags`, `.tag`, `.backlink`, `table.table`, `figure.graph`, `.graph-node[data-state=orphan]`, `.graph-edge` |
+| notes | `.tree`, `.tree-node[aria-expanded][data-kind]`, `.tree-row`, `.tree-link[aria-current]`, `.page`, `.page-title`, `.document-body .cm-line[data-block][data-block-first][data-checked][data-block-placeholder]` (a block's type on each of its lines), `.block-check`, `.block-marker`, `.block-menu[data-view]`, `.block-menu-search`, `.block-menu-section`, `.block-menu-list`, `.blocks`, `.block`, `.links`, `.link`, `.tags`, `.tag`, `.backlink`, `table.table`, `figure.graph`, `.graph-node[data-state=orphan]`, `.graph-edge` |
 | state | `.empty`, `.closed`, `.loading`, `.problem`, `.avatar[data-picture=none\|loading\|shown]` (`--avatar-hue`, `--avatar-size`), `.avatar-picture`, `.banner-picture` |
 | pictures | `.picture-chooser[data-prop][data-state]`, `.picture-choose`, `.picture-remove`, `.picture-progress`, `.picture-failed`, `.crop-dialog`, `.crop-frame[data-round]`, `.space-picture[data-field]` |
 | labels | `.label-pill[data-coloured]` (`--flair-bg`, `--flair-ink`), `.labels-row[data-label]`, `.label-swatch`, `.labels-open`, `.labels-menu`, `.byline-flair`, `.byline-tag` |

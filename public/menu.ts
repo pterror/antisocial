@@ -34,7 +34,7 @@ function focusAway(elements: readonly HTMLElement[], close: () => void): () => v
   };
 }
 
-export function createMenu<B extends HTMLElement = HTMLButtonElement, P extends HTMLElement = HTMLElement>(side: "below" | "right" | "center" = "below"): Menu<B, P> {
+export function createMenu<B extends HTMLElement = HTMLButtonElement, P extends HTMLElement = HTMLElement>(side: "below" | "right" | "left" | "center" = "below"): Menu<B, P> {
   const open = cell(false);
   const [shown, setShown] = createSignal(false);
   const [button, setButton] = createSignal<B | null>(null);

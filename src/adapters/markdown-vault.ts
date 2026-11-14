@@ -1,9 +1,11 @@
 /**
  * A folder of markdown notes with `[[wiki-links]]`, `#tags` and optional front matter, given as
- * relative path -> text. Import only: nothing writes a folder back yet.
+ * relative path -> text, imported; and pages written back as such a folder (`folderOf`).
  *
  * What crosses:
- * - each note becomes a page born in the vault (`title` from the file name), its text the page's `body`
+ * - each note becomes a page born in the vault (`title` from the file name), and each markdown block
+ *   of its text a block in the page, typed by its markdown (`fromMarkdown`): the type is the block's
+ *   prop and its text holds only its words; written back, each block's type is its markdown again
  * - `[[Name]]` and `[[Name|label]]` become `links` relations to that note, resolved by file name
  *   within this import (the edge turns names into ids, never the core)
  * - `#tag` becomes one `tag` thing per name and a `tagged` relation
@@ -11,6 +13,7 @@
  *
  * What doesn't: see `losses`.
  */
+import { blocksOf, blockProps, documentOf, fromMarkdown, type Block } from "../blocks.ts";
 import { make } from "../inputs.ts";
 import type { Adapter, Loss, Step, Translation } from "./adapter.ts";
 
@@ -64,7 +67,13 @@ export const markdownVault: Adapter<Vault> = {
       const { props, body, bad } = frontMatter(vault[path] ?? "");
       for (const line of bad) losses.push({ source: path, field: "front matter", kind: "dropped", why: `not a simple key: value line: ${line}` });
       notes.push({ ref: `note:${name}`, action: () => make("page", { in: into, props: { ...props, title: name }, readers: [`read@${into}`] }) });
-      if (body !== "") steps.push({ ref: `body:${name}`, action: (m) => ({ do: "edit", scope: m(`note:${name}`), prop: "body", index: 0, deleteCount: 0, insert: body }) });
+      blocksOf(body).forEach((source, i) => {
+        const b = fromMarkdown(source);
+        if (b.type === "heading-3" && /^ {0,3}#{4,6}[ \t]/.test(source)) losses.push({ source: path, field: source.split(" ")[0] ?? "", kind: "dropped", why: "headings deeper than 3 become heading 3" });
+        const fence = /^ {0,3}(?:`{3,}|~{3,})([^\n]+)/.exec(source)?.[1]?.trim();
+        if (b.type === "code" && fence !== undefined && fence !== "") losses.push({ source: path, field: `\`\`\`${fence}`, kind: "dropped", why: "a code block's language isn't kept" });
+        steps.push({ ref: `block:${name}:${String(i)}`, action: (m) => make("block", { in: m(`note:${name}`), props: blockProps(b), readers: [`read@${m(`note:${name}`)}`] }) });
+      });
       for (const match of body.matchAll(LINK)) {
         const [, embed, target] = match;
         if (target === undefined) continue;
@@ -87,3 +96,15 @@ export const markdownVault: Adapter<Vault> = {
     return { steps: [...tagSteps, ...notes, ...steps], losses };
   },
 };
+
+/** Pages as a markdown folder: one note per page, named by its title, its blocks in order as markdown. Titles that come out the same are told apart by a number. */
+export function folderOf(pages: readonly { title: string; blocks: readonly Block[] }[]): Vault {
+  const out: Vault = {};
+  for (const p of pages) {
+    const base = p.title.replace(/[\\/:*?"<>|\n]/g, "_").trim() || "Untitled";
+    let name = base;
+    for (let i = 2; `${name}.md` in out; i++) name = `${base} ${String(i)}`;
+    out[`${name}.md`] = `${documentOf(p.blocks)}\n`;
+  }
+  return out;
+}

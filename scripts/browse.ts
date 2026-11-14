@@ -1304,8 +1304,15 @@ async function main(): Promise<void> {
     await page.keyboard.type("What it is");
     await Bun.sleep(300);
     const typed = await blocksNow();
-    await check(`picking Heading 2 makes the block a heading (${typed.join(" | ")})`, typed[1] === "## What it is");
+    const typedAs = await page.evaluate(() => deepAll(".document-body .cm-line[data-block-first]").map((e) => e.getAttribute("data-block")));
+    await check(`picking Heading 2 makes the block a heading, a type and not markdown in its text (${typed.join(" | ")}; ${typedAs.join(", ")})`, typed[1] === "What it is" && typedAs[1] === "heading-2");
     await page.keyboard.press("Escape");
+    await Bun.sleep(1200);
+    // The heading goes again, so later steps see the page as it was.
+    await hover("What it is");
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    await clickDeep(page, '.block-menu [data-menu="delete"]');
     await Bun.sleep(1200);
 
     await hover("a post is one op");
@@ -1316,6 +1323,11 @@ async function main(): Promise<void> {
     await page.mouse.move(grip.x + 40, last.bottom - 3, { steps: 10 });
     await Bun.sleep(250);
     await check("a block dragged by its handle is lifted, with a line where it would land", (await deepCount(page, ".block-drop")) === 1 && (await deepCount(page, ".document-body .cm-line.block-dragged")) === 1 && (await deepCount(page, ".block-ghost")) === 1);
+    const layers = await page.evaluate(() => {
+      const z = (sel: string) => Number(getComputedStyle(deepAll(sel)[0] ?? document.body).zIndex);
+      return { drop: z(".block-drop"), ghost: z(".block-ghost"), seen: Number(getComputedStyle(deepAll(".block-ghost")[0] ?? document.body).opacity) };
+    });
+    await check(`the drop line is drawn over the ghost, which is seen through (${JSON.stringify(layers)})`, layers.drop > layers.ghost && layers.seen < 1);
     await shot(page, "88-jotter-block-drag");
     await page.mouse.up();
     await Bun.sleep(900);
@@ -1328,6 +1340,17 @@ async function main(): Promise<void> {
     await Bun.sleep(600);
     const kept = await blocksNow();
     await check(`the page's order keeps the move (${kept.join(" | ")})`, kept.join("\n") === moved.join("\n"));
+    // Dragged back where it was.
+    await hover("a post is one op");
+    const gripBack = await center(".block-handle-grip");
+    await page.mouse.move(gripBack.x, gripBack.y);
+    await page.mouse.down();
+    const firstBox = await lineBox("every app is a view");
+    await page.mouse.move(gripBack.x + 40, firstBox.bottom - 3, { steps: 10 });
+    await Bun.sleep(250);
+    await page.mouse.up();
+    await Bun.sleep(900);
+    await check(`dragged back, the block is where it was (${(await blocksNow()).join(" | ")})`, (await blocksNow())[1] === "a post is one op, born in its place");
 
     await hover("every app is a view");
     await clickDeep(page, ".block-handle-grip");
@@ -1339,8 +1362,140 @@ async function main(): Promise<void> {
     await clickDeep(page, '.block-turn-into [data-turn="To-do list"]');
     await Bun.sleep(300);
     const turned = await blocksNow();
-    await check(`Turn into makes the block a to-do (${turned[0] ?? ""})`, turned[0] === "- [ ] every app is a view over the same things" && (await deepCount(page, ".block-menu:popover-open")) === 0);
+    const turnedAs = await page.evaluate(() => deepAll(".document-body .cm-line[data-block-first]")[0]?.getAttribute("data-block") ?? "");
+    await check(`Turn into makes the block a to-do with a checkbox, its words unchanged (${turned[0] ?? ""}, ${turnedAs})`, turned[0] === "every app is a view over the same things" && turnedAs === "to-do" && (await deepCount(page, ".document-body .cm-line[data-block-first] input.block-check")) === 1 && (await deepCount(page, ".block-menu:popover-open")) === 0);
     await page.keyboard.press("Escape");
+    // Turned back into text.
+    await hover("every app is a view");
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    const turnBack = await center('.block-menu [data-menu="turn-into"]');
+    await page.mouse.move(turnBack.x, turnBack.y, { steps: 3 });
+    await waitDeep(page, ".block-turn-into:popover-open");
+    await clickDeep(page, '.block-turn-into [data-turn="Text"]');
+    await Bun.sleep(900);
+    await page.keyboard.press("Escape");
+
+    // Round 21: typed blocks on "to read" (headings, to-dos, a numbered list, a quote), each step putting back what it changed.
+    const kinds = () => page.evaluate(() => deepAll(".document-body .cm-line[data-block-first]").map((e) => e.getAttribute("data-block") ?? ""));
+    const words = () => page.evaluate(() => deepAll(".document-body .cm-line[data-block-first]").map((e) => [...e.childNodes].filter((c) => !(c instanceof Element && c.matches(".block-marker, .block-check"))).map((c) => c.textContent).join("")));
+    const ticks = () => page.evaluate(() => deepAll(".document-body input.block-check").map((b) => (b as HTMLInputElement).checked));
+    const openPage = async (title: string) => {
+      await clickText(page, ".tree-link", title);
+      await waitDeep(page, ".document-body .cm-line[data-segment]");
+      await Bun.sleep(600);
+    };
+    const reopen = async (title: string) => {
+      await openPage(title === "to read" ? "frogs (research)" : "to read");
+      await openPage(title);
+    };
+    await openPage("to read");
+    const seeded = await kinds();
+    const markers = await page.evaluate(() => deepAll(".document-body .block-marker").map((e) => e.textContent));
+    const spaceAbove = await page.evaluate(() => {
+      const pad = (sel: string) => parseFloat(getComputedStyle(deepAll(sel)[0] ?? document.body).paddingTop);
+      return { heading: pad('.document-body .cm-line[data-block="heading-2"][data-block-first]:not(:first-child)'), text: pad('.document-body .cm-line[data-block="numbered"][data-block-first] + .cm-line[data-block="numbered"]') };
+    });
+    await check(`a page's blocks draw their types: headings, checkboxes, numbers, a quote (${seeded.join(", ")}; ${markers.join(" ")}; ${(await ticks()).join(",")})`, seeded.join(",") === "heading-2,to-do,to-do,heading-2,numbered,numbered,quote" && markers.join(" ") === "1. 2." && (await ticks()).join(",") === "true,false" && !(await words()).some((w) => /^(#|- \[|\d+\.|>)/.test(w)));
+    await check(`a heading has more space above it than a list item (${String(spaceAbove.heading)}px, ${String(spaceAbove.text)}px)`, spaceAbove.heading > spaceAbove.text + 10);
+    await shot(page, "r21-jotter-01-typed-blocks");
+
+    // A to-do ticked by a click, kept across opening the page again, and unticked by Ctrl+Enter.
+    await clickDeep(page, ".document-body input.block-check:not(:checked)");
+    await Bun.sleep(1200);
+    await reopen("to read");
+    await check(`a to-do ticked by a click stays ticked, its words unchanged (${(await ticks()).join(",")}; ${(await words())[2] ?? ""})`, (await ticks()).join(",") === "true,true" && (await words())[2] === "the CRDT survey dae keeps quoting");
+    await shot(page, "r21-jotter-02-todo-ticked");
+    const survey = await lineBox("the CRDT survey");
+    await page.mouse.click(survey.right - 4, survey.y);
+    await page.keyboard.down(mod);
+    await page.keyboard.press("Enter");
+    await page.keyboard.up(mod);
+    await Bun.sleep(1200);
+    await reopen("to read");
+    await check(`Ctrl+Enter unticks it, kept too (${(await ticks()).join(",")})`, (await ticks()).join(",") === "true,false");
+
+    // "# " typed at a new block's start makes it a heading, not kept in its text; then the block goes.
+    const quote = await lineBox("read slower than you think");
+    await page.mouse.click(quote.right - 4, quote.y);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("# Typed heading");
+    await Bun.sleep(1200);
+    const shortcut = await kinds();
+    await check(`"# " at a block's start turns it into a heading and isn't kept (${(await words()).at(-1) ?? ""}, ${shortcut.at(-1) ?? ""})`, (await words()).at(-1) === "Typed heading" && shortcut.at(-1) === "heading-1");
+    await shot(page, "r21-jotter-03-shortcut-heading");
+    await hover("Typed heading");
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    await clickDeep(page, '.block-menu [data-menu="delete"]');
+    await Bun.sleep(1200);
+    await check(`the heading typed for this step is gone (${(await kinds()).join(",")})`, (await kinds()).join(",") === seeded.join(","));
+
+    // The block menu opens beside the handle, aligned with its block, with a search over its actions.
+    await hover("The Frog Book");
+    const handleBox = await page.evaluate(() => deepAll(".block-handle-grip").find((e) => e.getClientRects().length > 0)?.getBoundingClientRect().toJSON() as { left: number; top: number; bottom: number } | undefined);
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    const menuBox = await page.evaluate(() => deepAll(".block-menu:popover-open")[0]?.getBoundingClientRect().toJSON() as { left: number; right: number; top: number } | undefined);
+    const focusedSearch = await page.evaluate(() => deepAll(".block-menu-search").some((e) => e.matches(":focus")));
+    await check(`the block menu opens to the left of the handle, level with it, its search focused (menu ${JSON.stringify(menuBox)}, handle ${JSON.stringify(handleBox)})`, menuBox !== undefined && handleBox !== undefined && Math.abs(menuBox.right - handleBox.left) < 2 && Math.abs(menuBox.top - handleBox.top) < 2 && focusedSearch);
+    await check("the menu names the block's type and offers Turn into, Duplicate, Move to and Delete", (await page.evaluate(() => deepAll(".block-menu:popover-open .block-menu-section")[0]?.textContent)) === "Numbered list" && (await page.evaluate(() => deepAll(".block-menu:popover-open .block-menu-list > li > [role=menuitem]").map((e) => e.getAttribute("data-menu")).join(","))) === "turn-into,duplicate,move-to,delete");
+    await shot(page, "r21-jotter-04-block-menu");
+    await page.keyboard.type("head");
+    await Bun.sleep(300);
+    const searched = await page.evaluate(() => deepAll(".block-menu:popover-open > .block-menu-list > li > [role=menuitem]").map((e) => e.textContent.trim()));
+    await check(`"Search actions…" finds the types to turn into (${searched.join(" | ")})`, searched.join(",") === "Heading 1,Heading 2,Heading 3");
+    await shot(page, "r21-jotter-05-block-menu-search");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+
+    // Move to: the last block to another page, and back, which puts it last again.
+    const moveTo = async (text: string, to: string) => {
+      await hover(text);
+      await clickDeep(page, ".block-handle-grip");
+      await waitDeep(page, ".block-menu:popover-open");
+      await clickDeep(page, '.block-menu [data-menu="move-to"]');
+      await waitDeep(page, '.block-menu[data-view="move-to"]');
+      await page.keyboard.type(to);
+      await page.waitForFunction((t) => deepAll(".block-menu [data-page]").some((e) => e.textContent.includes(t)), { timeout: 4000 }, to).catch(() => undefined);
+    };
+    await moveTo("read slower than you think", "frogs");
+    const picked = await page.evaluate(() => deepAll(".block-menu [data-page]").map((e) => e.textContent.trim()));
+    await check(`Move to lists pages by title (${picked.join(" | ")})`, picked.join(",") === "frogs (research)");
+    await shot(page, "r21-jotter-06-move-to");
+    await clickDeep(page, ".block-menu [data-page]");
+    await Bun.sleep(1500);
+    await check(`the moved block leaves the page (${(await kinds()).join(",")})`, !(await words()).includes("read slower than you think"));
+    await openPage("frogs (research)");
+    await check(`it ends the page it moved to, still a quote (${(await words()).join(" | ")})`, (await words()).at(-1) === "read slower than you think" && (await kinds()).at(-1) === "quote");
+    await moveTo("read slower than you think", "to read");
+    await clickDeep(page, ".block-menu [data-page]");
+    await Bun.sleep(1500);
+    await openPage("to read");
+    await check(`moved back, the page reads as it did (${(await kinds()).join(",")})`, (await kinds()).join(",") === seeded.join(",") && (await words()).at(-1) === "read slower than you think");
+
+    // A link in the editor is followed by a click; the block written for it goes again.
+    const frogsHref = await page.evaluate(() => deepAll(".tree-link").find((e) => e.textContent.includes("frogs (research)"))?.getAttribute("href") ?? "");
+    const lastBlock = await lineBox("read slower than you think");
+    await page.mouse.click(lastBlock.right - 4, lastBlock.y);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(`see [frogs](${frogsHref})`);
+    await page.keyboard.press("Escape");
+    await Bun.sleep(1200);
+    const link = await lineBox("see ");
+    await page.mouse.click(link.x + 60, link.y);
+    await Bun.sleep(900);
+    await check(`a click on a link in the editor follows it (${await activeUrl(page)})`, (await page.evaluate(() => (deepAll(".page-title")[0] as HTMLInputElement | undefined)?.value)) === "frogs (research)");
+    await shot(page, "r21-jotter-07-link-followed");
+    await openPage("to read");
+    await hover("see ");
+    await clickDeep(page, ".block-handle-grip");
+    await waitDeep(page, ".block-menu:popover-open");
+    await clickDeep(page, '.block-menu [data-menu="delete"]');
+    await Bun.sleep(1200);
+    await check(`the link's block is gone again (${(await kinds()).join(",")})`, (await kinds()).join(",") === seeded.join(","));
   }
   await expectText(page, "Linked references", "backlinks panel");
   await clickText(page, ".tree-home", "Graph view");

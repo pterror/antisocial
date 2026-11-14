@@ -382,14 +382,21 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const vault = await by(b.priya, make("vault", { name: "notes" }));
   await run(b.priya, { do: "set", scope: b.priya, prop: "notes", value: vault });
   const page = (title: string, into: string, props: Record<string, string> = {}) => by(b.priya, make("page", { in: into, props: { title, ...props }, readers: [`read@${into}`] }));
-  const block = (into: string, text: string) => by(b.priya, make("block", { in: into, props: { text }, readers: [`read@${into}`] }));
+  /** A block of a type (a prop, not markdown in its text), and whether it's done. */
+  const block = (into: string, text: string, type = "text", checked = false) => by(b.priya, make("block", { in: into, props: { type, text, ...(checked ? { checked } : {}) }, readers: [`read@${into}`] }));
   const projects = await page("projects", vault);
   const network = await page("the antisocial network", projects);
   for (const t of ["every app is a view over the same things", "a post is one op, born in its place", "find out where it doesn't fit"]) await block(network, t);
   const ideas = await page("ideas pile", network);
   await block(ideas, "stories that fade instead of vanishing?");
   const reading = await page("to read", vault);
-  await block(reading, "that local-first paper tomek sent");
+  await block(reading, "papers", "heading-2");
+  await block(reading, "that local-first paper tomek sent", "to-do", true);
+  await block(reading, "the CRDT survey dae keeps quoting", "to-do");
+  await block(reading, "books", "heading-2");
+  await block(reading, "The Frog Book", "numbered");
+  await block(reading, "Small Networks", "numbered");
+  await block(reading, "read slower than you think", "quote");
   const frogs = await page("frogs (research)", vault);
   await block(frogs, "tree frogs: suction feet. dae was right");
   for (const [from, to] of [[network, ideas], [ideas, frogs], [reading, network], [frogs, network]] as const) await run(b.priya, { do: "relate", scope: from, rel: "links", to });
@@ -399,12 +406,13 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   const today = new Date().toISOString().slice(0, 10);
   const daily = await page(today, journal, { day: today });
   await block(daily, "forum view done. it's the same as the comments view, which is the point");
+  await block(daily, "ask tomek about the relay", "to-do");
   const books = await by(b.priya, make("database", { in: vault, props: { name: "books 📚", columns: ["title", "author", "status"] }, readers: [`read@${vault}`] }));
   for (const [title, author, status] of [["The Frog Book", "M. Okonkwo", "reading"], ["Ponds of Northern Europe", "H. Lindqvist", "done"], ["Small Networks", "R. Abara", "want to read"]] as const) {
     await page(title, books, { author, status });
   }
   const template = await page("template: weekly review", vault);
-  for (const t of ["what went well", "what didn't", "next week"]) await block(template, t);
+  for (const t of ["what went well", "what didn't", "next week"]) await block(template, t, "heading-3");
 
   return [
     { key: "server", id: server, name: "pond people 🐸", knownTo: [d.phone, d.laptop, d.tablet] },

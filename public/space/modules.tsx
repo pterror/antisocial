@@ -11,7 +11,7 @@ import { about } from "./modules/about.tsx";
 import { account, decodeAccount } from "./modules/account.tsx";
 import { avatar, decodeAvatar } from "./modules/avatar.tsx";
 import { blocks } from "./modules/blocks.tsx";
-import { decodeDocument, document } from "./modules/document.tsx";
+import { decodeDocument, document, documentCommands } from "./modules/document.tsx";
 import { pageActions } from "./modules/page-actions.tsx";
 import { decodeSlashCommands, slashCommands, slashSuggest, turnings } from "./modules/slash-commands.tsx";
 import { decodePageLinks, pageLinks, pageLinkSuggest } from "./modules/page-links.tsx";
@@ -1226,7 +1226,7 @@ export const MODULES: Table = {
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
   document: module({ decode: decodeDocument, make: (o, app, of) => {
     const slash = of(SlashCommands);
-    return document(o, { act: app.world.act, editor: app.editor, shown: () => app.shown, suggest: suggestOf(app, of), turnings: () => (slash === undefined ? [] : turnings(slash)), icon: iconOf(app) });
+    return document(o, { act: app.world.act, editor: app.editor, shown: () => app.shown, suggest: suggestOf(app, of), turnings: () => (slash === undefined ? [] : turnings(slash)), pages: pagesLike(app), go: app.go, icon: iconOf(app) });
   } }),
   "slash-commands": SlashCommands,
   "page-links": PageLinks,
@@ -1277,7 +1277,7 @@ export const MODULES: Table = {
   graph: module({ decode: decodeGraph, make: (o, app) => graph(o, { changes: app.world.changes, graph: app.world.graph, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
 };
 
-export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands, ...threadViewCommands, ...unreadsCommands];
+export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands, ...threadViewCommands, ...unreadsCommands, ...documentCommands];
 
 /**
  * Where each module of a flat composition (stored before Round 13) goes in the standard layout: the

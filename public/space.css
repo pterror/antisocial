@@ -313,6 +313,25 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 .document-body .cm-line { padding: 0; }
 .document-body .cm-line[data-segment]:not(:first-child) { padding-block-start: calc(10px * var(--density)); }
 .document-body .cm-line[data-placeholder]::before { content: attr(data-placeholder); position: absolute; color: var(--text-quiet); opacity: .7; pointer-events: none; }
+/* Block types (the block's `type`, on each of its lines as data-block). Sizes and the space above headings follow Notion's (from memory): 1.875em, 1.5em and 1.25em, with 2em, 1.4em and 1em above */
+.document-body .cm-line[data-block^="heading-"] { font-family: var(--font-heading, var(--font)); font-weight: 600; line-height: 1.3; }
+.document-body .cm-line[data-block="heading-1"] { font-size: 1.875em; }
+.document-body .cm-line[data-block="heading-2"] { font-size: 1.5em; }
+.document-body .cm-line[data-block="heading-3"] { font-size: 1.25em; }
+.document-body .cm-line[data-block="heading-1"][data-block-first]:not(:first-child) { padding-block-start: 1.05em; }
+.document-body .cm-line[data-block="heading-2"][data-block-first]:not(:first-child) { padding-block-start: .9em; }
+.document-body .cm-line[data-block="heading-3"][data-block-first]:not(:first-child) { padding-block-start: .75em; }
+.document-body .cm-line:is([data-block="bulleted"], [data-block="numbered"], [data-block="to-do"]) { padding-inline-start: 1.6em; }
+.document-body .cm-line:is([data-block="bulleted"], [data-block="numbered"], [data-block="to-do"])[data-block-first] + .cm-line:is([data-block="bulleted"], [data-block="numbered"], [data-block="to-do"])[data-block-first] { padding-block-start: calc(3px * var(--density)); }
+.document-body .block-marker { display: inline-block; inline-size: 1.6em; margin-inline-start: -1.6em; text-align: center; color: var(--text); user-select: none; }
+.document-body .block-check { inline-size: 1em; block-size: 1em; margin: 0 .3em 0 -1.3em; vertical-align: -.15em; accent-color: var(--accent); cursor: pointer; }
+.document-body .cm-line[data-block="to-do"][data-checked] { color: var(--text-quiet); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-quiet) 60%, transparent); }
+.document-body .cm-line[data-block="quote"] { padding-inline-start: 14px; border-inline-start: 3px solid currentColor; font-size: 1.15em; }
+.document-body .cm-line[data-block="code"] { padding-inline: 16px; background: color-mix(in srgb, var(--text) 5%, var(--surface)); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .875em; }
+.document-body .cm-line[data-block="code"][data-block-first] { padding-block-start: 14px; border-start-start-radius: calc(var(--radius) * 1); border-start-end-radius: calc(var(--radius) * 1); }
+.document-body .cm-line[data-block="code"]:not(:has(+ .cm-line[data-block="code"]:not([data-block-first]))) { padding-block-end: 14px; border-end-start-radius: calc(var(--radius) * 1); border-end-end-radius: calc(var(--radius) * 1); }
+.document-body .cm-line[data-block="divider"] { block-size: 1.5em; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; background-origin: content-box; }
+.document-body .cm-line[data-block-placeholder]::before { content: attr(data-block-placeholder); position: absolute; color: var(--text-quiet); opacity: .6; pointer-events: none; }
 .document-end { min-block-size: 30vh; cursor: text; }
 /* Block handles, the drop line and the block menu (document's `handles`) */
 .document-frame { position: relative; margin-inline-start: -56px; padding-inline-start: 56px; }
@@ -322,18 +341,28 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 .block-handle button:hover, .block-handle-grip[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: color-mix(in srgb, var(--text) 70%, transparent); }
 .block-handle .block-handle-grip { inline-size: 18px; cursor: grab; touch-action: none; }
 .block-handle .icon { --icon-size: 18px; inline-size: 18px; block-size: 18px; }
-.block-drop { position: absolute; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
-.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; padding: 2px 6px; translate: 12px -50%; border-radius: calc(var(--radius) * 1); background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .15); opacity: .7; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
+/* The ghost is the block where it was taken, moved with the pointer and seen through, under the drop line */
+.block-drop { position: absolute; z-index: 31; inset-inline: 56px 0; block-size: 4px; margin-block-start: -2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
+.block-ghost { position: absolute; z-index: 30; max-inline-size: 420px; border-radius: calc(var(--radius) * 1); background: color-mix(in srgb, var(--accent) 6%, transparent); opacity: .45; white-space: pre-wrap; overflow: hidden; max-block-size: 4.5em; pointer-events: none; }
 .document-body .cm-line.block-dragged { opacity: .4; }
 .document-frame:has(.block-ghost) { cursor: grabbing; }
-.block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 240px; }
-.block-menu:popover-open { display: grid; }
-.block-menu[role="menu"][data-surface="menu"] button { justify-content: flex-start; color: var(--text); }
-.block-menu[role="menu"][data-surface="menu"] button:hover, .block-menu[role="menu"][data-surface="menu"] button[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.block-menu > li[role="separator"] { block-size: 1px; margin: 4px 6px; background: var(--line); }
+/* The block menu: a search over its actions, beside the handle */
+.block-menu { margin: 0; border: 0; color: var(--text); min-inline-size: 265px; }
+.block-menu[role="dialog"][data-surface="menu"] { z-index: 25; overflow: visible; padding: 6px; border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.block-menu:popover-open { display: grid; gap: 2px; }
+.block-turn-into:not(:popover-open) { display: none; }
+.block-menu-search { margin: 2px 2px 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--text) 3%, var(--surface)); color: var(--text); font: inherit; font-size: .875em; outline: none; }
+.block-menu-search:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.block-menu-section, .block-menu-empty { margin: 0; padding: 6px 8px 2px; color: var(--text-quiet); font-size: .75em; font-weight: 500; }
+.block-menu-empty { padding-block: 8px; font-size: .85em; font-weight: 400; }
+.block-menu-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.block-menu[data-surface="menu"] button[role="menuitem"] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; inline-size: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: start; font-size: .9em; }
+.block-menu[data-surface="menu"] button[role="menuitem"]:is(:hover, :focus-visible, [aria-expanded="true"]) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); outline: none; }
+.block-menu[data-surface="menu"] button[aria-current="true"]::after { content: "✓"; margin-inline-start: auto; color: var(--text-quiet); }
+.block-menu li[role="separator"] { block-size: 1px; margin: 4px 6px; background: var(--line); }
 .document-body .mark { color: var(--text-quiet); opacity: .6; font-weight: 400; }
 .block-menu [data-menu="turn-into"] > .icon:last-child { margin-inline-start: auto; color: var(--text-quiet); }
-.block-menu[role="menu"][data-surface="menu"] [data-menu="delete"]:hover { color: var(--bad); }
+.block-menu[data-surface="menu"] [data-menu="delete"]:hover { color: var(--bad); }
 /* Suggestions grouped in sections, each with an icon, as a block menu shows them; in the text's own font (CodeMirror's theme sets monospace, scoped to a class that outranks one class) */
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul { font-family: var(--font); }
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText { text-decoration: none; font-weight: 600; }

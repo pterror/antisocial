@@ -102,3 +102,13 @@ test("the page's export as a demo person holds what they made and nothing they c
   expect(archive.attached).toBeGreaterThan(0);
   expect(archive.stopped).toBe(false);
 });
+
+test("an export holds the person's pages as a markdown folder, each block's type written as its markdown", async () => {
+  const dir = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { directory: { key: string; id: string }[] };
+  const priya = dir.directory.find((e) => e.key === "priya")?.id ?? "";
+  const archive = await gather(httpExportApi(base, { device: "priya's phone", as: priya }), priya, { places: EXPORT_PLACES, most: 20000 });
+  const note = new TextDecoder().decode(archive.files.find((f) => f.path === "notes/to read.md")?.bytes);
+  expect(note).toBe("## papers\n\n- [x] that local-first paper tomek sent\n- [ ] the CRDT survey dae keeps quoting\n\n## books\n\n1. The Frog Book\n2. Small Networks\n\n> read slower than you think\n");
+  const todo = things(archive.files).find((t) => t.props.text === "that local-first paper tomek sent");
+  expect(todo?.props).toMatchObject({ type: "to-do", checked: true });
+});

@@ -1,7 +1,8 @@
 /**
  * The document module over real devices and the relay: a page open on one device follows a reorder
  * made on another while it's open, and a drag on the open one reaches the other, with both reorders
- * kept in the page's movable list.
+ * kept in the page's movable list; a to-do ticked on one device is ticked on the other; and a block
+ * stored with its type in its text is stored typed once it's changed.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
@@ -41,12 +42,12 @@ beforeAll(async () => {
 afterAll(() => n.stop());
 
 /** Alice's page as her device shows it, read again on each change there into one store, as the app reads it. */
-function opened() {
+function opened(on = page) {
   const host = window.document.createElement("div") as unknown as HTMLDivElement;
   window.document.body.append(host as unknown as Node as never);
   const done = createRoot((dispose) => {
     const loaded = createLoaded<Thing>();
-    const read = () => { loaded.set({ state: "ready", value: view(alice.device, alice.who, page, 2) }); };
+    const read = () => { loaded.set({ state: "ready", value: view(alice.device, alice.who, on, 2) }); };
     read();
     const stopHearing = alice.device.onChange(read);
     const shown = () => {
@@ -59,6 +60,8 @@ function opened() {
       shown,
       suggest: [],
       turnings: () => [],
+      pages: () => Promise.resolve([]),
+      go: () => undefined,
       icon: () => null,
     }).draw(), host);
     return () => { stop(); stopHearing(); dispose(); };
@@ -97,5 +100,45 @@ test("reorders made at once here and there both stay, merged by the page's movab
   expect(new Set(there)).toEqual(new Set([b1, b2, b3]));
   const words = new Map([[b1, "one"], [b2, "two"], [b3, "three"]]);
   expect(lines(doc.host)).toEqual(there.map((id) => words.get(id) ?? ""));
+  doc.close();
+});
+
+test("a to-do ticked in the open document is ticked on another device, and one ticked there is ticked here", async () => {
+  const list = await ok(alice, make("page", { in: page, props: { title: "list" }, readers: [`read@${page}`], writers: [bob.id] }));
+  const milk = await ok(alice, make("block", { in: list, props: { type: "to-do", text: "milk" }, readers: [`read@${list}`], writers: [bob.id] }));
+  await settled();
+  await fetch(bob, list);
+  await settled();
+  const doc = opened(list);
+  const box = () => doc.host.querySelector<HTMLInputElement>("input.block-check");
+  expect(box()?.checked).toBe(false);
+  box()?.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }) as unknown as Event);
+  doc.view.contentDOM.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }) as unknown as Event);
+  await settled();
+  await Bun.sleep(30);
+  await settled();
+  expect(bob.device.world.state(milk)?.props.checked).toBe(true);
+  expect(bob.device.world.state(milk)?.props.text).toBe("milk");
+  await ok(bob, { do: "set", scope: milk, prop: "checked", value: false });
+  await settled();
+  expect(box()?.checked).toBe(false);
+  doc.close();
+});
+
+test("a block stored with its type as markdown is drawn typed, and stored typed once someone changes it", async () => {
+  const old = await ok(alice, make("page", { in: page, props: { title: "old" }, readers: [`read@${page}`] }));
+  const heading = await ok(alice, make("block", { in: old, props: { text: "# Old title" }, readers: [`read@${old}`] }));
+  const todo = await ok(alice, make("block", { in: old, props: { text: "- [x] done before" }, readers: [`read@${old}`] }));
+  await settled();
+  const doc = opened(old);
+  expect(lines(doc.host)).toEqual(["Old title", "done before"]);
+  doc.view.dispatch({ changes: { from: 9, insert: "!" }, userEvent: "input.type" });
+  doc.view.contentDOM.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }) as unknown as Event);
+  await settled();
+  await Bun.sleep(30);
+  await settled();
+  expect(alice.device.world.state(heading)?.props).toMatchObject({ type: "heading-1", text: "Old title!" });
+  expect(alice.device.world.state(todo)?.props).toEqual({ text: "- [x] done before" });
+  expect(lines(doc.host)).toEqual(["Old title!", "done before"]);
   doc.close();
 });

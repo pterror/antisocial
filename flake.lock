@@ -39,11 +39,11 @@
     "interact": {
       "flake": false,
       "locked": {
-        "lastModified": 1794644196,
-        "narHash": "sha256-pcI+QoL+u61Mcn4pXMmvUcYCSbsYB8AihPy9iDaQh3A=",
+        "lastModified": 1794654974,
+        "narHash": "sha256-vRgPT/BXuO2l/4RNFYrGPy2baT3noJGJhbKwLN80Opw=",
         "ref": "list-gaps",
-        "rev": "289a80249fdb3dabc26c8a0e69f8b4a3a3813dee",
-        "revCount": 284,
+        "rev": "0d1d27ee9398ddba232b3fa2e769676514c13b8a",
+        "revCount": 286,
         "type": "git",
         "url": "file:///home/me/git/interact"
       },

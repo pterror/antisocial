@@ -11,8 +11,12 @@
  *
  * The archive is a zip (stored, not compressed: most of the bytes are pictures already compressed)
  * of JSON beside the files, with a readme of its layout, as Discord's and X's data packages are.
+ * Its pages are also notes in a markdown folder, as Notion's export is, written by the
+ * markdown-folder adapter; a block's props are its type, text and state as the reader reads them.
  */
 import type { Json } from "./actions.ts";
+import { folderOf } from "./adapters/markdown-vault.ts";
+import { blockOf, blockProps } from "./blocks.ts";
 import { UI_API } from "./ui-api.ts";
 import type { Projection, Thing } from "./views.ts";
 
@@ -95,6 +99,9 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
   const seen = new Set<string>();
   const where = new Map<string, string | null>();
   const mine: Thing[] = [];
+  /** What each thing looked at holds, in its order. */
+  const inOrder = new Map<string, string[]>();
+  const looked = new Map<string, Thing>();
   let stopped = false;
   let frontier: { id: string; in: string | null }[] = [{ id: being, in: null }];
   const add = (id: string, place: string | null, next: { id: string; in: string | null }[]) => {
@@ -119,6 +126,7 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
       const viewed = await api.things(batch.map((b) => b.id), 2);
       for (const t of viewed) {
         if (!t.held) continue;
+        looked.set(t.id, t);
         if (t.owner?.id === being || t.id === being) mine.push(t);
         if (t.typed?.kind === "being") for (const p of ["posts", "follows", "stories", "gallery", "notes", "prefs"] as const) {
           const own = t.typed[p];
@@ -128,6 +136,7 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
         if (t.id === being && typeof lists === "string") add(lists, null, next);
         for (const r of t.relations ?? []) if (t.id === being && r.rel === "presents") add(r.to.id, null, next);
         const inside = t.more === true ? await api.items(t.id) : (t.contains ?? []);
+        inOrder.set(t.id, inside.map((c) => c.id));
         for (const c of inside) add(c.id, t.id, next);
       }
       o.progress?.(seen.size);
@@ -139,7 +148,7 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
   const entries: Entry[] = [];
   let attached = 0;
   for (const t of mine) {
-    const props: Record<string, Json> = { ...(t.props ?? {}) };
+    const props: Record<string, Json> = t.kind === "block" ? { ...(t.props ?? {}), ...blockProps(blockOf(t.props)) } : { ...(t.props ?? {}) };
     const own: Record<string, string> = {};
     for (const [prop, v] of Object.entries(props)) {
       if (!isBlob(v)) continue;
@@ -157,11 +166,20 @@ export async function gather(api: ExportApi, being: string, o: ExportOptions): P
   const places = [...new Set(entries.map((e) => e.in).filter((p): p is string => p !== null))];
   const placeNames = (await namesOf(api, places)).map((p) => ({ id: p.id, kind: p.kind ?? "", name: p.name ?? "" }));
   const text = (v: unknown) => new TextEncoder().encode(`${JSON.stringify(v, null, 2)}\n`);
+  const pages = mine.filter((t) => t.kind === "page").map((t) => ({
+    title: t.typed?.kind === "page" ? t.typed.title : (t.name ?? "Untitled"),
+    blocks: (inOrder.get(t.id) ?? []).flatMap((id) => {
+      const b = looked.get(id);
+      return b?.kind === "block" && b.owner?.id === being ? [blockOf(b.props)] : [];
+    }),
+  }));
+  const notes = Object.entries(folderOf(pages)).map(([path, md]) => ({ path: `notes/${path}`, bytes: new TextEncoder().encode(md) }));
   files.unshift(
     { path: "README.md", bytes: new TextEncoder().encode(readme(self?.name ?? being, being, entries.length, attached, stopped)) },
     { path: "data/being.json", bytes: text({ id: being, name: self?.name ?? "", profile: self?.profile ?? null, exported: new Date().toISOString() }) },
     { path: "data/things.json", bytes: text(entries) },
     { path: "data/places.json", bytes: text(placeNames) },
+    ...notes,
   );
   return { files, things: entries.length, attached, stopped };
 }
@@ -183,6 +201,7 @@ Everything ${name} (\`${being}\`) made that this node holds and lets ${name} rea
 - \`data/things.json\`: every thing it made, oldest first. Each has its \`id\`, \`kind\` (\`message\` for posts, messages, replies and comments; \`mark\` for a reaction, a like or a vote; \`profile\`; \`follows\`, \`posts\` and the other places it made; \`prefs\` for its settings), \`made\` (when, in ms since 1970), \`in\` (the place it was found in, listed in \`places.json\`), its \`props\` as the node holds them, its \`relations\` (\`follows\`, \`presents\`, \`pins\`, \`reposts\` and the like, each to a thing's id), and \`files\`, the path of each attached file in this archive by the prop it is attached as.
 - \`data/places.json\`: the places those things are in: id, kind and name.
 - \`files/<thing id>/\`: the bytes attached to each thing, under the prop's or the file's own name.
+- \`notes/\`: each page it made as a markdown note named by its title, its blocks in order (headings, lists, to-dos, quotes, code and dividers as markdown writes them).
 
 ## Not in it
 

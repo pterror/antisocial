@@ -14,6 +14,7 @@
 import type { Identity, State } from "./core.ts";
 import type { Device } from "./device.ts";
 import { presents, targets } from "./views.ts";
+import { blockOf } from "./blocks.ts";
 
 type Json = State["props"][string];
 
@@ -80,10 +81,10 @@ export function tokens(text: string): string[] {
 
 const str = (v: Json | undefined): string => (typeof v === "string" ? v : "");
 
-/** Every text field a kind is found by. */
+/** Every text field a kind is found by; a block by its words, whatever its type. */
 function textOf(s: State): string {
   const p = s.props;
-  return [str(p.name), str(p.title), str(p.text), str(p.topic), str(p.bio), str(p.handle), str(p.body)].filter((x) => x !== "").join("\n");
+  return [str(p.name), str(p.title), s.kind === "block" ? blockOf(p).text : str(p.text), str(p.topic), str(p.bio), str(p.handle), str(p.body)].filter((x) => x !== "").join("\n");
 }
 
 const LINK = /https?:\/\/|\]\(/;
