@@ -62,6 +62,11 @@ function param(url: URL, k: string): string {
   return v;
 }
 
+/** A comma-separated parameter as its parts; none when it's absent or empty. */
+function listOf(url: URL, k: string): string[] {
+  return (url.searchParams.get(k) ?? "").split(",").filter((x) => x !== "");
+}
+
 function whole(url: URL, k: string, fallback: number, max: number): number {
   const raw = url.searchParams.get(k);
   const n = raw === null ? fallback : Number(raw);
@@ -165,7 +170,7 @@ export function api(served: Served): (req: Request) => Promise<Response> {
         return { ...things(p.ids), next: p.next };
       }
       case "feed":
-        return things(feed(device, reader, param(url, "scope"), param(url, "rel"), n));
+        return things(feed(device, reader, param(url, "scope"), param(url, "rel"), n, listOf(url, "places"), listOf(url, "also")));
       case "chain":
         return things(chain(device, param(url, "scope"), param(url, "rel")));
       case "backlinks":

@@ -32,6 +32,8 @@ export interface Thing {
   waiting?: number;
   linkedTo?: Named[];
   invitations?: Named[];
+  /** For a being whose key this device holds: its inbox, where invitations to it arrive. */
+  inbox?: string;
   /** When it was made, as its genesis claims (ms since the epoch). */
   at?: number;
   /** For each prop carried by marks in it: how many authors chose each value. */
@@ -276,9 +278,19 @@ export function chain(device: Device, id: string, rel: string): string[] {
   }
 }
 
-/** Newest items across everything `scope` relates to by `rel`, as `reader` sees them: a home timeline. */
-export function feed(device: Device, reader: Identity, scope: string, rel: string, n: number): string[] {
-  const containers = targets(device, scope, rel);
+/**
+ * Newest items across everything `scope` relates to by `rel`, and `also`, as `reader` sees them: a
+ * home timeline, a list's. A place is read as it is; a being, where `places` are named, as those of
+ * its places (the props of the being naming them: `posts`, `gallery`), so following or listing a
+ * person reads whichever of their places a site shows.
+ */
+export function feed(device: Device, reader: Identity, scope: string, rel: string, n: number, places: readonly string[] = [], also: readonly string[] = []): string[] {
+  const placesOf = (id: string): string[] => {
+    const s = device.world.state(id);
+    if (s?.kind !== "being" || places.length === 0) return [id];
+    return places.map((p) => s.props[p]).filter((x): x is string => typeof x === "string");
+  };
+  const containers = [...new Set([...targets(device, scope, rel), ...also].flatMap(placesOf))];
   const visible = new Set(containers.flatMap((c) => items(device, reader, c)));
   return device.world.newestAcross(containers, n * 2).filter((i) => visible.has(i)).slice(0, n);
 }
@@ -398,7 +410,11 @@ export function view(device: Device, reader: Identity, id: string, depth: number
   thing.waiting = s.waiting.length;
   if (s.kind === "being") {
     thing.linkedTo = device.world.linkedTo(id).map((b) => named(device, reader, b));
-    if (device.beings.has(id)) thing.invitations = device.world.invitations(id).map((t) => named(device, reader, t));
+    if (device.beings.has(id)) {
+      thing.invitations = device.world.invitations(id).map((t) => named(device, reader, t));
+      const inbox = device.world.inboxOf(id);
+      if (inbox !== undefined) thing.inbox = inbox;
+    }
   }
   return thing;
 }

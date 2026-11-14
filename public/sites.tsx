@@ -30,7 +30,7 @@ import type { MotionSetting } from "./motion/motion.ts";
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" } | { app: "search" } | { app: "account" } | { app: "node" }>;
 
 /** Which space a route shows, before anything is loaded: an id, or one of the viewer's own places. */
-type Where = { id: string | null } | { mine: "follows" | "notes" | "self" } | { first: string };
+type Where = { id: string | null } | { mine: "notes" | "self" } | { first: string };
 
 interface Plan {
   preset: PresetName;
@@ -55,9 +55,9 @@ function plan(r: SiteRoute): Plan {
   });
   switch (r.app) {
     case "home":
-      return { preset: "timeline", mark: "quipline", where: { mine: "follows" }, sub: null, focus: null, page: "home", links: quipline, title: () => "Home / Quipline" };
+      return { preset: "timeline", mark: "quipline", where: { mine: "self" }, sub: null, focus: null, page: "home", links: quipline, title: () => "Home / Quipline" };
     case "post":
-      return { preset: "timeline", mark: "quipline", where: { mine: "follows" }, sub: null, focus: r.id, page: null, links: quipline, title: () => "Post / Quipline" };
+      return { preset: "timeline", mark: "quipline", where: { mine: "self" }, sub: null, focus: r.id, page: null, links: quipline, title: () => "Post / Quipline" };
     case "profile":
       return { preset: "profile", mark: "quipline", where: { id: r.id }, sub: null, focus: null, page: "profile-of", links: quipline, title: (t) => `${titleOf(t)} / Quipline` };
     case "quipline": {
@@ -225,7 +225,7 @@ export function SitePage(props: SitePageProps) {
       const f = first();
       return f.state === "ready" ? (f.value.ids[0] ?? null) : null;
     }
-    return w.mine === "self" ? props.s.as : w.mine === "follows" ? me().follows : me().notes;
+    return w.mine === "self" ? props.s.as : me().notes;
   });
   const space = createThing(s, id, 2);
   const spaceValue = () => {

@@ -3,7 +3,7 @@
  * module with the values the app hands it, and drawing what they made where the composition places
  * them. Modules never see the table or each other; only the wiring in the table does.
  */
-import { createMemo, createSignal, Show, untrack, useContext, type Accessor, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack, useContext, type Accessor, type JSX } from "solid-js";
 import type { Json } from "../../src/actions.ts";
 import type { Answered } from "../failure.tsx";
 import type { SearchFilters } from "../../src/search.ts";
@@ -426,6 +426,14 @@ export function Composed(props: ComposedProps) {
       for (const l of entries) byEntry.set(l.entry, l.make(appOf(roots.get(l.entry)), of));
       return byEntry;
     });
+  });
+  // What's shown and not held here is asked of the relay once, as a person visiting someone's profile for the first time asks for it; what the viewer may not read stays closed.
+  const asked = new Set<string>();
+  createEffect(() => {
+    const s = props.shown;
+    if (s === null || s.held || asked.has(s.id)) return;
+    asked.add(s.id);
+    void untrack(data).act({ do: "fetch", scope: s.id });
   });
   const flags = () => Object.fromEntries(Object.entries(props.settings).filter((e): e is [string, string] => typeof e[1] === "string"));
   return (

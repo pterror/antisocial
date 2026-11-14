@@ -501,7 +501,14 @@ a.person-list-item:hover { background: var(--surface-2); }
 .who-to-follow-person { display: flex; align-items: center; gap: 10px; padding: 10px 16px; }
 .who-to-follow-person:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .who-to-follow-who { display: flex; align-items: center; gap: 10px; min-inline-size: 0; flex: 1; text-decoration: none; }
-.follow { padding: 6px 16px; border: 0; border-radius: 999px; background: var(--text); color: var(--bg); font-weight: 700; }
+/* Following, on every site: a filled pill to follow, outlined once following or asked; a site's look restyles it. */
+.following { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.following-button { padding: 6px 16px; border: 1px solid transparent; border-radius: 999px; background: var(--text); color: var(--bg); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.following-button[aria-pressed="true"] { border-color: var(--line); background: transparent; color: var(--text); }
+.following-unfollow { display: none; }
+.following-button[data-state="following"]:is(:hover, :focus-visible):has(.following-unfollow) { border-color: color-mix(in oklch, var(--bad) 45%, transparent); background: color-mix(in oklch, var(--bad) 10%, transparent); color: var(--bad); }
+.following-button[data-state="following"]:is(:hover, :focus-visible):has(.following-unfollow) .following-label { display: none; }
+.following-button[data-state="following"]:is(:hover, :focus-visible) .following-unfollow { display: inline; }
 .moderators ul { display: grid; gap: 4px; padding-inline: 16px; }
 .moderator { display: flex; align-items: center; gap: 8px; text-decoration: none; font-size: .9em; }
 .toggle { display: grid; place-items: center; inline-size: 32px; block-size: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text-quiet); }
@@ -517,8 +524,9 @@ a.person-list-item:hover { background: var(--surface-2); }
 .profile-banner { block-size: 200px; background: var(--banner); }
 .profile-head { display: flex; justify-content: space-between; align-items: start; padding-inline: 16px; block-size: 70px; }
 .profile-head .avatar { margin-block-start: -70px; border: 4px solid var(--surface); box-sizing: content-box; }
-.profile-edit, .profile-follow { margin-block-start: 12px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-weight: 700; }
-.profile-follow[aria-pressed="false"] { border-color: transparent; background: var(--text); color: var(--bg); }
+.profile-edit { margin-block-start: 12px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-weight: 700; }
+.profile-head > .following { margin-block-start: 12px; }
+.profile-head .following-button { padding: 8px 16px; }
 .profile-name, .profile-handle, .profile-bio, .profile-facts, .profile-counts, .profile-linked { padding-inline: 16px; }
 .profile-name { font-size: 1.4em; }
 .profile-handle, .profile-linked, .profile-facts { color: var(--text-quiet); }
@@ -790,10 +798,10 @@ li[data-state="selected"] > .item { box-shadow: none; }
 li[data-state="selected"] > .item::after { transform: scaleY(1); transition: transform var(--motion-spring-duration) var(--motion-spring); }
 
 /* Pressing and hovering. */
-.composer-submit, .profile-follow, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .tree-toggle, .page-actions button, .embed-actions button, .cell, .reaction-picker button, .repost-menu button, .channel, .story, .close, .up {
+.composer-submit, .following-button, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .tree-toggle, .page-actions button, .embed-actions button, .cell, .reaction-picker button, .repost-menu button, .channel, .story, .close, .up {
   transition: transform var(--motion-spring-duration) var(--motion-spring), opacity var(--motion-quick) var(--motion-ease);
 }
-:is(.composer-submit, .profile-follow, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .page-actions button, .embed-actions button, .cell, .repost-menu button, .channel, .close, .up):active:not(:disabled) { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
+:is(.composer-submit, .following-button, .sort-choice, .reaction, .reaction-open, .repost-open, .thread-link, .replies-toggle, .reply-open, .tree-new, .page-actions button, .embed-actions button, .cell, .repost-menu button, .channel, .close, .up):active:not(:disabled) { transform: scale(var(--motion-press)); transition-duration: var(--motion-instant); }
 .reaction:hover { transform: translateY(-1px); }
 .reaction-picker button:hover { transform: scale(1.25); }
 .reaction-picker button:active { transform: scale(1.05); transition-duration: var(--motion-instant); }
@@ -1149,7 +1157,8 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) :is(.profile-banner, .profile-facts, .profile-back, .profile-bar-name, .profile-linked) { display: none; }
 :where(.space[data-composition="photo-profile"]) :is(.profile-bar, .profile-bar-names, .profile-head) { display: contents; }
 :where(.space[data-composition="photo-profile"]) .profile-head .avatar { grid-area: avatar; justify-self: center; --avatar-size: 150px; inline-size: 150px; block-size: 150px; margin: 0; border: 0; }
-:where(.space[data-composition="photo-profile"]) :is(.profile-edit, .profile-follow) { grid-area: actions; justify-self: start; padding: 7px 16px; border-radius: 8px; }
+:where(.space[data-composition="photo-profile"]) :is(.profile-edit, .profile-head > .following) { grid-area: actions; justify-self: start; margin: 0; }
+:where(.space[data-composition="photo-profile"]) .profile-edit { padding: 7px 16px; border-radius: 8px; }
 :where(.space[data-composition="photo-profile"]) .profile-handle { grid-area: handle; margin: 0; color: var(--text); font-size: 1.25em; }
 :where(.space[data-composition="photo-profile"]) .profile-bar-count { grid-area: posts; font-weight: 400; }
 :where(.space[data-composition="photo-profile"]) .profile-counts { grid-area: counts; display: flex; gap: 40px; margin: 0; }
@@ -1690,8 +1699,35 @@ button.site-nav-item[aria-expanded="true"] { font-weight: 700; }
 .space-notices .notification-avatars .avatar { --avatar-size: 44px; inline-size: 44px; block-size: 44px; }
 .space-notices .notification-text { flex: 1; font-size: .9em; line-height: 1.35; }
 .notification-picture { inline-size: 44px; block-size: 44px; object-fit: cover; border-radius: 4px; }
-.notification-follow { flex: 0 0 auto; padding: 7px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-text); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
-.notification-follow[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.notification-follow { flex: 0 0 auto; }
+.notification-follow .following-button { font-size: .85em; }
+
+/* Photoloop's follow: a square-cornered button in the accent, grey once following or requested; in Suggested for you, a word in the accent. */
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .following-button { padding: 7px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .following-button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+:where(.space[data-composition="photos"]) .who-to-follow .following-button { padding: 0; background: none; color: var(--accent); font-size: .8em; }
+:where(.space[data-composition="photos"]) .who-to-follow .following-button[aria-pressed="true"] { background: none; color: var(--text-quiet); }
+
+/* Follow requests: a line naming who asked, opening the list with Confirm and Delete. */
+.follow-requests { border-block-end: 1px solid var(--line); }
+.follow-requests-open { display: flex; align-items: center; gap: 12px; inline-size: 100%; padding: 12px 24px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.follow-requests-avatars { display: flex; }
+.follow-requests-avatars .avatar + .avatar { margin-inline-start: -14px; }
+.follow-requests-text { flex: 1; display: grid; font-size: .9em; }
+.follow-requests-who { color: var(--text-quiet); }
+.follow-requests-count { display: grid; place-items: center; min-inline-size: 20px; block-size: 20px; padding-inline: 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: .75em; font-weight: 700; }
+.follow-requests-list { display: grid; margin: 0; padding: 0 0 8px; list-style: none; }
+.follow-request { display: flex; align-items: center; gap: 8px; padding: 8px 24px; }
+.follow-request-who { flex: 1; display: flex; align-items: center; gap: 12px; min-inline-size: 0; color: inherit; text-decoration: none; font-weight: 600; font-size: .9em; }
+:is(.follow-request-confirm, .follow-request-decline) { padding: 7px 14px; border: 0; border-radius: 8px; font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.follow-request-confirm { background: var(--accent); color: var(--accent-text); }
+.follow-request-decline { background: var(--surface-2); color: var(--text); }
+
+/* Whether an account is private: a switch with what it means under it. */
+.following-privacy { display: grid; gap: 8px; padding: 16px; }
+.following-privacy-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-weight: 600; }
+.following-privacy-switch { inline-size: 40px; block-size: 22px; accent-color: var(--accent); }
+.following-privacy-note { margin: 0; color: var(--text-quiet); font-size: .85em; }
 
 /* Photoloop's post: the comment button beside the like, and "View all N comments" under the caption, both opening the post. */
 :where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .thread-link { display: inline-grid; place-items: center; padding: 6px; color: var(--text); font-size: 1.15em; }

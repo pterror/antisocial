@@ -14,6 +14,8 @@ export interface SiteNavOptions {
   /** The label of the main action (a big button under the pages), if any. */
   action: string | null;
   notices: string[];
+  /** The causes the Notifications entry counts where the viewer set nothing (as `notifications`' `defaults`). */
+  heard: string[];
   /** Entries that show or hide a panel rather than lead to a page: the viewer's setting each flips, by the entry's name. */
   panels: Readonly<Record<string, string>>;
 }
@@ -25,6 +27,7 @@ export const siteNavOptions = options({
   action: opt.textOrNone(),
   /** Kinds of place whose notices the Notifications entry counts (the site's own); none for every place. */
   notices: opt.texts([]),
+  heard: opt.texts(["*"]),
   panels: opt.json({}, panelsOf),
 });
 

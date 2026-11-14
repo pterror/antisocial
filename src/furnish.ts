@@ -143,11 +143,14 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     [b.tomek, [b.priya, b.dae, b.wren]],
     [b.dae, [b.priya, b.tomek, b.wren]],
   ];
+  // A follow is of the person, as the follow button makes it: the relation, and the invite telling them of it, which their device takes up.
   for (const [me, them] of followGraph) {
     for (const t of them) {
       await fetch(me, t);
       await fetch(me, posts.get(t));
-      await run(me, { do: "relate", scope: follows.get(me), rel: "follows", to: posts.get(t) });
+      await run(me, { do: "relate", scope: follows.get(me), rel: "follows", to: t });
+      await run(me, { do: "invite", target: follows.get(me), recipient: t, roles: ["read"] });
+      await fetch(t, follows.get(me));
     }
   }
 
@@ -305,7 +308,8 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   ];
   const galleries = new Map<string, string>();
   for (const [being, pics] of shots) {
-    const gallery = await by(being, make("gallery", { name: "photos", readers: friends.filter((f) => f !== being) }));
+    // Dae's account is public, as an artist's is; Tomek's is private, so only those he approved see it.
+    const gallery = await by(being, make("gallery", { name: "photos", readers: being === b.dae ? ["*"] : friends.filter((f) => f !== being) }));
     galleries.set(being, gallery);
     await run(being, { do: "set", scope: being, prop: "gallery", value: gallery });
     for (const [minutesAgo, hue, shape, caption] of pics) {

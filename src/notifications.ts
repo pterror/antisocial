@@ -98,7 +98,8 @@ export function notices(device: Device, reader: Identity, o: { n: number; settin
     if (had === undefined) found.set(n.item, { ...n, places: [] });
     else had.causes = [...new Set([...had.causes, ...n.causes])];
   };
-  const mine = index.ownedBy(me);
+  // The being itself is one of its things (its owner is its key, not itself): what relates to it, a follow, is about it.
+  const mine = [me, ...index.ownedBy(me)];
   for (const thing of mine) {
     const parent = world.state(thing)?.kind ?? "";
     // Newest first: an author's later mark of a prop takes the place of their earlier ones.

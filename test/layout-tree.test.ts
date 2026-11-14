@@ -14,19 +14,19 @@ test("paths are written out and read back", () => {
 });
 
 test("a module moves later and earlier within its region", () => {
-  expect(names(nodeAt(c0, header))).toEqual(["title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(c0, header))).toEqual(["title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
   const later = move(c0, { tree: "layout", at: [2, 0, 0] }, header, 2);
-  expect(names(nodeAt(later, header))).toEqual(["thread-join", "title", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
-  expect(names(nodeAt(move(later, { tree: "layout", at: [2, 0, 1] }, header, 0), header))).toEqual(["title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(later, header))).toEqual(["thread-join", "title", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(move(later, { tree: "layout", at: [2, 0, 1] }, header, 0), header))).toEqual(["title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
 });
 
 test("a module moves between regions, including into a later sibling of its own region", () => {
   const side = { tree: "layout" as const, at: [1] };
   const out = move(c0, { tree: "layout", at: [1, 0] }, header, 1);
-  expect(names(nodeAt(out, header))).toEqual(["title", "space-menu", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(out, header))).toEqual(["title", "space-menu", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
   expect(names(nodeAt(out, side))).toEqual(["events", "[channels]", "user-panel"]);
   const into = move(c0, { tree: "layout", at: [0] }, { tree: "layout", at: [2, 0] }, 0);
-  expect(names(nodeAt(into, { tree: "layout", at: [1, 0] }))).toEqual(["[rail]", "title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(into, { tree: "layout", at: [1, 0] }))).toEqual(["[rail]", "title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
 });
 
 test("a region can't be moved into itself", () => {
@@ -35,9 +35,9 @@ test("a region can't be moved into itself", () => {
 
 test("insert, remove, options and region changes make new compositions and leave the old one", () => {
   const added = insert(c0, header, 1, newEntry("sort"));
-  expect(names(nodeAt(added, header))).toEqual(["title", "sort", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
-  expect(names(nodeAt(c0, header))).toEqual(["title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
-  expect(names(nodeAt(remove(added, { tree: "layout", at: [2, 0, 1] }), header))).toEqual(["title", "thread-join", "thread-archive", "follow", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(added, header))).toEqual(["title", "sort", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(c0, header))).toEqual(["title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
+  expect(names(nodeAt(remove(added, { tree: "layout", at: [2, 0, 1] }), header))).toEqual(["title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"]);
   const opts = setOptions(c0, { tree: "layout", at: [2, 0, 0] }, { text: "Hi" });
   expect(nodeAt(opts, { tree: "layout", at: [2, 0, 0] })).toEqual({ module: "title", options: { text: "Hi" } });
   const r = setRegion(insert(c0, header, 0, newRegion("tools", "row")), { tree: "layout", at: [2, 0, 0] }, { dir: "column", size: 80, toggle: "x" });
