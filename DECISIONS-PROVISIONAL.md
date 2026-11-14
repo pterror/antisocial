@@ -1205,3 +1205,60 @@ Added on `list-gaps` by the Jotter agent (fast-forwarded cb22cf9 → 289a802; th
 4. Whether announcement followers should be readable by the source's readers (as built) or its managers only, which needs a container read by managers.
 5. Whether owner stylesheets are per page preset (as now) or per site, and what becomes of styles stored before.
 6. Which of Discord's from-memory details to check: Escape bindings, typing wording, Forward's note and limit, poll vote counting.
+
+## Round 21 — floor
+
+### Roomful (floor4-roomful)
+
+What Discord does is from memory where it says so: Discord's support articles refuse automated fetches, and searches found no source quoting the Create Channel dialog's wording.
+
+**Built**
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `create-channel` (new) | Discord's Create Channel over the page: the channel types the space allows, each with its icon and line of description, Channel Name with the chosen type's icon (written lower case with dashes as typed), Private Channel, Cancel / Create Channel; "in Text channels" when opened from a list. A type is data, the parts its channel is made of: `kind`, `props`, readers, writers, admins (`{space}`), `composition` (a composition the channel carries as its own, by name; the wiring resolves `INNER`), and `followers` (a container of follow records the channel names, with its name, readers and writers, `{channel}`; the space's picture is attached to it again). The types are the space's own list where it carries one (its `channelTypes` prop, option `prop`), else the composition's `types`. It replaces `space-menu`'s inline name field, which is gone | `server` |
+| `space-menu` (changed) | Its entries are Needs; Create Channel opens `create-channel` where the composition has one; its `child` option is gone | `server` |
+| `channels` (changed) | The `+` beside the list's name opens `create-channel` (`add` Need, `addLabel` option); a place's picture through the `pictureOf` Need; `channelIcon` names the icon a channel is marked by, for whatever else names channels | `server`, `dms`, `messages` |
+| `title` (changed) | Draws the place's mark before its name (`mark` Need, from the space's channel list's own rule): `#`, the megaphone of an announcement channel, a forum's icon; the stylesheet's `"# "` is gone | every preset with a title |
+| `follow` (changed) | `readers`: who reads each follow record (who may see the channel's followers), with the channel's posters always added, since they read the records to deliver; the records no longer give the followers container's readers read (`containerReads: false`); the count is shown to whoever those readers name (`among`, resolving `role@{source}` through the space's roles, as `manages` did). Roomful: `["admin@{source}"]`; the module's default stays `read@{source}` | `server` |
+| `share-to`, `spaces`, `person-modal`, `search-results` (changed) | A place's picture through one operation, `placePicture` (`public/space/people.ts`): its own picture, else a one-to-one conversation's other person as the space shows them; wired once (`placePictureOf`) for every list of places | every preset with those |
+| `share` (moved to `src/share.ts`) | Sharing by the parts, reading each file as the sharer and attaching it again, is now the one operation the UI's Forward and the announcement program both call; parts gain `verb` (how the provenance record words the copy) | Forward, announcements |
+
+The announcement program (`src/programs/announcer.ts`) now copies with `["text", "attachments"]` through `share`, reading bytes with `/api/blob` and attaching with `/api/attach` under its token, as any outside program; and shows its copies by the source server's picture: the followers container carries the server's `icon` (as it carries the name), which the program attaches to its own profile's `avatar` when it starts.
+
+**Options added:** `create-channel` (all); `channels` `addLabel`; `follow` `readers`. **Action field added:** `make`'s `containerReads` (default true): false means the item's own readers are all its readers, not also those of what contains it (`src/actions.ts`, `src/inputs.ts`, read from programs' JSON too).
+
+**The NEW line and the day divider** are now two parts of one row of the chat item (`divider`: `day-divider` then `unreads`), each drawn by its own module as before; the stylesheet draws them as one line where both are drawn (`li[data-day-start] .day-divider + .unread-line`): the date in red on a red line with NEW at its end, as Discord does (from memory). Neither module knows the other.
+
+**Provisional choices**
+
+- *Provisional:* Roomful offers Text, Forum and Announcement, in that order (Discord's order from memory). Left out: Voice and Stage (nothing here carries voice or an audience, AG-7), Media (no composition here is one; it would be the forum's with pictures required), and categories (the channel list has one fixed heading; there's no category to make).
+- *Provisional:* an announcement channel is written by the server's moderators (`mod@{space}`) and read by its readers, its followers container read by the channel's readers and written by anyone; private channels are read by `mod@{space}` and their maker (Discord's next step, choosing members and roles, isn't built).
+- *Provisional:* a new announcement channel has no program posting its copies until someone invites one (the demo runs one for the seed's channel only); Follow then says "Nothing posts this channel's updates anywhere yet."
+- *Provisional:* the source server's picture on the followers container is copied when the channel is made; a later change of the server's icon doesn't reach it (as the name there doesn't: finding 20).
+- *Provisional:* the click-through's channel is hidden by the server after its step (`hides`), since nothing deletes (AG-5).
+
+**Defects fixed, with causes**
+
+- **Forward showed letters for servers and DMs.** Each list of places worked out a place's picture itself (the rail from `typed.icon`, the DM list from the other person), and Forward did neither; one operation now serves all of them.
+- **Announcement copies dropped attachments.** The program copied `["text"]` with its own copy of the sharing steps; it now calls the same `share` as Forward.
+- **Copies showed an initial.** The program's being had no picture: it couldn't read the source server's icon (it's granted only the channel). The followers container carries it, as it carries the name.
+- **The header showed "#" for an announcement channel.** The `#` was a stylesheet rule on every channel's title; the header now draws the mark the channel list draws.
+- **Two lines for NEW and the day.** They were two rows of the item tree; they are parts of one.
+- **Followers were readable by every reader of the channel.** Every item gave its container's readers read (`read@related:contains`), so records in a container any reader can hold were any reader's; records now carry only the readers the composition names.
+
+**CORE-FINDINGS:** none new. "Managers only" is expressible: `admin@<channel>` as a reader is resolved through the channel's grant of admin to `mod@<server>` (tested: Priya and the program read Dae's follow record, Tomek, a reader of the channel and the container, doesn't, and isn't listed it). What it took was in the prototype, not the core: `make` gave every item its container's readers.
+
+**Blocked on the core, and not worked around:** a channel can't be deleted (AG-5), so the click-through hides its own; who may create channels is anyone who may write the server (PPR: Discord's Manage Channels); the program still holds no key of its own (CF9, CF10).
+
+**Remaining defects, by looking at each surface against Discord**
+
+Screenshots `r21-roomful-01-forward-icons` to `r21-roomful-07-new-and-day`, against Discord as remembered (no source reachable showed these surfaces):
+
+- Create Channel: the footer band doesn't reach the dialog's edges, and the name field keeps a faint inner border; Discord's type rows are a little taller with larger icons; no "in {category}" when opened from the menu (there are no categories); Private Channel doesn't go on to Discord's "Add members or roles" step.
+- Voice, Stage and Media types aren't offered (above).
+- Forward: a group conversation without a picture of its own still shows its initial (Discord draws a group icon).
+- The merged divider centres the date in the space left of NEW, not across the whole line.
+- The announcement header's name is cut short where the click-through's earlier layout steps leave "About this community" in pond people's header (Round 20's defect, still there).
+- Found on the way, worked around in the program only: a later op on an item (an `attach` after its genesis) doesn't reach devices that hold the item through its container until they fetch the item itself; Tomek's laptop and the node didn't see a file attached a moment after its message until they fetched it. The program now fetches a source whose files it can't read yet and waits for them (up to 30 s) before copying without them. The cause in the device's subscriptions isn't found; it is the coordinator's to place.
+- The click-through's Discord poll steps failed in three of six runs of this branch ("a second person's vote on another device is counted", or the vote after it, with Tomek's conversation scrolled back to his first unread message while the step votes at the newest); the last run passed all 365 checks. One run of the base (529a169) beside it failed elsewhere (a console 400). Cause not found: the opening at the first unread keeps placing its row for a while (`windowed.tsx` `place`), which a step scrolling to the end races; this branch only changes which rows the divider and the NEW mark sit in.

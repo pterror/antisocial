@@ -196,7 +196,7 @@ button.thread-link { color: var(--accent); font-weight: 600; font-size: .9em; }
 /* --- The space and its places ------------------------------------------------------------------- */
 .title { padding-block: var(--gap); border-block-end: 1px solid var(--line); }
 .title-name { font-size: 1.15em; }
-.title-name[data-kind="place.channel"]::before { content: "# "; color: var(--text-quiet); }
+.title-mark { color: var(--text-quiet); display: inline-flex; align-self: center; }
 .title-topic { color: var(--text-quiet); font-size: .9em; }
 .spaces ul { display: flex; flex-direction: column; align-items: center; gap: calc(8px * var(--density)); padding: calc(10px * var(--density)) calc(8px * var(--density)); }
 .spaces-item { display: grid; place-items: center; text-decoration: none; }
@@ -541,10 +541,9 @@ a.person-list-item:hover { background: var(--surface-2); }
 .space-menu-open { display: flex; align-items: center; justify-content: space-between; inline-size: 100%; block-size: 48px; padding: 0 16px; border: 0; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: transparent; font-weight: 700; }
 .space-menu-open:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .space-menu-list { inset-inline: 10px; inset-block-start: 52px; }
-.space-menu-create { padding: 10px; }
-.space-menu-create input { inline-size: 100%; padding: 6px 8px; margin-block-start: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .channels-label { display: flex; align-items: center; justify-content: space-between; }
-.channels-create { display: grid; place-items: center; border: 0; background: transparent; color: var(--text-quiet); padding: 0; }
+.channels-create, .channels-add { display: grid; place-items: center; border: 0; background: transparent; color: var(--text-quiet); padding: 0; cursor: pointer; }
+.channels-create:hover, .channels-add:hover { color: var(--text); }
 .channel .icon { color: var(--text-quiet); }
 .user-panel { display: flex; align-items: center; gap: 8px; margin-block-start: auto; padding: 8px; background: color-mix(in srgb, var(--text) 6%, var(--surface-2)); }
 .user-panel-who { display: flex; align-items: center; gap: 8px; flex: 1; min-inline-size: 0; padding: 2px 4px; border-radius: 6px; }
@@ -847,6 +846,11 @@ dialog.story-viewer[open] { animation: motion-fade-in var(--motion-base) var(--m
 .day-divider { display: none; flex: 1 1 auto; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--text-quiet); font-size: .75em; font-weight: 600; }
 .day-divider::before, .day-divider::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
 li[data-day-start] .day-divider { display: flex; }
+/* The day divider and the NEW mark are parts of one line wherever an item tree places them in the same row: together, one red line with the date and NEW at its end, as Discord draws them. */
+li[data-day-start] .day-divider:has(+ .unread-line) { margin-inline-end: 0; color: var(--bad); }
+li[data-day-start] .day-divider:has(+ .unread-line)::before, li[data-day-start] .day-divider:has(+ .unread-line)::after { border-color: var(--bad); }
+li[data-day-start] .day-divider + .unread-line { flex: 0 0 auto; align-self: center; block-size: auto; margin: 18px 16px 6px 0; border: 0; }
+li[data-day-start] .day-divider + .unread-line .unread-line-label { transform: none; }
 li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .item-message { gap: 16px; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .item-foot:empty, :where(.space:is([data-composition="server"], [data-composition="dms"])) .item-threads:empty { display: none; }
@@ -1842,3 +1846,38 @@ tr.emoji-row { display: table-row; padding: 0; }
 .export-data-ready p { margin: 0; }
 .export-data-download { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; }
 .export-data-size { color: var(--text-quiet); font-weight: 400; }
+
+/* Create Channel: Discord's dialog, the type list as rows with a radio at their end, the name with the type's icon, the private switch. */
+.create-channel { position: relative; display: grid; gap: 16px; padding: 24px 16px 0; inline-size: min(460px, 92vw); text-align: start; }
+.create-channel > .close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+.create-channel-head h2 { margin: 0; font-size: 1.25em; }
+.create-channel-within { margin: 2px 0 0; color: var(--text-quiet); font-size: .8em; }
+.create-channel-types { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.create-channel-types legend, .create-channel-field-label { margin-block-end: 8px; padding: 0; color: var(--text-quiet); font-size: .75em; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.modal label.create-channel-type { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 12px; padding: 10px 12px; color: var(--text); font-size: 1em; font-weight: 400; text-transform: none; letter-spacing: 0; border-radius: calc(var(--radius) * .4); background: var(--surface-2); cursor: pointer; }
+.create-channel-type:hover { background: color-mix(in oklch, var(--text) 8%, var(--surface-2)); }
+.create-channel-type[data-chosen] { background: color-mix(in oklch, var(--text) 14%, var(--surface-2)); }
+.create-channel-type-icon { display: grid; place-items: center; color: var(--text-quiet); font-size: 1.3em; }
+.create-channel-type-words { display: grid; gap: 2px; min-inline-size: 0; }
+.create-channel-type-label { font-weight: 600; }
+.create-channel-type-description { color: var(--text-quiet); font-size: .8em; }
+.create-channel-type input { inline-size: 20px; block-size: 20px; accent-color: var(--text); }
+.create-channel-name { display: grid; }
+.create-channel-name-field { display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: calc(var(--radius) * .4); background: var(--bg); }
+.create-channel-name-icon { display: grid; place-items: center; color: var(--text-quiet); }
+.create-channel-name input { flex: 1; min-inline-size: 0; padding: 10px 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--text); font: inherit; outline: none; }
+.create-channel-name-field:focus-within { outline: 2px solid var(--accent); }
+.modal label.create-channel-private { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); font-size: 1em; font-weight: 400; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.create-channel-private-words { display: grid; gap: 4px; }
+.create-channel-private-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.create-channel-private-note { color: var(--text-quiet); font-size: .8em; }
+.create-channel-private input { appearance: none; position: relative; flex: none; inline-size: 40px; block-size: 24px; margin: 0; border-radius: 12px; background: var(--line); cursor: pointer; }
+.create-channel-private input::after { content: ""; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 18px; block-size: 18px; border-radius: 50%; background: #fff; transition: translate .15s; }
+.create-channel-private input:checked { background: var(--accent); }
+.create-channel-private input:checked::after { translate: 16px 0; }
+@media (prefers-reduced-motion: reduce) { .create-channel-private input::after { transition: none; } }
+.create-channel-bar { display: flex; justify-content: flex-end; gap: 8px; margin: 0 -16px; padding: 16px; background: var(--surface-2); }
+.create-channel-bar button { padding: 9px 16px; border: 0; border-radius: calc(var(--radius) * .4); font: inherit; font-weight: 600; cursor: pointer; }
+.create-channel-bar .secondary { background: transparent; color: var(--text); }
+.create-channel-bar .primary { background: var(--accent); color: var(--accent-text); }
+.create-channel-bar .primary:disabled { opacity: .5; cursor: not-allowed; }

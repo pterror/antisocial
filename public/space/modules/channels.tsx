@@ -6,7 +6,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { make } from "../../../src/inputs.ts";
 import type { Action, Outcome } from "../../../src/actions.ts";
-import { beingsIn, type Thing } from "../../things.ts";
+import type { Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, asPerson } from "../../common.tsx";
 import type { Picture } from "../../../src/kinds.ts";
@@ -27,6 +27,7 @@ export interface ChannelsOptions {
   icons: readonly { preset: string; icon: string }[];
   /** The icon of a channel others can follow (one naming its followers); empty for the usual. */
   followed: string;
+  addLabel: string;
 }
 
 export const channelsOptions = options({
@@ -36,6 +37,8 @@ export const channelsOptions = options({
   create: opt.bool(false),
   icons: opt.json<{ preset: string; icon: string }[]>([], (v) => (Array.isArray(v) ? v.flatMap((x) => (typeof x === "object" && x !== null && !Array.isArray(x) && typeof x.preset === "string" && typeof x.icon === "string" ? [{ preset: x.preset, icon: x.icon }] : [])) : [])),
   followed: opt.text(""),
+  /** What the button beside the list's name making a channel in it is called. */
+  addLabel: opt.text("Create Channel"),
 });
 
 /** The preset named by the composition a channel carries as its own, if it carries one. */
@@ -43,6 +46,13 @@ const presetOf = (c: Thing): string | null => {
   const comp = c.typed?.kind === "place" ? c.typed.look.composition : null;
   return typeof comp === "object" && comp !== null && !Array.isArray(comp) && typeof comp.preset === "string" ? comp.preset : null;
 };
+
+/** The icon a channel is marked by: one others can follow by `followed`, one carrying its own composition by that preset's, else "#"; a conversation by none (its picture). */
+export function channelIcon(o: Pick<ChannelsOptions, "followed" | "icons">, c: Thing): string | null {
+  if (c.kind === "place.chat") return null;
+  if (c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "") return o.followed;
+  return o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash";
+}
 
 export const decodeChannels = (o: Obj): ChannelsOptions => channelsOptions.decode(o);
 
@@ -78,13 +88,10 @@ export interface ChannelsNeeds {
   under: ((channel: Thing) => JSX.Element) | null;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
-}
-
-/** A conversation's picture: the other person's, in one with one other person; none for a group. */
-function chatPicture(c: Thing, n: Pick<ChannelsNeeds, "me" | "avatarOf">): string | null {
-  const others = beingsIn(c).filter((b) => b.id !== n.me());
-  const [other] = others;
-  return others.length === 1 && other !== undefined ? n.avatarOf(other) : null;
+  /** Where the picture a place is shown by is served (a conversation's), or null for its initial. */
+  pictureOf: (place: Thing) => string | null;
+  /** Opens making a channel in this list, as the space offers it (the list's name handed on), or null where it doesn't. */
+  add: ((list: string) => void) | null;
 }
 
 /** What a channel list shows of what's unread. */
@@ -127,13 +134,20 @@ function Channels(props: { o: ChannelsOptions; n: ChannelsNeeds }) {
             {n.icon("add", "Create DM")}
           </button>
         </Show>
+        <Show when={n.add}>
+          {(add) => (
+            <button type="button" class="channels-add" onClick={() => { add()(o.label); }}>
+              {n.icon("add", o.addLabel)}
+            </button>
+          )}
+        </Show>
       </h2>
       <ul>
         <For each={list()}>
           {(c) => (
             <li>
               <a class="channel" data-kind={c.kind} href={n.linkTo(c.id)} aria-current={c.id === n.shown() ? "page" : undefined} data-unread={countOf(c.id) === null ? undefined : ""}>
-                {c.kind === "place.chat" ? <Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={chatPicture(c, n)} /> : c.typed?.kind === "place" && c.typed.followers !== undefined && o.followed !== "" ? n.icon(o.followed) : n.icon(o.icons.find((i) => i.preset === presetOf(c))?.icon ?? "hash")}
+                <Show when={channelIcon(o, c)} fallback={<Avatar id={c.id} name={nameIn(c, n.me())} size={32} src={n.pictureOf(c)} />}>{(m) => n.icon(m())}</Show>
                 <span class="channel-name">{nameIn(c, n.me())}</span>
                 <Show when={(countOf(c.id)?.mentions ?? 0) > 0}>
                   <span class="channel-mentions" aria-label={`${String(countOf(c.id)?.mentions ?? 0)} mentions`}>{countOf(c.id)?.mentions}</span>

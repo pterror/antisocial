@@ -1688,6 +1688,155 @@ async function main(): Promise<void> {
   await check("the copy is named for its source", await page.evaluate(() => deepAll(".byline-name").some((e) => e.textContent.includes("#announcements"))));
   await settledMotion(page);
   await shot(page, "85b-roomful-followed-copy");
+  // --- Round 21, Roomful: places pictured as elsewhere, Create Channel, the header's channel mark, followers' visibility, copies with files and the server's icon, one line for NEW and the day. ---
+  {
+    await asDevice(page, "priya's phone");
+    const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+    const being = (name: string) => {
+      for (const d of devices.devices) for (const b of d.beings) if (b.name.startsWith(name)) return { device: d.device, as: b.id };
+      throw new Error(`no demo device holds ${name}`);
+    };
+    const [priya, tomek] = [being("priya"), being("tomek")];
+    const q = (who: { device: string; as: string }, extra: Record<string, string> = {}) => new URLSearchParams({ device: who.device, as: who.as, api: String(UI_API.speaks), ...extra }).toString();
+    const act = async (who: { device: string; as: string }, body: object) => (await (await fetch(`${base}/api/act?${q(who)}`, { method: "POST", body: JSON.stringify(body) })).json()) as { ok: boolean; made?: string; reason?: string };
+    interface Seen { id: string; kind?: string; name?: string; at?: number; typed?: { kind: string; published?: number | null; followers?: string }; contains?: Seen[] }
+    const project = async (who: { device: string; as: string }, extra: Record<string, string>) => ((await (await fetch(`${base}/api/project?${q(who, extra)}`)).json()) as { things: Seen[] }).things;
+    const pond = (await project(priya, { fn: "held", kind: "place.server", depth: "1" })).find((s) => s.name?.includes("pond") === true);
+    if (pond === undefined) throw new Error("the demo has no pond server");
+
+    // Forward: each place shown by its server's icon, a conversation by the other person's picture, as the rail and the DM list show them.
+    await address(page, "roomful.chat");
+    await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("pond") === true), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+    await clickText(page, ".channel", "general");
+    await waitDeep(page, 'article.item [data-tool="share"]', { timeout: 20000 });
+    await page.evaluate(() => { deepAll('article.item[data-depth="0"] [data-tool="share"]').at(-1)?.click(); });
+    await waitDeep(page, ".share-to-place");
+    await page.waitForFunction(() => deepAll(".share-to-place").filter((p) => p.textContent.includes("pond people")).every((p) => p.querySelector("img.avatar-picture") !== null), { timeout: 8000 }).then(() => check("Forward shows a server's channels by the server's icon", true), () => check("Forward shows a server's channels by the server's icon", false));
+    const railIcon = await page.evaluate(() => deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.querySelector("img")?.getAttribute("src") ?? "");
+    await check("Forward's server icon is the rail's", railIcon !== "" && (await page.evaluate((src) => deepAll(".share-to-place img.avatar-picture").some((i) => i.getAttribute("src") === src), railIcon)));
+    await page.evaluate(() => { deepAll(".share-to-dialog")[0]?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-roomful-01-forward-icons");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+
+    // Create Channel, from the server menu: the types this server allows, each with its line.
+    await clickDeep(page, ".space-menu-open");
+    await clickDeep(page, '[data-menu="create-channel"]');
+    await waitDeep(page, ".create-channel-type");
+    await check("Create Channel offers the types the composition names", (await page.evaluate(() => deepAll(".create-channel-type-label").map((e) => e.textContent).join(","))) === "Text,Forum,Announcement");
+    await page.evaluate(() => { deepAll(".create-channel-dialog")[0]?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-roomful-02-create-channel");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await check("Escape closes Create Channel", (await deepCount(page, ".create-channel")) === 0);
+
+    // From the + beside the channel list: an announcement channel, named as Discord writes names, then shown with its megaphone and Follow.
+    await clickDeep(page, ".channels-add");
+    await waitDeep(page, ".create-channel-type");
+    await check("opened from the list, it says which list", (await page.evaluate(() => deepAll(".create-channel-within")[0]?.textContent ?? "")).includes("Text channels"));
+    await page.evaluate(() => { deepAll(".create-channel-type").find((t) => t.textContent.includes("Announcement"))?.querySelector("input")?.click(); });
+    await page.evaluate(() => { deepAll(".create-channel-name input")[0]?.focus({ preventScroll: true }); });
+    await page.keyboard.type("Frog News");
+    await check("the name is written as a channel name", (await page.evaluate(() => (deepAll(".create-channel-name input")[0] as HTMLInputElement | undefined)?.value)) === "frog-news");
+    await check("the name field shows the chosen type's icon", (await deepCount(page, ".create-channel-name-icon svg, .create-channel-name-icon .glyph")) > 0);
+    await page.evaluate(() => { deepAll(".create-channel-dialog")[0]?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-roomful-03-create-announcement");
+    await clickDeep(page, ".create-channel-submit");
+    await page.waitForFunction(() => deepAll(".title-name").some((e) => e.textContent.includes("frog-news")), { timeout: 8000 }).then(() => check("Create Channel makes the channel and shows it", true), () => check("Create Channel makes the channel and shows it", false));
+    await page.waitForFunction(() => deepAll('.title-mark[data-mark="announce"]').length > 0 && deepAll(".follow").length > 0, { timeout: 8000 }).then(() => check("the new announcement channel's header has the megaphone and Follow, not #", true), () => check("the new announcement channel's header has the megaphone and Follow, not #", false));
+    await page.waitForFunction(() => deepAll(".channel[aria-current]").some((a) => a.textContent.includes("frog-news") && a.querySelector('[data-icon="announce"]') !== null), { timeout: 8000 }).then(() => check("the new announcement channel is marked by its megaphone in the list", true), () => check("the new announcement channel is marked by its megaphone in the list", false));
+    await settledMotion(page);
+    await shot(page, "r21-roomful-04-announcement-header");
+    // Undo: the server hides the new channel, so later steps see the server as it was (nothing deletes: AG-5).
+    const fresh = (await project(priya, { fn: "held", kind: "place.server", depth: "1" })).find((s) => s.id === pond.id)?.contains?.find((c) => c.name === "frog-news");
+    const hidden = fresh === undefined ? { ok: false, reason: "not found" } : await act(priya, { do: "relate", scope: pond.id, rel: "hides", to: fresh.id });
+    await check(`the made channel is hidden again (${hidden.reason ?? ""})`, hidden.ok);
+    await page.waitForFunction(() => !deepAll(".channel").some((e) => e.textContent.includes("frog-news")), { timeout: 8000 }).then(() => check("the hidden channel leaves the list", true), () => check("the hidden channel leaves the list", false));
+
+    // Followers are read by the channel's managers: Tomek reads #announcements but isn't told how many follow it.
+    await asDevice(page, "tomek's laptop");
+    await address(page, "roomful.chat");
+    await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("pond") === true), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+    await clickText(page, ".channel", "announcements");
+    await clickDeep(page, ".follow");
+    await waitDeep(page, ".follow-dialog");
+    await Bun.sleep(600);
+    await check("someone who doesn't manage the channel isn't shown its follower count", (await deepCount(page, ".follow-count")) === 0);
+    await settledMotion(page);
+    await shot(page, "r21-roomful-05-follow-not-manager");
+    await page.keyboard.press("Escape");
+    await Bun.sleep(300);
+    await asDevice(page, "priya's phone");
+
+    // A published message with a file reaches the following channel with the file attached again, by the source server's picture.
+    const news = pond.contains?.find((c) => c.name === "announcements")?.id;
+    if (news === undefined) throw new Error("no #announcements");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#cfe8d4"/><path d="M20 160 Q90 40 160 120 T300 60" stroke="#24502b" stroke-width="10" fill="none"/></svg>`;
+    const posted = await act(priya, { do: "make", kind: "message", in: news, props: { text: "the new pond map 🗺️", attachments: [{ prop: "file:0", name: "pond map.svg", type: "image/svg+xml", size: svg.length, alt: "" }] }, relations: [], readers: [`read@${news}`], writers: [], admins: [], until: null });
+    if (posted.made === undefined) throw new Error(`posting the map failed: ${posted.reason ?? ""}`);
+    const attached = (await (await fetch(`${base}/api/attach?${q(priya, { scope: posted.made, prop: "file:0", type: "image/svg+xml" })}`, { method: "POST", body: svg })).json()) as { ok: boolean; reason?: string };
+    await check(`the map is attached to the source (${attached.reason ?? ""})`, attached.ok);
+    await act(priya, { do: "relate", scope: news, rel: "publishes", to: posted.made });
+    await asDevice(page, "dae's tablet");
+    await address(page, "roomful.chat");
+    await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("drawing club") === true), { timeout: 8000 });
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("drawing club") === true)?.click(); });
+    await clickText(page, ".channel", "pond-news");
+    await page.waitForFunction(() => deepAll("article.item").some((a) => a.textContent.includes("the new pond map") && a.querySelector(".byline-tag") !== null && a.querySelector(".attachments img, .attachment img") !== null), { timeout: 30000 }).then(() => check("a published file arrives with the copy, attached again", true), () => check("a published file arrives with the copy, attached again", false));
+    await check("copies are shown by the source server's icon, not an initial", await page.evaluate(() => deepAll("article.item").filter((a) => a.querySelector(".byline-tag") !== null).every((a) => a.querySelector(".avatar img.avatar-picture") !== null)));
+    await page.evaluate(() => { deepAll("article.item").find((a) => a.textContent.includes("the new pond map"))?.scrollIntoView({ block: "center" }); });
+    await settledMotion(page);
+    await shot(page, "r21-roomful-06-copy-with-file-and-icon");
+    await asDevice(page, "priya's phone");
+
+    // NEW and the day: where the first unread message is also the first of its day, one line with both.
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    const whenOf = (t: Seen) => (typeof t.typed?.published === "number" ? t.typed.published : (t.at ?? 0));
+    let quiet: string | null = null;
+    for (const c of pond.contains ?? []) {
+      if (c.kind !== "place.channel" || c.id === news) continue;
+      const items = (await project(priya, { fn: "items", scope: c.id, depth: "0" })).filter((t) => t.kind === "message");
+      if (items.length > 0 && items.every((t) => whenOf(t) < midnight)) { quiet = c.id; break; }
+    }
+    if (quiet === null) problems.push("no channel in pond people has only messages from before today");
+    else {
+      // Read to the end first, so what tomek writes is the first unread, then leave and come back to it.
+      await address(page, "roomful.chat");
+      await page.waitForFunction(() => deepAll(".spaces-item").some((e) => e.getAttribute("title")?.includes("pond") === true), { timeout: 8000 });
+      await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+      await clickDeep(page, `.channel[href*="${quiet}"]`);
+      await waitDeep(page, "article.item");
+      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => deepAll(".unreads-bar").length === 0, { timeout: 8000 }).catch(() => undefined);
+      await Bun.sleep(600);
+      await clickText(page, ".channel", "pets");
+      const said = await act(tomek, { do: "make", kind: "message", in: quiet, props: { text: "first one in here today 🐸" }, relations: [], readers: [`read@${quiet}`], writers: [], admins: [], until: null });
+      await check("tomek writes in a quiet channel", said.ok);
+      await page.waitForFunction((c) => deepAll(`.channel[data-unread][href*="${c}"]`).length === 1, { timeout: 8000 }, quiet).catch(() => undefined);
+      await clickDeep(page, `.channel[href*="${quiet}"]`);
+      await waitDeep(page, ".unread-line");
+      await page.waitForFunction(() => deepAll("li[data-day-start] .item-divider > .day-divider + .unread-line").length === 1, { timeout: 8000 }).then(() => check("the NEW mark and the day divider share one line", true), () => check("the NEW mark and the day divider share one line", false));
+      await check("one line, not two: the divider and the mark sit at the same height", await page.evaluate(() => {
+        const line = deepAll("li[data-day-start] .unread-line")[0];
+        const d = line?.previousElementSibling?.getBoundingClientRect();
+        const u = line?.getBoundingClientRect();
+        return d !== undefined && u !== undefined && Math.abs((d.top + d.bottom) / 2 - (u.top + u.bottom) / 2) < 4;
+      }));
+      await page.evaluate(() => { deepAll(".unread-line")[0]?.scrollIntoView({ block: "center" }); });
+      await settledMotion(page);
+      await shot(page, "r21-roomful-07-new-and-day");
+      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => deepAll(".unreads-bar").length === 0, { timeout: 8000 }).catch(() => undefined);
+    }
+    await asDevice(page, "dae's tablet");
+  }
   // Roomful: Download your data, from the viewer's own settings, as a zip made through the same API a program reads.
   await clickDeep(page, '.user-panel [data-tool="settings"]');
   await waitDeep(page, ".settings-layer .identity-form");

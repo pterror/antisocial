@@ -24,6 +24,12 @@ export interface Access {
   writers: string[];
   admins: string[];
   until: number | null;
+  /**
+   * Whether readers of what contains it read it too (the container it's born in, and any that relates
+   * to it by `contains`); true when absent. False: its own readers are all its readers, as a record
+   * anyone may add to a place but only some may see (who follows a channel).
+   */
+  containerReads?: boolean;
 }
 
 export type Action =
@@ -58,7 +64,7 @@ export async function perform(device: Device, as: string, action: Action): Promi
           ...action.readers.map((principal) => ({ principal, role: "read" })),
           // Whatever contains it lets its own readers in, so putting a thing somewhere shares it there.
           // An item counts as related to the container it was born in, so this grant ends when the reads do.
-          { principal: "read@related:contains", role: "read" },
+          ...(action.containerReads === false ? [] : [{ principal: "read@related:contains", role: "read" }]),
         ];
         const grants: JsonObject[] = [
           ...(action.until === null ? reads : []),
@@ -277,6 +283,7 @@ export function parseAction(v: unknown): Action {
         writers: optional(o, "writers", [], strs),
         admins: optional(o, "admins", [], strs),
         until: until(o),
+        ...(o.containerReads === false ? { containerReads: false } : {}),
       };
     case "relate":
     case "unrelate":

@@ -82,7 +82,7 @@ test("Follow grants the place's broadcaster on the chosen channel before recordi
   const [records, setRecords] = createSignal<Thing[]>([]);
   const [open, setOpen] = createSignal(true);
   const listeners = new Set<() => void>();
-  const made = follow(decodeFollow({}), {
+  const made = follow(decodeFollow({ readers: ["admin@{source}"] }), {
     changes: (l) => { listeners.add(l); return () => listeners.delete(l); },
     held: () => Promise.resolve([club]),
     things: (ids) => Promise.resolve(ids.map((i) => channels[i] ?? { id: i, held: false })),
@@ -90,6 +90,7 @@ test("Follow grants the place's broadcaster on the chosen channel before recordi
     act: (a) => { acted.push(a); return Promise.resolve({ ok: true }); },
     me: () => "dae",
     shown: () => source,
+    space: () => null,
     isOpen: open,
     open: () => setOpen(true),
     close: () => setOpen(false),
@@ -110,7 +111,8 @@ test("Follow grants the place's broadcaster on the chosen channel before recordi
   expect(acted).toEqual([
     { do: "grant", scope: "pn", principal: "bot", role: "read", until: null },
     { do: "grant", scope: "pn", principal: "bot", role: "write", until: null },
-    { do: "make", kind: "follow", in: "f1", props: {}, relations: [{ rel: "into", to: "pn" }], readers: ["read@news"], writers: [], admins: [], until: null },
+    // Read by the source's managers and its posters only, not by whoever reads the followers container.
+    { do: "make", kind: "follow", in: "f1", props: {}, relations: [{ rel: "into", to: "pn" }], readers: ["admin@news", "broadcast@news"], writers: [], admins: [], until: null, containerReads: false },
   ]);
   expect(host.querySelector(".follow-done")?.textContent).toContain("#pond-news");
   // dae isn't a manager of the source, so no count.
