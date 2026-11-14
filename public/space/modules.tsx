@@ -640,8 +640,19 @@ const followingNeeds = (app: App, of: Of): FollowingNeeds => {
       me: app.world.me,
       mine: () => app.me.follows,
       shown: () => shownPerson(app),
+      placeOpen: () => app.shown !== null,
+      find: async (text) => {
+        const hit = text === "" ? undefined : (await app.world.search({ text: text.replace(/^@/, ""), filters: { kinds: ["being"] }, sort: "relevance", n: 1 })).hits[0];
+        const shownAs = hit?.thing.profile?.name ?? "";
+        return hit === undefined ? null : { id: hit.id, name: shownAs === "" ? (hit.thing.name ?? "") : shownAs };
+      },
+      message: async (who) => {
+        const made = await conversationWith(app, who);
+        if (made.ok) app.go(app.links.sub(made.chat));
+        return made.ok ? { ok: true } : made;
+      },
       confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q),
-      declined: app.setting("follow.declined"),
+      setting: app.setting,
       person: (id) => app.links.person(id),
       avatarOf: avatarOf(app, of),
       icon: iconOf(app),
@@ -829,24 +840,27 @@ const myStatus = (app: App, of: Of) => {
   };
 };
 
-/**
- * Writing to one person about one of their things (a story): in the conversation the viewer has with
- * them alone, made first where there's none. The message answers the thing (`replyTo`).
- */
-const answerPrivately = (app: App) => async (to: string, about: Thing, text: string): Promise<Outcome> => {
+/** The conversation the viewer has with one person alone, made first where there's none. */
+const conversationWith = async (app: App, to: string): Promise<{ ok: true; chat: string } | { ok: false; reason: string }> => {
   const me = app.me.id;
   const chats = await app.world.held("place.chat", 2);
   const alone = chats.find((c) => {
     const people = beingsIn(c).map((b) => b.id);
     return people.length === 2 && people.includes(me) && people.includes(to);
   });
-  let chat = alone?.id;
-  if (chat === undefined) {
-    const made = await app.world.act(make("place.chat", { props: { name: "" }, readers: [to], writers: [me, to] }));
-    if (!made.ok || made.made === undefined) return made.ok ? { ok: false, reason: "the conversation wasn't made" } : made;
-    chat = made.made;
-  }
-  return app.world.act(say(chat, text, { openTo: chat, props: { replyTo: about.id } }));
+  if (alone !== undefined) return { ok: true, chat: alone.id };
+  const made = await app.world.act(make("place.chat", { props: { name: "" }, readers: [to], writers: [me, to] }));
+  if (!made.ok) return made;
+  return made.made === undefined ? { ok: false, reason: "the conversation wasn't made" } : { ok: true, chat: made.made };
+};
+
+/**
+ * Writing to one person about one of their things (a story): in the conversation the viewer has with
+ * them alone, made first where there's none. The message answers the thing (`replyTo`).
+ */
+const answerPrivately = (app: App) => async (to: string, about: Thing, text: string): Promise<Outcome> => {
+  const c = await conversationWith(app, to);
+  return c.ok ? app.world.act(say(c.chat, text, { openTo: c.chat, props: { replyTo: about.id } })) : c;
 };
 const PostModal = module({ decode: none, make: (_o, app) => postModal(_o, {
   changes: app.world.changes,

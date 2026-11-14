@@ -34,7 +34,7 @@ export const followingOptions = options({
   /** The places a private account grants an approved follower read on; none for `places`. */
   grants: opt.texts([]),
   /** What it draws placed in the layout: nothing (the entry says how the site follows, for the parts that follow), the button for the person shown, the viewer's follow requests, or whether their account is private. */
-  part: opt.choice(["", "button", "requests", "privacy"] as const, ""),
+  part: opt.choice(["", "button", "requests", "privacy", "friends"] as const, ""),
   follow: opt.text("Follow"),
   following: opt.text("Following"),
   back: opt.text("Follow back"),
@@ -52,6 +52,25 @@ export const followingOptions = options({
   noRequests: opt.text(""),
   privacy: opt.text("Private account"),
   privacyNote: opt.text("When your account is private, only the followers you approve can see what you share."),
+  /** Friends, where both relate to each other: the list's words. */
+  friends: opt.text("Friends"),
+  all: opt.text("All"),
+  pending: opt.text("Pending"),
+  /** Over each tab's list, `{n}` for how many. */
+  allHeading: opt.text("All friends — {n}"),
+  pendingHeading: opt.text("Pending — {n}"),
+  add: opt.text("Add Friend"),
+  addNote: opt.text("You can add friends with their username."),
+  send: opt.text("Send Friend Request"),
+  sent: opt.text("Success! Your friend request to {name} was sent."),
+  notFound: opt.text("Hm, didn't work. Double check that the username is correct."),
+  incoming: opt.text("Incoming Friend Request"),
+  outgoing: opt.text("Outgoing Friend Request"),
+  accept: opt.text("Accept"),
+  ignore: opt.text("Ignore"),
+  cancelRequest: opt.text("Cancel"),
+  message: opt.text("Message"),
+  remove: opt.text("Remove Friend"),
 });
 
 export type FollowingOptions = ReturnType<typeof followingOptions.decode>;
@@ -71,12 +90,18 @@ export interface FollowingNeeds {
   mine: () => string | null;
   /** The person shown, where a person's space is shown. */
   shown: () => { id: string; name: string } | null;
+  /** Whether a place is open (a conversation), which the list of friends gives way to. */
+  placeOpen: () => boolean;
   /** Asks before going ahead, where the composition asks. */
   confirm: ((q: Question) => Promise<boolean>) | null;
-  /** The viewer's setting listing the people whose requests they deleted. */
-  declined: { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
+  /** The viewer's settings by key: `<rel>.declined` lists the people whose requests by that relation they deleted or ignored. */
+  setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => Promise<Answered> };
   /** A person's page, where the site has one. */
   person: (id: string) => string | null;
+  /** The person a handle or a name finds, as the viewer may read them; null for no one. */
+  find: (text: string) => Promise<{ id: string; name: string } | null>;
+  /** Opens the conversation the viewer has with that person alone, making it first where there's none. */
+  message: (who: string) => Promise<Outcome>;
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -102,6 +127,9 @@ export const mayRead = (place: Thing, being: string): boolean => isPublic(place)
 const grantsOf = (o: FollowingOptions) => (o.grants.length > 0 ? o.grants : o.places);
 
 const listOf = (v: Json | undefined): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** Whose requests by the options' relation the viewer deleted or ignored, as their setting keeps it. */
+const declinedOf = (o: FollowingOptions, n: Pick<FollowingNeeds, "setting">) => n.setting(`${o.rel}.declined`);
 
 /** Each action in order; the first refusal stops the rest. */
 async function inTurn(act: (a: Action) => Promise<Outcome>, actions: readonly Action[]): Promise<Outcome> {
@@ -241,7 +269,7 @@ export function createRequests(o: FollowingOptions, n: FollowingNeeds) {
   const list = createMemo((): Named[] => {
     const places = readyValue(granting()) ?? [];
     if (places.length === 0 || places.some(isPublic)) return [];
-    const declined = new Set(listOf(n.declined.get()));
+    const declined = new Set(listOf(declinedOf(o, n).get()));
     const owners = new Map((readyValue(links()) ?? []).flatMap((t) => (t.owner === undefined ? [] : [[t.owner.id, t.owner] as const])));
     return [...owners.values()].filter((o) => o.id !== n.me() && !declined.has(o.id) && !places.every((p) => mayRead(p, o.id)));
   });
@@ -252,14 +280,14 @@ export function createRequests(o: FollowingOptions, n: FollowingNeeds) {
 export async function approve(o: FollowingOptions, n: FollowingNeeds, places: readonly string[], who: string): Promise<Outcome> {
   const out = await inTurn(n.act, places.map((p): Action => ({ do: "grant", scope: p, principal: who, role: "read", until: null })));
   if (!out.ok) return out;
-  const declined = listOf(n.declined.get());
+  const declined = listOf(declinedOf(o, n).get());
   if (!declined.includes(who)) return out;
-  const kept = await n.declined.set(declined.filter((x) => x !== who));
+  const kept = await declinedOf(o, n).set(declined.filter((x) => x !== who));
   return kept.ok ? out : { ok: false, reason: kept.reason };
 }
 
-export async function decline(n: FollowingNeeds, who: string): Promise<Outcome> {
-  const kept = await n.declined.set([...listOf(n.declined.get()).filter((x) => x !== who), who]);
+export async function decline(o: FollowingOptions, n: FollowingNeeds, who: string): Promise<Outcome> {
+  const kept = await declinedOf(o, n).set([...listOf(declinedOf(o, n).get()).filter((x) => x !== who), who]);
   return kept.ok ? { ok: true } : { ok: false, reason: kept.reason };
 }
 
@@ -298,7 +326,7 @@ export function FollowRequests(props: { o: FollowingOptions; n: FollowingNeeds }
                   <button type="button" class="follow-request-confirm primary" onClick={() => void acting.attempt(approve(o, n, r.places(), p.id))}>
                     {o.confirm}
                   </button>
-                  <button type="button" class="follow-request-decline secondary" onClick={() => void acting.attempt(decline(n, p.id))}>
+                  <button type="button" class="follow-request-decline secondary" onClick={() => void acting.attempt(decline(o, n, p.id))}>
                     {o.decline}
                   </button>
                 </li>
@@ -343,6 +371,122 @@ function Privacy(props: { o: FollowingOptions; n: FollowingNeeds }) {
 }
 
 /**
+ * Friends: people the viewer and they both relate to by the options' relation (two relations, each in
+ * its maker's follows place, both needed; AG-21). One side alone is a request: theirs is Pending for
+ * the viewer to accept (relating back) or ignore (their own setting), the viewer's is Pending for them,
+ * cancelled by taking it back. Removing a friend takes back the viewer's half and ignores theirs, since
+ * their half is theirs to take back. Adding is by handle.
+ */
+function Friends(props: { o: FollowingOptions; n: FollowingNeeds }) {
+  const { o, n } = props;
+  const mine = createRead(n.changes, n.thing, () => {
+    const m = n.mine();
+    return m === null ? null : [m, 2];
+  });
+  const toMe = createRead(n.changes, n.backlinks, () => [n.me(), o.rel, 0]);
+  const [tab, setTab] = createSignal<"all" | "pending" | "add">("all");
+  const acting = useFailure();
+  const theirs = createMemo(() => new Map((readyValue(toMe()) ?? []).flatMap((t) => (t.owner === undefined || t.owner.id === n.me() ? [] : [[t.owner.id, t.owner] as const]))));
+  const outgoing = createMemo(() => (readyValue(mine())?.relations ?? []).filter((r) => r.rel === o.rel).map((r) => r.to));
+  const friends = () => outgoing().filter((p) => theirs().has(p.id));
+  const declined = () => new Set(listOf(declinedOf(o, n).get()));
+  const incoming = () => [...theirs().values()].filter((p) => !outgoing().some((x) => x.id === p.id) && !declined().has(p.id));
+  const asked = () => outgoing().filter((p) => !theirs().has(p.id));
+  const remove = async (who: string): Promise<Outcome> => {
+    const out = await unfollow(o, n, who);
+    return out.ok ? decline(o, n, who) : out;
+  };
+  const Row = (p: { who: Named; note: string; children: JSX.Element }) => (
+    <li class="friend" data-who={p.who.id}>
+      <Avatar id={p.who.id} name={p.who.name} size={32} src={n.avatarOf(p.who)} />
+      <span class="friend-names">
+        <span class="friend-name">{p.who.name}</span>
+        <span class="friend-note">{p.note}</span>
+      </span>
+      <span class="friend-actions">{p.children}</span>
+    </li>
+  );
+  return (
+    <section class="friends" aria-label={o.friends}>
+      <header class="friends-head">
+        <span class="friends-title">{n.icon("members")} {o.friends}</span>
+        <div class="friends-tabs" role="tablist">
+          <button type="button" role="tab" class="friends-tab" aria-selected={tab() === "all"} onClick={() => setTab("all")}>{o.all}</button>
+          <button type="button" role="tab" class="friends-tab" aria-selected={tab() === "pending"} onClick={() => setTab("pending")}>
+            {o.pending}
+            <Show when={incoming().length > 0}><span class="friends-count">{incoming().length}</span></Show>
+          </button>
+          <button type="button" role="tab" class="friends-tab friends-add-tab" aria-selected={tab() === "add"} onClick={() => setTab("add")}>{o.add}</button>
+        </div>
+      </header>
+      <Show when={tab() === "all"}>
+        <h3 class="friends-heading">{o.allHeading.replaceAll("{n}", String(friends().length))}</h3>
+        <ul class="friends-list">
+          <For each={friends()}>
+            {(f) => (
+              <Row who={f} note={f.handle ?? ""}>
+                <button type="button" class="friend-message" aria-label={o.message} onClick={() => void acting.attempt(n.message(f.id))}>{n.icon("messages")}</button>
+                <button type="button" class="friend-remove" aria-label={o.remove} onClick={() => void acting.attempt(remove(f.id))}>{n.icon("close")}</button>
+              </Row>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={tab() === "pending"}>
+        <h3 class="friends-heading">{o.pendingHeading.replaceAll("{n}", String(incoming().length + asked().length))}</h3>
+        <ul class="friends-list">
+          <For each={incoming()}>
+            {(f) => (
+              <Row who={f} note={o.incoming}>
+                <button type="button" class="friend-accept" aria-label={o.accept} onClick={() => void acting.attempt(follow(o, n, f.id, []))}>{n.icon("check")}</button>
+                <button type="button" class="friend-ignore" aria-label={o.ignore} onClick={() => void acting.attempt(decline(o, n, f.id))}>{n.icon("close")}</button>
+              </Row>
+            )}
+          </For>
+          <For each={asked()}>
+            {(f) => (
+              <Row who={f} note={o.outgoing}>
+                <button type="button" class="friend-cancel" aria-label={o.cancelRequest} onClick={() => void acting.attempt(unfollow(o, n, f.id))}>{n.icon("close")}</button>
+              </Row>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={tab() === "add"}>
+        <AddFriend o={o} n={n} />
+      </Show>
+      <Failed reason={acting.failed()} />
+    </section>
+  );
+}
+
+function AddFriend(props: { o: FollowingOptions; n: FollowingNeeds }) {
+  const { o, n } = props;
+  const [text, setText] = createSignal("");
+  const [said, setSaid] = createSignal<{ ok: boolean; text: string } | null>(null);
+  const send = async () => {
+    const who = await n.find(text().trim());
+    if (who === null || who.id === n.me()) {
+      setSaid({ ok: false, text: o.notFound });
+      return;
+    }
+    const out = await follow(o, n, who.id, []);
+    setSaid(out.ok ? { ok: true, text: o.sent.replaceAll("{name}", who.name) } : { ok: false, text: out.reason });
+  };
+  return (
+    <form class="friends-add" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <h3 class="friends-heading">{o.add}</h3>
+      <p class="friends-add-note">{o.addNote}</p>
+      <div class="friends-add-row" data-state={said() === null ? undefined : said()?.ok === true ? "ok" : "bad"}>
+        <input type="text" aria-label={o.addNote} placeholder={o.addNote} value={text()} onInput={(e) => { setText(e.currentTarget.value); setSaid(null); }} />
+        <button type="submit" class="primary" disabled={text().trim() === ""}>{o.send}</button>
+      </div>
+      <Show when={said()}>{(s) => <p class="friends-add-said" role="status" data-ok={s().ok ? "" : undefined}>{s().text}</p>}</Show>
+    </form>
+  );
+}
+
+/**
  * Takes up what others invited the viewer to read, their follows places among them, so their
  * follows of the viewer are held here: the viewer's inbox is asked for once (and then heard live),
  * and each invitation not yet held is fetched. Draws nothing.
@@ -373,7 +517,7 @@ export function following(o: FollowingOptions, n: FollowingNeeds) {
     draw: () => (
       <>
         <TakeUp n={n} />
-        {o.part === "requests" ? <FollowRequests o={o} n={n} /> : o.part === "privacy" ? <Privacy o={o} n={n} /> : o.part === "button" ? <Show when={n.shown()}>{(p) => <FollowButton o={o} n={n} who={p().id} name={p().name} />}</Show> : null}
+        {o.part === "requests" ? <FollowRequests o={o} n={n} /> : o.part === "privacy" ? <Privacy o={o} n={n} /> : o.part === "friends" ? <Show when={!n.placeOpen()}><Friends o={o} n={n} /></Show> : o.part === "button" ? <Show when={n.shown()}>{(p) => <FollowButton o={o} n={n} who={p().id} name={p().name} />}</Show> : null}
       </>
     ),
   };

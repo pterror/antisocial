@@ -76,8 +76,11 @@ function world(things: Record<string, Thing>, links: Record<string, Thing[]> = {
       me: () => "me",
       mine: () => "my-follows",
       shown: () => null,
+      placeOpen: () => false,
+      find: (text) => Promise.resolve(text === "tomek_ponds" ? { id: "tomek", name: "tomek" } : null),
+      message: (who) => { acted.push({ do: "fetch", scope: `chat-with-${who}` }); return Promise.resolve({ ok: true }); },
       confirm: null,
-      declined: { get: () => undefined, set: () => Promise.resolve({ ok: true }) },
+      setting: () => ({ get: () => undefined, set: () => Promise.resolve({ ok: true }) }),
       person: (id) => `/u/${id}`,
       avatarOf: () => null,
       icon,
@@ -160,7 +163,7 @@ test("counts: whom a person follows, and who follows them less requests a privat
 test("follow requests: those who follow a private account and can't read it, oldest first; Confirm grants read on each place it grants, Delete keeps them out", async () => {
   const w = world({ me: being("me", { gallery: "g", stories: "s" }), g: { id: "g", held: true, roles: [role("tomek", ["read"])] }, s: { id: "s", held: true, roles: [role("tomek", ["read"])] } }, { me: [{ id: "tf", held: true, owner: { id: "tomek", name: "tomek" } }, { id: "gf", held: true, owner: { id: "gloria", name: "Gloria" } }, { id: "xf", held: true, owner: { id: "xavi", name: "xavi" } }] });
   const [declined, setDeclined] = createSignal<Json | undefined>(undefined);
-  const n = w.n({ declined: { get: declined, set: (v) => { setDeclined(() => v); return Promise.resolve({ ok: true }); } } });
+  const n = w.n({ setting: (key) => (key === "follows.declined" ? { get: declined, set: (v) => { setDeclined(() => v); return Promise.resolve({ ok: true }); } } : { get: () => undefined, set: () => Promise.resolve({ ok: true }) }) });
   const o = decodeFollowing({ places: ["gallery"], grants: ["gallery", "stories"] });
   const host = draw(() => <FollowRequests o={o} n={n} />);
   await settled();
@@ -399,4 +402,45 @@ test("a feed over a place the viewer may not read says so, in the site's words",
   }).draw());
   expect(host.querySelector(".closed-title")?.textContent).toBe("These posts are protected");
   expect(host.querySelector(".closed-note")?.textContent).toBe("Only approved followers can see these posts.");
+});
+
+test("friends: both relating is a friend, one side a request; Accept relates back, Ignore keeps them out, Remove takes the viewer's half and ignores theirs; Add Friend by handle", async () => {
+  const owned = (id: string, owner: string): Thing => ({ id, held: true, owner: { id: owner, name: owner } });
+  const w = world({ "my-follows": { id: "my-follows", held: true, relations: [{ rel: "friends", to: { id: "tomek", name: "tomek" }, pinned: false }, { rel: "friends", to: { id: "wren", name: "wren" }, pinned: false }] } }, { me: [owned("tf", "tomek"), owned("df", "dae")] });
+  const [ignored, setIgnored] = createSignal<Json | undefined>(undefined);
+  const n = w.n({ setting: (key) => (key === "friends.declined" ? { get: ignored, set: (v) => { setIgnored(() => v); return Promise.resolve({ ok: true }); } } : { get: () => undefined, set: () => Promise.resolve({ ok: true }) }) });
+  const o = decodeFollowing({ rel: "friends", part: "friends", places: [] });
+  const host = draw(() => following(o, n).draw());
+  await settled();
+  expect([...host.querySelectorAll(".friend")].map((f) => f.getAttribute("data-who"))).toEqual(["tomek"]);
+  expect(host.querySelector(".friends-heading")?.textContent).toBe("All friends — 1");
+  [...host.querySelectorAll<HTMLButtonElement>(".friends-tab")].find((b) => b.textContent.startsWith("Pending"))?.click();
+  await settled();
+  expect([...host.querySelectorAll(".friend")].map((f) => [f.getAttribute("data-who"), f.querySelector(".friend-note")?.textContent])).toEqual([["dae", "Incoming Friend Request"], ["wren", "Outgoing Friend Request"]]);
+  host.querySelector<HTMLButtonElement>('.friend[data-who="dae"] .friend-accept')?.click();
+  await settled();
+  expect(w.acted.slice(0, 2)).toEqual([{ do: "relate", scope: "my-follows", rel: "friends", to: "dae" }, { do: "invite", target: "my-follows", recipient: "dae", roles: ["read"] }]);
+  host.querySelector<HTMLButtonElement>('.friend[data-who="wren"] .friend-cancel')?.click();
+  await settled();
+  expect(w.acted.at(-1)).toEqual({ do: "unrelate", scope: "my-follows", rel: "friends", to: "wren" });
+  [...host.querySelectorAll<HTMLButtonElement>(".friends-tab")].find((b) => b.textContent === "All")?.click();
+  await settled();
+  host.querySelector<HTMLButtonElement>('.friend[data-who="tomek"] .friend-remove')?.click();
+  await settled();
+  expect(w.acted.at(-1)).toEqual({ do: "unrelate", scope: "my-follows", rel: "friends", to: "tomek" });
+  expect(ignored()).toEqual(["tomek"]);
+  [...host.querySelectorAll<HTMLButtonElement>(".friends-tab")].find((b) => b.textContent === "Add Friend")?.click();
+  await settled();
+  const input = host.querySelector<HTMLInputElement>(".friends-add input");
+  if (input === null) throw new Error("no field");
+  input.value = "nobody";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
+  host.querySelector<HTMLFormElement>(".friends-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+  await settled();
+  expect(host.querySelector(".friends-add-said")?.textContent).toBe("Hm, didn't work. Double check that the username is correct.");
+  input.value = "tomek_ponds";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
+  host.querySelector<HTMLFormElement>(".friends-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+  await settled();
+  expect(host.querySelector(".friends-add-said")?.textContent).toBe("Success! Your friend request to tomek was sent.");
 });

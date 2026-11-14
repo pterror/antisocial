@@ -213,7 +213,7 @@ for (const how of ["refuses", "down"] as const) {
     const wren = being("wren", "wren-posts");
     const follows: Thing = { id: "my-follows", held: true, relations: [] };
     const o = decodeFollowing({});
-    const n = { changes: none, thing: (id: string) => Promise.resolve(id === "my-follows" ? follows : wren), things: (joined: string) => Promise.resolve(joined.split(" ").map((id) => ({ id, held: true }))), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", mine: () => "my-follows", shown: () => null, confirm: null, declined: { get: () => undefined, set: () => Promise.resolve({ ok: true as const }) }, person: () => null, avatarOf: () => null, icon };
+    const n = { changes: none, thing: (id: string) => Promise.resolve(id === "my-follows" ? follows : wren), things: (joined: string) => Promise.resolve(joined.split(" ").map((id) => ({ id, held: true }))), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", mine: () => "my-follows", shown: () => null, placeOpen: () => false, find: () => Promise.resolve(null), message: () => Promise.resolve({ ok: true as const }), confirm: null, setting: () => ({ get: () => undefined, set: () => Promise.resolve({ ok: true as const }) }), person: () => null, avatarOf: () => null, icon };
     const button = (who: { id: string; name: string }) => <FollowButton o={o} n={n} who={who.id} name={who.name} />;
     const made = profile(decodeProfile({}), { me: () => "me", space: () => wren, shown: () => null, follow: button, counts: () => ({ following: () => 0, followers: () => 0 }), tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon, avatarOf: () => null, picture: () => "" });
     const host = await draw(() => made.draw());

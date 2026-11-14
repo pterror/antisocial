@@ -154,6 +154,13 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
     }
   }
 
+  // On Roomful, priya and tomek are friends, each relating to the other; dae asked priya, who hasn't answered.
+  for (const [me, them] of [[b.priya, b.tomek], [b.tomek, b.priya], [b.dae, b.priya]] as const) {
+    await run(me, { do: "relate", scope: follows.get(me), rel: "friends", to: them });
+    await run(me, { do: "invite", target: follows.get(me), recipient: them, roles: ["read"] });
+    await fetch(them, follows.get(me));
+  }
+
   // Priya keeps a public list of two of them, whose posts make a timeline of its own.
   const lists = await by(b.priya, make("lists", { readers: ["*"] }));
   await run(b.priya, { do: "set", scope: b.priya, prop: "lists", value: lists });

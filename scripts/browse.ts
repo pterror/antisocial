@@ -2553,8 +2553,49 @@ async function graphSteps(page: Page): Promise<void> {
   await shot(page, "r21-graph-15-photoloop-settings");
   await clickDeep(page, '.notify-from-row[data-cause="born/message/mark/like"] input[value="everyone"]');
   await waited("and back to From everyone", () => (deepAll('.notify-from-row[data-cause="born/message/mark/like"] input[value="everyone"]')[0] as HTMLInputElement | undefined)?.checked === true);
+  // Roomful's friends, as priya, where no conversation is open: tomek is a friend, dae's request waits.
+  await toDevice("priya's phone");
+  await asPersona(page, "priya ✿");
+  await address(page, "roomful.chat/channels/@me");
+  await waitDeep(page, ".friends .friend");
+  await check("All lists her friends: tomek, both relating to each other", (await page.evaluate(() => deepAll(".friends .friend").map((f) => f.textContent))).some((t) => t.includes("tomek")));
+  await shot(page, "r21-graph-16-roomful-friends");
+  await clickText(page, ".friends-tab", "Pending");
+  await waitDeep(page, ".friend .friend-accept");
+  await check("Pending has dae's incoming request", (await page.evaluate(() => deepAll(".friend")[0]?.textContent ?? "")).includes("Incoming Friend Request"));
+  await shot(page, "r21-graph-17-roomful-friend-requests");
+  await clickDrawn(".friend .friend-accept");
+  await clickText(page, ".friends-tab", "All");
+  await waited("accepting relates back: dae is a friend", () => deepAll(".friends .friend").some((f) => f.textContent.includes("dae")));
+  // Undo: remove dae again, which ignores her half; then take her off priya's ignored list, as before.
+  await page.evaluate(() => { deepAll(".friends .friend").find((f) => f.textContent.includes("dae"))?.querySelector<HTMLElement>(".friend-remove")?.click(); });
+  await waited("removing takes priya's half back", () => !deepAll(".friends .friend").some((f) => f.textContent.includes("dae")));
+  {
+    const priya = who("priya");
+    const me = (await (await fetch(`${base}/api/view?${q(priya, { scope: priya.as, depth: "0" })}`)).json()) as { props?: Record<string, unknown> };
+    const prefs = me.props?.prefs;
+    if (typeof prefs === "string") {
+      const p = (await (await fetch(`${base}/api/view?${q(priya, { scope: prefs, depth: "0" })}`)).json()) as { props?: { settings?: Record<string, unknown> } };
+      const settings = { ...(p.props?.settings ?? {}) };
+      delete settings["friends.declined"];
+      await check("her ignored list is put back as it was", (await act(priya, { do: "set", scope: prefs, prop: "settings", value: settings })).ok);
+    }
+  }
+  // Add Friend by username: a request, then cancelled from Pending.
+  await clickText(page, ".friends-tab", "Add Friend");
+  await waitDeep(page, ".friends-add input");
+  await page.evaluate(() => { (deepAll(".friends-add input")[0] as HTMLInputElement | undefined)?.focus(); });
+  await page.keyboard.type("lighthousegirl");
+  await clickDrawn(".friends-add .primary");
+  await waited("a friend request by username says it was sent", () => (deepAll(".friends-add-said")[0]?.textContent ?? "").startsWith("Success!"));
+  await shot(page, "r21-graph-18-roomful-add-friend");
+  await clickText(page, ".friends-tab", "Pending");
+  await page.waitForFunction(() => deepAll(".friend").some((f) => f.textContent.includes("Outgoing Friend Request")), { timeout: 8000 });
+  await page.evaluate(() => { deepAll(".friend").find((f) => f.textContent.includes("Outgoing Friend Request"))?.querySelector<HTMLElement>(".friend-cancel")?.click(); });
+  await waited("cancelling takes the request back", () => !deepAll(".friend").some((f) => f.textContent.includes("Outgoing Friend Request")));
   await toDevice("priya's phone");
 }
+
 
 
 try {

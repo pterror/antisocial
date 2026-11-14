@@ -1933,3 +1933,36 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .closed-here .closed-note { margin: 0; max-inline-size: 36ch; color: var(--text-quiet); }
 .modal :is(.lists-pick, .lists-private-row) { display: flex; gap: 12px; font-size: 1em; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text); }
 .modal .lists-field { font-weight: 400; text-transform: none; letter-spacing: 0; }
+
+/* Friends, where no conversation is open: tabs, then each person with what can be done. */
+.friends { display: grid; align-content: start; gap: 8px; padding: 0 0 16px; }
+.friends-head { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-block-end: 1px solid var(--line); }
+.friends-title { display: inline-flex; align-items: center; gap: 8px; padding-inline-end: 16px; border-inline-end: 1px solid var(--line); font-weight: 700; }
+.friends-tabs { display: flex; gap: 8px; }
+.friends-tab { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 0; border-radius: 4px; background: none; color: var(--text-quiet); font: inherit; font-weight: 600; cursor: pointer; }
+.friends-tab:hover { background: var(--surface-2); color: var(--text); }
+.friends-tab[aria-selected="true"] { background: var(--surface-2); color: var(--text); }
+.friends-add-tab { background: var(--good); color: var(--bg); }
+.friends-add-tab[aria-selected="true"] { background: transparent; color: var(--good); }
+.friends-count { display: grid; place-items: center; min-inline-size: 16px; block-size: 16px; padding-inline: 4px; border-radius: 999px; background: var(--bad); color: #fff; font-size: .75em; }
+.friends-heading { margin: 8px 16px 0; color: var(--text-quiet); font-size: .75em; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.friends-list { display: grid; margin: 0; padding: 0 8px; list-style: none; }
+.friend { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-block-start: 1px solid var(--line); border-radius: 8px; }
+.friend:hover { background: var(--surface-2); }
+.friend-names { flex: 1; display: grid; min-inline-size: 0; }
+.friend-name { font-weight: 700; }
+.friend-note { color: var(--text-quiet); font-size: .85em; }
+.friend-actions { display: flex; gap: 8px; }
+.friend-actions button { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text-quiet); cursor: pointer; }
+.friend-actions .friend-accept:hover { color: var(--good); }
+.friend-actions :is(.friend-ignore, .friend-cancel, .friend-remove):hover { color: var(--bad); }
+.friends-add { display: grid; gap: 8px; padding: 8px 16px; }
+.friends-add .friends-heading { margin: 8px 0 0; color: var(--text); font-size: .95em; }
+.friends-add-note { margin: 0; color: var(--text-quiet); font-size: .9em; }
+.friends-add-row { display: flex; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.friends-add-row[data-state="ok"] { border-color: var(--good); }
+.friends-add-row[data-state="bad"] { border-color: var(--bad); }
+.friends-add-row input { flex: 1; border: 0; background: none; color: var(--text); font: inherit; }
+.friends-add-row .primary { padding: 6px 14px; border: 0; border-radius: 4px; font-weight: 600; }
+.friends-add-said { margin: 0; color: var(--bad); font-size: .85em; }
+.friends-add-said[data-ok] { color: var(--good); }
