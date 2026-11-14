@@ -1567,8 +1567,7 @@ async function main(): Promise<void> {
     await waitDeep(page, ".poll-voters .poll-voter");
     await check("who voted is listed per answer", (await page.evaluate(() => deepAll(".poll-voters .poll-voter").map((e) => e.textContent))).length === 2);
     await page.keyboard.press("Escape");
-    // The newest message is at the bottom of a chat, where its list rests when scrolled to its end.
-    await page.evaluate(() => { const items = deepAll(".space-items")[0]; if (items) items.scrollTop = 0; });
+    await page.evaluate(() => { const items = deepAll(".space-items")[0]; if (items) items.scrollTop = items.scrollHeight; });
     await shot(page, "81b-roomful-poll-results");
 
     // X's poll on Quipline: choices in the composer, a press is the vote, results as bars.
