@@ -71,7 +71,7 @@ const file = (prop: string, name: string, type: string, extra: Partial<Attachmen
 test("attachments: images and video in place, other files as cards to download, missing ones said", () => {
   const item = message({ attachments: [file("file:0", "frog.png", "image/png", { alt: "a frog on a lily pad" }), file("file:1", "pond.mp4", "video/mp4"), file("file:2", "notes.pdf", "application/pdf"), file("file:3", "late.png", "image/png", { ready: false }), file("file:4", "song.ogg", "audio/ogg")] });
   const urls: string[] = [];
-  const made = attachments(decodeAttachments({ layout: "grid", altBadge: true }), { file: (i, p, n, d) => { urls.push(`${i}/${p}/${n}/${String(d)}`); return `/blob/${p}${d ? "?dl" : ""}`; }, icon });
+  const made = attachments(decodeAttachments({ layout: "grid", altBadge: true }), { file: (i, p, n, d) => { urls.push(`${i}/${p}/${n}/${String(d)}`); return `/blob/${p}${d ? "?dl" : ""}`; }, blob: (_i, p) => `/blob/${p}`, players: [], arrange: null, icon });
   const d = draw(() => made.item(item));
   const img = d.host.querySelector("img.attachment-image");
   expect(img?.getAttribute("alt")).toBe("a frog on a lily pad");
@@ -240,6 +240,7 @@ test("the upload tray: files declared for the send, uploads into the item with p
           progressOf.push(progress);
           return new Promise((resolve) => { finish.push(resolve); });
         },
+        probe: () => Promise.resolve({}),
         icon,
       });
       made.push(t);

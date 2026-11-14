@@ -26,6 +26,9 @@ import { moderatorsOptions } from "./modules/moderators.tsx";
 import { reactionsOptions } from "./modules/reactions.tsx";
 import { repostOptions } from "./modules/repost.tsx";
 import { attachmentsOptions } from "./modules/attachments.tsx";
+import { videoOptions } from "./modules/video.tsx";
+import { voiceOptions } from "./modules/voice.tsx";
+import { carouselOptions } from "./modules/carousel.tsx";
 import { editOptions } from "./modules/edit.tsx";
 import { linkPreviewOptions } from "./modules/link-preview.tsx";
 import { includedByOptions } from "./modules/included-by.tsx";
@@ -159,6 +162,9 @@ export const CATALOG: Readonly<Record<string, Described>> = {
   media: d("Image", "An item's picture.", "item"),
   embeds: d("Embeds", "Games and lists posted into an item.", "item"),
   attachments: d("Attachments", "The files an item carries: pictures and video in place, other files to download.", "item", attachmentsOptions.fields),
+  video: d("Video player", "How an item's videos play: at their own shape with a frame before they play, muted while in view where feeds autoplay, with sound and time over them.", "item", videoOptions.fields),
+  voice: d("Voice messages", "Recording a voice message from the composer, and drawing one as a player with its waveform, length and speeds.", "item", voiceOptions.fields),
+  carousel: d("Carousel", "An item's several pictures and videos one at a time, with arrows, dots and a count.", "item", carouselOptions.fields),
   edit: d("Editing", "Changing the words of what one wrote, a mark that it was changed, and its earlier versions.", "item", editOptions.fields),
   "link-preview": d("Link preview", "A card for each link in an item, with the page's title, words and picture, read by the node.", "item", linkPreviewOptions.fields),
   pins: d("Pins", "Pinning items in the place shown, from an item's menu: inside items the mark and the line a pin leaves; in the layout, the button opening the pinned items.", "either", pinsOptions.fields),

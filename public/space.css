@@ -1366,6 +1366,8 @@ button.user-panel-who:hover { background: color-mix(in srgb, var(--text) 10%, tr
 .poll-make-body { display: grid; gap: 16px; padding: 12px 16px; }
 .modal footer.poll-make-foot { justify-content: end; padding: 12px 16px; background: var(--surface-2); }
 .modal footer button.poll-post { background: var(--accent); color: var(--accent-text); }
+.modal footer button.composer-submit { border-radius: 999px; background: var(--accent); color: var(--accent-text); }
+.modal footer button.composer-submit:disabled { opacity: .45; cursor: default; }
 .modal footer button.poll-post:disabled { opacity: .5; cursor: default; }
 .modal.poll-make label.poll-field, .modal.poll-make label.poll-multiple { text-transform: none; letter-spacing: 0; color: var(--text); font-size: .9em; font-weight: 400; }
 .modal.poll-make label.poll-multiple { display: flex; margin-inline-end: auto; }
@@ -2176,3 +2178,89 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .graph-title { margin: 0 0 8px; font-size: 1.4em; }
 /* What a surface holds, in a sectioning element so the headers and footers modules draw in it are the surface's own, not the page's banner and contentinfo; it takes no box. */
 .surface-content { display: contents; }
+/* --- Media: video, voice messages, carousels ------------------------------------------------------- */
+/* A picture or video keeps the shape its item declares from the first frame. */
+.attachments-media > .attachment[style*="--media-shape"] :is(.attachment-image, .attachment-video) { aspect-ratio: var(--media-shape); block-size: auto; }
+.attachments[data-layout="grid"]:not([data-count="1"]) .attachments-media > .attachment[style*="--media-shape"] :is(.attachment-image, .attachment-video) { aspect-ratio: 16 / 9; }
+.video { position: relative; display: block; }
+.video .attachment-video { cursor: pointer; }
+.video-play { position: absolute; inset: 0; display: grid; place-items: center; inline-size: 100%; padding: 0; border: 0; background: transparent; color: #fff; opacity: 0; cursor: pointer; }
+.video-play svg { inline-size: 64px; block-size: 64px; padding: 16px; border-radius: 50%; background: rgb(0 0 0 / .45); }
+.video[data-state="paused"] .video-play { opacity: 1; }
+.video-play:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -4px; }
+.video-sound { position: absolute; inset-block-end: 12px; inset-inline-end: 12px; display: grid; place-items: center; inline-size: 28px; block-size: 28px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / .65); color: #fff; }
+.video-sound svg { inline-size: 14px; block-size: 14px; }
+.video-time { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / .65); color: #fff; font-size: .75em; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* A voice message: play, the waveform filling as it plays, its time, its speed. */
+.voice { display: inline-grid; grid-template-columns: auto minmax(120px, 1fr) auto auto; align-items: center; gap: 10px; inline-size: min(100%, 340px); padding: 8px 12px; border-radius: 999px; background: var(--surface-2); color: var(--text); }
+.voice-play { display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+.voice-play svg { inline-size: 16px; block-size: 16px; }
+.voice-wave { display: flex; align-items: center; gap: 2px; block-size: 28px; cursor: pointer; touch-action: none; }
+.voice-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.voice-bar { flex: 1 1 0; min-inline-size: 2px; max-inline-size: 4px; block-size: calc(12% + 88% * var(--level, 0)); border-radius: 2px; background: color-mix(in oklch, var(--text) 40%, transparent); pointer-events: none; }
+.voice-bar[data-played] { background: var(--accent); }
+.voice-time { color: var(--text-quiet); font-size: .8em; font-variant-numeric: tabular-nums; }
+.voice-speed { padding: 2px 6px; border: 0; border-radius: 999px; background: color-mix(in oklch, var(--text) 12%, transparent); color: var(--text); font-size: .75em; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.voice-audio { display: none; }
+/* Recording one, in place of the field. */
+.voice-recorder { display: flex; align-items: center; gap: 10px; flex: 1 1 100%; min-inline-size: 0; padding: 6px 8px; border-radius: 999px; background: var(--surface-2); }
+.voice-recorder .voice-wave { flex: 1; overflow: hidden; justify-content: end; }
+.voice-recorder .voice-bar { flex: 0 0 3px; background: var(--accent); }
+.voice-live { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--text-quiet); }
+.voice-live[data-recording] { background: var(--bad); animation: voice-live var(--motion-loop) var(--motion-ease) infinite; }
+@keyframes voice-live { 50% { opacity: .35; } }
+.voice-delete, .voice-send { display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-quiet); cursor: pointer; }
+.voice-send { background: var(--accent); color: var(--accent-text); }
+.voice-send:disabled { opacity: .45; cursor: default; }
+.voice-status { flex: 1; color: var(--text-quiet); font-size: .9em; }
+.voice-recorder .problem { flex: 1; }
+/* In a composer whose Enter sends, the bar's controls sit at the field's two ends: files before it, parts (a voice message) after it. */
+.composer[data-enter="submit"]:has(.attach-choose) .composer-bar { display: contents; }
+.composer[data-enter="submit"] .composer-bar > :is(.attach-choose, .composer-menu) { order: -1; }
+.composer[data-enter="submit"] .composer-bar > .composer-part { display: grid; order: 2; color: var(--text-quiet); }
+.composer[data-enter="submit"] .composer-bar > .composer-part:hover { color: var(--text); }
+.composer[data-enter="submit"]:has(.voice-recorder) { flex-wrap: wrap; }
+.composer[data-enter="submit"]:has(.voice-recorder) > :not(.voice-recorder) { display: none; }
+
+/* Several pictures in one item, one at a time. */
+.carousel { position: relative; display: grid; inline-size: 100%; }
+.carousel-track { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; aspect-ratio: var(--carousel-shape, 1); background: #000; }
+.carousel-track::-webkit-scrollbar { display: none; }
+.carousel-slide { position: relative; flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; min-inline-size: 0; }
+.carousel-slide > .attachment, .carousel-slide .video { position: absolute; inset: 0; }
+.carousel .carousel-slide :is(.attachment-image, .attachment-video) { inline-size: 100%; block-size: 100%; max-block-size: none; aspect-ratio: auto; object-fit: cover; border-radius: 0; }
+
+.carousel-step { position: absolute; inset-block-start: 50%; translate: 0 -50%; display: grid; place-items: center; inline-size: 30px; block-size: 30px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / .85); color: #262626; box-shadow: 0 1px 4px rgb(0 0 0 / .25); cursor: pointer; }
+.carousel-step svg { inline-size: 16px; block-size: 16px; }
+.carousel-step[data-step="previous"] { inset-inline-start: 10px; }
+.carousel-step[data-step="next"] { inset-inline-end: 10px; }
+.carousel-counter { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / .65); color: #fff; font-size: .75em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.carousel-dots { display: flex; justify-content: center; gap: 4px; padding-block: 10px 2px; }
+.carousel-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: color-mix(in oklch, var(--text) 25%, transparent); }
+.carousel-dot[data-current] { background: var(--accent); }
+.attachments:has(> .carousel) { max-inline-size: none; }
+.post-modal-body > .item > .item-photo .attachments:has(> .carousel) { place-self: stretch; display: grid; }
+.post-modal-body > .item > .item-photo .carousel { grid-template-rows: minmax(0, 1fr); }
+.post-modal-body > .item > .item-photo .carousel-track { block-size: 100%; aspect-ratio: auto; }
+.post-modal-body > .item > .item-photo .carousel-slide :is(.attachment-image, .attachment-video) { object-fit: contain; background: #000; }
+.post-modal-body > .item > .item-photo .carousel-dots { position: absolute; inset-block-end: 12px; inset-inline: 0; }
+.post-modal-body > .item > .item-photo .carousel-dot { background: rgb(255 255 255 / .5); }
+.post-modal-body > .item > .item-photo .carousel-dot[data-current] { background: #fff; }
+
+/* A tile holding several pictures, or a video, says so in its corner. */
+.gallery-mark { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; color: #fff; filter: drop-shadow(0 0 2px rgb(0 0 0 / .5)); pointer-events: none; }
+.gallery-mark svg { inline-size: 20px; block-size: 20px; }
+
+/* Photoloop: Instagram's Create, over the page. */
+:host([data-site="photoloop"]) .composer-dialog { inline-size: min(560px, 94%); }
+:host([data-site="photoloop"]) .composer-dialog .attach-choose { inline-size: auto; block-size: auto; padding: 7px 16px; border-radius: 8px; background: var(--accent); color: var(--accent-text); }
+/* A voice message in a chat bubble is the bubble: its waveform in the bubble's own ink. */
+:where(.space[data-composition="messages"]) .item .item-body:has(> .attachments > .voice) { padding: 6px 10px; }
+:where(.space[data-composition="messages"]) .item .voice { padding: 0; background: transparent; color: inherit; }
+:where(.space[data-composition="messages"]) .item .voice-bar { background: color-mix(in oklch, currentColor 40%, transparent); }
+:where(.space[data-composition="messages"]) .item .voice-bar[data-played] { background: currentColor; }
+:where(.space[data-composition="messages"]) .item .voice-time { color: inherit; opacity: .8; }
+:where(.space[data-composition="messages"]) .item[data-mine] .voice-play { background: var(--accent-text); color: var(--accent); }
+/* A video alone in a grid is shown whole, letterboxed, as microblogs show a portrait video. */
+.attachments[data-layout="grid"][data-count="1"] .attachments-media .attachment-video { object-fit: contain; background: #000; }

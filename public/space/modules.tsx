@@ -39,7 +39,13 @@ import { createAsker, type Asker } from "../confirm.tsx";
 import { MEMBERSHIP } from "../../src/membership.ts";
 import { decodeLinks, links } from "./modules/links.tsx";
 import { media } from "./modules/media.tsx";
-import { attachments, decodeAttachments } from "./modules/attachments.tsx";
+import { attachments, decodeAttachments, shownOf, visual } from "./modules/attachments.tsx";
+import { decodeVideo, video } from "./modules/video.tsx";
+import { decodeVoice, voicePart, voicePlayer } from "./modules/voice.tsx";
+import { carousel, decodeCarousel } from "./modules/carousel.tsx";
+import { probe } from "./probe.ts";
+import { record } from "./record.ts";
+import { reduced } from "../motion/motion.ts";
 import { decodeEdit, edit } from "./modules/edit.tsx";
 import { decodeLinkPreview, linkPreview } from "./modules/link-preview.tsx";
 import { decodeMembers, members } from "./modules/members.tsx";
@@ -595,6 +601,31 @@ export const Moderation = module({ decode: decodeModeration, make: (o, app, of) 
 
 export const Invite = module({ decode: none, make: (_o, app) => invite(_o, { invite: () => app.world.invite(app.space.id), name: () => titleOf(app.space), isOpen: () => openFor(app, "invite") !== null, close: () => { app.open.set(null); }, icon: iconOf(app) }) });
 
+/** Players and an arrangement lent to `attachments`, and a part lent to the composer; none draws anything of its own. */
+export const Video = module({ decode: decodeVideo, make: () => ({}) });
+export const Voice = module({ decode: decodeVoice, make: () => ({}) });
+export const Carousel = module({ decode: decodeCarousel, make: () => ({}) });
+
+/** One of the viewer's own places, by which. */
+const ownPlace = (app: App) => (place: "posts" | "gallery"): string | null => {
+  if (place === "posts") return app.me.posts;
+  const b = myBeing(app)()?.typed;
+  return b?.kind === "being" ? b.gallery : null;
+};
+
+/** An item as a grid tiles it: its first picture or video (a video by the frame that stands for it), and how many it holds. */
+const tiledOf = (app: App) => (item: Thing): { src: string | null; type: string | null; count: number } => {
+  const t = item.typed;
+  if (t?.kind !== "message") return { src: null, type: null, count: 0 };
+  const media = shownOf(item).filter(visual);
+  const count = media.length + (t.image === null ? 0 : 1);
+  if (t.image !== null) return { src: app.world.blob(item.id, "image"), type: t.image.type, count };
+  const first = media[0];
+  if (first === undefined) return { src: null, type: null, count };
+  const src = !first.ready ? null : first.type.startsWith("image/") ? app.world.blob(item.id, first.prop) : first.poster === null ? null : app.world.blob(item.id, first.poster);
+  return { src, type: first.type, count };
+};
+
 export const Poll = module({ decode: decodePoll, make: (o, app) => poll(o, { changes: app.world.changes, voters: (item, prop, before) => app.world.markers(item, prop, before), act: app.world.act, me: app.world.me, icon: iconOf(app) }) });
 
 export const Composer = module({ decode: decodeComposer, make: (o, app, of) => composer(o, {
@@ -604,7 +635,7 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   space: () => app.space,
   into: () => app.shown?.id ?? null,
   name: () => (app.shown === null ? "" : app.shown.kind === "place.channel" ? `#${app.shown.typed?.kind === "place" ? app.shown.typed.name : ""}` : (app.shown.typed?.kind === "place" && app.shown.typed.name !== "" ? app.shown.typed.name : beingsIn(app.shown).filter((b) => b.id !== app.me.id).map((b) => b.name).join(", "))),
-  posts: () => app.me.posts,
+  own: ownPlace(app),
   focused: () => app.focus !== null,
   keyed: of(Feed)?.keys === true,
   replying: app.replying,
@@ -620,7 +651,8 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   suggest: suggestOf(app, of),
   icon: iconOf(app),
   upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
-  parts: of.all(Poll).slice(0, 1).map((p) => () => pollPart(p, { icon: iconOf(app) })),
+  probe,
+  parts: [...of.all(Poll).slice(0, 1).map((p) => () => pollPart(p, { icon: iconOf(app) })), ...of.all(Voice).slice(0, 1).map((v) => () => voicePart(v, { record, icon: iconOf(app) }))],
   typing: typingOf(app, of),
 }) });
 
@@ -699,14 +731,8 @@ const blobOf = (app: App) => async (scope: string, prop: string): Promise<Blob |
   }
 };
 
-/** An item's first picture: its image, else its first attached image that has arrived. */
-const pictureOf = (app: App) => (item: Thing): string | null => {
-  const t = item.typed;
-  if (t?.kind !== "message") return null;
-  if (t.image !== null) return app.world.blob(item.id, "image");
-  const a = t.attachments.find((x) => x.ready && x.type.startsWith("image/"));
-  return a === undefined ? null : app.world.blob(item.id, a.prop);
-};
+/** An item's first picture: its image, else its first attached picture or the frame standing for its first video, once they've arrived. */
+const pictureOf = (app: App) => (item: Thing): string | null => tiledOf(app)(item).src;
 
 /* --- Following: one relation read by the button, counts, suggestions, notices and feeds of every site. --- */
 
@@ -1031,7 +1057,7 @@ export const MODULES: Table = {
   "thread-archive": module({ decode: decodeThreadArchive, make: (o, app) => threadArchive(o, { thread: threadFor(app, o.of), act: app.world.act, now: Date.now, icon: iconOf(app) }) }),
   "threads-browser": ThreadsBrowser,
   "channel-threads": ChannelThreads,
-  gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, picture: pictureOf(app), open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
+  gallery: module({ decode: decodeGallery, make: (o, app) => gallery(o, { changes: app.world.changes, items: app.world.items, shown: () => app.shown, tiled: tiledOf(app), tab: app.tab.get, open: (id) => { app.open.set({ what: "post", id, from: null }); }, icon: iconOf(app) }) }),
   "post-modal": PostModal,
   saved: module({ decode: decodeSaved, make: (o, app) => saved(o, { changes: app.world.changes, thing: app.world.thing, things: app.world.things, act: app.world.act, setting: app.setting("saved"), container: savedOf(app), drawItem: app.drawItem, icon: iconOf(app) }) }),
   "person-actions": module({ decode: decodePersonActions, make: (o, app, of) => personActions(o, {
@@ -1169,7 +1195,16 @@ export const MODULES: Table = {
     return media(o, { blob: app.world.blob, activate: liking === undefined ? null : (oneValue(liking, { act: app.world.act })?.set ?? null) });
   } }),
   embeds: module({ decode: none, make: (o, app) => embeds(o, { act: app.world.act, me: app.world.me }) }),
-  attachments: module({ decode: decodeAttachments, make: (o, app) => attachments(o, { file: (item, prop, name, download) => app.world.file(item, prop, name, download), icon: iconOf(app) }) }),
+  attachments: module({ decode: decodeAttachments, make: (o, app, of) => attachments(o, {
+    file: (item, prop, name, download) => app.world.file(item, prop, name, download),
+    blob: app.world.blob,
+    players: [...of.all(Voice).slice(0, 1).map((v) => voicePlayer(v, { icon: iconOf(app) })), ...of.all(Video).slice(0, 1).map((v) => video(v, { still: reduced, icon: iconOf(app) }).player)],
+    arrange: of.all(Carousel).slice(0, 1).map((c) => carousel(c, { still: reduced, icon: iconOf(app) }).arrange)[0] ?? null,
+    icon: iconOf(app),
+  }) }),
+  video: Video,
+  voice: Voice,
+  carousel: Carousel,
   edit: module({ decode: decodeEdit, make: (o, app) => edit(o, { act: app.world.act, me: app.world.me, edits: app.world.edits, changes: app.world.changes, editing: app.editing, editor: app.editor, icon: iconOf(app) }) }),
   "link-preview": module({ decode: decodeLinkPreview, make: (o, app) => linkPreview(o, { preview: app.world.preview, image: app.world.previewImage }) }),
   pins: Pins,
@@ -1322,6 +1357,9 @@ export const FLAT_PLACES: Place = (e: Entry) => {
     case "pins":
       return [at("head")];
     case "media":
+    case "video":
+    case "voice":
+    case "carousel":
     case "embeds":
       return [at("body")];
     case "reactions":

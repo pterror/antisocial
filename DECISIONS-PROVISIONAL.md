@@ -1559,3 +1559,58 @@ The click-through runs axe-core (4.14.0, a pinned dev dependency) over every sur
 - Roomful's buttons on the accent are black on mint and Quipline's black on tangerine, where Discord and X put white on theirs: the contrast rule decides, and an owner or a theme with a darker accent gets white.
 
 **Screenshots**: `r21-a11y-01-quipline-skip-link`, `r21-a11y-02-roomful-menu-keyboard`, `r21-a11y-03-reaction-picker-keyboard`, `r21-a11y-10-quipline-focus` to `r21-a11y-14-jotter-focus`.
+### Media (floor4-media)
+
+Video, voice messages and albums as floor modules. None draws anything of its own in an item: each lends a part to an existing primitive through the table (`public/space/modules.tsx`), so `attachments` stays the one path that draws files and the composer's tray the one path that uploads them.
+
+| Module | What | Presets using it |
+| --- | --- | --- |
+| `video` | A player `attachments` draws videos with: the declared size from the first frame, the frame the uploader's browser took (`<prop>:poster`), muted autoplay while at least half in view (none under reduced motion), loop, a sound button and the time left, the browser's controls or a press to play | `timeline`/Quipline's posts (autoplay, controls), `server`/`dms` (controls), `messages`, Photoloop's posts (autoplay, loop, no controls, sound), `forum` (autoplay) |
+| `voice` | A composer part recording from the microphone (MediaRecorder, Opus; a fake recorder in tests) with the time, a live waveform, Delete and Send; the recording goes as a chosen file declaring `duration` and `waveform` (64 bytes, base64). A player `attachments` draws any audio that declares a waveform with: play, the waveform filling as it plays (a slider: click, arrows, Home, End), the time, speeds | `server` and `dms` (speeds 1×, 1.5×, 2×; the microphone in the bar beside the field), `messages` |
+| `carousel` | An arrangement `attachments` places pictures and videos with: one at a time in a scroll-snapped track (swipe), arrows, arrow keys, dots or a count, all at the first one's shape held between `narrowest` and `widest` | Photoloop's posts (feed and post modal; 4:5 to 1.91:1, dots), `forum` (1:1 to 16:9, a "1/3" count) |
+
+Changed in the existing primitives:
+
+- `attach.tsx` (the tray): a chosen file is measured in the browser before it can be sent (`probe` Need; `public/space/probe.ts`: pixels, length, a video's frame as JPEG of at most 1080 px), declared with it (`width`, `height`, `duration`, `poster`), and the frame uploaded beside the file as `<prop>:poster` in the same retryable upload; Send waits while measuring ("Getting the files ready…"). `add(file, about)` chooses a file made in the page.
+- `attachments`: reads what each file declares beyond `kinds`' `Attachment` from the item's props itself (`shownOf`), since kinds are decoded by the module that needs them; images carry `width`/`height` and the figure `--media-shape`; Needs `blob`, `players` (tried in order) and `arrange`. Rows are keyed by prop, so a playing video keeps its element while likes and replies change the item around it.
+- `composer`: the tray always exists, so parts can attach files even where people can't choose any (`attach: "none"`); a part's `View(send, attach)` gets `attach`, and its `send` sends what's chosen with it; options `bar` (parts beside the menu, not in it), `own` (which of the viewer's places "own" is: `posts` or `gallery`), `submit` (the button's words); Need `posts` became `own(place)`, and `probe`.
+- `gallery`: Need `picture` became `tiled` (the first picture or video's frame, its type, how many); corner marks for albums and videos; option `tabs` (by the profile's tab key, media types and the tiles' shape and columns) and `emptyTabs`; Need `tab`.
+- `site-nav`: option `acts` (entries doing the site's main action: Photoloop's Create opens the dialog composer into one's own pictures).
+- `feed`: the profile's Media tab counts attached pictures and videos, not only the `image` prop.
+- `/api/blob` answers one `Range` (206, 416, `accept-ranges`), which media elements need to seek (`byteRange` in `src/http.ts`).
+- Seed (`src/furnish.ts`, `src/sounds.ts`): a three-picture album of dae's, and voice messages from tomek in #general and in his DM with priya, synthesised as WAV here.
+- Icons: `chevron-left`, `volume`, `muted`, `album`, `reel`.
+
+*Provisional:*
+
+- A voice message is any audio attachment that declares a waveform; no flag on the item. Discord's file name `voice-message.<ext>` (from memory). The live waveform is the recorder's peak level every 100 ms; the declared one is those peaks resampled to 64 steps and scaled so the loudest is 255. Recording stops at `max` (600 s) and waits for Send or Delete.
+- Roomful offers recording although Discord's desktop and web clients don't (a third-party guide, March 2026, says there's no desktop button; Discord's own help refused fetches); playback speeds are on desktop since Discord's 3 June 2025 patch notes. The player's time shows the length until it plays, then the time played (WhatsApp's, from memory).
+- The carousel applies to a single picture too (no controls are drawn), so a lone picture also takes the 4:5–1.91:1 crop, as Instagram crops (from memory).
+- Reels on Photoloop's profile are the videos among the person's posts at 9:16 (shape from memory); no Reels feed (MED-09).
+- Photoloop's Create is the dialog composer: caption, files, Share. Instagram's is steps (select, crop, filters, caption); not built. Someone without a pictures place (priya, in the seed) is told there's nowhere to post: making one needs a choice of its readers, which is the user's.
+- X's video: muted autoplay with the browser's controls; X's own control bar and the media viewer from memory, not imitated.
+
+**Defects fixed, with causes:**
+
+- A dialog composer's send button (Quipline's Post, Photoloop's Share) was transparent: `.modal footer button` resets every button in a modal's footer, and the writer's bar is a footer. A rule for `.composer-submit` in modal footers.
+- Videos couldn't be sought by a player asking for a range: `/api/blob` answered every request whole.
+- The Media tab of a profile left out posts whose pictures are attachments (it read only the `image` prop).
+
+**Blocked, and not worked around:**
+
+- EDGE: transcoding (a video plays only where the viewer's browser plays its format; MediaRecorder's WebM doesn't play in Safari), thumbnails and waveforms made at the node, transcription of voice messages.
+- VIEW: view counts on videos and Reels tiles; "played" marks on voice messages; view-once voice and media (PRV-05 also needs AG-5).
+- AG-5: deleting a sent voice message or video.
+- CORE-FINDINGS 25 (a blob can't be attached by reference) applies to Forward of a voice message: its bytes are copied again.
+
+**Remaining defects, by looking at each surface against its platform** (screenshots `r21-media-01` to `r21-media-11`; the platforms from memory, since their help pages refuse fetches):
+
+- Quipline messages: X draws a voice message in its bubble with an avatar and no speed; ours has no avatar beside it; X's own video controls aren't imitated.
+- Roomful: Discord's voice message is a wider card with a play button, waveform, time and speed on the message's surface colour; ours is a pill. Discord's mosaic for several pictures isn't imitated (they stack). The microphone sits after the field, as on Discord mobile.
+- Photoloop: Create is one dialog, not Instagram's steps, and has no title "Create new post"; the post modal's carousel letterboxes in black where Instagram sizes the modal to the media; no mute state shared across videos (Instagram remembers it); no Reels feed or tagged people; Reels tiles show no play count (VIEW).
+- Threadhouse: the gallery carousel has no seeded post; it's tested in `test/media-players.test.tsx` only.
+- Every site: no video lightbox or full screen beyond the browser's own controls; a video's frame is taken at 0.5 s, not chosen.
+
+**Click-through steps of others changed by this work:** the seed's new album makes dae's Photoloop profile three tiles, its newest an album (steps 60–61 count three and look for any picture in the opened post). The reaction picker's step found no message with reactions drawn in #general (only messages with reactions carry the button), where the base found one; the cause wasn't established (the seed's voice message there, or pictures now declaring their size so rows measure at their final height, both change which older rows are drawn): it now opens the picker from the newest drawn message's tools, pressed in place.
+
+Tested: `test/media-players.test.tsx` (attachments' declarations, players and arrangement with rows kept; the video player's options; the voice player's bars, slider and speeds; recording through a fake recorder: send, delete, a refused microphone; the composer sending a recording as an attachment with its upload, the microphone outside the menu; the tray measuring, uploading a frame and adding a made file; the carousel's shape, steps, keys and single slide; the grid's marks, tabs and empty tab; Create in the nav; byte ranges). Existing tests updated for the changed Needs. The click-through (`r21-media-*`) records from Chromium's fake microphone and makes a video in the page with MediaRecorder.

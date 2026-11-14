@@ -10,8 +10,18 @@ import type { Json, Outcome } from "../../src/actions.ts";
 /** Which files a composer takes: none, images and video, or any file. */
 export type Accepts = "none" | "media" | "files";
 
+/** What a file is, as measured: pixels, seconds, and a frame of a video as an image. */
+export interface Measured {
+  width?: number;
+  height?: number;
+  duration?: number;
+  poster?: Blob;
+}
+
 export interface UploadNeeds {
   upload: (scope: string, prop: string, file: Blob, progress: (sent: number, total: number) => void) => Promise<Outcome>;
+  /** What a chosen file is (its size in pixels, its length in seconds, a frame of a video), measured before it's sent; what can't be measured is left out. */
+  probe: (file: File) => Promise<Measured>;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -21,11 +31,18 @@ interface Chosen {
   alt: string;
   /** A local address showing a chosen image before it's sent; let go once it's no longer chosen. */
   thumb: string | null;
+  /** What's declared about it besides its name, type, size and words: measured once chosen, or given by whatever made it. */
+  about: Record<string, Json>;
+  /** A frame standing for a video until it plays, attached beside it. */
+  poster: Blob | null;
+  /** Whether what it is has been measured (or needn't be), so it can be sent with all that's declared about it. */
+  measured: boolean;
 }
 
 interface Sending {
   key: number;
   file: File;
+  poster: Blob | null;
   scope: string;
   prop: string;
   sent: number;
@@ -37,6 +54,10 @@ export interface Tray {
   declared: () => Json[];
   /** Whether anything is chosen, which is content enough to send without words. */
   any: () => boolean;
+  /** Why what's chosen can't be sent yet (a video still being measured), or null. */
+  waiting: () => string | null;
+  /** Chooses a file made in the page (a recording) with what's declared about it; it goes with the next send as any chosen file does. */
+  add: (file: File, about: Record<string, Json>) => void;
   /** Starts uploading what was chosen into the item just made, and clears the choice. */
   sendInto: (scope: string) => void;
   /** The button that chooses files, with `words` beside its icon where given (an entry in a menu), and the tray of chosen and uploading ones. */
@@ -49,6 +70,17 @@ export const ACCEPT: Readonly<Record<Exclude<Accepts, "none">, string>> = { medi
 export const formatSize = (n: number): string => (n < 1024 ? `${String(n)} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 let keys = 0;
+
+/** The blob prop holding the frame that stands for the video attached as `prop`. */
+export const posterProp = (prop: string): string => `${prop}:poster`;
+
+/** What a probe measured, as an attachment declares it: whole pixels, seconds to the hundredth. */
+function declaredOf(p: Measured): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  if (p.width !== undefined && p.height !== undefined && p.width > 0 && p.height > 0) Object.assign(out, { width: Math.round(p.width), height: Math.round(p.height) });
+  if (p.duration !== undefined && Number.isFinite(p.duration)) out.duration = Math.round(p.duration * 100) / 100;
+  return out;
+}
 
 /** A file's media type without its parameters, as attachments declare it. */
 export const mediaType = (f: Blob): string => {
@@ -75,8 +107,15 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     const room = Math.max(0, o.max - chosen().length);
     if (fits.length < list.length) setRefused(list.some((f) => f.size > largest) ? `Files here can be up to ${formatSize(largest)}.` : "Only images and videos can go here.");
     else if (fits.length > room) setRefused(`Up to ${String(o.max)} ${o.max === 1 ? "file" : "files"} can go with one post.`);
-    setChosen([...chosen(), ...fits.slice(0, room).map((file) => ({ key: ++keys, file, alt: "", thumb: file.type.startsWith("image/") ? URL.createObjectURL(file) : null }))]);
+    const added = fits.slice(0, room).map((file): Chosen => ({ key: ++keys, file, alt: "", thumb: file.type.startsWith("image/") ? URL.createObjectURL(file) : null, about: {}, poster: null, measured: false }));
+    setChosen([...chosen(), ...added]);
     if (input) input.value = "";
+    for (const c of added) {
+      void n.probe(c.file).catch(() => ({})).then((p: Measured) => {
+        const poster = p.poster ?? null;
+        setChosen(chosen().map((x) => (x.key === c.key ? { ...x, about: { ...declaredOf(p), ...x.about }, poster, thumb: x.thumb ?? (poster === null ? null : URL.createObjectURL(poster)), measured: true } : x)));
+      });
+    }
   };
 
   const unchoose = (keep: (c: Chosen) => boolean) => {
@@ -90,17 +129,30 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
       setSending(sending().map((x) => (x.key === s.key ? { ...x, ...patch } : x)));
     };
     update({ sent: 0, failed: null });
-    void n.upload(s.scope, s.prop, s.file, (sent) => { update({ sent }); }).then((out) => {
-      if (out.ok) setSending(sending().filter((x) => x.key !== s.key));
-      else update({ failed: out.reason });
-    });
+    void n
+      .upload(s.scope, s.prop, s.file, (sent) => { update({ sent }); })
+      .then((out) => (out.ok && s.poster !== null ? n.upload(s.scope, posterProp(s.prop), s.poster, () => undefined) : out))
+      .then((out) => {
+        if (out.ok) setSending(sending().filter((x) => x.key !== s.key));
+        else update({ failed: out.reason });
+      });
   };
 
   return {
-    declared: () => chosen().map((c, i): Json => ({ prop: `file:${String(i)}`, name: c.file.name, type: mediaType(c.file), size: c.file.size, alt: c.alt })),
+    declared: () =>
+      chosen().map((c, i): Json => {
+        const prop = `file:${String(i)}`;
+        return { ...c.about, prop, name: c.file.name, type: mediaType(c.file), size: c.file.size, alt: c.alt, ...(c.poster === null ? {} : { poster: posterProp(prop) }) };
+      }),
     any: () => chosen().length > 0,
+    waiting: () => (chosen().some((c) => !c.measured) ? "Getting the files ready…" : null),
+    add: (file, about) => {
+      setRefused(null);
+      if (chosen().length >= o.max) setRefused(`Up to ${String(o.max)} ${o.max === 1 ? "file" : "files"} can go with one post.`);
+      else setChosen([...chosen(), { key: ++keys, file, alt: "", thumb: null, about, poster: null, measured: true }]);
+    },
     sendInto: (scope) => {
-      const now = chosen().map((c, i): Sending => ({ key: c.key, file: c.file, scope, prop: `file:${String(i)}`, sent: 0, failed: null }));
+      const now = chosen().map((c, i): Sending => ({ key: c.key, file: c.file, poster: c.poster, scope, prop: `file:${String(i)}`, sent: 0, failed: null }));
       unchoose(() => false);
       setSending([...sending(), ...now]);
       for (const s of now) start(s);
