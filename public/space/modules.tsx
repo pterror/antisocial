@@ -5,7 +5,6 @@
  * here too, and where each module of a flat (pre-Round 13) composition goes.
  */
 import type { Entry, Place } from "../../src/composition.ts";
-import { beingsIn } from "../things.ts";
 import { module, type App, type Table } from "./compose.tsx";
 import type { From } from "./surface.tsx";
 import { about } from "./modules/about.tsx";
@@ -51,6 +50,12 @@ import { userPanel } from "./modules/user-panel.tsx";
 import { decodeUserSettings, userSettings } from "./modules/user-settings.tsx";
 import { whoReacted } from "./modules/who-reacted.tsx";
 import { decodeWhoToFollow, whoToFollow } from "./modules/who-to-follow.tsx";
+import { decodeMessageSearch, messageSearch, messageSearchCommands } from "./modules/message-search.tsx";
+import { decodeNoteSearch, noteSearch } from "./modules/note-search.tsx";
+import { decodeSearchBox, searchBox } from "./modules/search-box.tsx";
+import { decodeSearchPanel, searchPanel } from "./modules/search-panel.tsx";
+import { beingsIn, titleOf } from "../things.ts";
+import { toUrl } from "../urls.ts";
 
 const none = () => ({});
 
@@ -240,10 +245,36 @@ export const MODULES: Table = {
   blocks: module({ decode: none, make: (o, app) => blocks(o, { act: app.world.act, editor: app.editor, go: app.go, space: () => app.space, shown: () => app.shown, linkTo: app.links.sub }) }),
   table: module({ decode: none, make: (o, app) => table(o, { shown: () => app.shown, linkTo: app.links.sub }) }),
   links: module({ decode: decodeLinks, make: (o, app) => links(o, { changes: app.world.changes, backlinks: app.world.backlinks, held: app.world.held, act: app.world.act, shown: () => app.shown, linkTo: app.links.sub }) }),
+  "message-search": module({ decode: decodeMessageSearch, make: (o, app) => messageSearch(o, {
+    query: app.query,
+    person: async (handle) => (await app.world.search({ text: handle, filters: { kinds: ["being"] }, sort: "relevance", n: 1 })).hits[0]?.id ?? null,
+    channels: () => (app.space.contains ?? []).filter((c) => c.kind === "place.channel").map((c) => ({ id: c.id, name: titleOf(c) })),
+    provide: app.provide,
+  }) }),
+  "search-panel": module({ decode: decodeSearchPanel, make: (o, app) => searchPanel(o, {
+    search: app.world.search,
+    query: { get: app.query.get, set: () => { app.query.set(null); } },
+    scope: () => (app.space.kind === "place.server" ? app.space.id : null),
+    nameOf: (id) => { const c = (app.space.contains ?? []).find((x) => x.id === id); return c === undefined ? "" : titleOf(c); },
+    hitUrl: (hit) => { const into = hit.within[0]; return into === undefined ? null : app.links.sub(into.id); },
+  }) }),
+  "search-box": module({ decode: decodeSearchBox, make: (o, app) => searchBox(o, {
+    search: app.world.search,
+    initial: () => "",
+    linkTo: (text) => toUrl({ app: "search", q: text, tab: null }),
+    person: (id) => app.links.person(id) ?? toUrl({ app: "search", q: id, tab: "people" }),
+    go: app.go,
+  }) }),
+  "note-search": module({ decode: decodeNoteSearch, make: (o, app) => noteSearch(o, {
+    search: app.world.search,
+    space: () => app.space,
+    nameOf: (id) => { const c = (app.space.contains ?? []).find((x) => x.id === id); return c === undefined ? "" : titleOf(c); },
+    linkTo: app.links.sub,
+  }) }),
   graph: module({ decode: decodeGraph, make: (o, app) => graph(o, { changes: app.world.changes, graph: app.world.graph, space: () => app.space, shown: () => app.shown, linkTo: app.links.sub }) }),
 };
 
-export const MODULE_COMMANDS = [...feedCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands];
+export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands];
 
 /**
  * Where each module of a flat composition (stored before Round 13) goes in the standard layout: the

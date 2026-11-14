@@ -175,6 +175,9 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
     if (props.focusKey === 0) return;
     input.current?.focus();
     input.current?.select();
+    // Focusing an input that already has focus fires no focus event, so editing starts here too.
+    setEditing(true);
+    setSel(0);
   }, [props.focusKey]);
   const list = editing ? suggest(text, props.state) : [];
   const choose = (s: Suggestion | undefined) => {
@@ -218,8 +221,9 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
           e.currentTarget.select();
         }}
         onBlur={() => {
+          // Later, so a press on a suggestion lands first; and only if focus didn't come straight back.
           setTimeout(() => {
-            setEditing(false);
+            if (document.activeElement !== input.current) setEditing(false);
           }, 150);
         }}
         onInput={(e) => {

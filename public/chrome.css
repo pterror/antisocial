@@ -246,3 +246,4 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); bord
 .search-grid img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .search-grid-text { padding: 10px; font-size: .85em; }
 .search-more { margin-block-start: 22px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.browser-menu { max-block-size: calc(100vh - 60px); overflow-y: auto; }

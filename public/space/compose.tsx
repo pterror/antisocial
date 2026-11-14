@@ -6,6 +6,7 @@
 import type { JSX } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import type { Json } from "../../src/actions.ts";
+import type { SearchFilters } from "../../src/search.ts";
 import { decodeComposition, entriesOf, PRESETS, withFlatPatch, type Composition, type Decoded, type Entry, type Place, type PresetName } from "../../src/composition.ts";
 import { useThing, world, type Loaded as Answer, type Session, type World } from "../api.ts";
 import type { Commands } from "../commands.ts";
@@ -92,6 +93,8 @@ export interface App {
   open: Cell<Opened | null>;
   /** The message being answered by the next one sent. */
   replying: Cell<string | null>;
+  /** What the viewer searched for in this view, if anything. */
+  query: Cell<{ text: string; filters: SearchFilters } | null>;
   /** The viewer's own setting by key, kept in their prefs. */
   setting: (key: string) => { get: () => Json | undefined; set: (v: Json) => void };
   here: Here;
@@ -248,6 +251,7 @@ export function Composed(props: ComposedProps) {
   const [open, setOpen] = useState<Opened | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
+  const [query, setQuery] = useState<{ text: string; filters: SearchFilters } | null>(null);
   const data = useMemo(() => world(props.s), [props.s.device, props.s.as]);
   const editor = useMemo(() => editorKeys(props.commands, props.iconElement), [props.commands, props.iconElement]);
   const { loaded, of } = load(props.table, composition);
@@ -275,6 +279,7 @@ export function Composed(props: ComposedProps) {
     panel: { get: () => panel, set: setPanel },
     open: { get: () => open, set: setOpen },
     replying: { get: () => replying, set: setReplying },
+    query: { get: () => query, set: setQuery },
     setting: (key) => ({ get: () => props.settings[key], set: (v) => { props.setSetting(key, v); } }),
     here: props.here,
     tools: props.tools,

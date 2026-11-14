@@ -40,7 +40,7 @@ function Menu(props: { o: SpaceMenuOptions; n: SpaceMenuNeeds }) {
     <header class="space-menu">
       <button type="button" class="space-menu-open" aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(!open); }}>
         <span class="space-menu-name">{titleOf(space)}</span>
-        {n.icon(open ? "close" : "chevron-down")}
+        {open ? n.icon("close") : n.icon("chevron-down")}
       </button>
       {open && (
         <menu class="space-menu-list" role="menu" data-surface="menu" data-state="open">

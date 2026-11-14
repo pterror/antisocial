@@ -68,23 +68,8 @@ function TreeNode(props: { n: TreeNeeds; o: TreeOptions; id: string; depth: numb
 function Tree(props: { n: TreeNeeds; o: TreeOptions }) {
   const { n } = props;
   const vault = n.space();
-  const [search, setSearch] = useState("");
-  const pages = useRead(n.changes, n.held, ["page", 0]);
-  const found = search === "" || pages.state !== "ready" ? [] : pages.value.filter((p) => titleOf(p).toLowerCase().includes(search.toLowerCase()));
   return (
     <nav class="tree" aria-label="Pages">
-      <input class="tree-search" type="search" aria-label="Search pages" placeholder="Search pages" value={search} onInput={(e) => { setSearch(e.currentTarget.value); }} />
-      {found.length > 0 && (
-        <ul class="tree-found">
-          {found.map((p) => (
-            <li key={p.id}>
-              <a class="tree-link" href={n.linkTo(p.id)}>
-                {titleOf(p)}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
       <a class="tree-home" href={n.linkToSpace(vault.id)} aria-current={n.shown() === null ? "page" : undefined}>
         Graph view
       </a>

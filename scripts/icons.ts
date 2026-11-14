@@ -41,7 +41,7 @@ const KEPT = new Set(["d", "cx", "cy", "r", "rx", "ry", "x", "y", "width", "heig
 
 function attrs(text: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of text.matchAll(/([a-zA-Z:-]+)="([^"]*)"/g)) {
+  for (const m of text.matchAll(/([a-zA-Z0-9:-]+)="([^"]*)"/g)) {
     const [, k, v] = m;
     if (k !== undefined && v !== undefined) out[k] = v;
   }

@@ -1,5 +1,5 @@
 /** The shown space's name and topic, or a fixed heading. A conversation named by its people can be given a name. */
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { get, type Obj } from "../options.ts";
@@ -27,6 +27,10 @@ export function title(o: TitleOptions, n: TitleNeeds) {
 function Title(props: { o: TitleOptions; n: TitleNeeds }) {
   const { o, n } = props;
   const [editing, setEditing] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (editing) field.current?.select();
+  }, [editing]);
   if (o.text !== null) {
     return (
       <header class="title" data-fixed>
@@ -43,11 +47,11 @@ function Title(props: { o: TitleOptions; n: TitleNeeds }) {
     <header class="title">
       {editing ? (
         <input
+          ref={field}
           class="title-rename"
           aria-label="Conversation name"
           value={own}
           placeholder={name}
-          autofocus
           onBlur={() => { setEditing(false); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") setEditing(false);

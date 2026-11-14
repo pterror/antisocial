@@ -35,7 +35,7 @@ function Who(props: { o: WhoToFollowOptions; n: WhoToFollowNeeds }) {
   const { o, n } = props;
   const follows = n.follows();
   const beings = useRead(n.changes, n.held, ["being", 0]);
-  const mine = useRead(n.changes, n.thing, follows === null ? null : [follows, 0]);
+  const mine = useRead(n.changes, n.thing, follows === null ? null : [follows, 2]);
   if (beings.state !== "ready" || follows === null || mine.state !== "ready") return null;
   const followed = new Set((mine.value.relations ?? []).filter((r) => r.rel === "follows").map((r) => r.to.id));
   const people = beings.value

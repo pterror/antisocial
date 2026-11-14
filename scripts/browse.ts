@@ -352,6 +352,13 @@ async function main(): Promise<void> {
   await shot(page, "05-roomful-user-settings");
   await page.keyboard.press("Escape");
   await Bun.sleep(300);
+  // A tab of its own for the timeline site, as a person opens one.
+  await page.click(".btab-new");
+  await Bun.sleep(300);
+  await page.keyboard.type("quipline.social");
+  await page.keyboard.press("Enter");
+  await waitDeep(page, ".site-nav");
+  await check("a new tab opens the timeline site", (await activeUrl(page)) === "https://quipline.social/");
 
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");
@@ -374,7 +381,7 @@ async function main(): Promise<void> {
   await clickText(page, ".heading a", "best frog");
   await waitDeep(page, `.focused`);
   // Markdown renders as it is typed, and the comment is drawn by the reader the same way.
-  const reply = `${S}.focused .item[data-depth="0"] > .item-foot > .replies > .composer`;
+  const reply = `${S}.focused .item[data-depth="0"] > .item-content > .item-foot > .replies > .composer`;
   await page.waitForSelector(`${reply} .cm-content`);
   await page.click(`${reply} .cm-content`);
   await page.keyboard.type("commenting from the **browser**, with `code` and a [link](https://jotter.notes/)");
@@ -568,7 +575,7 @@ async function main(): Promise<void> {
   await expectText(page, "general", "a new server opens with its #general");
 
   // A client theme, chosen from the profile menu: the page and every space follow.
-  const surface = () => page.evaluate(() => { const i = deepAll(".channels")[0]; return i ? getComputedStyle(i).backgroundColor : ""; });
+  const surface = () => page.evaluate(() => { const i = deepAll(".space-side")[0]; return i ? getComputedStyle(i).backgroundColor : ""; });
   const themeWas = { body: await page.evaluate(() => getComputedStyle(document.body).backgroundColor), space: await surface() };
   await page.click("[data-profile-button]");
   await page.waitForSelector('[data-theme="Night"]');

@@ -125,6 +125,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
       <div class="composer-row">
         {o.avatar && <Avatar id={me.id} name={me.name} size={40} />}
         <Writer
+          key={into}
           commands={n.editor}
           label={o.label.replace("{name}", n.name())}
           value={text}

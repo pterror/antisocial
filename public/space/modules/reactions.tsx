@@ -65,7 +65,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
       <div class="reactions" data-show="score" role="group" aria-label="Votes">
         {o.values.map((v) => (
           <button key={v} type="button" class="reaction" data-value={v} aria-pressed={my === v} onClick={() => { toggle(item, v); }}>
-            {n.icon(Number(v) > 0 ? "upvote" : "downvote", Number(v) > 0 ? "Upvote" : "Downvote")}
+            {Number(v) > 0 ? n.icon("upvote", "Upvote") : n.icon("downvote", "Downvote")}
           </button>
         ))}
         <output class="reactions-score" data-value={counts.sum}>{counts.sum}</output>
@@ -79,7 +79,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; item: Thing 
     return (
       <div class="reactions" data-show="count">
         <button type="button" class="reaction" data-value={single} data-prop={o.prop} aria-pressed={pressed} aria-label={o.prop} onClick={() => { toggle(item, single); }}>
-          {n.icon(pressed ? "liked" : "like")}
+          {pressed ? n.icon("liked") : n.icon("like")}
           <span class="reaction-count" data-value={k}>{k > 0 ? k : ""}</span>
         </button>
       </div>

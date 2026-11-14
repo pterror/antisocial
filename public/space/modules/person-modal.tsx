@@ -28,8 +28,8 @@ function Full(props: { n: PersonModalNeeds }) {
   const { n } = props;
   const id = n.open();
   const t = useRead(n.changes, n.thing, id === null ? null : [id, 0]);
-  const servers = useRead(n.changes, n.held, id === null ? null : ["place.server", 0]);
-  const chats = useRead(n.changes, n.held, id === null ? null : ["place.chat", 0]);
+  const servers = useRead(n.changes, n.held, id === null ? null : ["place.server", 2]);
+  const chats = useRead(n.changes, n.held, id === null ? null : ["place.chat", 2]);
   const [tab, setTab] = useState<"about" | "servers" | "friends">("about");
   if (id === null) return null;
   const me = n.me();

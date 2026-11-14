@@ -100,7 +100,7 @@ function Card(props: { n: PersonCardNeeds }) {
 /** Writing to someone from their card goes to the conversation the viewer has with them alone, where there is one. */
 function MessageBox(props: { n: PersonCardNeeds; to: string; name: string }) {
   const { n } = props;
-  const chats = useRead(n.changes, n.held, ["place.chat", 0]);
+  const chats = useRead(n.changes, n.held, ["place.chat", 2]);
   const [text, setText] = useState("");
   if (chats.state !== "ready") return null;
   const me = n.me();

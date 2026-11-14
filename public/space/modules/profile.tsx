@@ -45,7 +45,7 @@ function Profile(props: { n: ProfileNeeds }) {
   const p = identityOf(b);
   const posts = b.typed?.kind === "being" ? b.typed.posts : null;
   const theirFollows = b.typed?.kind === "being" ? b.typed.follows : null;
-  const following = useRead(n.changes, n.thing, theirFollows === null ? null : [theirFollows, 0]);
+  const following = useRead(n.changes, n.thing, theirFollows === null ? null : [theirFollows, 2]);
   const followers = useRead(n.changes, n.backlinks, posts === null ? null : [posts, "follows", 0]);
   if (p === null) return null;
   const follows = n.follows();
