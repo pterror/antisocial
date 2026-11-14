@@ -5,7 +5,11 @@
  * session and knows nothing about how any method works.
  *
  * Invariants:
- * - A session token is shown once, to the browser; the store keeps only its digest.
+ * - A session token is shown once, to whoever signed in (as a cookie, or in the answer to a program
+ *   that asked for it); the store keeps only its digest.
+ * - A token a program holds is a session too, limited to some of the account's beings and, unless it
+ *   says otherwise, without the account's rights over the node; one made from another is never wider
+ *   or longer-lived than it. It has no idle end.
  * - A session is live while it's before its absolute and idle ends and its epoch is the account's.
  *   Signing out everywhere raises the epoch, which ends every session and every token made from one
  *   in one write, however many there are.
@@ -18,7 +22,7 @@
  */
 import { LIFETIME } from "./lifetimes.ts";
 import { digest, secret } from "./tokens.ts";
-import type { AccountStore, Claim, Invite, Method, Received, Removal, Session } from "./store.ts";
+import type { AccountStore, Claim, Invite, Method, Received, Removal, Session, TokenLimits } from "./store.ts";
 import type { Signups, WhoInvites } from "./settings.ts";
 
 export { DAY, LIFETIME } from "./lifetimes.ts";
@@ -117,6 +121,7 @@ export class Accounts {
     const a = await this.n.store.account(live.session.account);
     const being = a?.beings[0];
     if (being === undefined) return { ok: false, reason: "this account has no being to join as" };
+    if (!(await this.mayActAs(live, being))) return { ok: false, reason: "this token can't act as the being an invite joins with" };
     const u = await this.n.store.useInvite(inviteKey(token), this.n.now());
     if (!u.ok) return { ok: false, reason: `invite ${u.reason}` };
     return { ok: true, ...(await this.grants(u.invite, live.session.account, being)) };
@@ -196,6 +201,7 @@ export class Accounts {
       await this.n.store.dropSession(key);
       return null;
     }
+    if (s.token !== undefined) return { key, session: s };
     const moved = { ...s, idleUntil: Math.min(s.expires, now + LIFETIME.idle) };
     await this.n.store.putSession(key, moved);
     return { key, session: moved };
@@ -212,16 +218,70 @@ export class Accounts {
 
   /** Whether the session's account may act as `being` through the node. */
   async mayActAs(live: Live, being: string): Promise<boolean> {
+    const limit = live.session.token?.beings ?? null;
+    if (limit !== null && !limit.includes(being)) return false;
     return (await this.n.store.account(live.session.account))?.beings.includes(being) === true;
   }
 
+  /** Whether the session may use its account's rights over the node: any sign-in may, a token only if made with them. */
+  private nodeRights(live: Live): boolean {
+    return live.session.token?.admin ?? true;
+  }
+
   async isOwner(live: Live): Promise<boolean> {
-    return (await this.n.store.owner()) === live.session.account;
+    return this.nodeRights(live) && (await this.n.store.owner()) === live.session.account;
   }
 
   /** The owner, or an account the owner made an admin: who may change the node's settings. */
   async isAdmin(live: Live): Promise<boolean> {
-    return (await this.isOwner(live)) || (await this.n.store.admins()).includes(live.session.account);
+    return (await this.isOwner(live)) || (this.nodeRights(live) && (await this.n.store.admins()).includes(live.session.account));
+  }
+
+  /**
+   * A token for a program to act with, as the account or some of its beings, until `lasts` from
+   * now. It's never wider than the session making it: its beings are among the session's, it has
+   * the node rights only if the session does, and it ends no later than a token making it.
+   */
+  async makeToken(live: Live, o: { label: string; beings: string[] | null; lasts: number; admin: boolean }): Promise<{ ok: true; token: string; id: string; expires: number } | { ok: false; reason: string }> {
+    const a = await this.n.store.account(live.session.account);
+    if (!a) return { ok: false, reason: "not recognised" };
+    if (!(o.lasts > 0) || o.lasts > LIFETIME.tokenMost) return { ok: false, reason: "A token lasts more than no time and at most a year." };
+    const mine = live.session.token?.beings ?? null;
+    if (o.beings?.some((b) => !a.beings.includes(b) || (mine !== null && !mine.includes(b)))) return { ok: false, reason: "A token can act only as beings you can act as here." };
+    if (o.admin && !this.nodeRights(live)) return { ok: false, reason: "This token can't make one with rights over the node." };
+    const now = this.n.now();
+    const expires = Math.min(now + o.lasts, live.session.token === undefined ? Infinity : live.session.expires);
+    const limits: TokenLimits = { id: secret(12), label: o.label.slice(0, 64), beings: o.beings ?? mine, admin: o.admin };
+    const token = secret();
+    await this.n.store.putSession(`session:${digest(token)}`, { account: a.id, method: `token:${limits.id}`, created: now, authAt: live.session.authAt, expires, idleUntil: expires, epoch: a.epoch, token: limits });
+    return { ok: true, token, id: limits.id, expires };
+  }
+
+  /** The account's live tokens, without their secrets. */
+  async tokens(live: Live): Promise<(TokenLimits & { created: number; expires: number })[]> {
+    this.wholeAccount(live);
+    const out: (TokenLimits & { created: number; expires: number })[] = [];
+    for (const k of await this.n.store.sessionsOf(live.session.account)) {
+      const s = await this.n.store.session(k);
+      if (s?.token !== undefined && s.expires > this.n.now()) out.push({ ...s.token, created: s.created, expires: s.expires });
+    }
+    return out.sort((x, y) => x.created - y.created);
+  }
+
+  async revokeToken(live: Live, id: string): Promise<boolean> {
+    this.wholeAccount(live);
+    for (const k of await this.n.store.sessionsOf(live.session.account)) {
+      if ((await this.n.store.session(k))?.token?.id === id) {
+        await this.n.store.dropSession(k);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Managing the account's tokens takes a session that may act as the whole account, not a token limited to some of its beings. */
+  private wholeAccount(live: Live): void {
+    if ((live.session.token?.beings ?? null) !== null) throw new AccountError("a token limited to some beings can't manage the account's tokens");
   }
 
   async mayInvite(live: Live): Promise<boolean> {
@@ -237,6 +297,7 @@ export class Accounts {
   }
 
   private fresh(live: Live): void {
+    this.wholeAccount(live);
     if (this.n.now() - live.session.authAt > LIFETIME.fresh) throw new AccountError("sign in again to change how you sign in");
   }
 

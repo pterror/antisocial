@@ -39,6 +39,19 @@ export interface Session {
   expires: number;
   idleUntil: number;
   epoch: number;
+  /** Present on a token a program holds: its own name for it, and what it's limited to. Absent on a session from signing in. */
+  token?: TokenLimits;
+}
+
+/**
+ * What a token may do of what its account may. `beings`: the beings it may act as (null: all the
+ * account's, now and later). `admin`: whether it may use the account's rights over the node.
+ */
+export interface TokenLimits {
+  id: string;
+  label: string;
+  beings: string[] | null;
+  admin: boolean;
 }
 
 export interface Invite {

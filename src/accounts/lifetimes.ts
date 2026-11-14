@@ -51,4 +51,11 @@ export const LIFETIME = {
    * Discord invite link. Whoever makes one chooses its lifetime.
    */
   invite: 7 * DAY,
+  /**
+   * A token a program holds, when whoever makes it doesn't say, and the most one may last,
+   * *provisional*: no source here sets either. A token has no idle end; signing out everywhere,
+   * revoking it or removing its account ends it at once.
+   */
+  token: 90 * DAY,
+  tokenMost: 365 * DAY,
 } as const;

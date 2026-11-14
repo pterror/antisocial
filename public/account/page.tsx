@@ -513,6 +513,7 @@ function SignedIn(props: { me: Me & { signedIn: true }; go: Go; reload: () => Pr
       <Show when={props.me.mayInvite}>
         <MakeInvite as={props.me.beings[0] ?? ""} admin={props.me.admin} go={go} />
       </Show>
+      <Tokens me={props.me} go={go} />
       <Card title="Sessions" data="sessions" level={2}>
         <span class="account-row">
           <button type="button" data-do="sign-out" onClick={() => { runSessions(() => post("sign-out"), "Signed out.", () => props.after("Signed out.")); }}>
@@ -564,6 +565,100 @@ export function MakeInvite(props: { as: string; admin: boolean; go: Go; made?: (
         <Said o={out()} admin={props.admin} go={props.go} />
         <Show when={link()}>{(l) => <input class="invite-link" readOnly value={l()} onFocus={(e) => { e.currentTarget.select(); }} />}</Show>
       </form>
+    </Card>
+  );
+}
+
+interface TokenShown {
+  id: string;
+  label: string;
+  beings: string[] | null;
+  admin: boolean;
+  created: number;
+  expires: number;
+}
+
+/**
+ * Tokens for programs (a bot, a script, another client): each acts through the same API as this
+ * page, as all of the account's beings or one, with or without the account's rights over the node.
+ * A new token is shown once.
+ */
+function Tokens(props: { me: Me & { signedIn: true }; go: Go }) {
+  const [label, setLabel] = createSignal("");
+  const [as, setAs] = createSignal<string | null>(null);
+  const [admin, setAdmin] = createSignal(false);
+  const [days, setDays] = createSignal("90");
+  const [made, setMade] = createSignal<string | null>(null);
+  const [tokens, setTokens] = createSignal<TokenShown[]>([]);
+  const [out, run] = useOutcome();
+  const [listed, runList] = useOutcome();
+  const list = () => {
+    runList(() => post("tokens"), "", (a) => { setTokens(Array.isArray(a.tokens) ? (a.tokens as TokenShown[]) : []); });
+  };
+  list();
+  const nameOf = (being: string) => props.me.names[props.me.beings.indexOf(being)] ?? being;
+  return (
+    <Card title="Tokens for programs" data="tokens" level={2}>
+      <form
+        class="account-form tokens"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = Number(days());
+          if (!(d > 0)) {
+            run(() => Promise.resolve({ ok: false, reason: "Days is a number more than 0." }), "");
+            return;
+          }
+          const beings = as();
+          run(() => post("tokens/make", { label: label() === "" ? "a program" : label(), beings: beings === null ? null : [beings], admin: admin(), lasts: d * 24 * 60 * 60 * 1000 }), "Token made. Copy it now: it isn't shown again.", (a) => {
+            setMade(String(a.token));
+            list();
+          });
+        }}
+      >
+        <label>
+          Name <input name="label" value={label()} onInput={(e) => { setLabel(e.currentTarget.value); }} />
+        </label>
+        <fieldset>
+          <legend>Acts as</legend>
+          <label>
+            <input type="radio" name="as" checked={as() === null} onChange={() => { setAs(null); }} /> every being of this account
+          </label>
+          <For each={props.me.beings}>
+            {(b) => (
+              <label>
+                <input type="radio" name="as" checked={as() === b} onChange={() => { setAs(b); }} /> {nameOf(b)} only
+              </label>
+            )}
+          </For>
+        </fieldset>
+        <Show when={props.me.admin}>
+          <label>
+            <input type="checkbox" name="admin" checked={admin()} onChange={(e) => { setAdmin(e.currentTarget.checked); }} /> may change this node's settings
+          </label>
+        </Show>
+        <label>
+          Days <input name="days" inputMode="decimal" value={days()} onInput={(e) => { setDays(e.currentTarget.value); }} />
+        </label>
+        <button>Make token</button>
+        <Said o={out()} admin={props.me.admin} go={props.go} />
+        <Show when={made()}>{(t) => <input class="token-made" readOnly value={t()} onFocus={(e) => { e.currentTarget.select(); }} />}</Show>
+      </form>
+      <ul class="account-list tokens-list" aria-busy={listed()?.state === "busy"}>
+        <For each={tokens()}>
+          {(t) => (
+            <li data-token={t.id}>
+              <span>{t.label}</span> <span>{t.beings === null ? "every being" : t.beings.map(nameOf).join(", ")}</span>
+              {t.admin ? <span> · node settings</span> : null} <time dateTime={new Date(t.expires).toISOString()}>until {new Date(t.expires).toLocaleDateString()}</time>{" "}
+              <button type="button" data-do="revoke-token" onClick={() => { run(() => post("tokens/revoke", { id: t.id }), "Token revoked.", list); }}>
+                Revoke
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={listed()?.state === "failed"}>
+        <Said o={listed()} admin={props.me.admin} go={props.go} />
+      </Show>
     </Card>
   );
 }

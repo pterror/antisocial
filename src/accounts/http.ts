@@ -5,9 +5,16 @@
  * - Cookies: the session is `as_session` (HttpOnly, SameSite=Lax, Path=/, Secure on https). An OIDC
  *   flow's browser binding is `as_flow`, scoped to the callback path, Lax so it survives the
  *   top-level redirect back from the provider.
- * - CSRF (OWASP CSRF Prevention Cheat Sheet): every state-changing request with cookies must carry
- *   the node's own `Origin` and a JSON body; SameSite=Lax is a second layer. The token and
- *   revocation endpoints take no cookies and authenticate the client instead.
+ * - One credential for browsers and programs alike: a session's token, carried as the `as_session`
+ *   cookie or as `Authorization: Bearer <token>`. A sign-in asked with `bearer: true` answers the
+ *   token instead of setting the cookie. Tokens a program holds (`tokens/make`) are sessions limited
+ *   to some beings and, unless made with them, without the account's rights over the node. With a
+ *   bearer token the cookie is ignored.
+ * - CSRF (OWASP CSRF Prevention Cheat Sheet): a request authenticated by the cookie, which a browser
+ *   attaches by itself, must carry the node's own `Origin`; no request may carry another origin's;
+ *   every account POST needs a JSON body; SameSite=Lax is a second layer. A bearer token is never
+ *   attached by a browser, so a request carrying one can't be forged cross-site. The provider's token
+ *   and revocation endpoints take no session and authenticate the client instead.
  * - Rate limits per client on every account POST, stricter for recovery codes, and per address for
  *   magic links (in `magic.ts`). Over the limit is 429, except for magic links, which answer as usual.
  * - Answers that could say whether an account exists don't: sign-in failures are all "not
@@ -52,12 +59,36 @@ export interface AccountsConfig {
   limits?: { perClient?: Limiter; recovery?: Limiter; perAddress?: Limiter };
 }
 
+/** How a request says who it is: the session cookie a browser attaches, or a bearer token a program sends. */
+export interface Credential {
+  token: string;
+  by: "cookie" | "bearer";
+}
+
+export function credentialOf(req: Request): Credential | null {
+  const auth = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+  if (auth !== undefined) return { token: auth, by: "bearer" };
+  const c = cookie(req, "as_session");
+  return c === null || c === "" ? null : { token: c, by: "cookie" };
+}
+
+/**
+ * Whether a request may change something as whoever its credential names: no other origin's request
+ * may, and one the browser authenticated by itself (the cookie) must come from the node's own pages.
+ */
+export function sameSiteEnough(req: Request, origin: string): boolean {
+  const from = req.headers.get("origin");
+  if (from !== null && from !== origin) return false;
+  return credentialOf(req)?.by !== "cookie" || from === origin;
+}
+
 export interface AccountRoutes {
   answer: (req: Request, peer: string) => Promise<Response | null>;
   accounts: Accounts;
   provider: NodeProvider;
   /** The live session a request carries, if any. */
   sessionOf: (req: Request) => Promise<{ account: string } | null>;
+  /** Whether the request's credential may act as `being`; a request that changes things must also pass `sameSiteEnough`. */
   mayActAs: (req: Request, being: string) => Promise<boolean>;
 }
 
@@ -152,18 +183,22 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
 
   const sessionCookie = (token: string) => `as_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${String(LIFETIME.session / 1000)}${secure ? "; Secure" : ""}`;
   const clearSession = `as_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? "; Secure" : ""}`;
-  const live = (req: Request) => accounts.current(cookie(req, "as_session"));
+  const live = (req: Request) => accounts.current(credentialOf(req)?.token ?? null);
   const needLive = async (req: Request) => {
     const l = await live(req);
     if (!l) throw new Refused("not signed in", 401);
     return l;
   };
 
-  const signedIn = (r: Awaited<ReturnType<Accounts["signUp"]>>, extra: Record<string, unknown> = {}): Response =>
-    r.ok ? json({ ok: true, being: r.being, owner: r.owner, granted: r.granted, refused: r.refused, ...extra }, 200, { "set-cookie": sessionCookie(r.token) }) : json({ ok: false, reason: r.reason }, 400);
+  /** A new session for the request whose body is `b`: as the cookie, or, to a program that asked with `bearer: true`, as its token in the answer. */
+  const signedInFor = (b: Body) => (r: Awaited<ReturnType<Accounts["signUp"]>>, extra: Record<string, unknown> = {}): Response => {
+    if (!r.ok) return json({ ok: false, reason: r.reason }, 400);
+    const body = { ok: true, being: r.being, owner: r.owner, granted: r.granted, refused: r.refused, ...extra };
+    return b.bearer === true ? json({ ...body, token: r.token }) : json(body, 200, { "set-cookie": sessionCookie(r.token) });
+  };
 
   /** Signs in by a claim, or signs up with `method` when the claim is unknown and the person gave a name. */
-  const enter = async (found: { account: string; method: string } | null, method: Method, claims: string[], signup: Body | null) => {
+  const enterWith = (signedIn: ReturnType<typeof signedInFor>) => async (found: { account: string; method: string } | null, method: Method, claims: string[], signup: Body | null) => {
     if (found) return signedIn(await accounts.signIn(found), { existing: true });
     if (signup === null) return json({ ok: false, reason: "not recognised" }, 400);
     return signedIn(await accounts.signUp(method, claims, str(signup, "name").slice(0, 64), entryOf(signup)));
@@ -173,6 +208,8 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
   const entryOf = (signup: Body): Entry => ({ invite: optStr(signup, "invite"), setup: optStr(signup, "setup") });
 
   const post = async (req: Request, path: string, b: Body, client: string): Promise<Response> => {
+    const signedIn = signedInFor(b);
+    const enter = enterWith(signedIn);
     switch (path) {
       case "device-key/challenge":
         return json({ challenge: await deviceKeyChallenge(deviceKeys) });
@@ -256,6 +293,17 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         const token = await accounts.invite(l, str(b, "as"), { lasts, maxUses, grants });
         return json({ ok: true, token, link: `${c.origin}/account#invite=${token}` });
       }
+      case "tokens/make": {
+        const l = await needLive(req);
+        const beings = b.beings === undefined || b.beings === null ? null : Array.isArray(b.beings) && b.beings.every((x): x is string => typeof x === "string") ? b.beings : null;
+        if (beings === null && b.beings !== undefined && b.beings !== null) throw new Refused("beings must be a list of ids");
+        const r = await accounts.makeToken(l, { label: optStr(b, "label") ?? "a program", beings, lasts: typeof b.lasts === "number" ? b.lasts : LIFETIME.token, admin: b.admin === true });
+        return json(r, r.ok ? 200 : 400);
+      }
+      case "tokens":
+        return json({ ok: true, tokens: await accounts.tokens(await needLive(req)) });
+      case "tokens/revoke":
+        return json((await accounts.revokeToken(await needLive(req), str(b, "id"))) ? { ok: true } : { ok: false, reason: "There's no such token." });
       case "invite/about":
         return json(await accounts.about(str(b, "token")));
       case "invite/accept": {
@@ -376,7 +424,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
         const l = await live(req);
         if (!l) return Response.redirect(`${c.origin}/account?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
         if (req.method === "GET") return consent(asked, url.searchParams.toString());
-        if (req.method !== "POST" || req.headers.get("origin") !== c.origin) return json({ error: "cross-site request refused" }, 403);
+        if (req.method !== "POST" || !sameSiteEnough(req, c.origin)) return json({ error: "cross-site request refused" }, 403);
         const form = new URLSearchParams(await req.text());
         if (form.get("decision") !== "allow") {
           const back = new URL(asked.redirectUri);
@@ -477,7 +525,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       if (url.pathname === "/account/api/me") return await me(req);
       if (!url.pathname.startsWith("/account/api/")) return null;
       if (req.method !== "POST") return json({ error: "POST only" }, 405);
-      if (req.headers.get("origin") !== c.origin || req.headers.get("content-type")?.startsWith("application/json") !== true) return json({ error: "cross-site request refused" }, 403);
+      if (!sameSiteEnough(req, c.origin) || req.headers.get("content-type")?.startsWith("application/json") !== true) return json({ error: "cross-site request refused" }, 403);
       if (!perClient.take(client, c.now())) return json({ error: "too many requests" }, 429, { "retry-after": "2" });
       const body: unknown = await req.json();
       if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Refused("expected a JSON object");
@@ -499,6 +547,7 @@ export function accountRoutes(c: AccountsConfig): AccountRoutes {
       return l ? { account: l.session.account } : null;
     },
     mayActAs: async (req, being) => {
+      if (req.method !== "GET" && req.method !== "HEAD" && !sameSiteEnough(req, c.origin)) return false;
       const l = await live(req);
       return l !== null && (await accounts.mayActAs(l, being));
     },
