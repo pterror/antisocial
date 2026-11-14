@@ -70,6 +70,10 @@ Round 6 (`2c0016e`) replaced the five hand-written apps (`public/apps/*.tsx` at 
 
 **Ours.** Rail (home and servers, initial avatars), channel list (servers: contained channels; DMs: held chats), channel title and topic, grouped messages with clock times, pins mark, game and list embeds, reactions with a five-emoji picker, thread panel, composer, member list grouped by `mod` (servers only).
 
+**Wrong: replies.** Ours treats a reply as a message *inside* the replied-to message, opened in a side panel (`thread(panel)`): a Slack-style thread. Discord's reply is a new message in the same channel, sent from a "Replying to <name>" bar over the composer (with a mention toggle and ×), drawn with a one-line quoted preview above it (the author's avatar and name, a snippet); clicking the preview jumps to the original and highlights it, loading history if needed; a reply to a deleted message says "Original message was deleted". Discord's threads are a separate feature (a sub-channel started from a message, listed under the channel and in the Threads popout).
+
+**Wrong: whole-view re-renders.** Reported by the user: changing anything on porch redraws the whole view. Cause to be found by measurement (Round 13).
+
 **Missing.** Member list in DMs (regression) and its header toggle; user panel; server-name header with its menu; profile popout and full profile modal with mutual servers; right-click member menu; who-reacted view; a real emoji picker; create server, create group DM, rename group DM; header icons (pins, threads, search); message search with filters; User Settings > Appearance; Server Settings (overview, roles); categories; day dividers; hover toolbar; status dots.
 
 ## thicket (Reddit)
