@@ -84,6 +84,7 @@ test("a passkey assertion is refused when replayed or tampered with, and once it
   await page.click("button[data-link=device-key]");
   await until(page, "this device's key was added");
   await page.click("button[data-do=sign-out]");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".sign-in")?.hidden === false);
 
   let captured = "";
   page.on("request", (r) => {
@@ -108,6 +109,7 @@ test("a passkey assertion is refused when replayed or tampered with, and once it
   const removed = await page.evaluate(async (id) => (await (await fetch("/account/api/unlink", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ method: id }) })).json()) as { ok: boolean }, passkey);
   expect(removed.ok).toBe(true);
   await page.click("button[data-do=sign-out]");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".sign-in")?.hidden === false);
   await page.click("button[data-do=passkey]");
   await until(page, "not recognised");
   await page.close();
