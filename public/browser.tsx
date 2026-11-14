@@ -13,6 +13,7 @@ import { KEYS_PAGE, NEW_TAB, parseUrl, resolveTyped, setNavigator, siteOf, SITES
 import type { Commands } from "./commands.ts";
 import { useCommand, useCommands } from "./use-command.ts";
 import { KeySettings } from "./keyui.tsx";
+import { shiftOf, slotOf, STILL, travel, type Extent, type Layout, type Travel } from "./tab-drag.ts";
 
 /**
  * Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+Shift+P are reserved by Firefox (`reserved="true"` in
@@ -296,53 +297,111 @@ const reducedMotion = (): boolean => typeof matchMedia === "function" && matchMe
 /** How long a tab takes to grow in or shrink out, in ms; matches `--tab-anim` in the stylesheet. */
 const TAB_ANIM_MS = 160;
 
+/**
+ * A press on a tab, and the drag it becomes. Kept out of component state: the pointer moves the
+ * dragged tab directly, and a render happens only when the drag starts and ends.
+ */
 interface Drag {
   id: number;
-  from: number;
-  /** Where the pointer went down, along the strip's axis, in px. */
-  start: number;
-  /** How far the pointer has moved along the axis since, in px. */
-  offset: number;
-  /** Each tab's start along the axis and its size, measured when the drag began. */
-  slots: { start: number; size: number }[];
-  moved: boolean;
+  pointer: number;
+  /** The pointer along the strip's axis at the press, in client px. */
+  press: number;
+  /** How far the tab was drawn from its slot at the press, as it is when grabbed while settling. */
+  base: number;
+  /** The tabs' ids in strip order at the press; a drag ends if they change under it. */
+  ids: string;
+  /** Measured when the press becomes a drag; null until then. */
+  layout: Layout | null;
+  travel: Travel;
+  slot: number;
 }
 
-/** The index a dragged tab would land at: the slot whose middle its own middle has passed. */
-function landing(d: Drag): number {
-  const own = d.slots[d.from];
-  if (!own) return d.from;
-  const mid = own.start + own.size / 2 + d.offset;
-  let at = 0;
-  for (let i = 0; i < d.slots.length; i++) {
-    const s = d.slots[i];
-    if (s && mid > s.start + s.size / 2) at = i;
-  }
-  return mid < (d.slots[0]?.start ?? 0) ? 0 : at;
-}
+/** How far, in px, the pointer moves before a press on a tab becomes a drag. */
+const DRAG_PX = 4;
 
 function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: number) => void; close: (id: number) => void; add: () => void; move: (from: number, to: number) => void }) {
   const { vertical } = props;
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
   const [closing, setClosing] = useState<Set<number>>(new Set());
   const strip = useRef<HTMLDivElement>(null);
-  const settle = useRef<{ id: number; by: number } | null>(null);
-  const axis = (r: DOMRect) => (vertical ? { start: r.top, size: r.height } : { start: r.left, size: r.width });
+  const drag = useRef<Drag | null>(null);
+  /** Where each tab was laid out at the last commit, by id, in px from the strip's start. */
+  const laidOut = useRef(new Map<number, number>());
+  /** The tab just dropped, which settles into its slot at the next commit whether or not the layout changed. */
+  const dropped = useRef<number | null>(null);
   const tabs = props.state.tabs;
+  const idsNow = tabs.map((t) => t.id).join(",");
 
-  // After a drop, the tab is drawn where the pointer left it and then eased into its new slot (FLIP).
+  const translate = (px: number): string => (px === 0 ? "" : vertical ? `translateY(${String(px)}px)` : `translateX(${String(px)}px)`);
+  const elements = (): HTMLElement[] => [...(strip.current?.querySelectorAll<HTMLElement>(":scope > [data-tab]") ?? [])];
+  const idOf = (el: HTMLElement): number => Number(el.dataset.tab);
+  const along = (e: PointerEvent): number => (vertical ? e.clientY : e.clientX);
+  /** How far `el` is drawn from where it is laid out: its transform now, part-way through any transition. */
+  const shiftNow = (el: HTMLElement): number => {
+    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return vertical ? m.m42 : m.m41;
+  };
+  /** Each tab's untransformed extent, in px from the strip's start. */
+  const measure = (els: HTMLElement[]): Extent[] => {
+    const s = strip.current;
+    if (!s) return [];
+    const sr = s.getBoundingClientRect();
+    return els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const start = vertical ? r.top - sr.top + s.scrollTop : r.left - sr.left + s.scrollLeft;
+      return { start: start - shiftNow(el), size: vertical ? r.height : r.width };
+    });
+  };
+
+  // Whenever tabs are laid out somewhere new, each is drawn where it was and slides to where it is now (FLIP).
   useLayoutEffect(() => {
-    const s = settle.current;
-    settle.current = null;
-    if (!s || reducedMotion()) return;
-    const el = strip.current?.querySelector<HTMLElement>(`[data-tab="${String(s.id)}"]`);
-    if (!el) return;
-    el.style.transition = "none";
-    el.style.transform = vertical ? `translateY(${String(s.by)}px)` : `translateX(${String(s.by)}px)`;
-    // Reading layout here makes the browser apply the start transform before the transition comes back.
-    el.getBoundingClientRect();
-    el.style.transition = "";
-    el.style.transform = "";
+    const els = elements();
+    const extents = measure(els);
+    const now = new Map(els.map((el, i) => [idOf(el), extents[i]?.start ?? 0]));
+    const before = laidOut.current;
+    laidOut.current = now;
+    const d = drag.current;
+    if (d !== null) {
+      if (d.layout !== null && d.ids !== idsNow) {
+        drag.current = null;
+        for (const el of els) el.style.transform = "";
+        setDragging(null);
+      }
+      return;
+    }
+    const settling = dropped.current;
+    dropped.current = null;
+    const changed = els.some((el) => {
+      const was = before.get(idOf(el));
+      return was !== undefined && Math.abs(was - (now.get(idOf(el)) ?? was)) > 0.5;
+    });
+    if (settling === null && !changed) return;
+    if (reducedMotion()) {
+      for (const el of els) el.style.transform = "";
+      return;
+    }
+    const from = els.map((el) => {
+      const was = before.get(idOf(el));
+      return was === undefined ? 0 : was + shiftNow(el) - (now.get(idOf(el)) ?? was);
+    });
+    els.forEach((el, i) => {
+      el.style.transition = "none";
+      el.style.transform = translate(from[i] ?? 0);
+      if (idOf(el) === settling) el.style.zIndex = "2";
+    });
+    // Reading style here makes the browser take the transforms above as where the transitions start.
+    for (const el of els) getComputedStyle(el).getPropertyValue("transform");
+    for (const el of els) {
+      el.style.transition = "";
+      el.style.transform = "";
+      if (idOf(el) === settling) {
+        const done = () => {
+          el.style.zIndex = "";
+        };
+        el.addEventListener("transitionend", done, { once: true });
+        el.addEventListener("transitioncancel", done, { once: true });
+      }
+    }
   });
 
   const close = (id: number) => {
@@ -361,80 +420,84 @@ function Tabs(props: { state: BrowserState; vertical: boolean; select: (id: numb
     }, TAB_ANIM_MS);
   };
 
-  const to = drag === null ? -1 : landing(drag);
-  const shiftFor = (i: number): number => {
-    if (drag === null || !drag.moved || i === drag.from) return 0;
-    const size = drag.slots[drag.from]?.size ?? 0;
-    if (drag.from < to && i > drag.from && i <= to) return -size;
-    if (drag.from > to && i < drag.from && i >= to) return size;
-    return 0;
+  const follow = (e: PointerEvent, el: HTMLElement) => {
+    const d = drag.current;
+    if (d?.pointer !== e.pointerId || d.id !== idOf(el)) return;
+    const moved = along(e) - d.press;
+    const els = elements();
+    if (d.layout === null) {
+      if (Math.abs(moved) < DRAG_PX) return;
+      d.layout = { tabs: measure(els), from: els.indexOf(el), gap: parseFloat(getComputedStyle(strip.current ?? el)[vertical ? "rowGap" : "columnGap"]) || 0 };
+      d.slot = d.layout.from;
+      setDragging(d.id);
+    }
+    const offset = d.base + moved;
+    el.style.transform = translate(offset);
+    d.travel = travel(d.travel, moved);
+    const slot = slotOf(d.layout, d.base, d.travel);
+    if (slot === d.slot) return;
+    d.slot = slot;
+    const layout = d.layout;
+    els.forEach((other, i) => {
+      if (other !== el) other.style.transform = translate(shiftOf(layout, slot, i));
+    });
+  };
+
+  const finish = (e: PointerEvent, drop: boolean) => {
+    const d = drag.current;
+    if (d?.pointer !== e.pointerId) return;
+    drag.current = null;
+    if (d.layout === null) return;
+    dropped.current = d.id;
+    setDragging(null);
+    const target = drop ? d.slot : d.layout.from;
+    const landed = tabs[target];
+    if (target !== d.layout.from && landed) props.move(d.id, landed.id);
   };
 
   return (
-    <div ref={strip} class={`${vertical ? "tabs-v" : "tabs-h"}${drag?.moved === true ? " dragging-strip" : ""}`} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
-      {tabs.map((t, i) => {
-        const dragged = drag !== null && drag.id === t.id && drag.moved;
-        const shift = drag !== null && dragged ? drag.offset : shiftFor(i);
-        return (
-          <div
-            key={t.id}
-            role="tab"
-            aria-selected={t.id === props.state.active}
-            tabIndex={t.id === props.state.active ? 0 : -1}
-            class={`btab${t.id === props.state.active ? " on" : ""}${dragged ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
-            data-tab={t.id}
-            title={t.title || defaultTitle(urlOf(t))}
-            style={shift === 0 ? undefined : { transform: vertical ? `translateY(${String(shift)}px)` : `translateX(${String(shift)}px)` }}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              props.select(t.id);
-              const slots = [...(strip.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])].map((el) => axis(el.getBoundingClientRect()));
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDrag({ id: t.id, from: i, start: vertical ? e.clientY : e.clientX, offset: 0, slots, moved: false });
-            }}
-            onPointerMove={(e) => {
-              if (drag?.id !== t.id) return;
-              const offset = (vertical ? e.clientY : e.clientX) - drag.start;
-              setDrag({ ...drag, offset, moved: drag.moved || Math.abs(offset) > 4 });
-            }}
-            onPointerUp={() => {
-              if (drag?.id !== t.id) return;
-              const target = landing(drag);
-              setDrag(null);
-              if (!drag.moved || target === drag.from) return;
-              const landed = tabs[target];
-              const ownStart = drag.slots[drag.from]?.start ?? 0;
-              const targetStart = drag.slots[target]?.start ?? 0;
-              const size = drag.slots[drag.from]?.size ?? 0;
-              // Where the tab's new slot begins once the others have closed the gap it left.
-              const slotStart = target > drag.from ? targetStart + (drag.slots[target]?.size ?? 0) - size : targetStart;
-              settle.current = { id: t.id, by: ownStart + drag.offset - slotStart };
-              if (landed) props.move(t.id, landed.id);
-            }}
-            onPointerCancel={() => { setDrag(null); }}
-            onAuxClick={(e) => {
-              if (e.button === 1) {
-                e.preventDefault();
-                close(t.id);
-              }
+    <div ref={strip} class={vertical ? "tabs-v" : "tabs-h"} role="tablist" aria-orientation={vertical ? "vertical" : "horizontal"}>
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          role="tab"
+          aria-selected={t.id === props.state.active}
+          tabIndex={t.id === props.state.active ? 0 : -1}
+          class={`btab${t.id === props.state.active ? " on" : ""}${dragging === t.id ? " dragging" : ""}${closing.has(t.id) ? " closing" : ""}`}
+          data-tab={t.id}
+          title={t.title || defaultTitle(urlOf(t))}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || drag.current !== null) return;
+            props.select(t.id);
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { id: t.id, pointer: e.pointerId, press: along(e), base: shiftNow(e.currentTarget), ids: idsNow, layout: null, travel: STILL, slot: -1 };
+          }}
+          onPointerMove={(e) => { follow(e, e.currentTarget); }}
+          onPointerUp={(e) => { finish(e, true); }}
+          onPointerCancel={(e) => { finish(e, false); }}
+          onLostPointerCapture={(e) => { finish(e, false); }}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              close(t.id);
+            }
+          }}
+        >
+          <Favicon url={urlOf(t)} />
+          <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
+          <button
+            class="btab-close"
+            title="Close tab"
+            onPointerDown={(e) => { e.stopPropagation(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              close(t.id);
             }}
           >
-            <Favicon url={urlOf(t)} />
-            <span class="btab-title">{t.title || defaultTitle(urlOf(t))}</span>
-            <button
-              class="btab-close"
-              title="Close tab"
-              onPointerDown={(e) => { e.stopPropagation(); }}
-              onClick={(e) => {
-                e.stopPropagation();
-                close(t.id);
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        );
-      })}
+            ✕
+          </button>
+        </div>
+      ))}
       <button class="btab-new" title="New tab (Ctrl+T)" onClick={props.add}>
         +
       </button>

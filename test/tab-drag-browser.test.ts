@@ -1,0 +1,220 @@
+/**
+ * Dragging tabs in the shell, with real pointer drags in headless Chromium (CHROMIUM_PATH, from the
+ * flake's dev shell), across tabs of different sizes, in both orientations. Frames from mid-drag go
+ * to `OUT` (default ./screenshots) under `tab-drag/`, to be looked at.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
+import puppeteer, { type Browser as Chromium, type Page } from "puppeteer-core";
+
+const executablePath = process.env.CHROMIUM_PATH;
+if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
+const out = `${process.env.OUT ?? "screenshots"}/tab-drag`;
+
+let server: ReturnType<typeof Bun.spawn> | null = null;
+let chromium: Chromium;
+let base = "";
+
+beforeAll(async () => {
+  await mkdir(out, { recursive: true });
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+  const port = probe.port ?? 0;
+  await probe.stop(true);
+  base = `http://localhost:${String(port)}`;
+  const root = new URL("..", import.meta.url).pathname;
+  server = Bun.spawn(["bun", "run", "src/cli.ts", "demo", "--port", String(port)], { cwd: root, stdout: "ignore", stderr: "inherit" });
+  for (let i = 0; ; i++) {
+    try {
+      if ((await fetch(`${base}/api/devices`)).ok) break;
+    } catch {
+      if (i > 150) throw new Error("the demo server didn't start");
+    }
+    await Bun.sleep(200);
+  }
+  chromium = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+}, 60_000);
+
+afterAll(async () => {
+  await chromium.close();
+  server?.kill();
+  await server?.exited;
+});
+
+/** Tabs of different sizes, set on the tabs themselves so they keep them when moved: the second is narrow (or short), the third wide (or tall). */
+const sizes = (narrow: string, wide: string) => `
+.tabs-h [data-tab="${narrow}"] { inline-size: 110px; }
+.tabs-h [data-tab="${wide}"] { inline-size: 260px; }
+.tabs-v [data-tab="${narrow}"] { block-size: 28px; }
+.tabs-v [data-tab="${wide}"] { block-size: 64px; }
+`;
+
+interface Tab {
+  id: string;
+  start: number;
+  end: number;
+  cross: number;
+  transform: string;
+}
+
+async function strip(page: Page, vertical: boolean): Promise<Tab[]> {
+  return page.$$eval(
+    "[role=tablist] > [data-tab]",
+    (els, v) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.getAttribute("data-tab") ?? "", start: v ? r.top : r.left, end: v ? r.bottom : r.right, cross: v ? r.left + 30 : r.top + r.height / 2, transform: (el as HTMLElement).style.transform };
+      }),
+    vertical,
+  );
+}
+
+async function open(vertical: boolean, reduced = false): Promise<{ page: Page; errors: string[] }> {
+  const page = await chromium.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e instanceof Error ? e.message : String(e)));
+  await page.setViewport({ width: 1400, height: 800 });
+  if (reduced) await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  await page.evaluateOnNewDocument((v) => {
+    localStorage.setItem("tabs", v ? "vertical" : "horizontal");
+  }, vertical);
+  await page.goto(base);
+  await page.waitForSelector("[role=tablist] > [data-tab]");
+  while ((await page.$$("[role=tablist] > [data-tab]")).length < 4) {
+    await page.click(".btab-new");
+    await Bun.sleep(50);
+  }
+  const ids = await page.$$eval("[role=tablist] > [data-tab]", (els) => els.map((el) => el.getAttribute("data-tab") ?? ""));
+  await page.addStyleTag({ content: sizes(ids[1] ?? "", ids[2] ?? "") });
+  await Bun.sleep(300);
+  return { page, errors };
+}
+
+const at = (vertical: boolean, along: number, cross: number) => (vertical ? { x: cross, y: along } : { x: along, y: cross });
+
+/** Moves the pointer to `along` (on the strip's axis) in 1px steps, as a hand does. */
+async function slide(page: Page, vertical: boolean, from: number, to: number, cross: number): Promise<void> {
+  const dir = Math.sign(to - from);
+  for (let p = from + dir; dir > 0 ? p <= to : p >= to; p += dir) {
+    const { x, y } = at(vertical, p, cross);
+    await page.mouse.move(x, y);
+  }
+}
+
+const frames = async (page: Page, name: string, n: number) => {
+  const box = await page.$eval("[role=tablist]", (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: Math.min(r.width, 1000), height: Math.min(r.height, 400) };
+  });
+  for (let i = 0; i < n; i++) await page.screenshot({ path: `${out}/${name}-${String(i).padStart(2, "0")}.png`, clip: box });
+};
+
+for (const vertical of [false, true]) {
+  const o = vertical ? "vertical" : "horizontal";
+
+  test(`${o}: a tab takes a slot as its leading edge enters it, doesn't flip back on jitter, and lands there`, async () => {
+    const { page, errors } = await open(vertical);
+    const before = await strip(page, vertical);
+    const [a, b, c, d] = before;
+    if (!a || !b || !c || !d) throw new Error("expected four tabs");
+    const grab = a.start + 30;
+    const cross = a.cross;
+    const p0 = at(vertical, grab, cross);
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    // The narrow second tab: entered once the dragged tab's end passes its start.
+    const intoB = b.start - a.end;
+    await slide(page, vertical, grab, grab + Math.max(5, Math.ceil(intoB) + 1), cross);
+    expect((await strip(page, vertical))[1]?.transform).not.toBe("");
+    // The wide third tab: entered at its start, long before the dragged tab's middle reaches its middle.
+    const intoC = c.start - a.end;
+    await slide(page, vertical, grab + Math.max(5, Math.ceil(intoB) + 1), grab + Math.floor(intoC) - 1, cross);
+    expect((await strip(page, vertical))[2]?.transform).toBe("");
+    await slide(page, vertical, grab + Math.floor(intoC) - 1, grab + Math.ceil(intoC) + 1, cross);
+    const entered = (await strip(page, vertical))[2]?.transform ?? "";
+    expect(entered).not.toBe("");
+    await frames(page, `${o}-slide`, 4);
+    // Back and forth across the threshold by less than the slack: the third tab stays aside.
+    const edge = grab + Math.ceil(intoC) + 1;
+    const seen = new Set<string>();
+    for (const j of [-3, 0, -4, -1, -5, 0, -3]) {
+      const p = at(vertical, edge + j, cross);
+      await page.mouse.move(p.x, p.y);
+      seen.add((await strip(page, vertical))[2]?.transform ?? "");
+    }
+    expect([...seen]).toEqual([entered]);
+    // The dragged tab is drawn exactly where the pointer has taken it.
+    const mid = await strip(page, vertical);
+    expect(Math.abs((mid[0]?.start ?? 0) - (a.start + (edge - 3) - grab))).toBeLessThan(0.6);
+    await page.mouse.up();
+    // On release it starts from where it was drawn, not from its slot.
+    const released = await strip(page, vertical);
+    const dropped = released.find((t) => t.id === a.id);
+    expect(Math.abs((dropped?.start ?? 0) - (a.start + (edge - 3) - grab))).toBeLessThan(25);
+    await frames(page, `${o}-settle`, 3);
+    await Bun.sleep(400);
+    const after = await strip(page, vertical);
+    expect(after.map((t) => t.id)).toEqual([b.id, c.id, a.id, d.id]);
+    expect(after.map((t) => t.transform)).toEqual(["", "", "", ""]);
+    expect(Math.abs((after[0]?.start ?? 0) - a.start)).toBeLessThan(0.6);
+    await page.screenshot({ path: `${out}/${o}-dropped.png` });
+    expect(errors).toEqual([]);
+    await page.close();
+  }, 60_000);
+
+  test(`${o}: a slide reversed mid-flight goes back from where it is, and the keys still move tabs`, async () => {
+    const { page, errors } = await open(vertical);
+    const [a, b] = await strip(page, vertical);
+    if (!a || !b) throw new Error("expected tabs");
+    const grab = a.start + 30;
+    const p0 = at(vertical, grab, a.cross);
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    await slide(page, vertical, grab, grab + 12, a.cross);
+    await Bun.sleep(50);
+    // Back by more than the slack, while the second tab is still sliding.
+    await slide(page, vertical, grab + 12, grab - 2, a.cross);
+    const path: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      path.push((await strip(page, vertical))[1]?.start ?? 0);
+      await Bun.sleep(16);
+    }
+    const steps = path.slice(1).map((p, i) => Math.abs(p - (path[i] ?? p)));
+    expect(Math.max(...steps)).toBeLessThan((b.end - b.start) / 2);
+    expect(Math.abs((path.at(-1) ?? 0) - b.start)).toBeLessThan(0.6);
+    await page.mouse.up();
+    await Bun.sleep(300);
+    expect((await strip(page, vertical)).map((t) => t.id)).toEqual((await strip(page, vertical)).map((t) => t.id));
+    expect((await strip(page, vertical))[0]?.id).toBe(a.id);
+    // Ctrl+Shift+PageDown moves the active tab, the one just pressed, one place on.
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("PageDown");
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("Control");
+    await Bun.sleep(300);
+    const moved = await strip(page, vertical);
+    expect(moved.map((t) => t.id).slice(0, 2)).toEqual([b.id, a.id]);
+    expect(moved.map((t) => t.transform).every((t) => t === "")).toBe(true);
+    expect(errors).toEqual([]);
+    await page.close();
+  }, 60_000);
+}
+
+test("with reduced motion, the dragged tab still follows the pointer and lands at once", async () => {
+  const { page, errors } = await open(false, true);
+  const [a, b, c] = await strip(page, false);
+  if (!a || !b || !c) throw new Error("expected tabs");
+  const grab = a.start + 30;
+  await page.mouse.move(grab, a.cross);
+  await page.mouse.down();
+  await slide(page, false, grab, grab + 20, a.cross);
+  expect(Math.abs(((await strip(page, false))[0]?.start ?? 0) - (a.start + 20))).toBeLessThan(0.6);
+  await page.mouse.up();
+  await Bun.sleep(30);
+  const after = await strip(page, false);
+  expect(after.map((t) => t.id).slice(0, 3)).toEqual([b.id, a.id, c.id]);
+  expect(after.map((t) => t.transform).every((t) => t === "")).toBe(true);
+  expect(Math.abs((after[1]?.start ?? 0) - (b.start + (a.start - b.start) + (b.end - b.start) + (b.start - a.end)))).toBeLessThan(0.6);
+  expect(errors).toEqual([]);
+  await page.close();
+}, 60_000);
