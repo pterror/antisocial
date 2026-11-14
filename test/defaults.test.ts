@@ -114,7 +114,7 @@ test("an invite to a space: only its admins make one; it makes an account with j
     node.device.close();
     await scenario.relay.stop();
   });
-  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
+  const answer = api({ ...scenario, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink, invitesTo: node.invitesTo, revokeInviteTo: node.revokeInviteTo, paused: node.paused } });
   const entry = (k: string) => scenario.directory.entries.find((e) => e.key === k);
   const server = entry("server")?.id ?? "";
   const priya = entry("priya")?.id ?? "";

@@ -447,6 +447,8 @@ export interface Projection {
   trends?: import("./search.ts").Trend[];
   /** For edits: each version of the prop, oldest first. */
   versions?: Version[];
+  /** For audit: a space's history, newest first. */
+  audit?: AuditEntry[];
 }
 
 /** A prop's value as one op left it. */
@@ -509,4 +511,83 @@ function heldByKind(device: Device): { kind: string; count: number }[] {
     if (kind !== undefined) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([kind, count]) => ({ kind, count }));
+}
+
+/** One op in a space's history, as an audit log reads it: what it was on, who did it and when, and what it names. */
+export interface AuditEntry {
+  /** The thing the op was on: the space, or a thing in it (a channel, an emoji). */
+  scope: Named & { kind: string; space: boolean };
+  verb: string;
+  by: Named;
+  /** The being that acted for `by`, where one did. */
+  via: Named | null;
+  at: number;
+  /** For `set`: the prop, its new value and the value before it as this replica holds the ops before (each left out when it's longer than `SMALL` characters as JSON). */
+  prop?: string;
+  value?: Json;
+  from?: Json;
+  /** For `grant` and `revoke`: the role, whom, and whether the revoke was a ban. */
+  role?: string;
+  principal?: Named;
+  deny?: boolean;
+  /** For `relate` and `unrelate`: the relation and what it's to. */
+  rel?: string;
+  to?: Named;
+  /** For `genesis`: the name the thing was made with, if any. */
+  name?: string;
+}
+
+/** The longest value, as JSON, an audit entry carries. */
+const SMALL = 200;
+
+const small = (v: Json | undefined): v is Json => v !== undefined && JSON.stringify(v).length <= SMALL;
+
+/**
+ * A space's history, newest first, at most `n`, as `reader` may read it: every op on the space and on
+ * each thing born or placed in it (hidden or not) the reader may read, from the core's own history (verb, by, via, at) with each
+ * op's arguments. Nothing else is kept: this is the history read another way. What the history can't
+ * say isn't here: why (ops carry no reason), anything done outside the core (the node's invites,
+ * sign-ins), and what an op changed from when this replica doesn't hold the ops before it.
+ */
+export function audit(device: Device, reader: Identity, space: string, n: number): AuditEntry[] {
+  if (!readable(device, reader, space)) return [];
+  // What the space hides is still in its history: hiding is itself an op on the space.
+  const inside = [...new Set([...device.world.newestIn(space, 1000).filter((i) => device.world.belongsIn(i) === true), ...targets(device, space, "contains")])];
+  const scopes = [space, ...inside.filter((id) => device.world.state(id)?.ready === true && readable(device, reader, id))];
+  const out: AuditEntry[] = [];
+  for (const id of scopes) {
+    const s = device.world.state(id);
+    if (!s) continue;
+    const ops = device.world.opsOf(id).sort((a, b) => a.at - b.at);
+    const scope = { id, name: nameOf(device, id, reader), kind: s.kind, space: id === space };
+    const held = new Map<string, Json>();
+    const genesis = ops.find((op) => op.verb === "genesis")?.args.props;
+    if (typeof genesis === "object" && genesis !== null && !Array.isArray(genesis)) for (const [k, v] of Object.entries(genesis)) held.set(k, v);
+    const accepted = new Set(s.history.map((h) => `${h.verb} ${String(h.at)} ${h.by}`));
+    for (const op of ops) {
+      const by = op.as ?? op.author;
+      if (!accepted.has(`${op.verb} ${String(op.at)} ${by}`)) continue;
+      const a = op.args;
+      const e: AuditEntry = { scope, verb: op.verb, by: named(device, reader, by), via: op.via ? named(device, reader, op.via) : null, at: op.at };
+      if (op.verb === "set" && typeof a.prop === "string") {
+        e.prop = a.prop;
+        const before = held.get(a.prop);
+        if (small(a.value)) e.value = a.value;
+        if (small(before)) e.from = before;
+        if (a.value !== undefined) held.set(a.prop, a.value);
+      } else if ((op.verb === "grant" || op.verb === "revoke") && typeof a.principal === "string" && typeof a.role === "string") {
+        e.role = a.role;
+        e.principal = { id: a.principal, name: principalName(device, a.principal, reader) };
+        if (a.deny === true) e.deny = true;
+      } else if ((op.verb === "relate" || op.verb === "unrelate") && typeof a.rel === "string" && typeof a.to === "string") {
+        e.rel = a.rel;
+        e.to = named(device, reader, a.to);
+      } else if (op.verb === "genesis") {
+        const name = held.get("name");
+        if (typeof name === "string" && name !== "") e.name = name;
+      }
+      out.push(e);
+    }
+  }
+  return out.sort((x, y) => y.at - x.at).slice(0, n);
 }

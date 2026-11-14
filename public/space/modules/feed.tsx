@@ -160,7 +160,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
               const prev = () => list()[i() - 1];
               const grouped = () => {
                 const p = prev();
-                return o.group && p !== undefined && owner(p).id === owner(t).id && Math.abs(when(t) - when(p)) < 5 * 60 * 1000;
+                return o.group && p !== undefined && p.kind === t.kind && owner(p).id === owner(t).id && Math.abs(when(t) - when(p)) < 5 * 60 * 1000;
               };
               const dayStart = () => {
                 const p = prev();

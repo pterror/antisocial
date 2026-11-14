@@ -207,6 +207,10 @@ export async function furnish(d: Devices, b: Beings, game: string, playlist: str
   await run(b.priya, { do: "attach", scope: frogwave, prop: "image", base64: picture(120, "circle"), type: "image/svg+xml" });
   await chat(b.dae, general, 3 * H, "@pri.ya bring the good thermos :frogwave:");
   await chat(b.tomek, games, 2 * H, "@everyone rematch tonight? loser draws a heron");
+  // A picture sent with a message, declared and then attached, as the composer sends files.
+  const drawing = picture(30, "drop");
+  const heron = await by(b.dae, say(general, "drew a heron. be nice", { openTo: server, props: { ...at(2 * H), attachments: [{ prop: "file:0", name: "heron.svg", type: "image/svg+xml", size: Math.floor((drawing.length * 3) / 4), alt: "a heron, drawn badly" }] } }));
+  await run(b.dae, { do: "attach", scope: heron, prop: "file:0", base64: drawing, type: "image/svg+xml" });
 
   // --- DMs ---
   const dm = await by(b.priya, make("place.chat", { readers: [b.tomek], writers: [b.priya, b.tomek] }));

@@ -320,7 +320,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(creating);
 
     const held: Thing = { ...space, roles: [{ principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
-    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, more: () => [], icon, picture: () => "", upload: w.upload }).draw());
+    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, more: () => [], sections: () => [], icon, picture: () => "", upload: w.upload }).draw());
     const name = settings.querySelector<HTMLInputElement>(".identity-field input");
     await fire(name, "change", "Renamed");
     await answered();

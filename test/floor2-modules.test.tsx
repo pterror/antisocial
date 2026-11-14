@@ -91,7 +91,7 @@ test("the notifications list shows a tab's causes, draws replies whole, and mark
 
 test("notification settings keep a level per place in the viewer's setting, and Default takes it out", async () => {
   const setting = cell({});
-  const host = draw(() => notifySettings(decodeNotifySettings({}), { setting, space: () => ({ id: "server", name: "pond" }), shown: () => ({ id: "general", name: "#general" }), icon }).draw());
+  const host = draw(() => notifySettings(decodeNotifySettings({}), { setting, mutes: cell({}), now: () => 0, space: () => ({ id: "server", name: "pond" }), shown: () => ({ id: "general", name: "#general" }), icon }).draw());
   host.querySelector<HTMLButtonElement>(".notify-settings-open")?.click();
   await settled();
   const radios = () => [...host.querySelectorAll<HTMLInputElement>('input[name="notify-general"]')];

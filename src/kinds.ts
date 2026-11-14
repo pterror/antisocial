@@ -143,6 +143,8 @@ export type Typed =
   | { kind: "emoji"; name: string; image: BlobRef | null }
   /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
   | { kind: "provenance"; label: string; at: number }
+  /** A line in a conversation saying what someone did there (`verb`: "pinned"), made by whoever did it beside what they did; what it's about is its `subject` relation. */
+  | { kind: "notice"; verb: string }
   /** A person's own settings: their client theme, their icon sets in fallback order, their motion setting, the sites whose owners' styles they turned off (by host), their own compositions of other spaces (undecoded, as `look.composition`), and settings by key. */
   | { kind: "prefs"; theme: string; icons: string[] | null; motion: "system" | "reduced" | "full"; plain: string[]; patches: Record<string, Json>; settings: Record<string, Json> }
   | { kind: "malformed"; of: string; problem: string }
@@ -221,6 +223,8 @@ export function decode(kind: string, props: Record<string, Json>, id = ""): Type
       return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
     case "profile":
       return { kind: "profile", for: str(props.for), fields: profileFields(props), ...picturesOf(id, props, PROFILE_PICTURES) };
+    case "notice":
+      return { kind: "notice", verb: str(props.verb) ?? "" };
     case "prefs": {
       const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
       const motion = props.motion === "reduced" || props.motion === "full" ? props.motion : "system";

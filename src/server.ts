@@ -55,7 +55,7 @@ export async function serveDemo(o: { port: number; ui: UiFiles; env?: Record<str
   // PREVIEWS=off: no link previews (the only outbound calls the node makes). PREVIEW_PRIVATE=1 lets them reach private addresses and PREVIEW_HOSTS (comma-separated) limits them to those hosts, for a local test server.
   const previewHosts = env.PREVIEW_HOSTS?.split(",").map((h) => h.trim()).filter((h) => h !== "");
   const previews = env.PREVIEWS === "off" ? {} : { previews: makePreviews({ allowPrivate: env.PREVIEW_PRIVATE === "1", ...(previewHosts === undefined ? {} : { hosts: previewHosts }) }) };
-  const answer = api({ ...scenario, ...previews, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink } });
+  const answer = api({ ...scenario, ...previews, hosted: { device: node.device, mayActAs: node.routes.mayActAs, inviteLink: node.inviteLink, invitesTo: node.invitesTo, revokeInviteTo: node.revokeInviteTo, paused: node.paused } });
   const server = Bun.serve({
     port: o.port,
     idleTimeout: 0,
