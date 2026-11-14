@@ -179,6 +179,8 @@ a.menu-row { color: inherit; text-decoration: none; box-sizing: border-box; }
 .look-status[data-state="failed"] { color: var(--bad); }
 .look-publish-button { padding: 5px 16px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
 .look-publish-button:disabled { background: var(--surface-2); color: var(--text-quiet); cursor: default; }
+.look-attach { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-block-end: 1px solid var(--line); font-size: 0.85em; }
+.look-attach-label { color: var(--text-quiet); }
 .look-modes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding: 10px 12px 4px; }
 .look-hint { margin: 4px 12px 6px; font-size: 11px; color: var(--text-quiet); }
 .look-hint[data-state="using"] { color: var(--accent); }

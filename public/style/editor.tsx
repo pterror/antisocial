@@ -387,10 +387,15 @@ export function LookEditor(props: LookEditorProps) {
           Publish
         </button>
         <Failed reason={publish.failed()} />
-        <Show when={props.attach}>
-          {(a) => <Choice<string> label="Applies to" name="attach" value={a().value} onChange={a().onChange} options={a().options} />}
-        </Show>
       </div>
+      <Show when={props.attach}>
+        {(a) => (
+          <div class="look-attach">
+            <span class="look-attach-label">Applies to</span>
+            <Choice<string> label="Applies to" name="attach" value={a().value} onChange={a().onChange} options={a().options} />
+          </div>
+        )}
+      </Show>
       <div class="look-modes">
         <Choice<View>
           label="View"

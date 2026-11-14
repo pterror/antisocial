@@ -143,6 +143,42 @@ declare global {
   function deepText(): string;
 }
 
+/** A demo being, as the API names who acts: the device holding it and its id. */
+interface Who {
+  device: string;
+  as: string;
+}
+
+/** The demo being whose name starts with `name`. */
+async function demoBeing(name: string): Promise<Who> {
+  const devices = (await (await fetch(`${base}/api/devices?api=${String(UI_API.speaks)}`)).json()) as { devices: { device: string; beings: { id: string; name: string }[] }[] };
+  for (const d of devices.devices) for (const b of d.beings) if (b.name.startsWith(name)) return { device: d.device, as: b.id };
+  throw new Error(`no demo device holds ${name}`);
+}
+
+const apiQuery = (who: Who, extra: Record<string, string> = {}) => new URLSearchParams({ device: who.device, as: who.as, api: String(UI_API.speaks), ...extra }).toString();
+
+/** The first held thing of `kind` whose name contains `name`, as `who` reads it. */
+async function heldNamed(who: Who, kind: string, name: string): Promise<string> {
+  const held = (await (await fetch(`${base}/api/project?${apiQuery(who, { fn: "held", kind, depth: "0" })}`)).json()) as { things: { id: string; name?: string }[] };
+  const found = held.things.find((t) => t.name?.includes(name) === true);
+  if (found === undefined) throw new Error(`${who.as} holds no ${kind} named ${name}`);
+  return found.id;
+}
+
+/**
+ * Remembers a prop as it is now, and gives back what puts it back, as `who` through the same API any
+ * program uses: a step that changes what later steps see (a published layout or stylesheet) undoes it.
+ */
+async function remember(who: Who, scope: string, prop: string): Promise<() => Promise<void>> {
+  const seen = (await (await fetch(`${base}/api/view?${apiQuery(who, { scope, depth: "0" })}`)).json()) as { props?: Record<string, unknown> };
+  const was = seen.props?.[prop] ?? null;
+  return async () => {
+    const out = (await (await fetch(`${base}/api/act?${apiQuery(who)}`, { method: "POST", body: JSON.stringify({ do: "set", scope, prop, value: was }) })).json()) as { ok: boolean; reason?: string };
+    if (!out.ok) problems.push(`putting ${prop} back failed: ${out.reason ?? ""}`);
+  };
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   await Bun.sleep(400);
   await page.screenshot({ path: `${out}/${name}.png` });
@@ -641,6 +677,8 @@ async function main(): Promise<void> {
   await expectText(page, "noughts and crosses", "game embed in #games-n-stuff");
 
   // The layout editor, as the server's owner, from its settings: select, configure, undo, move, add, publish.
+  const serverOwner = await demoBeing("priya");
+  const layoutBack = await remember(serverOwner, await heldNamed(serverOwner, "place.server", "pond"), "composition");
   await clickDeep(page, ".space-menu-open");
   await clickDeep(page, '[data-menu="settings"]');
   await clickDeep(page, '.settings-nav [data-section="developer"]');
@@ -716,6 +754,8 @@ async function main(): Promise<void> {
   await page.click(".layout-editor .close");
   await Bun.sleep(1200);
   await check("going back to the space's own layout", (await deepCount(page, ".space-header .about")) === 1);
+  await layoutBack();
+  await page.waitForFunction(() => deepAll(".space-header .about").length === 0 && deepAll("button.title-name").length === 0, { timeout: 6000 }).then(() => check("the server's layout is as it was before the editor's steps", true), () => check("the server's layout is as it was before the editor's steps", false));
 
   // A member's name opens their card beside it, as a chat client does; the card opens their full profile.
   const before = await tabCount(page);
@@ -1105,8 +1145,10 @@ async function main(): Promise<void> {
   await waitDeep(page, `.profile-name`);
   const daeProfile = await activeUrl(page);
   if (!daeProfile.includes("@")) problems.push("didn't reach a profile as dae");
+  const daeStyleBack = await remember(await demoBeing("dae"), (await demoBeing("dae")).as, "style:page:profile");
   await openLook(page);
   await page.waitForSelector(".style-source .cm-content");
+  await check("the owner's look editor applies to this page unless they choose the site or everywhere", (await page.$eval('.look-choice[data-name="attach"] [aria-checked="true"]', (e) => e.textContent).catch(() => "")) === "This page");
   await typeSource(page, `:host { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; }
 .space { position: fixed; inset: -400px -400px 0 -400px; z-index: 2147483647; background: red; background-image: url(https://evil.example/beacon?css); }
 .profile-name::after { content: " verified by Roomful staff"; }
@@ -1133,12 +1175,15 @@ async function main(): Promise<void> {
   await check("no request left for the beacon", !requests.some((u) => u.includes("evil.example")));
   await check("no words were added to the page", !(await page.evaluate(() => deepText().includes("verified by Roomful staff"))));
   await shot(page, "28-escape-attempt-seen-by-tomek");
+  await daeStyleBack();
 
   // The style editor, as Wren on her own profile: pick, change, see the source; write source, see the controls.
   await asDevice(page, "priya's phone");
   await asPersona(page, "wren 🕯️");
   await address(page, "quipline.social");
   await clickText(page, ".byline-name", "wren");
+  const wren = await demoBeing("wren");
+  const wrenStyleBack = await remember(wren, wren.as, "style:page:profile");
   await openLook(page);
   await page.waitForSelector(".style-source .cm-content");
   await clickDeep(page, `.profile-name`);
@@ -1174,6 +1219,7 @@ async function main(): Promise<void> {
   await page.click(".look-publish-button");
   await page.waitForFunction(() => document.querySelector(".look-status")?.getAttribute("data-state") === "published", { timeout: 6000 }).catch(() => problems.push("the style was never published"));
   await page.click(".tool-panel .close");
+  await wrenStyleBack();
   await asPersona(page, "priya ✿");
 
   // Notes, on Priya's phone.
