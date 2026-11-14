@@ -6,7 +6,8 @@ import { For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import { messages, type Thing } from "../../things.ts";
 import { createRead, readyValue } from "../read.ts";
-import { Avatar, handle } from "../../common.tsx";
+import { Avatar, Banner, handle, pictureUrl } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import { bannerColour, identityOf } from "../identity.tsx";
 import { opt, options, type Obj } from "../options.ts";
@@ -43,6 +44,10 @@ export interface ProfileNeeds {
   edit: () => void;
   back: () => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
 }
 
 export function profile(o: ProfileOptions, n: ProfileNeeds) {
@@ -93,9 +98,9 @@ function Profile(props: { o: ProfileOptions; n: ProfileNeeds }) {
               <span class="profile-bar-count">{messages(n.shown() ?? b()).length} posts</span>
             </span>
           </div>
-          <div class="profile-banner" style={{ "--banner": bannerColour(p()) }} />
+          <Banner class="profile-banner" colour={bannerColour(p())} src={pictureUrl(n.picture, p().bannerImage)} />
           <div class="profile-head">
-            <Avatar id={b().id} name={p().name} size={134} />
+            <Avatar id={b().id} name={p().name} size={134} src={n.avatarOf(p())} />
             <Show
               when={b().id === n.me()}
               fallback={

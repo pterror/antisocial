@@ -3,6 +3,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { messages, textOf, when, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner, Ready, Time } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { createRead } from "../read.ts";
 
@@ -28,6 +29,8 @@ export interface StoriesNeeds {
   /** Every held thing of a kind. */
   held: (kind: string, depth: number) => Promise<Thing[]>;
   provide: Provide;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function stories(o: StoriesOptions, n: StoriesNeeds) {
@@ -49,7 +52,7 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
               {(t) => (
                 <li>
                   <button type="button" class="story" data-story={owner(t).name} onClick={() => { setOpen(messages(t)); }}>
-                    <Avatar id={owner(t).id} name={owner(t).name} size={58} />
+                    <Avatar id={owner(t).id} name={owner(t).name} size={58} src={props.n.avatarOf(owner(t))} />
                     <span class="story-name">{owner(t).name}</span>
                   </button>
                 </li>
@@ -59,13 +62,13 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds }) {
         )}
       </Ready>
       <Show when={open()} keyed>
-        {(list) => <StoryViewer provide={props.n.provide} list={list} onClose={() => { setOpen(null); }} />}
+        {(list) => <StoryViewer provide={props.n.provide} avatarOf={props.n.avatarOf} list={list} onClose={() => { setOpen(null); }} />}
       </Show>
     </section>
   );
 }
 
-function StoryViewer(props: { provide: Provide; list: Thing[]; onClose: () => void }) {
+function StoryViewer(props: { provide: Provide; avatarOf: StoriesNeeds["avatarOf"]; list: Thing[]; onClose: () => void }) {
   const [i, setI] = createSignal(0);
   const story = () => props.list[i()];
   const next = () => {
@@ -91,7 +94,7 @@ function StoryViewer(props: { provide: Provide; list: Thing[]; onClose: () => vo
               <For each={props.list}>{(_s, j) => <li data-state={j() < i() ? "done" : j() === i() ? "playing" : "waiting"} />}</For>
             </ol>
             <header class="byline">
-              <Avatar id={owner(s()).id} name={owner(s()).name} size={32} />
+              <Avatar id={owner(s()).id} name={owner(s()).name} size={32} src={props.avatarOf(owner(s()))} />
               <span class="byline-name">{owner(s()).name}</span>
               <span class="byline-time">
                 <Time at={when(s())} as="ago" />

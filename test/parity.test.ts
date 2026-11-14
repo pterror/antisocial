@@ -43,6 +43,8 @@ function client(token: string | null = null) {
       return { status: r.status, body: (await r.json()) as Body };
     },
     project: async (as: string, fn: string, args: Record<string, string>): Promise<Body> => (await (await fetch(`${base}/api/project?${q(as, { fn, ...args })}`, { headers: headers() })).json()) as Body,
+    attach: async (as: string, scope: string, prop: string, type: string, bytes: Uint8Array): Promise<Body> => (await (await fetch(`${base}/api/attach?${q(as, { scope, prop, type })}`, { method: "POST", headers: headers(), body: new Blob([new Uint8Array(bytes)]) })).json()) as Body,
+    blob: (as: string, args: Record<string, string>) => fetch(`${base}/api/blob?${q(as, args)}`, { headers: headers() }),
   };
 }
 
@@ -105,6 +107,19 @@ test("set up, join, act and administer the node with nothing but HTTP and tokens
   // The token reaches only its being, and nothing at all without it.
   expect((await me.view(owner.being, owner.being)).status).toBe(403);
   expect((await client().view(bot.being, bot.being)).status).toBe(403);
+
+  // An avatar, as Edit profile uploads one: a profile, its bytes attached, and the view naming them.
+  const shown = await me.act(bot.being, { do: "make", kind: "profile", in: bot.being, props: { name: "a bot" }, relations: [{ rel: "presenter", to: bot.being }], readers: [`read@${bot.being}`] });
+  expect((await me.act(bot.being, { do: "relate", scope: bot.being, rel: "presents", to: String(shown.made) })).ok).toBe(true);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  expect(await me.attach(bot.being, String(shown.made), "avatar", "image/png", png)).toEqual({ ok: true });
+  expect(await client().attach(bot.being, String(shown.made), "avatar", "image/png", png)).toMatchObject({ ok: false });
+  const avatar = ((await me.view(bot.being, bot.being)).body.profile as { avatar: { scope: string; prop: string; blob: string } }).avatar;
+  expect(avatar).toMatchObject({ scope: shown.made, prop: "avatar", type: "image/png" });
+  const bytes = await me.blob(bot.being, { scope: avatar.scope, prop: avatar.prop, blob: avatar.blob });
+  expect(bytes.headers.get("content-type")).toBe("image/png");
+  expect(bytes.headers.get("cache-control")).toContain("immutable");
+  expect([...new Uint8Array(await bytes.arrayBuffer())]).toEqual([...png]);
 });
 
 test("the demo's own devices are the same API to a program as to the page", async () => {

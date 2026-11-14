@@ -88,6 +88,8 @@ const frogSvg = join(files, "frog sketch.svg");
 const surveyTxt = join(files, "pond survey.txt");
 await writeFile(frogSvg, `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#cfe8d4"/><ellipse cx="240" cy="210" rx="150" ry="80" fill="#4f9d5a"/><circle cx="180" cy="130" r="42" fill="#4f9d5a"/><circle cx="300" cy="130" r="42" fill="#4f9d5a"/><circle cx="180" cy="125" r="18" fill="#fff"/><circle cx="300" cy="125" r="18" fill="#fff"/><circle cx="184" cy="128" r="8"/><circle cx="296" cy="128" r="8"/><path d="M170 230 Q240 270 310 230" stroke="#24502b" stroke-width="8" fill="none"/></svg>`);
 await writeFile(surveyTxt, "pond, frogs\nretail park, 11\nreservoir, 4\n");
+const pondPngFile = join(files, "pond at dawn.png");
+await writeFile(pondPngFile, pondPng(900, 600));
 
 // The node starts with no mail server, so the click-through can set one up from its settings page.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["SMTP", "SMTP_TLS", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"].includes(k)));
@@ -1509,6 +1511,116 @@ async function main(): Promise<void> {
   await check("a member's flair shows beside their name", (await page.evaluate(() => deepAll(".byline-flair").map((e) => e.textContent))).includes("tree frog enthusiast"));
   await settledMotion(page);
   await shot(page, "62-threadhouse-flair");
+
+  // --- Pictures (the images agent): avatars, banners and icons as uploaded pictures, changed where each platform changes them. ---
+  {
+    const src = (sel: string) => page.evaluate((s) => deepAll(s).map((e) => e.querySelector("img")?.getAttribute("src") ?? null), sel);
+    const shown = (sel: string) => page.waitForFunction((s) => deepAll(s).some((e) => e.getAttribute("data-picture") === "shown"), { timeout: 8000 }, sel).then(() => true, () => false);
+    const upload = async (sel: string, file: string) => {
+      const input = await page.$(`>>> ${sel} input.picture-input`);
+      if (input === null) throw new Error(`no picture input in ${sel}`);
+      await input.uploadFile(file);
+    };
+    const changed = (sel: string, was: string | null) => page.waitForFunction((s, w) => deepAll(s).some((e) => { const img = e.querySelector("img"); return img !== null && img.getAttribute("src") !== w && e.getAttribute("data-picture") === "shown"; }), { timeout: 10000 }, sel, was).then(() => true, () => false);
+
+    // Quipline: a profile's banner and avatar, and Edit profile's pickers with X's crop dialog.
+    await address(page, "quipline.social");
+    await clickDeep(page, '.site-nav-item[data-page="profile"]');
+    await waitDeep(page, ".profile .profile-banner");
+    await settledMotion(page);
+    await check("a Quipline profile draws its banner picture", await shown(".profile .profile-banner"));
+    await check("and its avatar picture", await shown(".profile .profile-head .avatar"));
+    {
+      const box = await page.evaluate(() => { const r = deepAll(".profile .profile-head .avatar")[0]?.getBoundingClientRect(); return r === undefined ? null : [r.width, r.height]; });
+      await check(`the avatar keeps its size with its picture (${JSON.stringify(box)})`, box !== null && box[0] === 142 && box[1] === 142);
+    }
+    await shot(page, "89-quipline-profile-pictures");
+    await clickDeep(page, ".profile-edit");
+    await waitDeep(page, '.profile-editor .picture-chooser[data-prop="bannerImage"] .picture-choose');
+    await check("Edit profile offers removing the banner but not the avatar, as X does", (await deepCount(page, '.profile-editor .picture-chooser[data-prop="bannerImage"] .picture-remove')) === 1 && (await deepCount(page, '.profile-editor .picture-chooser[data-prop="avatar"] .picture-remove')) === 0);
+    const bannerWas = (await src('.profile-editor .profile-banner'))[0] ?? null;
+    await upload('.profile-editor .picture-chooser[data-prop="bannerImage"]', pondPngFile);
+    await waitDeep(page, ".crop-dialog .crop-image");
+    await page.waitForFunction(() => deepAll(".crop-apply").some((b) => !(b as HTMLButtonElement).disabled), { timeout: 6000 });
+    await clickDeep(page, ".crop-zoom-in");
+    await shot(page, "89b-quipline-crop");
+    await clickDeep(page, ".crop-apply");
+    await check("the cropped banner is uploaded and drawn in Edit profile", await changed(".profile-editor .profile-banner", bannerWas));
+    await shot(page, "89c-quipline-edit-profile-pickers");
+    await page.keyboard.press("Escape");
+    await check("and on the profile behind it", await changed(".profile > .profile-banner", bannerWas));
+
+    // Roomful: server icons in the rail, avatars in messages and the member list, a per-server avatar.
+    await address(page, "roomful.chat");
+    await page.waitForFunction(() => deepAll(".spaces-item").length > 1);
+    await page.evaluate(() => { deepAll(".spaces-item").find((e) => e.getAttribute("title")?.includes("pond") === true)?.click(); });
+    await expectText(page, "welcome to the pond", "the server opens for its pictures");
+    await settledMotion(page);
+    await check("the rail draws the server's icon", await shown(".spaces-item:not([data-home]) .avatar"));
+    await check("messages draw their authors' avatars", await shown(".item-side .avatar"));
+    await check("the member list draws avatars", await shown(".members .member .avatar"));
+    {
+      const devices = (await (await fetch(`${base}/api/devices`)).json()) as { devices: { beings: { name: string; avatar?: { scope: string } }[] }[] };
+      const own = devices.devices.flatMap((d) => d.beings).find((b) => b.name === "tomek")?.avatar?.scope ?? "?";
+      const [listed] = await src('.members .member[data-member="tomek"] .avatar');
+      const byline = await page.evaluate(() => deepAll("article.item").find((a) => a.textContent.includes("it's beautiful"))?.querySelector(".avatar img")?.getAttribute("src") ?? null);
+      await check("tomek's avatar for this server shows here in place of his own, in messages and the member list alike", typeof listed === "string" && listed === byline && !listed.includes(own));
+    }
+    await shot(page, "90-roomful-pictures");
+    await clickDeep(page, ".space-menu-open");
+    await clickDeep(page, '[data-menu="settings"]');
+    await waitDeep(page, '.space-picture[data-field="icon"] .picture-choose');
+    const iconWas = (await src('.space-picture[data-field="icon"] .avatar'))[0] ?? null;
+    await upload('.space-picture[data-field="icon"]', pondPngFile);
+    await waitDeep(page, ".crop-dialog .crop-apply");
+    await page.waitForFunction(() => deepAll(".crop-apply").some((b) => !(b as HTMLButtonElement).disabled), { timeout: 6000 });
+    await clickDeep(page, ".crop-apply");
+    await check("a server's new icon is uploaded from Server settings → Overview", await changed('.space-picture[data-field="icon"] .avatar', iconWas));
+    await check("and the rail draws it", await changed(".spaces-item[aria-current] .avatar", iconWas));
+    await shot(page, "90b-roomful-server-icon");
+    await page.keyboard.press("Escape");
+    // One's own avatar for this server only, from the server's menu.
+    const mineWas = await page.evaluate(() => deepAll(".user-panel .avatar img")[0]?.getAttribute("src") ?? null);
+    await clickDeep(page, ".space-menu-open");
+    await clickDeep(page, '[data-menu="profile"]');
+    await waitDeep(page, '.space-profile-avatar .picture-choose');
+    await upload(".space-profile-avatar", frogSvg);
+    await waitDeep(page, ".crop-dialog .crop-apply");
+    await page.waitForFunction(() => deepAll(".crop-apply").some((b) => !(b as HTMLButtonElement).disabled), { timeout: 6000 });
+    await clickDeep(page, ".crop-apply");
+    await check("a server avatar is uploaded from the server profile", await changed(".space-profile-avatar .avatar", mineWas));
+    await shot(page, "90c-roomful-server-avatar");
+    await page.keyboard.press("Escape");
+    await check("and draws for its member in this server's messages", await changed(".item-side .avatar", mineWas));
+    await clickDeep(page, '.user-panel-tool[data-tool="settings"]');
+    await clickDeep(page, '.settings-nav [data-section="profiles"]');
+    await waitDeep(page, ".settings-profile-preview .picture-choose");
+    await shot(page, "90d-roomful-user-profiles");
+    await page.keyboard.press("Escape");
+
+    // Threadhouse: a community's icon and banner, and Mod tools where they're changed.
+    await address(page, "threadhouse.forum");
+    await waitDeep(page, ".community-banner");
+    await settledMotion(page);
+    await check("a community's header draws its banner and icon", (await shown(".community-banner")) && (await shown(".community-icon .avatar")));
+    await shot(page, "91-threadhouse-community-pictures");
+    await clickDeep(page, '[data-open="mod-tools"]');
+    await waitDeep(page, '.space-picture[data-field="bannerImage"] .picture-choose');
+    await shot(page, "91b-threadhouse-mod-tools-appearance");
+    await page.keyboard.press("Escape");
+
+    // Photoloop: avatars over the feed and its stories, a profile's photo, Edit profile's photo alone.
+    await address(page, "photoloop.pics");
+    await waitDeep(page, ".byline .avatar");
+    await settledMotion(page);
+    await check("Photoloop's stories and bylines draw avatars", (await shown(".story .avatar")) && (await shown(".byline .avatar")));
+    await shot(page, "92-photoloop-feed-avatars");
+    await page.evaluate(() => { deepAll(".byline-name").find((e) => e.textContent.includes("dae"))?.click(); });
+    await waitDeep(page, ".gallery-tile");
+    await settledMotion(page);
+    await check("a Photoloop profile draws its photo", await shown(".profile-head .avatar"));
+    await shot(page, "92b-photoloop-profile");
+  }
 
   // A kick from the server's menu, beside "Invite people": priya, its admin, removes tomek.
   await address(page, "roomful.chat");

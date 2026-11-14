@@ -20,6 +20,25 @@ export interface BlobRef {
 }
 
 /**
+ * Where a picture's bytes are: the thing and the blob prop holding them, and their hash, so a reader
+ * asks for these bytes and not whatever the prop holds later. Readers of `scope` may read them.
+ */
+export interface Picture {
+  scope: string;
+  prop: string;
+  blob: string;
+  type: string;
+}
+
+/** The pictures a profile may carry, by prop: the avatar, and the banner over a profile page or card. */
+export const PROFILE_PICTURES = ["avatar", "bannerImage"] as const;
+export type ProfilePicture = (typeof PROFILE_PICTURES)[number];
+
+/** The pictures a place may carry, by prop: its icon (a server's, a community's), and its banner. */
+export const PLACE_PICTURES = ["icon", "bannerImage"] as const;
+export type PlacePicture = (typeof PLACE_PICTURES)[number];
+
+/**
  * How a space wants to be drawn: its composition, if it carries one, and its owner's stylesheet.
  * `style` is untrusted text from whoever could set it; it is drawn only through the sanitiser.
  */
@@ -55,7 +74,7 @@ export interface ProfileFields {
   handle: string;
   bio: string;
   pronouns: string;
-  /** A CSS colour, or empty for one derived from the being. */
+  /** A CSS colour, or empty for one derived from the being; drawn where there's no banner picture. */
   banner: string;
   flair: string;
 }
@@ -75,13 +94,13 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   /** A being: who acts, by its key. How it is shown is a profile of its own, which views find for it. `name` is the label it was made with. */
   | { kind: "being"; name: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
-  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[] }
+  | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look; /** The labels its posts may carry (post flair). */ flairs?: string[]; icon?: Picture; bannerImage?: Picture }
   /**
    * How one or more beings are shown: a thing of its own, presented by each being that relates to it
    * by `presents` and that it relates to by `presenter`. `for` names the one space it is shown in (a
    * server nickname, a community flair), or none for everywhere.
    */
-  | { kind: "profile"; for: string | null; fields: ProfileFields }
+  | { kind: "profile"; for: string | null; fields: ProfileFields; avatar?: Picture; bannerImage?: Picture }
   /** One of a space's own emoji: a picture (`image`) used by name, written `:name:`. */
   | { kind: "emoji"; name: string; image: BlobRef | null }
   /** Where a copy came from, born in the copy and read by whoever its maker chose: a label copied from the source's place, and the source's time. Its `source` relation names the source. */
@@ -110,7 +129,18 @@ function blobRef(v: Json | undefined): BlobRef | null | "bad" {
 /** Places: anything people put things in. Their kinds are the prototype's own names for them. */
 const PLACES = new Set(["place.chat", "place.server", "place.channel", "posts", "follows", "stories", "gallery", "community", "vault", "journal", "database", "tag", "blog"]);
 
-export function decode(kind: string, props: Record<string, Json>): Typed {
+/** The pictures among `names` that thing `id` carries, each where its bytes are. Only images count. */
+export function picturesOf<K extends string>(id: string, props: Record<string, Json>, names: readonly K[]): Partial<Record<K, Picture>> {
+  const out: Partial<Record<K, Picture>> = {};
+  for (const prop of names) {
+    const ref = blobRef(props[prop]);
+    if (ref !== null && ref !== "bad" && ref.type.startsWith("image/")) out[prop] = { scope: id, prop, blob: ref.blob, type: ref.type };
+  }
+  return out;
+}
+
+/** `id` is the thing's own, for saying where its pictures are. */
+export function decode(kind: string, props: Record<string, Json>, id = ""): Typed {
   const bad = (problem: string): Typed => ({ kind: "malformed", of: kind, problem });
   switch (kind) {
     case "game.tictactoe": {
@@ -152,7 +182,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
     case "provenance":
       return { kind: "provenance", label: str(props.label) ?? "", at: typeof props.at === "number" ? props.at : 0 };
     case "profile":
-      return { kind: "profile", for: str(props.for), fields: profileFields(props) };
+      return { kind: "profile", for: str(props.for), fields: profileFields(props), ...picturesOf(id, props, PROFILE_PICTURES) };
     case "prefs": {
       const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
       const motion = props.motion === "reduced" || props.motion === "full" ? props.motion : "system";
@@ -163,7 +193,7 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };
       const columns = Array.isArray(props.columns) ? props.columns.filter((c): c is string => typeof c === "string") : [];
       const flairs = Array.isArray(props.flairs) ? props.flairs.filter((f): f is string => typeof f === "string" && f !== "") : [];
-      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }) };
+      return { kind: "place", place: kind, name: str(props.name) ?? "", topic: str(props.topic) ?? "", columns, look: lookOf(props), ...(flairs.length === 0 ? {} : { flairs }), ...picturesOf(id, props, PLACE_PICTURES) };
     }
   }
 }

@@ -6,6 +6,7 @@ import { identityOf } from "../identity.tsx";
 import { createSignal, For, Show } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { get, type Obj } from "../options.ts";
 import { createPages } from "../pages.ts";
 
@@ -35,6 +36,8 @@ export interface SearchBoxNeeds {
   /** A person, as a URL. */
   person: (id: string) => string;
   go: (url: string) => void;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 export function searchBox(o: SearchBoxOptions, n: SearchBoxNeeds) {
@@ -88,7 +91,7 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
               return (
                 <li role="option" aria-selected={false}>
                   <a class="search-box-person" href={n.person(h.id)}>
-                    <Avatar id={h.id} name={b()?.name ?? ""} size={32} />
+                    <Avatar id={h.id} name={b()?.name ?? ""} size={32} src={n.avatarOf(b() ?? { id: h.id })} />
                     <span class="search-box-person-name">{b()?.name}</span>
                     <span class="search-box-person-handle">{handle({ id: h.id, handle: b()?.handle ?? null })}</span>
                   </a>

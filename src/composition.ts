@@ -247,7 +247,7 @@ const chatMain = (header: Node[], members: "space" | "shown"): Region =>
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
 const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], within: ["place.server", "place.channel", "place.chat"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
 
-const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-modal"), m("space-settings"), m("user-settings"), m("who-reacted"), m("invite"),
+const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-modal"), m("space-settings", { pictures: ["icon"] }), m("user-settings"), m("who-reacted"), m("invite"),
   m("moderation", {
     actions: [
       { label: "Kick", does: ["revoke-membership"], ask: "{name} loses access to this server, and can come back with a new invite.", done: "Kicked {name}. A new invite lets them back." },
@@ -256,7 +256,7 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
   }),
   m("confirm"),
   m("emoji"),
-  m("space-profile", { title: "Server profile", fields: ["name"] }),
+  m("space-profile", { title: "Server profile", fields: ["name"], pictures: ["avatar"] }),
   m("share-to", { label: "Forward", kinds: ["place.channel", "place.chat"], copy: ["text"], relate: [], provenance: ["read@{into}"] }),
 ]);
 
@@ -269,7 +269,7 @@ const quipline = (main: Region, aside: Node[] = [m("search-box", { label: "Searc
     r("nav", "column", QUIPLINE_NAV, { size: 260 }),
     main,
     r("aside", "column", aside, { size: 350 }),
-    r("overlay", "stack", [m("profile-editor"), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 })]),
+    r("overlay", "stack", [m("profile-editor", { removable: ["bannerImage"] }), m("composer", { ...POST_COMPOSER, surface: "dialog" }), m("emoji", { most: 0 })]),
   ]);
 /** A post on Quipline: reply, repost or quote, like, bookmark. */
 const QUIP = postItem([m("thread", { show: "count", depth: 1 }), m("repost", { quote: true }), m("reactions", { prop: "like", values: [1], show: "count" }), m("saved")]);
@@ -385,7 +385,7 @@ export const PRESETS = {
         ]),
         r("aside", "column", [m("about"), m("space-profile", { title: "User flair", fields: ["flair"], button: "Edit your user flair" }), m("moderators")], { size: 312 }),
       ]),
-      r("overlay", "stack", [m("space-settings"), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair")]),
+      r("overlay", "stack", [m("space-settings", { noun: "Community", pictures: ["icon", "bannerImage"] }), m("share-to", { label: "Crosspost", kinds: ["community"], copy: [], relate: ["reposts"], title: true }), m("post-flair")]),
     ]),
     item: r("item", "row", [r("side", "column", [m("reactions", { prop: "vote", values: [1, -1], show: "score" })], { size: 40 }), r("content", "column", [r("head", "row", [m("byline", { time: "ago", avatar: true, prefix: "u/" }), m("edit", { part: "mark", marker: "edited-ago" }), m("edit", { part: "tool" }), m("person-actions", { label: "More", actions: [{ label: "Block u/{name}", undo: "Unblock u/{name}", does: ["mute", "quiet"] }] })]), r("title", "row", [m("heading"), m("post-flair")]), r("body", "column", [m("quote"), m("attachments", { layout: "grid" }), m("link-preview", { layout: "compact" })]), r("foot", "row", [m("thread", { show: "count", depth: 6, words: true }), m("share-to", { label: "Crosspost" }), m("notify-settings", { label: "Follow post", item: "This post", levels: [{ label: "Follow: every comment", causes: ["born", "in", "mention"] }, { label: "Replies to me", causes: ["born/message/message", "mention"] }, { label: "Off", causes: [] }] })])])]),
   },
@@ -405,7 +405,7 @@ export const PRESETS = {
     layout: r("space", "row", [
       PHOTO_NAV,
       r("main", "column", [r("header", "column", [m("profile", { of: "gallery", tabs: ["Posts", "Tagged"] }), m("person-actions", { label: "More", actions: PHOTOLOOP_PERSON })]), r("items", "column", [m("gallery", { columns: 3, shape: "3/4" })])], { size: 935 }),
-      r("overlay", "stack", [m("post-modal"), m("profile-editor"), m("emoji", { most: 0 })]),
+      r("overlay", "stack", [m("post-modal"), m("profile-editor", { pictures: ["avatar"], crop: false }), m("emoji", { most: 0 })]),
     ]),
     item: PHOTO,
   },

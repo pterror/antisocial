@@ -8,6 +8,7 @@ import type { Action, Outcome } from "../../../src/actions.ts";
 import { textOf, type Thing } from "../../things.ts";
 import { useCommand, type Provide } from "../../use-command.ts";
 import { Avatar, owner } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { opt, options, type Obj } from "../options.ts";
 import type { EditorCommands, Suggest } from "../../text/editor.tsx";
 import { Writer } from "../writer.tsx";
@@ -84,7 +85,9 @@ export interface ComposerNeeds {
   /** Tells when answers already given may be out of date. */
   changes: (listener: () => void) => () => void;
   thing: (id: string, depth: number) => Promise<Thing>;
-  me: () => { id: string; name: string };
+  me: () => { id: string; name: string; avatar?: Picture };
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   /** What to suggest while writing: people and roles to mention, emoji by name. */
   suggest: readonly Suggest[];
   /** Whether a dialog composer is open, and closing it. */
@@ -179,7 +182,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
             </Show>
             <div class="composer-row">
               <Show when={o.avatar}>
-                <Avatar id={n.me().id} name={n.me().name} size={40} />
+                <Avatar id={n.me().id} name={n.me().name} size={40} src={n.avatarOf(n.me())} />
               </Show>
               <Writer
                 commands={n.editor}

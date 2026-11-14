@@ -3,6 +3,7 @@ import { createMemo, For, Show, type JSX } from "solid-js";
 import type { Action, Outcome } from "../../../src/actions.ts";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { Failed, useFailure } from "../../failure.tsx";
 import { opt, options, type Obj } from "../options.ts";
 import { identityOf } from "../identity.tsx";
@@ -30,6 +31,8 @@ export interface WhoToFollowNeeds {
   me: () => string;
   follows: () => string | null;
   person: (id: string) => string | null;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -76,7 +79,7 @@ function Who(props: { o: WhoToFollowOptions; n: WhoToFollowNeeds }) {
                   return (
                     <li class="who-to-follow-person">
                       <a class="who-to-follow-who" href={n.person(b.id) ?? undefined}>
-                        <Avatar id={b.id} name={p()?.name ?? ""} size={40} />
+                        <Avatar id={b.id} name={p()?.name ?? ""} size={40} src={n.avatarOf(p() ?? { id: b.id })} />
                         <span class="who-to-follow-names">
                           <span class="who-to-follow-name">{p()?.name}</span>
                           <span class="who-to-follow-handle">{handle({ id: b.id, handle: p()?.handle ?? null })}</span>

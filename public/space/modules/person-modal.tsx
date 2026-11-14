@@ -1,7 +1,8 @@
 /** A person's full profile over everything: banner, picture, names, and tabs for about, the servers and friends the viewer shares with them. */
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { beingsIn, titleOf, type Thing } from "../../things.ts";
-import { Avatar, handle, Ready } from "../../common.tsx";
+import { Avatar, Banner, handle, pictureUrl, Ready } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { bannerColour, identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
 import { Modal } from "../surface.tsx";
@@ -17,6 +18,10 @@ export interface PersonModalNeeds {
   close: () => void;
   linkToSpace: (id: string) => string;
   icon: (meaning: string, label?: string) => JSX.Element;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
+  /** Where a picture a view names is served. */
+  picture: (p: Picture) => string;
 }
 
 export function personModal(_o: unknown, n: PersonModalNeeds) {
@@ -43,9 +48,9 @@ function OpenFull(props: { n: PersonModalNeeds; id: string }) {
   const sharing = (list: Thing[]) => list.filter((s) => s.held && beingsIn(s).some((b) => b.id === id));
   const mutualServers = () => sharing(readyValue(servers()) ?? []);
   const friends = createMemo(() => {
-    const out = new Map<string, string>();
+    const out = new Map<string, { id: string; name: string; avatar?: Picture }>();
     const me = n.me();
-    for (const c of sharing(readyValue(chats()) ?? [])) for (const b of beingsIn(c)) if (b.id !== me && b.id !== id && !b.name.includes("(not here)")) out.set(b.id, b.name);
+    for (const c of sharing(readyValue(chats()) ?? [])) for (const b of beingsIn(c)) if (b.id !== me && b.id !== id && !b.name.includes("(not here)")) out.set(b.id, b);
     return out;
   });
   const label = (k: (typeof TABS)[number]) => (k === "about" ? "About me" : k === "servers" ? `Mutual servers — ${String(mutualServers().length)}` : `Mutual friends — ${String(friends().size)}`);
@@ -56,9 +61,9 @@ function OpenFull(props: { n: PersonModalNeeds; id: string }) {
           <Show when={identityOf(being)} fallback={<p class="closed">This isn't a person.</p>}>
             {(p) => (
               <>
-                <div class="person-banner" style={{ "--banner": bannerColour(p()) }} />
+                <Banner class="person-banner" colour={bannerColour(p())} src={pictureUrl(n.picture, p().bannerImage)} />
                 <div class="person-head">
-                  <Avatar id={p().id} name={p().name} size={120} />
+                  <Avatar id={p().id} name={p().name} size={120} src={n.avatarOf(p())} />
                 </div>
                 <div class="person-body">
                   <h2 class="person-name">{p().name}</h2>
@@ -90,7 +95,7 @@ function OpenFull(props: { n: PersonModalNeeds; id: string }) {
                           {(s) => (
                             <li>
                               <a class="person-list-item" href={n.linkToSpace(s.id)} onClick={() => { n.close(); }}>
-                                <Avatar id={s.id} name={titleOf(s)} size={40} />
+                                <Avatar id={s.id} name={titleOf(s)} size={40} src={s.typed?.kind === "place" ? pictureUrl(n.picture, s.typed.icon) : null} />
                                 {titleOf(s)}
                               </a>
                             </li>
@@ -103,11 +108,11 @@ function OpenFull(props: { n: PersonModalNeeds; id: string }) {
                     </Show>
                     <Show when={tab() === "friends"}>
                       <ul class="person-list">
-                        <For each={[...friends()]}>
-                          {([fid, name]) => (
+                        <For each={[...friends().values()]}>
+                          {(f) => (
                             <li class="person-list-item">
-                              <Avatar id={fid} name={name} size={40} />
-                              {name}
+                              <Avatar id={f.id} name={f.name} size={40} src={n.avatarOf(f)} />
+                              {f.name}
                             </li>
                           )}
                         </For>

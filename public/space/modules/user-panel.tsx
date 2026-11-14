@@ -2,6 +2,7 @@
 import type { JSX } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, handle } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { identityOf } from "../identity.tsx";
 import { createRead, readyValue } from "../read.ts";
 
@@ -11,6 +12,8 @@ export interface UserPanelNeeds {
   thing: (id: string, depth: number) => Promise<Thing>;
   me: () => string;
   settings: () => void;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -32,7 +35,7 @@ function Panel(props: { n: UserPanelNeeds }) {
   return (
     <section class="user-panel" aria-label="You">
       <span class="user-panel-who">
-        <Avatar id={n.me()} name={p()?.name ?? ""} size={32} />
+        <Avatar id={n.me()} name={p()?.name ?? ""} size={32} src={n.avatarOf(p() ?? { id: n.me() })} />
         <span class="user-panel-names">
           <span class="user-panel-name">{p()?.name ?? ""}</span>
           <span class="user-panel-handle">{handleText()}</span>

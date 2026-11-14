@@ -165,7 +165,7 @@ for (const how of ["refuses", "down"] as const) {
 
   test(`a post, put back in the field with why, when the node ${how}`, async () => {
     node(how);
-    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), isOpen: () => false, close: () => undefined, suggest: [], icon, upload: w.upload });
+    const made = composer(decodeComposer({}), { act: w.act, provide: none, editor, space: () => space, into: () => "space", name: () => "S", posts: () => null, focused: () => false, keyed: false, replying: { get: () => null, set: () => undefined }, changes: none, thing: () => Promise.resolve(post), me: () => ({ id: "me", name: "me" }), avatarOf: () => null, isOpen: () => false, close: () => undefined, suggest: [], icon, upload: w.upload });
     const host = await draw(() => made.draw());
     await answered();
     await type(host, "a post");
@@ -211,7 +211,7 @@ for (const how of ["refuses", "down"] as const) {
     node(how);
     const wren = being("wren", "wren-posts");
     const follows: Thing = { id: "my-follows", held: true, relations: [] };
-    const made = profile(decodeProfile({}), { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon });
+    const made = profile(decodeProfile({}), { changes: none, thing: () => Promise.resolve(follows), backlinks: () => Promise.resolve([]), act: w.act, me: () => "me", space: () => wren, shown: () => null, follows: () => "my-follows", tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon, avatarOf: () => null, picture: () => "" });
     const host = await draw(() => made.draw());
     await answered();
     await click(host.querySelector(".profile-follow"));
@@ -220,7 +220,7 @@ for (const how of ["refuses", "down"] as const) {
     expect(host.querySelector(".profile-follow")?.getAttribute("aria-pressed")).toBe("false");
     undraw(host);
 
-    const suggest = whoToFollow(decodeWhoToFollow({}), { changes: none, thing: () => Promise.resolve(follows), held: () => Promise.resolve([wren]), act: w.act, me: () => "me", follows: () => "my-follows", person: () => null, icon });
+    const suggest = whoToFollow(decodeWhoToFollow({}), { changes: none, thing: () => Promise.resolve(follows), held: () => Promise.resolve([wren]), act: w.act, me: () => "me", follows: () => "my-follows", person: () => null, icon, avatarOf: () => null });
     const card = await draw(() => suggest.draw());
     await answered();
     await click(card.querySelector(".follow"));
@@ -320,7 +320,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(creating);
 
     const held: Thing = { ...space, roles: [{ principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
-    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, more: () => [], icon }).draw());
+    const settings = await draw(() => spaceSettings(decodeSpaceSettings({}), { space: () => held, act: w.act, isOpen: () => true, close: () => undefined, editLook: () => null, editLayout: () => null, more: () => [], icon, picture: () => "", upload: w.upload }).draw());
     const name = settings.querySelector<HTMLInputElement>(".identity-field input");
     await fire(name, "change", "Renamed");
     await answered();
@@ -349,7 +349,7 @@ for (const how of ["refuses", "down"] as const) {
     undraw(toggled);
 
     const me = being("me", "my-posts");
-    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), backlinks: () => Promise.resolve([]), findPerson: () => Promise.resolve(null), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon }).draw());
+    const settings = await draw(() => userSettings(decodeUserSettings({}), { changes: none, thing: () => Promise.resolve(me), backlinks: () => Promise.resolve([]), findPerson: () => Promise.resolve(null), act: w.act, me: () => "me", isOpen: () => true, close: () => undefined, density: setting, icon, picture: () => "", upload: w.upload }).draw());
     await answered();
     const displayName = settings.querySelector<HTMLInputElement>('[data-field="name"] input');
     await fire(displayName, "change", "someone else");

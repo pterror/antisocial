@@ -76,6 +76,7 @@ test("the notifications list shows a tab's causes, draws replies whole, and mark
     drawItem: (t) => <article data-drawn={t.id} />,
     linkTo: (id) => `/post/${id}`,
     icon,
+    avatarOf: () => null,
   }).draw());
   await settled();
   expect(asked).toEqual(['["*"] ["posts"]']);

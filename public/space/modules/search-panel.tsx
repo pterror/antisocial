@@ -5,6 +5,7 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Thing } from "../../things.ts";
 import { Avatar, owner, Time } from "../../common.tsx";
+import type { Picture } from "../../../src/kinds.ts";
 import { get, type Obj } from "../options.ts";
 import { createPages } from "../pages.ts";
 
@@ -42,6 +43,8 @@ export interface SearchPanelNeeds {
   /** A container's name, as the viewer sees it. */
   nameOf: (container: string) => string;
   hitUrl: (hit: PanelHit) => string | null;
+  /** Where a person's picture is served as this space shows them, or null for none. */
+  avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
 }
 
 const SORTS: { id: Sort; label: string }[] = [
@@ -115,7 +118,7 @@ function SearchPanel(props: { o: SearchPanelOptions; n: SearchPanelNeeds }) {
                           </p>
                         )}
                         <article class="search-panel-message">
-                          <Avatar id={who.id} name={who.name} size={32} />
+                          <Avatar id={who.id} name={who.name} size={32} src={n.avatarOf(who)} />
                           <span class="search-panel-name">{who.name}</span>
                           <Time at={h.at} as="clock" />
                           <p class="search-panel-snippet">{h.snippet}</p>
