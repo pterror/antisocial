@@ -135,9 +135,9 @@ test("the export panel gathers what the viewer made through the API it's handed 
   const theirs = { ...message("m2", "tomek"), props: { text: "not dae's" } };
   const posts: Thing = { id: "posts", held: true, kind: "posts", owner: { id: "dae", name: "dae" }, contains: [mine, theirs] };
   const all: Record<string, Thing> = { dae: { id: "dae", held: true, kind: "being", name: "dae", owner: { id: "dae", name: "dae" } }, posts, m1: mine, m2: theirs };
-  let made: Uint8Array | null = null;
+  const saved: { bytes: Uint8Array | null } = { bytes: null };
   const created = URL.createObjectURL.bind(URL);
-  URL.createObjectURL = (b: Blob) => { void b.arrayBuffer().then((x) => { made = new Uint8Array(x); }); return created(b); };
+  URL.createObjectURL = (b: Blob) => { void b.arrayBuffer().then((x) => { saved.bytes = new Uint8Array(x); }); return created(b); };
   const host = draw(() => (
     <ExportPanel
       o={decodeExportData({})}
@@ -147,8 +147,8 @@ test("the export panel gathers what the viewer made through the API it's handed 
   host.querySelector<HTMLButtonElement>(".export-data-request")?.click();
   for (let i = 0; i < 5; i++) await settled();
   expect(host.querySelector<HTMLAnchorElement>(".export-data-download")?.download).toMatch(/^dae-\d{4}-\d{2}-\d{2}\.zip$/);
-  if (made === null) throw new Error("no archive made");
-  const files = unzip(made);
+  if (saved.bytes === null) throw new Error("no archive made");
+  const files = unzip(saved.bytes);
   const things = JSON.parse(new TextDecoder().decode(files.find((f) => f.path === "data/things.json")?.bytes)) as { id: string }[];
   expect(things.map((t) => t.id).sort()).toEqual(["dae", "m1", "posts"]);
 });
