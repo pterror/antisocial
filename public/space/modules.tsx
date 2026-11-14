@@ -102,7 +102,7 @@ import type { ExportApi } from "../../src/export.ts";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
 import { createReadState, decodeUnreads, unreads, unreadsCommands, unreadsList, type ReadState } from "./modules/unreads.tsx";
 import { decodeTyping, typing, typingSender } from "./modules/typing.tsx";
-import { decodePresence, presence, statusOf, type Status } from "./modules/presence.tsx";
+import { decodePresence, presence, statusOf, type Audience, type Status } from "./modules/presence.tsx";
 // Threads, forum channels and labels (Round 20).
 import { carried, Chooser, decodeLabels, labels } from "./modules/labels.tsx";
 import { decodeLabelFilter, labelFilter } from "./modules/label-filter.tsx";
@@ -699,9 +699,16 @@ const activity = (listener: () => void): (() => void) => {
 
 const PRESENCE = "presence";
 
-export const Presence = module({ decode: decodePresence, make: (o, app) => presence(o, { me: app.world.me, chosen: () => app.setting(PRESENCE).get(), signal: (scope, payload) => app.world.signal(scope, payload), activity }) });
+/** The scope an audience of the viewer's status stands for in the space drawn. */
+const audienceOf = (app: App) => (to: Audience): string | null => (to === "me" ? app.me.id : to === "space" ? app.space.id : (app.shown?.id ?? null));
 
-/** Each shown person's status, from the signals of their beings: one read per space drawn, of everyone in the space, what's shown, the viewer and an open card. */
+export const Presence = module({ decode: decodePresence, make: (o, app) => presence(o, { audience: audienceOf(app), chosen: () => app.setting(PRESENCE).get(), signal: (scope, payload) => app.world.signal(scope, payload), activity }) });
+
+/**
+ * Each shown person's status, from the signals the viewer hears: one read per space drawn, of the
+ * beings of everyone in the space, what's shown, the viewer and an open card, and of the space and
+ * what's shown where the composition says statuses to them.
+ */
 const presenceReads = new WeakMap<App, (id: string) => Status>();
 const presenceOf = (app: App, of: Of): ((id: string) => Status) | null => {
   if (of(Presence) === undefined) return null;
@@ -709,10 +716,11 @@ const presenceOf = (app: App, of: Of): ((id: string) => Status) | null => {
   if (read === undefined) {
     const loaded = createRead(app.world.signalChanges, app.world.signals, () => {
       const card = openFor(app, "person")?.id;
-      const ids = new Set([app.me.id, ...beingsIn(app.space).map((b) => b.id), ...(app.shown === null ? [] : beingsIn(app.shown).map((b) => b.id)), ...(card === undefined ? [] : [card])]);
+      const heard = of.all(Presence).flatMap((p) => p.to.filter((to) => to !== "me").flatMap((to) => audienceOf(app)(to) ?? []));
+      const ids = new Set([app.me.id, ...beingsIn(app.space).map((b) => b.id), ...(app.shown === null ? [] : beingsIn(app.shown).map((b) => b.id)), ...(card === undefined ? [] : [card]), ...heard]);
       return [[...ids].sort().join(",")] as const;
     });
-    read = (id) => statusOf(readyValue(loaded())?.[id] ?? [], id);
+    read = (id) => statusOf(Object.values(readyValue(loaded()) ?? {}).flat(), id);
     presenceReads.set(app, read);
   }
   return read;

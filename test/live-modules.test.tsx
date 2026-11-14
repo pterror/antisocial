@@ -242,7 +242,7 @@ test("a status is a being's latest presence signal; the viewer is said idle afte
   const said: string[] = [];
   const chosen = cell("dnd");
   const dispose = createRoot((d) => {
-    presence(decodePresence({ every: 1000 }), { me: () => "me", chosen: chosen.get, signal: (scope, payload) => { said.push(`${scope} ${typeof payload.presence === "string" ? payload.presence : ""}`); return Promise.resolve({ ok: true }); }, activity: none });
+    presence(decodePresence({ every: 1000 }), { audience: (to) => (to === "me" ? "me" : null), chosen: chosen.get, signal: (scope, payload) => { said.push(`${scope} ${typeof payload.presence === "string" ? payload.presence : ""}`); return Promise.resolve({ ok: true }); }, activity: none });
     return d;
   });
   await settled();
@@ -252,6 +252,24 @@ test("a status is a being's latest presence signal; the viewer is said idle afte
   await new Promise((r) => setTimeout(r, 1100));
   dispose();
   expect(said).toEqual(["me dnd", "me offline"]);
+});
+
+test("a status is said to each audience the composition names, and read from whichever a reader hears", async () => {
+  const said: string[] = [];
+  const shown = cell("page-1");
+  const dispose = createRoot((d) => {
+    const scopes: Record<string, () => string | null> = { me: () => "me", space: () => "srv", shown: () => { const v = shown.get(); return typeof v === "string" ? v : null; } };
+    presence(decodePresence({ to: ["space", "shown"] }), { audience: (to) => scopes[to]?.() ?? null, chosen: () => "online", signal: (scope, payload) => { said.push(`${scope} ${typeof payload.presence === "string" ? payload.presence : ""}`); return Promise.resolve({ ok: true }); }, activity: none });
+    return d;
+  });
+  await settled();
+  expect(said).toEqual(["srv online", "page-1 online"]);
+  await shown.set("page-2");
+  await settled();
+  dispose();
+  expect(said.slice(2)).toEqual(["srv online", "page-2 online"]);
+  // Heard in any audience, the latest says.
+  expect(statusOf([{ by: "dae", at: 1, payload: { presence: "online" } }, { by: "dae", at: 2, payload: { presence: "dnd" } }, { by: "tomek", at: 3, payload: { presence: "idle" } }], "dae")).toBe("dnd");
 });
 
 test("members by status: hoisted roles hold those online, then Online and Offline with counts", async () => {
