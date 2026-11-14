@@ -226,7 +226,7 @@ function WebHit(props: { h: SearchHit; n: SearchResultsNeeds }) {
       <a class="search-hit-title" href={url ?? undefined}>
         {title}
       </a>
-      {h.snippet !== "" && <p class="search-hit-snippet">{h.snippet}</p>}
+      {h.snippet !== "" && h.snippet !== title && <p class="search-hit-snippet">{h.snippet}</p>}
     </li>
   );
 }

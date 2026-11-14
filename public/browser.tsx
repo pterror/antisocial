@@ -141,7 +141,7 @@ function NewTab(props: { open: (url: string) => void }) {
 interface Suggestion {
   url: string;
   title: string;
-  kind: "tab" | "history" | "site" | "go";
+  kind: "tab" | "history" | "site" | "go" | "search";
   tab?: number;
 }
 
@@ -149,7 +149,8 @@ function suggest(typed: string, state: BrowserState): Suggestion[] {
   const q = typed.trim().toLowerCase();
   if (q === "") return [];
   const match = (url: string, title: string) => url.toLowerCase().includes(q) || title.toLowerCase().includes(q);
-  const out: Suggestion[] = [{ url: resolveTyped(typed), title: typed.trim(), kind: "go" }];
+  const to = resolveTyped(typed);
+  const out: Suggestion[] = [{ url: to, title: typed.trim(), kind: parseUrl(to).app === "search" ? "search" : "go" }];
   const seen = new Set<string>([out[0]?.url ?? ""]);
   const add = (s: Suggestion) => {
     if (seen.has(s.url) && s.kind !== "tab") return;
@@ -240,7 +241,7 @@ function AddressBar(props: { url: string; state: BrowserState; go: (url: string)
             >
               <Favicon url={s.url} />
               <span class="omni-title">{s.kind === "go" ? s.url : s.title}</span>
-              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "go" ? "" : s.url}</span>
+              <span class="omni-url">{s.kind === "tab" ? "Switch to this tab" : s.kind === "search" ? "Search with Rummage" : s.kind === "go" ? "" : s.url}</span>
             </div>
           ))}
         </div>

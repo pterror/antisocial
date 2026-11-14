@@ -297,7 +297,7 @@ async function main(): Promise<void> {
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");
   await check("Ctrl+T opens a new tab with the address bar focused", (await page.evaluate(() => document.activeElement?.className)) === "omni-input");
-  await page.keyboard.type("thick");
+  await page.keyboard.type("threadh");
   await page.waitForSelector(".omni-item");
   await shot(page, "06-address-suggestions");
   await page.keyboard.press("ArrowDown");
@@ -608,6 +608,27 @@ async function main(): Promise<void> {
 
   await address(page, "nowhere.example");
   await expectText(page, "This site can't be reached", "an unknown address says so");
+
+  // Rummage: what isn't an address is searched, as the persona browsing reads.
+  await address(page, "rummage");
+  await waitDeep(page, ".rummage[data-page=home] .search-box-input");
+  await shot(page, "15-rummage-home");
+  await address(page, "frog");
+  await check("words typed in the address bar are searched on Rummage", (await activeUrl(page)) === "https://rummage.search/search?q=frog");
+  await waitDeep(page, ".search-hit-title");
+  const sites = await page.evaluate(() => deepAll(".search-hit-site").map((e) => e.textContent));
+  await check(`results lead to the sites their items live on (${[...new Set(sites)].join(", ")})`, sites.length > 0 && sites.every((h) => ["quipline.social", "roomful.chat", "threadhouse.forum", "photoloop.pics", "jotter.notes"].includes(h)));
+  await shot(page, "15-rummage-results");
+  await address(page, "tomek");
+  await clickText(page, ".search-tab", "People");
+  await waitDeep(page, ".search-person");
+  await check("the People tab lists people", (await activeUrl(page)).includes("tab=people") && (await deepCount(page, ".search-person")) > 0);
+  await shot(page, "15-rummage-people");
+  {
+    const before = await tabCount(page);
+    await clickDeep(page, ".search-hit-title, .search-person a");
+    await check("a result opens on its own site", (await tabCount(page)) === before + 1 && !(await activeUrl(page)).startsWith("https://rummage.search/"));
+  }
 
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await shot(page, "98-phone-width");

@@ -193,3 +193,43 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); bord
 @media (prefers-reduced-motion: reduce) {
   :root { --tab-anim: 0ms; }
 }
+
+/* --- Rummage, the search engine (drawn on the page, not in a space) --------------------------- */
+.rummage { min-block-size: 100%; background: var(--bg); color: var(--text); }
+.rummage[data-page="home"] { display: grid; align-content: start; justify-items: center; gap: 22px; padding: 14vh 16px 40px; }
+.rummage-brand { display: flex; align-items: center; gap: 14px; }
+.rummage-name { margin: 0; font-size: 2.6em; font-weight: 750; letter-spacing: -.02em; }
+.rummage-note { margin: 0; color: var(--text-quiet); font-size: .9em; }
+.rummage .search-box { position: relative; inline-size: min(620px, 100%); }
+.rummage .search-box-input { inline-size: 100%; padding: 12px 20px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 1.05em; box-shadow: 0 1px 6px rgb(0 0 0 / .08); }
+.rummage .search-box-input:focus { outline: none; box-shadow: 0 2px 10px rgb(0 0 0 / .16); }
+.search-box-suggestions { position: absolute; inset-inline: 0; inset-block-start: calc(100% + 4px); z-index: 20; margin: 0; padding: 6px 0; list-style: none; border-radius: 16px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.search-box-person, .search-box-all { display: flex; align-items: center; gap: 10px; padding: 6px 16px; color: inherit; text-decoration: none; }
+.search-box-person:hover, .search-box-all:hover { background: var(--surface-2); }
+.search-box-person-handle { color: var(--text-quiet); font-size: .9em; }
+.rummage-top { display: flex; align-items: center; gap: 24px; padding: 18px 24px; border-block-end: 1px solid var(--line); }
+.rummage-home { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.rummage-top .rummage-name { font-size: 1.4em; }
+.rummage-results { max-inline-size: 760px; padding: 0 24px 40px calc(24px + 34px + 8px + 24px); }
+.rummage .search-tabs { display: flex; align-items: center; gap: 16px; border-block-end: 1px solid var(--line); margin-block-end: 18px; }
+.rummage .search-tabs ul { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rummage .search-tab { display: block; padding: 12px 12px 10px; color: var(--text-quiet); text-decoration: none; border-block-end: 3px solid transparent; }
+.rummage .search-tab[aria-selected="true"] { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.search-web { display: grid; gap: 26px; margin: 0; padding: 0; list-style: none; }
+.search-hit { display: grid; gap: 2px; }
+.search-hit-site { color: var(--text-quiet); font-size: .85em; }
+.search-hit-title { color: var(--accent); font-size: 1.2em; text-decoration: none; }
+.search-hit-title:hover { text-decoration: underline; }
+.search-hit-snippet { margin: 0; color: var(--text); font-size: .95em; }
+.rummage .search-people, .rummage .search-places { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rummage .search-person a, .rummage .search-place a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; padding: 10px; border-radius: var(--radius); color: inherit; text-decoration: none; }
+.rummage .search-person a:hover, .rummage .search-place a:hover { background: var(--surface); }
+.rummage .search-person .avatar, .rummage .search-place .avatar { grid-row: span 3; }
+.search-person-handle, .search-place-topic { color: var(--text-quiet); font-size: .9em; }
+.search-person-bio { font-size: .9em; }
+.search-person-name, .search-place-name { font-weight: 600; }
+.search-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.search-grid a { display: grid; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--surface-2); color: inherit; text-decoration: none; }
+.search-grid img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.search-grid-text { padding: 10px; font-size: .85em; }
+.search-more { margin-block-start: 22px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
