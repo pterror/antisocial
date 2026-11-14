@@ -69,6 +69,9 @@ import { mutedOptions } from "./modules/muted.tsx";
 import { notificationsOptions } from "./modules/notifications.tsx";
 import { notifySettingsOptions } from "./modules/notify-settings.tsx";
 import { emojiOptions } from "./modules/emoji.tsx";
+import { unreadsOptions } from "./modules/unreads.tsx";
+import { typingOptions } from "./modules/typing.tsx";
+import { presenceOptions } from "./modules/presence.tsx";
 import { pollOptions } from "./modules/poll.tsx";
 import { eventsOptions } from "./modules/events.tsx";
 import { highlightsOptions } from "./modules/highlights.tsx";
@@ -85,6 +88,9 @@ const none: Fields = {};
 const d = (label: string, description: string, places: Described["places"], fields: Fields = none): Described => ({ label, description, places, fields });
 
 export const CATALOG: Readonly<Record<string, Described>> = {
+  unreads: d("Unread", "What the viewer hasn't read, kept as their own private read positions. In the layout, a bar saying how many came since when, with Mark As Read; in an item, a line before the first unread one. Lists and rails beside it mark unread places, and reading to the end moves the position.", "either", unreadsOptions.fields),
+  typing: d("Typing", "Who is writing in the shown place right now, from signals its readers alone are sent; a composer beside it says when the viewer is.", "layout", typingOptions.fields),
+  presence: d("Presence", "Says the viewer is here while the page is open, as a signal of their own being with the status they chose; member lists, cards and the user panel beside it show each person's.", "layout", presenceOptions.fields),
   spaces: d("Space list", "The other spaces of a kind the viewer is in, to move between: a server rail, a community list.", "layout", spacesOptions.fields),
   "create-space": d("New space button", "Makes a new space of a kind, owned by the viewer, with a first one inside it.", "layout", createSpaceOptions.fields),
   "space-menu": d("Space menu", "The space's name, opening what can be done to it: settings, a new channel.", "layout", spaceMenuOptions.fields),

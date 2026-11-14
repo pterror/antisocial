@@ -145,7 +145,7 @@ class Index {
     if (LINK.test(text)) has.add("link");
     if (s.props.image !== undefined) has.add("image");
     if (s.relations.some((r) => r.rel === "contains")) has.add("embed");
-    const mentions = new Set((text.match(/@([\w.]+)/g) ?? []).map((m) => m.slice(1).toLowerCase()));
+    const mentions = new Set(mentionWords(text));
     const doc: Doc = { id: s.id, kind: s.kind, owner: s.owner, at: s.history[0]?.at ?? 0, text, tokens: counts, has, mentions, heads };
     this.docs.set(s.id, doc);
     for (const t of counts.keys()) {
@@ -435,6 +435,9 @@ export function trends(device: Device, reader: Identity, since: number, n: numbe
 }
 
 /** The stand-in index's answers the notifications stand-in reads (src/notifications.ts): what a being made, what mentions given words, and an item's containers. */
+/** The words a text mentions (`@word`), lower-cased, without their `@`. */
+export const mentionWords = (text: string): string[] => (text.match(/@([\w.]+)/g) ?? []).map((m) => m.slice(1).toLowerCase());
+
 export function indexed(device: Device): { ownedBy: (owner: string) => string[]; mentioning: () => { id: string; words: string[] }[]; chain: (id: string) => string[] } {
   const index = indexOf(device);
   return { ownedBy: (o) => index.ownedBy(o), mentioning: () => index.mentioning(), chain: (id) => index.chain(id) };

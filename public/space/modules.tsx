@@ -100,6 +100,9 @@ import { decodeFollow, follow } from "./modules/follow.tsx";
 import { decodeExportData, exportData, ExportPanel } from "./modules/export-data.tsx";
 import type { ExportApi } from "../../src/export.ts";
 import { beingsIn, titleOf, type Thing } from "../things.ts";
+import { createReadState, decodeUnreads, unreads, unreadsCommands, unreadsList, type ReadState } from "./modules/unreads.tsx";
+import { decodeTyping, typing, typingSender } from "./modules/typing.tsx";
+import { decodePresence, presence, statusOf, type Status } from "./modules/presence.tsx";
 // Threads, forum channels and labels (Round 20).
 import { carried, Chooser, decodeLabels, labels } from "./modules/labels.tsx";
 import { decodeLabelFilter, labelFilter } from "./modules/label-filter.tsx";
@@ -310,6 +313,7 @@ export const PersonCard = module({ decode: none, make: (_o, app, of) => personCa
   full: opener(app, "person-full"),
   goTo: (chat) => { app.go(app.links.sub(chat)); },
   icon: iconOf(app),
+  presence: presenceOf(app, of),
 }) });
 
 export const WhoReacted = module({ decode: none, make: (_o, app, of) => whoReacted(_o, {
@@ -511,6 +515,7 @@ export const Composer = module({ decode: decodeComposer, make: (o, app, of) => c
   icon: iconOf(app),
   upload: (scope, prop, file, progress) => app.world.upload(scope, prop, file, progress),
   parts: of.all(Poll).slice(0, 1).map((p) => () => pollPart(p, { icon: iconOf(app) })),
+  typing: typingOf(app, of),
 }) });
 
 export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
@@ -540,6 +545,8 @@ export const Feed = module({ decode: decodeFeed, make: (o, app, of) => {
     },
     drawItem: app.drawItem,
     motion: app.motion,
+    reached: of(Unreads) === undefined ? null : readStateOf(app).reached,
+    startAt: of(Unreads) === undefined ? null : async (place) => (await readStateOf(app).opened(place))?.first?.item ?? null,
   });
 } });
 
@@ -631,6 +638,103 @@ const amongOf = (app: App): (() => readonly string[]) => {
   return read;
 };
 
+/* --- Read state, typing and presence: each module's shared reads, one per space drawn, and its entries. --- */
+
+/** The viewer's read state, made once per space drawn and shared by what moves or shows it. */
+const readStates = new WeakMap<App, ReadState>();
+const readStateOf = (app: App): ReadState => {
+  let s = readStates.get(app);
+  if (s === undefined) {
+    s = createReadState({ unreads: app.world.unreads, act: app.world.act, setting: app.setting("reads") });
+    readStates.set(app, s);
+  }
+  return s;
+};
+
+export const Unreads = module({ decode: decodeUnreads, make: (o, app) => unreads(o, {
+  changes: app.world.changes,
+  state: readStateOf(app),
+  shown: () => app.shown,
+  places: () => (app.space.contains ?? []).filter((c) => c.kind?.startsWith("place.") === true).map((c) => c.id),
+  busy: () => app.open.get() !== null || app.replying.get() !== null || app.editing.get() !== null || app.panel.get() !== null,
+  provide: app.provide,
+  icon: iconOf(app),
+}) });
+
+/** What a list of places is handed to show what's unread in them, where the composition keeps read state. */
+const unreadCounts = (app: App, of: Of) => (of(Unreads) === undefined ? null : (scopes: string, kinds = "[]") => app.world.unreads(scopes, kinds));
+
+/** The name a person is shown by in the space drawn, by id, from the people in it and what's shown. */
+const nameById = (app: App, of: Of) => {
+  const named = nameOf(app, of);
+  return (id: string): string => {
+    const b = [...beingsIn(app.space), ...(app.shown === null ? [] : beingsIn(app.shown))].find((x) => x.id === id);
+    return b === undefined ? "Someone" : named(b);
+  };
+};
+
+export const Typing = module({ decode: decodeTyping, make: (o, app, of) => typing(o, { signalChanges: app.world.signalChanges, signals: app.world.signals, shown: () => app.shown, me: app.world.me, nameOf: nameById(app, of) }) });
+
+/** What a composer is handed to say the viewer is typing, one per space drawn, where the composition shows typing. */
+const typingSenders = new WeakMap<App, (place: string, text: string) => void>();
+const typingOf = (app: App, of: Of): ((place: string, text: string) => void) | null => {
+  const o = of(Typing);
+  if (o === undefined) return null;
+  let s = typingSenders.get(app);
+  if (s === undefined) {
+    s = typingSender(o, { signal: (scope, payload) => app.world.signal(scope, payload) });
+    typingSenders.set(app, s);
+  }
+  return s;
+};
+
+/** Input from the viewer anywhere on the page. */
+const activity = (listener: () => void): (() => void) => {
+  const events = ["pointerdown", "keydown", "wheel"] as const;
+  for (const e of events) globalThis.document.addEventListener(e, listener, { passive: true });
+  return () => {
+    for (const e of events) globalThis.document.removeEventListener(e, listener);
+  };
+};
+
+const PRESENCE = "presence";
+
+export const Presence = module({ decode: decodePresence, make: (o, app) => presence(o, { me: app.world.me, chosen: () => app.setting(PRESENCE).get(), signal: (scope, payload) => app.world.signal(scope, payload), activity }) });
+
+/** Each shown person's status, from the signals of their beings: one read per space drawn, of everyone in the space, what's shown, the viewer and an open card. */
+const presenceReads = new WeakMap<App, (id: string) => Status>();
+const presenceOf = (app: App, of: Of): ((id: string) => Status) | null => {
+  if (of(Presence) === undefined) return null;
+  let read = presenceReads.get(app);
+  if (read === undefined) {
+    const loaded = createRead(app.world.signalChanges, app.world.signals, () => {
+      const card = openFor(app, "person")?.id;
+      const ids = new Set([app.me.id, ...beingsIn(app.space).map((b) => b.id), ...(app.shown === null ? [] : beingsIn(app.shown).map((b) => b.id)), ...(card === undefined ? [] : [card])]);
+      return [[...ids].sort().join(",")] as const;
+    });
+    read = (id) => statusOf(readyValue(loaded())?.[id] ?? [], id);
+    presenceReads.set(app, read);
+  }
+  return read;
+};
+
+/** The viewer's status for the user panel: as they chose it, or as their signals say (idle) where they're seen. */
+const myStatus = (app: App, of: Of) => {
+  const o = of(Presence);
+  const status = presenceOf(app, of);
+  if (o === undefined || status === null) return null;
+  const chosen = () => {
+    const c = app.setting(PRESENCE).get();
+    return typeof c === "string" ? c : "online";
+  };
+  return {
+    shown: () => (chosen() === "invisible" ? "offline" : status(app.me.id) === "offline" ? chosen() : status(app.me.id)),
+    chosen,
+    choices: o.choices,
+    choose: (s: string) => app.setting(PRESENCE).set(s),
+  };
+};
+
 /**
  * Writing to one person about one of their things (a story): in the conversation the viewer has with
  * them alone, made first where there's none. The message answers the thing (`replyTo`).
@@ -662,6 +766,9 @@ const PostModal = module({ decode: none, make: (_o, app) => postModal(_o, {
 }) });
 
 export const MODULES: Table = {
+  unreads: Unreads,
+  typing: Typing,
+  presence: Presence,
   // Threads, forum channels and labels (Round 20). `post-flair` is labels by its earlier name.
   "post-flair": Labels,
   labels: Labels,
@@ -695,7 +802,11 @@ export const MODULES: Table = {
     icon: iconOf(app),
   }) }),
   muted: module({ decode: decodeMuted, make: (o) => muted(o) }),
-  notifications: module({ decode: decodeNotifications, make: (o, app, of) => notifications(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app), ...following(app), picture: pictureOf(app) }) }),
+  notifications: module({ decode: decodeNotifications, make: (o, app, of) => {
+    const u = of(Unreads);
+    const unreadDraw = u === undefined ? null : unreadsList(u, { changes: app.world.changes, state: readStateOf(app), items: app.world.items, placeName: placeName(app), linkTo: (id) => app.links.sub(id), drawItem: app.drawItem, icon: iconOf(app) });
+    return notifications(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, notices: app.world.notices, thing: app.world.thing, seen: app.setting(SEEN), drawItem: app.drawItem, linkTo: (id) => app.links.focus(id), icon: iconOf(app), ...following(app), picture: pictureOf(app), lists: (name) => (name === "unreads" ? unreadDraw : null) });
+  } }),
   "notify-settings": module({ decode: decodeNotifySettings, make: (o, app) => notifySettings(o, { setting: app.setting("notify"), mutes: app.setting("notify.mute"), now: Date.now, space: () => ({ id: app.space.id, name: titleOf(app.space) }), shown: () => (app.shown === null ? null : { id: app.shown.id, name: placeName(app)(app.shown) }), icon: iconOf(app) }) }),
   mentions: Mentions,
   emoji: Emoji,
@@ -715,14 +826,14 @@ export const MODULES: Table = {
   publish: module({ decode: decodePublish, make: (o, app, of) => publish(o, { shown: () => app.shown, me: app.world.me, act: app.world.act, confirm: of(Confirm) === undefined ? null : (q) => askerOf(app).ask(q), icon: iconOf(app) }) }),
   follow: module({ decode: decodeFollow, make: (o, app) => follow(o, { changes: app.world.changes, held: app.world.held, things: app.world.things, items: app.world.items, act: app.world.act, me: app.world.me, shown: () => app.shown, isOpen: () => openFor(app, "follow") !== null, open: () => { app.open.set({ what: "follow", id: app.shown?.id ?? "", from: null }); }, close: () => { app.open.set(null); }, icon: iconOf(app) }) }),
   provenance: module({ decode: decodeProvenance, make: (o, app) => provenance(o, { changes: app.world.changes, thing: app.world.thing, reveal: app.reveal, icon: iconOf(app) }) }),
-  spaces: module({ decode: decodeSpaces, make: (o, app) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo(), picture: app.world.picture }) }),
+  spaces: module({ decode: decodeSpaces, make: (o, app, of) => spaces(o, { changes: app.world.changes, held: app.world.held, space: () => app.space, me: () => app.me.id, linkTo: (id) => app.links.space(id), logo: () => app.logo(), picture: app.world.picture, unreads: unreadCounts(app, of) }) }),
   "create-space": module({ decode: decodeCreateSpace, make: (o, app) => createSpace(o, { act: app.world.act, myName: () => app.me.name, goTo: (id) => { app.go(app.links.space(id)); }, icon: iconOf(app) }) }),
   "space-menu": module({ decode: decodeSpaceMenu, make: (o, app, of) => spaceMenu(o, { space: () => app.space, owns: () => owns(app) && of(SpaceSettings) !== undefined, act: app.world.act, settings: () => { opener(app, "space-settings")(app.space.id); }, invite: () => (of(Invite) !== undefined && mayInvite(app) ? () => { opener(app, "invite")(app.space.id); } : null), removePeople: () => (of(Moderation) !== undefined && mayInvite(app) ? () => { opener(app, "moderation")(app.space.id); } : null), profile: () => (of(SpaceProfile) === undefined ? null : () => { opener(app, "space-profile")(app.me.id); }), goTo: (sub) => { app.go(app.links.sub(sub)); }, icon: iconOf(app) }) }),
   channels: module({ decode: decodeChannels, target: channelTarget, make: (o, app, of) => {
     const under = { changes: app.world.changes, backlinks: app.world.backlinks, me: app.world.me, shown: () => app.shown?.id ?? null, linkTo: (id: string) => app.links.sub(id), now: Date.now, icon: iconOf(app) };
-    return channels(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app), under: of(ChannelThreads) === undefined ? null : (c) => <ThreadsUnder n={under} channel={c} /> });
+    return channels(o, { avatarOf: avatarOf(app, of), changes: app.world.changes, held: app.world.held, act: app.world.act, me: app.world.me, provide: app.provide, go: app.go, space: () => app.space, shown: () => app.shown?.id ?? null, linkTo: (id) => app.links.sub(id), icon: iconOf(app), under: of(ChannelThreads) === undefined ? null : (c) => <ThreadsUnder n={under} channel={c} />, unreads: unreadCounts(app, of) });
   } }),
-  "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, icon: iconOf(app) }) }),
+  "user-panel": module({ decode: none, make: (_o, app, of) => userPanel(_o, { avatarOf: avatarOf(app, of), changes: app.world.changes, thing: app.world.thing, me: app.world.me, settings: () => { if (of(UserSettings) !== undefined) opener(app, "user-settings")(app.me.id); }, status: myStatus(app, of), icon: iconOf(app) }) }),
   title: module({ decode: decodeTitle, make: (o, app) => title(o, { shown: () => app.shown, me: app.world.me, act: app.world.act }) }),
   toggle: module({ decode: decodeToggle, make: (o, app) => toggle(o, { setting: app.setting(o.setting), icon: iconOf(app) }) }),
   profile: module({ decode: decodeProfile, target: profileTarget, make: (o, app, of) => profile(o, {
@@ -793,7 +904,7 @@ export const MODULES: Table = {
   pins: Pins,
   "audit-log": AuditLog,
   "space-invites": SpaceInvites,
-  members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of), avatarOf: avatarOf(app, of) }) }),
+  members: module({ decode: decodeMembers, make: (o, app, of) => members(o, { space: () => app.space, shown: () => app.shown, person: person(app, of), nameOf: nameOf(app, of), avatarOf: avatarOf(app, of), presence: presenceOf(app, of) }) }),
   "person-card": PersonCard,
   "person-modal": module({ decode: none, make: (_o, app, of) => personModal(_o, { avatarOf: avatarOf(app, of), picture: app.world.picture, changes: app.world.changes, thing: app.world.thing, held: app.world.held, me: app.world.me, open: () => openFor(app, "person-full")?.id ?? null, close: () => { app.open.set(null); }, linkToSpace: (id) => app.links.space(id), icon: iconOf(app) }) }),
   "space-settings": SpaceSettings,
@@ -895,7 +1006,7 @@ export const MODULES: Table = {
   graph: module({ decode: decodeGraph, make: (o, app) => graph(o, { changes: app.world.changes, graph: app.world.graph, space: () => app.space, shown: () => app.shown, linkTo: (id) => app.links.sub(id) }) }),
 };
 
-export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands, ...threadViewCommands];
+export const MODULE_COMMANDS = [...feedCommands, ...messageSearchCommands, ...composerCommands, ...channelsCommands, ...threadPanelCommands, ...storiesCommands, ...threadViewCommands, ...unreadsCommands];
 
 /**
  * Where each module of a flat composition (stored before Round 13) goes in the standard layout: the

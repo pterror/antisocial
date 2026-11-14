@@ -15,7 +15,7 @@
  * ignored, so a field whose meaning a peer must not miss is only sent once `hello` has agreed a
  * version that has it.
  */
-import type { Proof } from "./core.ts";
+import type { Proof, Signal } from "./core.ts";
 
 export const Kind = {
   /** device -> relay: take these ops. No answer. */
@@ -46,14 +46,23 @@ export const Kind = {
   hello: 13,
   /** Answer to a request kind the peer doesn't know. Since version 2. */
   unsupported: 14,
+  /**
+   * A signal (presence, typing): the core's signed `Signal` as JSON in the body. device -> relay:
+   * take it, no answer. relay -> device, unasked: a signal of a scope the device subscribed to,
+   * which the core judged that subscription may read. Never sent again after a lost connection.
+   * Since version 3.
+   */
+  signal: 15,
+  /** device -> relay: the live signals of `scope` that the proof may read. Answered by `signals` (a JSON list in the body) or `denied`. Since version 3. */
+  signals: 16,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
 /**
  * The newest protocol version this code speaks. 2 added `hello`, `unsupported`, and `after` on
- * `items`.
+ * `items`; 3 added `signal` and `signals`.
  */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export interface Header {
   scope?: string;
@@ -159,4 +168,29 @@ function asProof(v: unknown): Proof {
   const { key, nonce, sig } = o;
   if (typeof key !== "string" || typeof nonce !== "string" || typeof sig !== "string") throw new ProtocolError("proof is missing key, nonce or sig");
   return { key, nonce, sig, as: strings(o.as, "proof.as"), for: strings(o.for, "proof.for") };
+}
+
+/** A signal as the body of a `signal` message. */
+export const signalBody = (s: Signal): Uint8Array => new TextEncoder().encode(JSON.stringify(s));
+
+/** The signal a `signal` message carries; its signature is the core's to check. */
+export function signalOf(body: Uint8Array): Signal {
+  return asSignal(JSON.parse(new TextDecoder().decode(body)));
+}
+
+/** The signals a `signals` answer carries. */
+export function signalsOf(body: Uint8Array): Signal[] {
+  const v: unknown = JSON.parse(new TextDecoder().decode(body));
+  if (!Array.isArray(v)) throw new ProtocolError("signals is not a list");
+  return v.map(asSignal);
+}
+
+function asSignal(v: unknown): Signal {
+  if (typeof v !== "object" || v === null) throw new ProtocolError("a signal is not an object");
+  const { scope, key, as, at, payload, sig } = v as Record<string, unknown>;
+  if (typeof scope !== "string" || typeof key !== "string" || typeof sig !== "string") throw new ProtocolError("a signal is missing scope, key or sig");
+  if (as !== null && typeof as !== "string") throw new ProtocolError("a signal's as is not a being or null");
+  if (typeof at !== "number" || !Number.isInteger(at) || at < 0) throw new ProtocolError("a signal's at is not a time");
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) throw new ProtocolError("a signal's payload is not an object");
+  return { scope, key, as, at, payload: payload as Signal["payload"], sig };
 }

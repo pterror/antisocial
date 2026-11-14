@@ -140,6 +140,48 @@ test("the demo's own devices are the same API to a program as to the page", asyn
   expect((await viewed()).profile.bio).toBe("set by a script");
 });
 
+test("signals and read positions are the same API to a program, with the same credential", async () => {
+  // Signups were opened by the first test's admin token.
+  const typist = await join({}, "typist");
+  const reader = await join({}, "reader");
+  const outsider = await join({}, "outsider");
+  const q = (as: string, extra: Record<string, string> = {}) => new URLSearchParams({ device: "this node", as, api: String(UI_API.speaks), ...extra }).toString();
+  const signal = async (token: string | null, as: string, body: object) => {
+    const r = await fetch(`${base}/api/signal?${q(as)}`, { method: "POST", headers: token === null ? {} : { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as Body };
+  };
+  const signals = async (token: string | null, as: string, scopes: string[]) => {
+    const r = await fetch(`${base}/api/signals?${q(as, { scopes: scopes.join(",") })}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } });
+    return { status: r.status, body: (await r.json()) as { signals?: Record<string, { by: string; payload: Body }[]> } };
+  };
+
+  const chat = await client(typist.token).act(typist.being, { do: "make", kind: "place.chat", props: { name: "" }, readers: [reader.being], writers: [typist.being, reader.being] });
+  expect(chat.ok).toBe(true);
+  const chatId = String(chat.made);
+  expect((await signal(typist.token, typist.being, { scope: chatId, payload: { typing: true } })).body.ok).toBe(true);
+  expect((await signals(reader.token, reader.being, [chatId])).body.signals?.[chatId]?.map((s) => [s.by, s.payload])).toEqual([[typist.being, { typing: true }]]);
+  expect((await signals(outsider.token, outsider.being, [chatId])).body.signals?.[chatId]).toEqual([]);
+  // Nothing without a credential, and nothing as a being the credential doesn't hold.
+  expect((await signal(null, typist.being, { scope: chatId, payload: { typing: true } })).status).toBe(403);
+  expect((await signals(null, reader.being, [chatId])).status).toBe(403);
+  expect((await signals(typist.token, reader.being, [chatId])).status).toBe(403);
+
+  // Read state: what the reader hasn't read, then their position kept by generic actions, read back by the same projection.
+  const said = await client(typist.token).act(typist.being, { do: "make", kind: "message", in: chatId, props: { text: "are you there" }, readers: [`read@${chatId}`] });
+  expect(said.ok).toBe(true);
+  const me = client(reader.token);
+  const unread = async () => ((await me.project(reader.being, "unreads", { scopes: JSON.stringify([chatId]) })).unreads as Record<string, { unread: number; newest: { item: string; at: number } | null }>)[chatId];
+  expect((await unread())?.unread).toBe(1);
+  const prefs = String((await me.act(reader.being, { do: "make", kind: "prefs", props: {} })).made);
+  expect((await me.act(reader.being, { do: "set", scope: reader.being, prop: "prefs", value: prefs })).ok).toBe(true);
+  const reads = String((await me.act(reader.being, { do: "make", kind: "reads", props: {} })).made);
+  expect((await me.act(reader.being, { do: "set", scope: prefs, prop: "settings", value: { reads } })).ok).toBe(true);
+  expect((await me.act(reader.being, { do: "set", scope: reads, prop: chatId, value: (await unread())?.newest ?? null })).ok).toBe(true);
+  expect((await unread())?.unread).toBe(0);
+  // The position is private: another being can't read the thing it's kept in.
+  expect((await client(typist.token).view(typist.being, reads)).body.held).toBe(false);
+});
+
 test("a space's invites are listed, paused and revoked by its admin's program, as the page does it", async () => {
   const me = client(owner.token);
   const q = (extra: Record<string, string> = {}) => new URLSearchParams({ device: "this node", as: owner.being, api: String(UI_API.speaks), ...extra }).toString();

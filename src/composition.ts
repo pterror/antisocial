@@ -279,6 +279,7 @@ const postItem = (actions: Node[]) =>
 /** A chat message: avatar beside, the reply it answers above, the byline, text, embeds, reactions, its threads, tools on hover. */
 const chatItem = (threads: Node[]) => r("item", "column", [
   r("divider", "row", [m("day-divider")]),
+  r("unread", "row", [m("unreads")]),
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
@@ -370,14 +371,14 @@ const ROOMFUL_AUDIT: Obj[] = [
 ];
 
 /** The parts of a chat client every porch view shares: the rail, and the user panel under the side column. */
-const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm" }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
+const rail = r("rail", "column", [m("spaces", { kinds: ["place.server"], label: "Servers", home: "dm", homeCounts: ["place.chat"] }), m("create-space", { kind: "place.server", child: "place.channel", childName: "general", label: "Add a server" })], { size: 72 });
 
 /** A chat's main column: the header, the conversation, search results, `beside` it, and the side column with `aside` over the member list. */
 const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], aside: Node[], kinds: string[]): Region =>
   r("main", "column", [
     r("header", "row", header),
     r("body", "row", [
-      r("conversation", "column", [r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" })])]),
+      r("conversation", "column", [r("unreads", "column", [m("unreads")]), r("items", "column", [m("feed", { source: "items", kinds, order: "oldest", group: true, empty: "No messages yet. Say hi." })]), r("trail", "column", [m("composer", { enter: "submit", label: "Message {name}", replies: true, attach: "files", attachBytes: 10 * 1024 * 1024, menu: "Add" }), m("typing")])]),
       r("results", "column", [m("search-panel")], { size: 420 }),
       ...beside,
       r("aside", "column", [...aside, m("members", { roles: ["mod"], of: members })], { size: 240, toggle: "roomful.members" }),
@@ -386,7 +387,7 @@ const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], as
 
 /** Discord's Inbox: what concerns the viewer, in a layer under the header's button, hidden until opened. */
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
-const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], within: ["place.server", "place.channel", "place.chat"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
+const inbox = r("inbox", "column", [m("notifications", { title: "Inbox", tabs: [{ label: "For You", causes: ["*"] }, { label: "Unreads", list: "unreads" }, { label: "Mentions", causes: ["mention"] }], defaults: ["mention", "born/message/message", "born/message/mark/react"], within: ["place.server", "place.channel", "place.chat"], shown: ["mention", "born/message/message", "in"], empty: "You're all caught up. Mentions and replies show up here." })], { toggle: "roomful.inbox", hidden: true });
 
 const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-modal"), m("space-settings", { pictures: ["icon"] }), m("user-settings"), m("who-reacted"), m("invite"),
   m("moderation", {
@@ -402,6 +403,7 @@ const chatOverlay = r("overlay", "stack", [inbox, m("person-card"), m("person-mo
   m("space-invites"),
   m("audit-log", { rules: ROOMFUL_AUDIT }),
   m("export-data", { label: "Data & Privacy", title: "Request all of my data", button: "Request data", note: "Get a copy of what you've made here: your profiles, messages, reactions, follows and settings, with the files you attached. It comes as a zip of JSON and the files themselves, with a readme of what's where." }),
+  m("presence"),
 ]);
 
 /** The backgrounds Threadhouse offers for flair, post and user alike. */
@@ -528,9 +530,9 @@ export const PRESETS = {
       r("main", "column", [
         r("header", "row", [m("title", { rename: true })]),
         r("items", "column", [m("feed", { source: "items", order: "oldest", empty: "Choose a conversation, or start a new one." })]),
-        r("trail", "column", [m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4 })]),
+        r("trail", "column", [m("typing", { one: "", two: "", three: "", many: "" }), m("composer", { enter: "submit", label: "Start a new message", tools: "off", attach: "media", attachMax: 4 })]),
       ]),
-      r("overlay", "stack", [m("emoji", { most: 0 }), m("confirm")]),
+      r("overlay", "stack", [m("emoji", { most: 0 }), m("confirm"), m("unreads", { bar: "", line: "", keys: false })]),
     ]),
     item: r("item", "column", [
       r("head", "row", [m("byline", { time: "ago", avatar: true })]),

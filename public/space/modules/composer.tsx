@@ -125,6 +125,8 @@ export interface ComposerNeeds {
   icon: (meaning: string, label?: string) => JSX.Element;
   /** Attaches a file's bytes to an item made here, reporting progress. */
   upload: UploadNeeds["upload"];
+  /** Told what's written into a place as it changes, to say the viewer is typing there; where the composition shows it. */
+  typing: ((place: string, text: string) => void) | null;
   /** Parts other modules add, each made per composer drawn. */
   parts: readonly (() => ComposerPart)[];
 }
@@ -191,6 +193,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
       return out;
     });
     if (made !== undefined) tray?.sendInto(made);
+    if (ok) n.typing?.(into, "");
     if (!ok) d.title?.putBack(sentTitle);
     else if (replyTo !== null) n.replying.set(null);
     if (ok) done(parts);
@@ -272,7 +275,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
                 commands={n.editor}
                 label={o.label.replace("{name}", n.name())}
                 value={text()}
-                onChange={setText}
+                onChange={(t) => { setText(t); n.typing?.(into, t); }}
                 onSend={(d) => void send(into, d)}
                 enter={o.enter}
                 submit={o.enter === "submit" ? "Send" : "Post"}

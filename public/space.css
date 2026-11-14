@@ -602,7 +602,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space:is([data-composition="timeline"], [data-composition="profile"], [data-composition="notifications"], [data-composition="explore"], [data-composition="bookmarks"], [data-composition="messages"])) .item-foot { justify-content: space-between; max-inline-size: 425px; }
 
 /* Roomful: a chat client. Dark side columns, the conversation filling the rest. */
-:where(.space:is([data-composition="server"], [data-composition="dms"])) { block-size: calc(100vh - 92px); --rail: color-mix(in srgb, var(--text) 14%, var(--surface-2)); }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) { block-size: 100cqb; --rail: color-mix(in srgb, var(--text) 14%, var(--surface-2)); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-rail { gap: 8px; padding-block: 12px; background: var(--rail); overflow-y: auto; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .spaces ul { padding: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .spaces-item .avatar, :where(.space:is([data-composition="server"], [data-composition="dms"])) .spaces-glyph { border-radius: 50%; transition: border-radius .15s; }
@@ -613,13 +613,13 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-channels { flex: 1 1 auto; overflow-y: auto; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .channels { inline-size: auto; background: transparent; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-main { background: var(--surface); }
-:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header { align-items: center; gap: 8px; block-size: 48px; padding-inline: 16px; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header { flex: none; align-items: center; gap: 8px; block-size: 48px; padding-inline: 16px; border-block-end: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-header .title { flex: 1; display: flex; align-items: baseline; gap: 12px; padding: 0; border: 0; min-inline-size: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .title-topic { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-body { flex: 1 1 auto; min-block-size: 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-conversation { flex: 1 1 0; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-items { overflow: auto; display: flex; flex-direction: column-reverse; }
-:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-trail { padding: 0 16px 20px; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-trail { flex: none; padding: 0 16px 20px; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .space-aside { background: var(--surface-2); overflow-y: auto; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .members { inline-size: auto; background: transparent; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .member { inline-size: 100%; }
@@ -836,14 +836,12 @@ dialog.story-viewer[open] { animation: motion-fade-in var(--motion-base) var(--m
 .thread-panel { animation: motion-panel-in var(--motion-spring-duration) var(--motion-spring) both, motion-fade-in var(--motion-quick) var(--motion-ease) both; }
 .story-text { animation: motion-row-in var(--motion-spring-gentle-duration) var(--motion-spring-gentle) both; }
 
-/* Typing and presence, for the modules that will draw them (none does yet). */
+/* The typing dots: they rise in turn, and rest under reduced motion, where the motion tokens are zero. */
 @keyframes motion-typing { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
-@keyframes motion-presence { 0% { transform: scale(.6); opacity: .55; } 100% { transform: scale(2.2); opacity: 0; } }
 .typing-dots { display: inline-flex; gap: 3px; }
 .typing-dots > * { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; animation: motion-typing calc(var(--motion-slow) * 4) var(--motion-ease) infinite; }
 .typing-dots > :nth-child(2) { animation-delay: calc(var(--motion-slow) * .5); }
 .typing-dots > :nth-child(3) { animation-delay: var(--motion-slow); }
-[data-presence="online"]::after { animation: motion-presence calc(var(--motion-slow) * 6) var(--motion-ease-exit) infinite; }
 
 /* Chat rows: a run of messages close together, groups apart, a dated line between days. */
 .day-divider { display: none; flex: 1 1 auto; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--text-quiet); font-size: .75em; font-weight: 600; }
@@ -1194,6 +1192,59 @@ button.edited:hover { text-decoration: underline; }
 :is(.space-items, .space-main, .space-inbox) :is(.empty, .notifications-empty, .gallery-empty, .saved-empty):not(.closed)::before { content: ""; display: block; inline-size: min(220px, 60%); aspect-ratio: 4 / 3; margin: 8px auto 16px; background: var(--empty-art, none) center / contain no-repeat; }
 :is(.notifications-empty, .gallery-empty, .saved-empty, .space-items > .empty) { text-align: center; }
 
+/* Read state, typing and presence. */
+.channel-mentions, .spaces-mentions { display: inline-grid; place-items: center; box-sizing: border-box; min-inline-size: 16px; block-size: 16px; padding-inline: 4px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+.channel-mentions { margin-inline-start: auto; }
+.channel[data-unread] { color: var(--text); }
+.channel[data-unread] .channel-name { font-weight: 700; }
+.spaces-mentions { position: absolute; inset-inline-end: -4px; inset-block-end: -4px; box-shadow: 0 0 0 3px var(--rail, var(--surface-2)); }
+.spaces-item[data-unread]:not(:hover, [aria-current])::before { transform: scale(1, .2); }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .channel { position: relative; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .channel[data-unread]::before { content: ""; position: absolute; inset-inline-start: -8px; inline-size: 4px; block-size: 8px; border-radius: 0 4px 4px 0; background: var(--text); }
+:where(.space[data-composition="messages"]) .channel[data-unread]::after { content: ""; flex: none; inline-size: 8px; block-size: 8px; margin-inline-start: auto; border-radius: 50%; background: var(--accent); }
+.unread-line { display: flex; flex: 1 1 auto; justify-content: flex-end; align-items: center; block-size: 0; margin: 10px 16px 6px; border-block-start: 1px solid var(--bad); }
+.unread-line-label { padding: 0 5px; border-radius: 3px; background: var(--bad); color: #fff; font-size: 10px; font-weight: 800; line-height: 14px; text-transform: uppercase; transform: translateY(-50%); }
+.space-conversation:has(> .space-unreads) { position: relative; }
+.space-unreads { position: absolute; z-index: 2; inset-inline: 16px; inset-block-start: 0; }
+.unreads-bar { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; border-radius: 0 0 8px 8px; background: var(--accent); color: var(--accent-text); font-size: .85em; font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / .2); }
+.unreads-bar-text { flex: 1; }
+.unreads-bar-mark { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.unreads-bar-mark:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.unreads-list, .unreads-place-items { margin: 0; padding: 0; list-style: none; }
+.unreads-place { padding-block-end: 8px; border-block-end: 1px solid var(--line); }
+.unreads-place-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px 4px; }
+.unreads-place-name { color: var(--text); font-weight: 700; text-decoration: none; }
+.unreads-place-name:hover { text-decoration: underline; }
+.unreads-place-mark { display: grid; place-items: center; inline-size: 28px; block-size: 28px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text-quiet); cursor: pointer; }
+.unreads-place-mark:hover { color: var(--text); }
+.typing { display: flex; align-items: center; gap: 6px; min-block-size: 18px; color: var(--text-quiet); font-size: .8em; }
+.typing-name { color: var(--text); font-weight: 700; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .space-trail { position: relative; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .typing { position: absolute; inset-inline-start: 16px; inset-block-end: 1px; }
+:where(.space[data-composition="messages"]) .typing[data-state="on"] { align-self: flex-start; padding: 10px 14px; border-radius: 18px; background: var(--surface-2); }
+:where(.space[data-composition="messages"]) .typing:not([data-state]) { display: none; }
+.avatar-presence { --presence-size: clamp(10px, calc(var(--avatar-size, 40px) * .32), 18px); position: absolute; inset-inline-end: -2px; inset-block-end: -2px; inline-size: var(--presence-size); block-size: var(--presence-size); border-radius: 50%; background: var(--presence); box-shadow: 0 0 0 3px var(--presence-ring, var(--surface-2)); }
+[data-presence="online"] { --presence: var(--good); }
+[data-presence="idle"] { --presence: oklch(0.8 0.16 80); }
+[data-presence="dnd"] { --presence: var(--bad); }
+[data-presence="offline"] { --presence: oklch(0.6 0.01 250); }
+.avatar-presence[data-presence="idle"], .user-panel-dot[data-presence="idle"] { mask: radial-gradient(circle at 22% 22%, transparent 34%, #000 35%); }
+.avatar-presence:is([data-presence="dnd"], [data-presence="offline"])::after, .user-panel-dot:is([data-presence="dnd"], [data-presence="offline"])::after { content: ""; position: absolute; inset: 30%; border-radius: 50%; background: var(--presence-ring, var(--surface-2)); }
+.avatar-presence[data-presence="dnd"]::after, .user-panel-dot[data-presence="dnd"]::after { inset: 40% 20%; border-radius: 2px; }
+.person-head .avatar-presence { --presence-ring: var(--surface); box-shadow: 0 0 0 6px var(--surface); inset-inline-end: 2px; inset-block-end: 2px; }
+.user-panel { --presence-ring: color-mix(in srgb, var(--text) 6%, var(--surface-2)); }
+.member[data-presence="offline"] { opacity: .4; }
+.member[data-presence="offline"] .avatar-presence { display: none; }
+.member[data-presence="offline"]:hover { opacity: 1; }
+button.user-panel-who { border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+button.user-panel-who:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.user-panel-status { --presence-ring: var(--surface); margin: 0; border: 0; padding: 8px; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 8px 28px rgb(0 0 0 / .32); }
+.user-panel-status:popover-open { display: grid; gap: 2px; inline-size: 260px; }
+.user-panel-choice { display: grid; grid-template-columns: 12px 1fr; align-items: center; column-gap: 12px; padding: 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.user-panel-choice:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.user-panel-choice[aria-checked="true"] .user-panel-choice-label { font-weight: 700; }
+.user-panel-choice-note { grid-column: 2; color: var(--text-quiet); font-size: .8em; }
+.user-panel-dot { position: relative; inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--presence); }
 /* --- Polls, events, highlights (Round 20) ------------------------------------------------------- */
 /* A poll: its question, answers to choose, then each answer's share as a bar behind it. */
 .poll { display: grid; gap: 10px; max-inline-size: 460px; margin-block: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.7); background: var(--surface-2); }

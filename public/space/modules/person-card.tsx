@@ -28,6 +28,8 @@ export interface PersonCardNeeds {
   full: (id: string) => void;
   /** Opens a conversation. */
   goTo: (chat: string) => void;
+  /** A person's status, where the composition shows them. */
+  presence: ((id: string) => string) | null;
   icon: (meaning: string, label?: string) => JSX.Element;
   /** Where a person's picture is served as this space shows them, or null for none. */
   avatarOf: (who: { id: string; avatar?: Picture }) => string | null;
@@ -64,7 +66,7 @@ function OpenCard(props: { n: PersonCardNeeds; id: string; from: From | null }) 
                 <>
                   <Banner class="person-banner" colour={bannerColour(p())} src={pictureUrl(n.picture, p().bannerImage)} />
                   <div class="person-head">
-                    <Avatar id={p().id} name={p().name} size={80} src={n.avatarOf(p())} />
+                    <Avatar id={p().id} name={p().name} size={80} src={n.avatarOf(p())} presence={n.presence?.(p().id) ?? null} />
                   </div>
                   <div class="person-body">
                     <h2 class="person-name">{p().name}</h2>

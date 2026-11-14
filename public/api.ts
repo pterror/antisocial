@@ -4,7 +4,7 @@
  * an endpoint of its own.
  */
 import { createComputed, createContext, createSignal, onCleanup, untrack, useContext, type Accessor } from "solid-js";
-import type { Action, Outcome } from "../src/actions.ts";
+import type { Action, Json, Outcome } from "../src/actions.ts";
 import { createLoaded, type Loaded } from "./space/read.ts";
 import { mediaType } from "./space/attach.tsx";
 import type { Picture, Typed } from "../src/kinds.ts";
@@ -42,6 +42,40 @@ export function watch(device: string): void {
       bump();
     }, 60);
   };
+  let signalQueued = false;
+  source.addEventListener("signal", () => {
+    if (signalQueued) return;
+    signalQueued = true;
+    setTimeout(() => {
+      signalQueued = false;
+      for (const fn of signalListeners) fn();
+    }, 60);
+  });
+}
+
+const signalListeners = new Set<() => void>();
+
+/** How often reads of signals ask again with no signal arriving, since a signal's end comes with no event (ms). */
+const SIGNAL_TICK = 5000;
+
+/**
+ * Hears signals arriving on the device, and a tick while anything listens, until the returned
+ * function is called. Signals change nothing the replica's reads answer, so these are apart from `watchWorld`.
+ */
+export function watchSignals(listener: () => void): () => void {
+  signalListeners.add(listener);
+  const tick = setInterval(listener, SIGNAL_TICK);
+  return () => {
+    signalListeners.delete(listener);
+    clearInterval(tick);
+  };
+}
+
+/** A signal as a reader is handed it: who made it, when (ms) and what it says. */
+export interface SignalSeen {
+  by: string;
+  at: number;
+  payload: Record<string, Json>;
 }
 
 function bump(): void {
@@ -356,6 +390,19 @@ function makeWorld(s: Session, reads: { now: FirstReads | null }) {
     preview: (url: string) => getJson<Previewed>(`/api/preview?${q(s, { url })}`).catch((): Previewed => ({ ok: false, reason: NOT_ANSWERING })),
     previewImage: (url: string) => `/api/preview/image?${q(s, { url })}`,
     act: (action: Action) => act(s, action),
+    /** What the session's being hasn't read in each of `scopes` and in every held place of `kinds` with something unread (both JSON lists), by place, with those places (src/unreads.ts). */
+    unreads: async (scopes: string, kinds: string) => {
+      const p = await project("unreads", { scopes, kinds }, 0);
+      return { unreads: p.unreads ?? {}, things: p.things };
+    },
+    signalChanges: watchSignals,
+    /** The live signals of each of `scopes` (a comma-separated list) the session may read, oldest first, by scope. Never kept: each ask is answered afresh. */
+    signals: async (scopes: string) => (await getJson<{ signals: Record<string, SignalSeen[]> }>(`/api/signals?${q(s, { scopes })}`)).signals,
+    /** Signs and sends a signal of `scope` as the session's being. */
+    signal: async (scope: string, payload: Record<string, Json>): Promise<Outcome> => {
+      const out = await ask(`/api/signal?${q(s, {})}`, { method: "POST", body: JSON.stringify({ scope, payload }) });
+      return out.ok ? { ok: true } : out;
+    },
   };
 }
 

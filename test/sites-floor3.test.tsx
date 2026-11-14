@@ -209,6 +209,7 @@ test("notices go under headings by age, with Follow back for a follow and the pi
     following: () => Promise.resolve(following()),
     follow: (being) => { follows.push(being); setFollowing(true); for (const l of changed) l(); return Promise.resolve({ ok: true as const }); },
     picture: (t) => `/blob/${t.id}`,
+    lists: () => null,
   }).draw());
   await settled();
   expect(host.querySelector(".notifications-section-title")?.textContent).toBe("This week");

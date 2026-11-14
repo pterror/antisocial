@@ -18,9 +18,10 @@ export function hueOf(id: string): number {
  * initial shows while the picture loads or if it fails; with no picture at all, the site's default
  * (`data-picture="none"`, drawn by the stylesheet). The box is its size from the start, so nothing
  * moves when the picture arrives. Size and colour reach the stylesheet as `--avatar-size` and
- * `--avatar-hue`; `data-picture` is `none`, `loading` or `shown`.
+ * `--avatar-hue`; `data-picture` is `none`, `loading` or `shown`. A status, where one is given, is
+ * `data-presence` and a dot over the picture.
  */
-export function Avatar(props: { id: string; name: string; size?: number; src?: string | null }) {
+export function Avatar(props: { id: string; name: string; size?: number; src?: string | null; presence?: string | null }) {
   const [loaded, setLoaded] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal<string | null>(null);
   const src = () => props.src ?? null;
@@ -29,7 +30,7 @@ export function Avatar(props: { id: string; name: string; size?: number; src?: s
     return s === null || failed() === s ? "none" : loaded() === s ? "shown" : "loading";
   };
   return (
-    <span class="avatar" data-picture={state()} data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
+    <span class="avatar" data-picture={state()} data-presence={props.presence ?? undefined} data-morph={`avatar:${props.id}`} style={{ "--avatar-hue": String(hueOf(props.id)), "--avatar-size": `${String(props.size ?? 40)}px` }} aria-hidden="true">
       {(props.name.trim()[0] ?? "?").toUpperCase()}
       <Show when={src()} keyed>
         {(s) => (
@@ -48,6 +49,7 @@ export function Avatar(props: { id: string; name: string; size?: number; src?: s
           />
         )}
       </Show>
+      <Show when={props.presence}>{(p) => <span class="avatar-presence" data-presence={p()} />}</Show>
     </span>
   );
 }

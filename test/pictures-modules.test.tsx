@@ -108,7 +108,7 @@ test("bylines and member lists draw the picture avatarOf gives, as the space sho
 
   const space: Thing = { id: "s", held: true, kind: "place.server", roles: [{ principal: { id: "tomek", name: "tomek", avatar: pic("tomek-profile") }, roles: ["read"] }, { principal: { id: "dae", name: "dae" }, roles: ["read"] }] };
   const here = { tomek: pic("tomek-server-profile") } as Record<string, Picture | undefined>;
-  const list = draw(() => members(decodeMembers({}), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: (who) => { const p = here[who.id] ?? who.avatar; return p === undefined ? null : url(p); } }).draw());
+  const list = draw(() => members(decodeMembers({}), { space: () => space, shown: () => null, person: () => undefined, nameOf: (w) => w.name, avatarOf: (who) => { const p = here[who.id] ?? who.avatar; return p === undefined ? null : url(p); }, presence: null }).draw());
   const shown = [...list.querySelectorAll(".member")].map((m) => [m.textContent, m.querySelector("img")?.getAttribute("src") ?? null]);
   expect(shown).toEqual([["Ttomek", "/pic/tomek-server-profile/avatar"], ["Ddae", null]]);
 });
@@ -118,6 +118,7 @@ test("a person card draws the picture of whoever it's latest open for, though an
   const waiting = new Map<string, (t: Thing) => void>();
   const [open, setOpen] = createSignal<{ id: string; from: null } | null>({ id: "dae", from: null });
   const card = personCard(undefined, {
+    presence: null,
     changes: () => () => undefined,
     thing: (id) => new Promise<Thing>((resolve) => { waiting.set(id, resolve); }),
     held: () => Promise.resolve([]),

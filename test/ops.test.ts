@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Device } from "../src/device.ts";
 import { page } from "../src/views.ts";
+import { PROTOCOL } from "../src/protocol.ts";
 import { startRelay, type Relay } from "../src/relay.ts";
 import { cast, channel, Loader } from "../scripts/load.ts";
 
@@ -33,7 +34,7 @@ async function reader(url: string, speaks?: number): Promise<{ device: Device; m
 test("a channel far past one fetch pages back to its first message, newest first, each once", async () => {
   const { relay, chan } = await relayWithChannel(650);
   const { device, me } = await reader(relay.url);
-  expect(device.protocol).toBe(2);
+  expect(device.protocol).toBe(PROTOCOL);
   expect(await device.fetch(chan, me)).toBe(true);
   const seen: string[] = [];
   let after: string | undefined;

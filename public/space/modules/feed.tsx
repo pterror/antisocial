@@ -60,7 +60,7 @@ export interface FeedNeeds {
   provide: Provide;
   go: (url: string) => void;
   /** The viewer's own posts and follows containers. */
-  mine: () => { posts: string | null; follows: string | null };
+  mine: () => { id: string; posts: string | null; follows: string | null };
   shown: () => Thing | null;
   focus: () => string | null;
   order: () => Order;
@@ -75,6 +75,10 @@ export interface FeedNeeds {
   drawItem: (item: Thing, depth: number) => JSX.Element;
   /** Motion for the list: a windowed one's facets, and settling one drawn whole after each render. */
   motion: WindowedMotion & { settle: (list: HTMLElement) => void };
+  /** Told when a container's newest item is in view: the viewer has read to it. Where the composition keeps read state. */
+  reached: ((container: string, to: { item: string; at: number }) => void) | null;
+  /** The item a container's list starts at (the first the viewer hasn't read), where the composition keeps read state. */
+  startAt: ((container: string) => Promise<string | null>) | null;
 }
 
 export function feed(o: FeedOptions, n: FeedNeeds) {
@@ -101,7 +105,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
       <Match when={windowed()} keyed>
         {(w) => {
           const [container = "", order] = w.split(" ");
-          return <Windowed changes={n.changes} page={(c, after, size) => n.page(c, after, size, o.kinds)} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} />;
+          return <Windowed changes={n.changes} page={(c, after, size) => n.page(c, after, size, o.kinds)} things={n.things} provide={n.provide} go={n.go} container={container} fromEnd={order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} reached={n.reached} startAt={n.startAt} own={(t) => t.owner?.id === n.mine().id} />;
         }}
       </Match>
     </Switch>
