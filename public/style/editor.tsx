@@ -8,6 +8,7 @@
  * Picking selects a hook (an element's first class), never one element: changing a byline changes
  * every byline in the space, and the outline shows every element it reaches.
  */
+import type { JSX } from "preact";
 import type { EditorView } from "@codemirror/view";
 import { viewUpdates } from "@pterror/interact-editor";
 import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
@@ -95,6 +96,8 @@ const boxOf = (el: Element): Box => {
 
 export interface StyleEditorProps {
   commands: EditorCommands;
+  /** Draws an icon by meaning; with a label it stands alone. */
+  icon: (meaning: string, label?: string) => JSX.Element;
   root: ShadowRoot;
   initial: string;
   /** Draws `css` as the edited stylesheet, live; `null` when editing ends. */
@@ -244,7 +247,9 @@ export function StyleEditor(props: StyleEditorProps) {
         <button type="button" class="style-pick" aria-pressed={picking} onClick={() => { setPicking(!picking); }}>
           Pick
         </button>
-        <button type="button" class="close" aria-label="Close style editor" onClick={props.onClose} />
+        <button type="button" class="close" onClick={props.onClose}>
+          {props.icon("close", "Close style editor")}
+        </button>
       </header>
 
       <section class="style-section style-tokens" aria-labelledby="style-tokens-h">
@@ -261,7 +266,7 @@ export function StyleEditor(props: StyleEditorProps) {
                   <span class="token-name">{t.label}</span>
                 </label>
                 {t.kind !== "color" && <Field label={t.label} value={own?.value ?? ""} placeholder={tokenValue(t.name)} control={t.kind === "length" ? { k: "length", step: 1 } : { k: "text" }} onChange={(v) => { set(":host", t.name, v); }} />}
-                {own && <button type="button" class="reset" aria-label={`Reset ${t.label}`} onClick={() => { set(":host", t.name, ""); }} />}
+                {own && <button type="button" class="reset" onClick={() => { set(":host", t.name, ""); }}>{props.icon("reset", `Reset ${t.label}`)}</button>}
               </li>
             );
           })}
@@ -308,7 +313,7 @@ export function StyleEditor(props: StyleEditorProps) {
                         ))}
                       </span>
                     )}
-                    {own && <button type="button" class="reset" aria-label={`Reset ${property}`} onClick={() => { set(selected, property, ""); }} />}
+                    {own && <button type="button" class="reset" onClick={() => { set(selected, property, ""); }}>{props.icon("reset", `Reset ${property}`)}</button>}
                   </div>
                 );
               })}

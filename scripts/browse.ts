@@ -297,7 +297,7 @@ async function main(): Promise<void> {
   // Ctrl+T, type part of a site's name, pick it from the suggestions.
   await chord(page, "t");
   await check("Ctrl+T opens a new tab with the address bar focused", (await page.evaluate(() => document.activeElement?.className)) === "omni-input");
-  await page.keyboard.type("thick");
+  await page.keyboard.type("threadh");
   await page.waitForSelector(".omni-item");
   await shot(page, "06-address-suggestions");
   await page.keyboard.press("ArrowDown");
@@ -450,6 +450,23 @@ async function main(): Promise<void> {
   await page.click(".viewport");
   await chord(page, "PageUp", true);
   await check(`Ctrl+Shift+PageUp moves the current tab (${beforeKeys} -> ${await order()})`, (await order()) !== beforeKeys);
+
+  // Icon sets, from the profile menu: moving one up makes it the first the shell's icons come from.
+  const backSet = () => page.$eval(".nav-btn[title^='Back'] .icon", (e) => e.getAttribute("data-set"));
+  await check(`the shell's icons are SVG from the first set (${String(await backSet())})`, (await backSet()) === "lucide");
+  await page.click("[data-profile-button]");
+  await page.waitForSelector('[data-icon-set="phosphor"]');
+  await shot(page, "15-icon-sets");
+  await page.click('[data-icon-set="phosphor"] .menu-icons-move');
+  await page.waitForFunction(() => document.querySelector('.menu-icons-order li[data-icon-set="phosphor"]')?.previousElementSibling?.getAttribute("data-icon-set") === "lucide", { timeout: 6000 }).catch(() => undefined);
+  await page.click('[data-icon-set="phosphor"] .menu-icons-move');
+  await page.waitForFunction(() => document.querySelector(".nav-btn[title^='Back'] .icon")?.getAttribute("data-set") === "phosphor", { timeout: 6000 }).catch(() => undefined);
+  await check(`moving Phosphor first draws the shell's icons from it (${String(await backSet())})`, (await backSet()) === "phosphor");
+  await shot(page, "15-icon-sets-phosphor");
+  await page.click('[data-icon-set="phosphor"] .menu-icons-move:nth-of-type(2)');
+  await page.click('[data-icon-set="phosphor"] .menu-icons-move:nth-of-type(2)');
+  await page.waitForFunction(() => document.querySelector(".nav-btn[title^='Back'] .icon")?.getAttribute("data-set") === "lucide", { timeout: 6000 }).catch(() => undefined);
+  await page.mouse.move(5, 400);
 
   // Vertical tabs, from the profile menu's settings.
   await page.click("[data-profile-button]");

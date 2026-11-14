@@ -35,6 +35,8 @@ export interface EditorCommands {
   provide: (id: string, provided: { run: (event?: Event) => unknown; when?: () => boolean }) => () => void;
   /** A command's first binding as the keys to show, one string per key, if it has one. */
   keysOf: (id: string) => readonly string[] | undefined;
+  /** Draws a tool's icon by meaning; without it, a tool shows its label. */
+  icon?: (meaning: string, label?: string) => Element;
 }
 
 export interface EditorProps {
@@ -61,31 +63,33 @@ export interface EditorProps {
 
 type CommandTool = Tool & { id: string };
 
-const styleTool = (id: string, label: string, glyph: string, style: Style): CommandTool => ({
+const styleTool = (id: string, label: string, icon: () => Element, style: Style): CommandTool => ({
   id,
   label,
-  icon: () => glyphOf(glyph),
+  icon,
   run: toggleStyle(style),
   on: (state) => hasStyle(state, style),
 });
 
-function glyphOf(glyph: string): Element {
+function labelOf(label: string): Element {
   const span = document.createElement("span");
-  span.className = "tool-glyph";
-  span.setAttribute("aria-hidden", "true");
-  span.textContent = glyph;
+  span.className = "tool-label";
+  span.textContent = label;
   return span;
 }
 
-const TOOLS: readonly CommandTool[] = [
-  styleTool("format.bold", "Bold", "B", "bold"),
-  styleTool("format.italic", "Italic", "I", "italic"),
-  styleTool("format.strike", "Strikethrough", "S", "strike"),
-  styleTool("format.code", "Code", "</>", "code"),
-  { id: "format.link", label: "Link", icon: () => glyphOf("🔗"), run: link, on: inLink },
-  { id: "format.quote", label: "Quote", icon: () => glyphOf("❝"), run: quote, on: inQuote },
-  { id: "format.list", label: "List", icon: () => glyphOf("•"), run: list, on: inList },
-];
+function toolsWith(draw: EditorCommands["icon"]): readonly CommandTool[] {
+  const icon = (meaning: string, label: string) => (draw === undefined ? labelOf(label) : draw(meaning));
+  return [
+    styleTool("format.bold", "Bold", () => icon("bold", "Bold"), "bold"),
+    styleTool("format.italic", "Italic", () => icon("italic", "Italic"), "italic"),
+    styleTool("format.strike", "Strikethrough", () => icon("strikethrough", "Strikethrough"), "strike"),
+    styleTool("format.code", "Code", () => icon("code", "Code"), "code"),
+    { id: "format.link", label: "Link", icon: () => icon("link", "Link"), run: link, on: inLink },
+    { id: "format.quote", label: "Quote", icon: () => icon("quote", "Quote"), run: quote, on: inQuote },
+    { id: "format.list", label: "List", icon: () => icon("list", "List"), run: list, on: inList },
+  ];
+}
 
 const held = typeof window === "undefined" ? undefined : modifierHeld({ modifier: navigator.platform.startsWith("Mac") ? "Meta" : "Control" });
 
@@ -146,10 +150,11 @@ export function Editor(props: EditorProps) {
     editor.current = made;
     props.onView?.(made.view);
     const view = made.view;
+    const formatTools = toolsWith(latest.current.commands.icon);
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
       const { provide } = latest.current.commands;
-      const tools = (latest.current.language ?? "markdown") === "markdown" ? TOOLS.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
+      const tools = (latest.current.language ?? "markdown") === "markdown" ? formatTools.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
       unprovide.forEach((u) => {
         u();
       });
@@ -173,7 +178,7 @@ export function Editor(props: EditorProps) {
     view.dom.addEventListener("focusout", onBlur);
     const stops: (() => void)[] = [];
     if (props.tools === true) {
-      const bar = toolbar({ view, tools: { get: () => TOOLS, watch: () => () => undefined } });
+      const bar = toolbar({ view, tools: { get: () => formatTools, watch: () => () => undefined } });
       bar.element.classList.add("editor-tools");
       parent.append(bar.element);
       stops.push(bar.stop);
@@ -181,7 +186,7 @@ export function Editor(props: EditorProps) {
         keyHints({
           buttons: bar.buttons,
           keyOf: (id) => {
-            const tool = TOOLS.find((t) => t.id === id);
+            const tool = formatTools.find((t) => t.id === id);
             return tool === undefined ? undefined : latest.current.commands.keysOf(tool.id);
           },
           ...(held ? { held } : {}),

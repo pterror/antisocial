@@ -62,10 +62,11 @@ export function listenKeys(commands: Commands): () => void {
   };
 }
 
-/** Providing commands, and each one's first binding in effect as the keys to show. */
-export function editorKeys(commands: Commands): { provide: Commands["provide"]; keysOf: (id: string) => readonly string[] | undefined } {
+/** Providing commands, each one's first binding in effect as the keys to show, and the icons for an editor's tools. */
+export function editorKeys(commands: Commands, icon?: (meaning: string, label?: string) => Element): { provide: Commands["provide"]; keysOf: (id: string) => readonly string[] | undefined; icon?: (meaning: string, label?: string) => Element } {
   return {
     provide: commands.provide,
+    ...(icon === undefined ? {} : { icon }),
     keysOf: (id) => {
       const first = keysOf(commands, id)[0];
       return first === undefined ? undefined : shown(first);

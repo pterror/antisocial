@@ -3,6 +3,7 @@
  * its defaults. Changes are the viewer's own patch over the space's composition, applied at once; the
  * space's owner can also make the result the space's composition for everyone.
  */
+import type { JSX } from "preact";
 import type { Composition, Patch } from "../../src/composition.ts";
 
 export interface PartsProps {
@@ -17,6 +18,8 @@ export interface PartsProps {
   onPatch: (p: Patch | null) => void;
   onShare: (c: Composition) => void;
   onClose: () => void;
+  /** Draws an icon by meaning; with a label it stands alone. */
+  icon: (meaning: string, label?: string) => JSX.Element;
 }
 
 export function Parts(props: PartsProps) {
@@ -34,7 +37,9 @@ export function Parts(props: PartsProps) {
     <aside class="tool-panel parts" aria-label="Parts of this space">
       <header class="tool-panel-head">
         <h2>Parts</h2>
-        <button type="button" class="close" aria-label="Close parts" onClick={props.onClose} />
+        <button type="button" class="close" onClick={props.onClose}>
+          {props.icon("close", "Close parts")}
+        </button>
       </header>
       <ul class="parts-list">
         {[...new Set(order)].map((id) => (

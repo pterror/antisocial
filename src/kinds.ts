@@ -43,8 +43,8 @@ export type Typed =
   | { kind: "list"; name: string; entries: ListEntry[] }
   | { kind: "being"; name: string; handle: string | null; bio: string; posts: string | null; follows: string | null; stories: string | null; notes: string | null; gallery: string | null; prefs: string | null; look: Look }
   | { kind: "place"; place: string; name: string; topic: string; columns: string[]; look: Look }
-  /** A person's own settings: their client theme and their patches over other spaces' compositions. */
-  | { kind: "prefs"; theme: string; patches: Record<string, Decoded<Patch>> }
+  /** A person's own settings: their client theme, their icon sets in fallback order, and their patches over other spaces' compositions. */
+  | { kind: "prefs"; theme: string; patches: Record<string, Decoded<Patch>>; icons: string[] | null }
   | { kind: "malformed"; of: string; problem: string }
   | { kind: "other"; of: string };
 
@@ -103,7 +103,8 @@ export function decode(kind: string, props: Record<string, Json>): Typed {
       const raw = props.patches;
       const patches: Record<string, Decoded<Patch>> = {};
       if (isObj(raw)) for (const [space, p] of Object.entries(raw)) patches[space] = decodePatch(p);
-      return { kind: "prefs", theme: str(props.theme) ?? "", patches };
+      const icons = Array.isArray(props.icons) ? props.icons.filter((i): i is string => typeof i === "string") : null;
+      return { kind: "prefs", theme: str(props.theme) ?? "", patches, icons };
     }
     default: {
       if (!PLACES.has(kind)) return { kind: "other", of: kind };

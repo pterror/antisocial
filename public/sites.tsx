@@ -19,6 +19,7 @@ import { peopleIn } from "./space/people.ts";
 import { useTitle } from "./title.ts";
 import { href, toUrl, type Route } from "./urls.ts";
 import { Parts } from "./style/parts.tsx";
+import type { IconFn } from "./icons/icons.tsx";
 
 type SiteRoute = Exclude<Route, { app: "newtab" } | { app: "keys" } | { app: "unknown" }>;
 
@@ -78,7 +79,7 @@ function meOf(t: Thing | null, id: string): Me {
 }
 
 /** The viewer's prefs thing: their theme and patches, kept in the core, read only by them. */
-export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; patches: Record<string, Patch> } {
+export function usePrefs(s: Session): { ready: boolean; id: string | null; theme: string; icons: readonly string[] | null; patches: Record<string, Patch> } {
   const me = useThing(s, s.as, 0);
   const id = me.state === "ready" && me.value.typed?.kind === "being" ? me.value.typed.prefs : null;
   const prefs = useThing(s, id, 0);
@@ -87,11 +88,11 @@ export function usePrefs(s: Session): { ready: boolean; id: string | null; theme
   for (const [space, p] of Object.entries(typed?.patches ?? {})) patches[space] = p.value;
   // Not ready until both the being and its prefs (if it points at any) have loaded, so nothing reads "no theme" as the theme.
   const ready = me.state === "ready" && (id === null || prefs.state === "ready");
-  return { ready, id, theme: typed?.theme ?? "", patches };
+  return { ready, id, theme: typed?.theme ?? "", icons: typed?.icons ?? null, patches };
 }
 
 /** Sets a prop on the viewer's prefs, making the prefs thing first if they have none. */
-export async function setPref(s: Session, prefs: string | null, prop: "theme" | "patches", value: import("../src/actions.ts").Json): Promise<boolean> {
+export async function setPref(s: Session, prefs: string | null, prop: "theme" | "icons" | "patches", value: import("../src/actions.ts").Json): Promise<boolean> {
   let id = prefs;
   if (id === null) {
     const made = await act(s, { do: "make", kind: "prefs", in: null, props: {}, relations: [], readers: [], writers: [], admins: [], until: null });
@@ -102,7 +103,7 @@ export async function setPref(s: Session, prefs: string | null, prop: "theme" | 
   return (await act(s, { do: "set", scope: id, prop, value })).ok;
 }
 
-export function SitePage(props: { s: Session; commands: Commands; route: SiteRoute }) {
+export function SitePage(props: { s: Session; commands: Commands; icon: IconFn; route: SiteRoute }) {
   const { s } = props;
   const p = plan(props.route);
   const meThing = useThing(s, s.as, 0);
@@ -115,12 +116,12 @@ export function SitePage(props: { s: Session; commands: Commands; route: SiteRou
   if (id === null) return <Empty>This persona has nothing here yet.</Empty>;
   return (
     <Show load={space}>
-      {(t) => (t.held ? <Hosted s={s} commands={props.commands} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
+      {(t) => (t.held ? <Hosted s={s} commands={props.commands} icon={props.icon} plan={p} me={me} space={t} patches={prefs.patches} prefsId={prefs.id} theme={prefs.theme} /> : <Closed what="space" />)}
     </Show>
   );
 }
 
-function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
+function Hosted(props: { s: Session; commands: Commands; icon: IconFn; plan: Plan; me: Me; space: Thing; patches: Record<string, Patch>; prefsId: string | null; theme: string }) {
   const { s, plan: p, space } = props;
   useTitle(p.title(space, s.as));
   const [plain, setPlain] = useState(false);
@@ -173,6 +174,7 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
         </Frame>
         {editing === "look" && root !== null && (
           <StyleEditor
+            icon={props.icon}
             commands={editorKeys(props.commands)}
             root={root}
             initial={style}
@@ -185,6 +187,7 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
         )}
         {editing === "theme" && root !== null && (
           <StyleEditor
+            icon={props.icon}
             commands={editorKeys(props.commands)}
             root={root}
             initial={props.theme}
@@ -197,6 +200,7 @@ function Hosted(props: { s: Session; commands: Commands; plan: Plan; me: Me; spa
         )}
         {editing === "parts" && (
           <Parts
+            icon={props.icon}
             names={Object.keys(MODULES)}
             base={compositionOf(space, p.preset, null)}
             composition={composition}
