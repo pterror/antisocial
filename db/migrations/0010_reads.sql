@@ -26,3 +26,16 @@ begin
     return query execute format('select x.thing, %L::text, to_jsonb(x) from %s x where x.thing = any ($1)', k.name, k.tbl) using things;
   end loop;
 end $$;
+
+-- The best n replies to a thing by its votes, of those `me` may see.
+create function best_replies(me bigint, to_ bigint, n int) returns table (thing bigint, score numeric) language sql stable parallel safe as $$
+  with best as materialized (
+    select r.thing, coalesce((select sum(y.total) from public.tally y where y.thing = r.thing and y.what = 'vote'), 0) as score
+    from public.refers r where r.target = to_ and r.how = 'reply' order by 2 desc, 1)
+  -- Twice as many as are wanted are checked together, and one at a time after those.
+  (select b.thing, b.score from (select * from best limit n * 2) b
+    where b.thing in (select x from public.allowed(me, 'see', array(select q.thing from best q limit n * 2)) x) order by b.score desc, b.thing limit n)
+  union all
+  select m.thing, m.score from (select * from best offset n * 2) m where public.can(me, 'see', m.thing)
+  limit n
+$$;

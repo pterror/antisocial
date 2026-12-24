@@ -1,0 +1,54 @@
+Sort (actual time=2.772..2.774 rows=10.00 loops=1)
+  Sort Key: p.rank COLLATE "C", p.pos
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=193
+  InitPlan 1
+    ->  Index Only Scan using placed_in on placed q (actual time=0.012..0.013 rows=10.00 loops=1)
+          Index Cond: (place = $2)
+          Heap Fetches: 0
+          Index Searches: 1
+          Buffers: shared hit=5
+  ->  Nested Loop Left Join (actual time=2.721..2.766 rows=10.00 loops=1)
+        Buffers: shared hit=193
+        ->  Nested Loop Left Join (actual time=2.714..2.750 rows=10.00 loops=1)
+              Buffers: shared hit=163
+              ->  Nested Loop (actual time=2.699..2.725 rows=10.00 loops=1)
+                    Buffers: shared hit=123
+                    ->  Hash Join (actual time=2.692..2.707 rows=10.00 loops=1)
+                          Hash Cond: (i.kind = k.id)
+                          Buffers: shared hit=83
+                          ->  Nested Loop (actual time=2.679..2.691 rows=10.00 loops=1)
+                                Buffers: shared hit=82
+                                ->  HashAggregate (actual time=2.669..2.671 rows=10.00 loops=1)
+                                      Group Key: x.x
+                                      Batches: 1  Memory Usage: 32kB
+                                      Buffers: shared hit=51
+                                      ->  Function Scan on allowed x (actual time=2.664..2.664 rows=10.00 loops=1)
+                                            Buffers: shared hit=51
+                                ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.001..0.002 rows=1.00 loops=10)
+                                      Index Cond: (thing = x.x)
+                                      Heap Fetches: 0
+                                      Index Searches: 10
+                                      Buffers: shared hit=31
+                          ->  Hash (actual time=0.010..0.010 rows=3.00 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                Buffers: shared hit=1
+                                ->  Seq Scan on kind k (actual time=0.006..0.007 rows=3.00 loops=1)
+                                      Filter: holds
+                                      Rows Removed by Filter: 7
+                                      Buffers: shared hit=1
+                    ->  Index Scan using placed_pkey on placed p (actual time=0.001..0.001 rows=1.00 loops=10)
+                          Index Cond: ((thing = i.thing) AND (place = $2))
+                          Filter: plain
+                          Index Searches: 10
+                          Buffers: shared hit=40
+              ->  Index Scan using named_pkey on named n (actual time=0.002..0.002 rows=1.00 loops=10)
+                    Index Cond: (thing = p.thing)
+                    Index Searches: 10
+                    Buffers: shared hit=40
+        ->  Index Scan using channel_pkey on channel c (actual time=0.001..0.001 rows=1.00 loops=10)
+              Index Cond: (thing = p.thing)
+              Index Searches: 10
+              Buffers: shared hit=30
+Planning Time: 0.019 ms
+Execution Time: 2.839 ms

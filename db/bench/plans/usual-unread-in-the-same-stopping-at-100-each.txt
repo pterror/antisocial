@@ -1,0 +1,95 @@
+Nested Loop (actual time=0.921..12.724 rows=45.00 loops=1)
+  Buffers: shared hit=19368
+  ->  Nested Loop Left Join (actual time=0.853..1.194 rows=45.00 loops=1)
+        Buffers: shared hit=476
+        ->  Hash Right Join (actual time=0.850..0.873 rows=45.00 loops=1)
+              Hash Cond: (s.place = w.place)
+              Buffers: shared hit=146
+              ->  Index Scan using seen_pkey on seen s (actual time=0.010..0.016 rows=15.00 loops=1)
+                    Index Cond: (person = $1)
+                    Index Searches: 1
+                    Buffers: shared hit=8
+              ->  Hash (actual time=0.837..0.838 rows=45.00 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                    Buffers: shared hit=138
+                    ->  Function Scan on allowed w (actual time=0.829..0.831 rows=45.00 loops=1)
+                          Buffers: shared hit=138
+        ->  Limit (actual time=0.007..0.007 rows=0.67 loops=45)
+              Buffers: shared hit=330
+              ->  Sort (actual time=0.006..0.006 rows=0.67 loops=45)
+                    Sort Key: m.since
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=330
+                    ->  Result (actual time=0.005..0.006 rows=0.67 loops=45)
+                          One-Time Filter: (s.upto IS NULL)
+                          Buffers: shared hit=330
+                          ->  Nested Loop (actual time=0.006..0.007 rows=1.00 loops=30)
+                                Buffers: shared hit=330
+                                ->  Unique (actual time=0.004..0.005 rows=2.00 loops=30)
+                                      Buffers: shared hit=120
+                                      ->  Sort (actual time=0.004..0.004 rows=2.00 loops=30)
+                                            Sort Key: (w.place)
+                                            Sort Method: quicksort  Memory: 25kB
+                                            Buffers: shared hit=120
+                                            ->  Append (actual time=0.000..0.003 rows=2.00 loops=30)
+                                                  Buffers: shared hit=120
+                                                  ->  Result (actual time=0.000..0.000 rows=1.00 loops=30)
+                                                  ->  Index Scan using placed_pkey on placed p (actual time=0.002..0.002 rows=1.00 loops=30)
+                                                        Index Cond: (thing = w.place)
+                                                        Filter: shares
+                                                        Index Searches: 30
+                                                        Buffers: shared hit=120
+                                ->  Index Scan using member_person on member m (actual time=0.001..0.001 rows=0.50 loops=60)
+                                      Index Cond: ((person = $1) AND (of = (w.place)))
+                                      Index Searches: 60
+                                      Buffers: shared hit=210
+  ->  Aggregate (actual time=0.256..0.256 rows=1.00 loops=45)
+        Buffers: shared hit=18892
+        ->  Limit (actual time=0.009..0.251 rows=68.27 loops=45)
+              Buffers: shared hit=18892
+              InitPlan 10
+                ->  Result (actual time=0.024..0.024 rows=1.00 loops=1)
+              InitPlan 12
+                ->  Result (never executed)
+              ->  Nested Loop Anti Join (actual time=0.009..0.247 rows=68.27 loops=45)
+                    Join Filter: (m_1.who = p_1.actor)
+                    Buffers: shared hit=18892
+                    ->  Index Only Scan using placed_in on placed p_1 (actual time=0.006..0.066 rows=68.27 loops=45)
+                          Index Cond: ((place = w.place) AND (pos > COALESCE(s.upto, (((EXTRACT(epoch FROM m.since) * '1000000'::numeric))::bigint), '0'::bigint)))
+                          Filter: ((NOT quiet) AND (actor IS DISTINCT FROM $1) AND (plain OR EXISTS(SubPlan 7)) AND (((InitPlan 10).col1 IS NULL) OR COALESCE(((SubPlan 11) <> ALL ((InitPlan 12).col1)), true)) AND ((NOT shares) OR (NOT EXISTS(SubPlan 8)) OR can($1, 'see'::text, thing, false)))
+                          Heap Fetches: 0
+                          Index Searches: 45
+                          Buffers: shared hit=9468
+                          SubPlan 7
+                            ->  Index Scan using placed_pkey on placed b (never executed)
+                                  Index Cond: ((thing = p_1.thing) AND (place = p_1.place))
+                                  Filter: (((NOT held) OR (actor = $1)) AND ((until IS NULL) OR (until > now())))
+                                  Index Searches: 0
+                          SubPlan 11
+                            ->  Index Scan using thing_pkey on thing t (never executed)
+                                  Index Cond: (id = p_1.thing)
+                                  Index Searches: 0
+                          SubPlan 8
+                            ->  Index Only Scan using may_pkey on may m_2 (actual time=0.001..0.001 rows=0.00 loops=3072)
+                                  Index Cond: (thing = p_1.thing)
+                                  Heap Fetches: 0
+                                  Index Searches: 3072
+                                  Buffers: shared hit=9216
+                    ->  Seq Scan on mute m_1 (actual time=0.000..0.000 rows=0.00 loops=3072)
+                          Filter: ((person = $1) AND ((until IS NULL) OR (until > now())))
+                    SubPlan 3
+                      ->  Index Only Scan using refers_pkey on refers r (actual time=0.002..0.002 rows=0.00 loops=3072)
+                            Index Cond: ((thing = p_1.thing) AND (how = 'mention'::text))
+                            Filter: ((target = $1) OR EXISTS(SubPlan 1))
+                            Rows Removed by Filter: 0
+                            Heap Fetches: 0
+                            Index Searches: 3072
+                            Buffers: shared hit=9424
+                            SubPlan 1
+                              ->  Index Scan using member_person on member g (actual time=0.001..0.001 rows=0.00 loops=69)
+                                    Index Cond: ((person = $1) AND (of = r.target))
+                                    Filter: ((until IS NULL) OR (until > now()))
+                                    Index Searches: 69
+                                    Buffers: shared hit=207
+Planning Time: 0.037 ms
+Execution Time: 12.852 ms

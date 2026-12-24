@@ -473,11 +473,12 @@ async fn asking_about_many_is_asking_about_each(db: PgPool) {
         insert into approved select distinct a, b from (select 2 + floor(random() * 8)::int a, 2 + floor(random() * 8)::int b from generate_series(1, 25)) x where a <> b;
         insert into includes select distinct 11 + floor(random() * 35)::int, (array['member', 'friend', 'approved'])[1 + floor(random() * 3)::int], 2 + floor(random() * 44)::int from generate_series(1, 12);
         insert into refuses select distinct 2 + floor(random() * 8)::int, 2 + floor(random() * 8)::int, (array['enter', 'react'])[1 + floor(random() * 2)::int] from generate_series(1, 4);
-        insert into may (thing, act, stand, who, reach, yes, until)
+        insert into may (thing, act, stand, who, reach, yes, until, weight)
           select case when random() < 0.05 then 1 else 2 + floor(random() * 44)::int end, (array['see', 'enter', 'manage', 'react'])[1 + floor(random() * 4)::int],
             (array['self', 'anyone', 'author', 'member', 'member', 'friend', 'approved'])[1 + floor(random() * 7)::int], 2 + floor(random() * 44)::int,
             (array['both', 'both', 'itself', 'inside'])[1 + floor(random() * 4)::int], random() < 0.7,
-            case when random() < 0.1 then now() + (random() - 0.5) * interval '1 day' end
+            case when random() < 0.1 then now() + (random() - 0.5) * interval '1 day' end,
+            floor(random() * 4)::int - 1
           from generate_series(1, 45) on conflict do nothing;";
     let differ = "select coalesce(jsonb_agg(jsonb_build_array(p.me, a.act, i.inside, t.id)), '[]')
         from (select null::bigint me union all select generate_series(2, 9)) p, unnest('{see,react,write}'::text[]) a(act), (values (true), (false)) i(inside), thing t
@@ -500,4 +501,67 @@ async fn asking_about_many_is_asking_about_each(db: PgPool) {
         yes > 500,
         "worlds where nobody may do anything show nothing: {yes}"
     );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn everyone_but_the_muted(db: PgPool) {
+    let w = World::new(db);
+    let [priya, tomek, dae] = [
+        w.person("priya").await,
+        w.person("tomek").await,
+        w.person("dae").await,
+    ];
+    let (server, general) = w.community(priya, true).await;
+    for who in [tomek, dae] {
+        w.act(who, "join_in", json!({"place": server})).await;
+    }
+    let muted = w
+        .make(
+            priya,
+            "create_role",
+            json!({"place": server, "name": "muted", "rank": 5}),
+        )
+        .await;
+    w.act(priya, "give_role", json!({"role": muted, "person": dae}))
+        .await;
+    let rule = |weight: i32| json!({"thing": general, "act": "add", "stand": "member", "who": muted, "yes": false, "weight": weight});
+    // Someone else's list of whom to keep out works the same way, by being a group.
+    w.act(
+        priya,
+        "allow",
+        json!({"thing": general, "act": "add", "stand": "member", "who": server}),
+    )
+    .await;
+    w.act(priya, "allow", rule(0)).await;
+    assert!(w.may(dae, "add", general).await, "of equal weight, yes");
+    w.act(priya, "allow", rule(1)).await;
+    assert!(!w.may(dae, "add", general).await && w.may(dae, "see", general).await);
+    assert!(w.may(tomek, "add", general).await && w.may(priya, "add", general).await);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn someone_restricted_is_heard_once_agreed_to(db: PgPool) {
+    let w = World::new(db);
+    let [priya, tomek, dae] = [
+        w.person("priya").await,
+        w.person("tomek").await,
+        w.person("dae").await,
+    ];
+    let post = w.say(priya, priya, "look").await;
+    for (act, yes) in [("add", false), ("suggest", true)] {
+        w.act(priya, "allow", json!({"thing": priya, "act": act, "stand": "self", "who": tomek, "yes": yes, "reach": "inside"})).await;
+    }
+    let his = w.say(tomek, post, "hm").await;
+    let hers = w.say(dae, post, "nice").await;
+    let seen = async |who: i64| {
+        ids(
+            &w.ask(PLACE, vec![Id(who), Id(post), NoId, Count(9)]).await,
+            "thing",
+        )
+    };
+    assert_eq!(seen(tomek).await, [hers, his]);
+    assert_eq!(seen(dae).await, [hers]);
+    w.act(priya, "let_stay", json!({"thing": his, "place": post}))
+        .await;
+    assert_eq!(seen(dae).await, [hers, his]);
 }

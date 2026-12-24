@@ -29,6 +29,8 @@ create table words (
   places bigint[] not null default '{}'
 );
 create index words_tsv on words using gin (tsv, places);
+-- How common a word is decides how a search is run, and there are many words.
+alter table words alter tsv set statistics 1000;
 
 -- Something that concerns someone. `about` is their thing, or the thing it happened to; `item` is what
 -- happened, when that's a thing.

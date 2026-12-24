@@ -389,13 +389,13 @@ begin
 end $$;
 
 -- Say who may do what. Nobody can give what they don't have.
-create function allow(thing_ bigint, act_ text, stand_ text, who_ bigint default 1, yes_ boolean default true, reach_ text default 'both', until_ timestamptz default null)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
+create function allow(thing_ bigint, act_ text, stand_ text, who_ bigint default 1, yes_ boolean default true, reach_ text default 'both', until_ timestamptz default null,
+  weight_ int default 0) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform need('rule', thing_);
   perform need(act_, thing_);
-  insert into may values (thing_, act_, stand_, who_, reach_, yes_, until_)
-    on conflict (thing, act, stand, who, reach) do update set yes = excluded.yes, until = excluded.until;
+  insert into may values (thing_, act_, stand_, who_, reach_, yes_, until_, weight_)
+    on conflict (thing, act, stand, who, reach) do update set yes = excluded.yes, until = excluded.until, weight = excluded.weight;
   insert into deed (who, did, thing, place, why) values (me(), case when yes_ then 'allowed' else 'refused' end, who_, thing_, act_);
 end $$;
 create function no_rule(thing_ bigint, act_ text, stand_ text, who_ bigint default 1, reach_ text default 'both') returns void

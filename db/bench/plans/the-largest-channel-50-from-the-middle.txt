@@ -1,0 +1,91 @@
+Nested Loop Left Join (actual time=0.338..2.173 rows=50.00 loops=1)
+  Buffers: shared hit=2059
+  CTE page
+    ->  Limit (actual time=0.266..0.352 rows=50.00 loops=1)
+          Buffers: shared hit=177
+          InitPlan 4
+            ->  Result (actual time=0.015..0.015 rows=1.00 loops=1)
+          InitPlan 6
+            ->  Result (never executed)
+          InitPlan 7
+            ->  Result (actual time=0.238..0.238 rows=1.00 loops=1)
+                  Buffers: shared hit=22
+          ->  Result (actual time=0.265..0.347 rows=50.00 loops=1)
+                One-Time Filter: (InitPlan 7).col1
+                Buffers: shared hit=177
+                ->  Index Only Scan Backward using placed_in on placed p_1 (actual time=0.026..0.101 rows=50.00 loops=1)
+                      Index Cond: ((place = $2) AND (pos < COALESCE($3, '9223372036854775807'::bigint)))
+                      Filter: ((plain OR EXISTS(SubPlan 1)) AND (((InitPlan 4).col1 IS NULL) OR COALESCE(((SubPlan 5) <> ALL ((InitPlan 6).col1)), true)) AND ((NOT shares) OR (NOT EXISTS(SubPlan 2)) OR can($1, 'see'::text, thing, false)))
+                      Heap Fetches: 0
+                      Index Searches: 1
+                      Buffers: shared hit=155
+                      SubPlan 1
+                        ->  Index Scan using placed_pkey on placed b (never executed)
+                              Index Cond: ((thing = p_1.thing) AND (place = p_1.place))
+                              Filter: (((NOT held) OR (actor = $1)) AND ((until IS NULL) OR (until > now())))
+                              Index Searches: 0
+                      SubPlan 5
+                        ->  Index Scan using thing_pkey on thing t_1 (never executed)
+                              Index Cond: (id = p_1.thing)
+                              Index Searches: 0
+                      SubPlan 2
+                        ->  Index Only Scan using may_pkey on may m (actual time=0.001..0.001 rows=0.00 loops=50)
+                              Index Cond: (thing = p_1.thing)
+                              Heap Fetches: 0
+                              Index Searches: 50
+                              Buffers: shared hit=150
+  ->  Nested Loop Left Join (actual time=0.331..2.024 rows=50.00 loops=1)
+        Buffers: shared hit=1709
+        ->  Nested Loop Left Join (actual time=0.329..1.981 rows=50.00 loops=1)
+              Join Filter: (p.shares OR can($1, 'see'::text, p.thing, false))
+              Buffers: shared hit=1559
+              ->  CTE Scan on page p (actual time=0.267..0.365 rows=50.00 loops=1)
+                    Storage: Memory  Maximum Storage: 19kB
+                    Buffers: shared hit=177
+              ->  Nested Loop Left Join (actual time=0.032..0.032 rows=1.00 loops=50)
+                    Join Filter: (k.person = t.author)
+                    Buffers: shared hit=1382
+                    ->  Nested Loop Left Join (actual time=0.031..0.031 rows=1.00 loops=50)
+                          Buffers: shared hit=1382
+                          ->  Index Scan using thing_pkey on thing t (actual time=0.028..0.028 rows=1.00 loops=50)
+                                Index Cond: (id = p.thing)
+                                Index Searches: 50
+                                Buffers: shared hit=1182
+                                SubPlan 9
+                                  ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.001..0.001 rows=1.00 loops=50)
+                                        Index Cond: (thing = t.id)
+                                        Heap Fetches: 0
+                                        Index Searches: 50
+                                        Buffers: shared hit=151
+                                SubPlan 10
+                                  ->  Unique (actual time=0.001..0.002 rows=2.14 loops=50)
+                                        Buffers: shared hit=252
+                                        ->  Index Only Scan using tally_pkey on tally y (actual time=0.001..0.001 rows=2.16 loops=50)
+                                              Index Cond: (thing = t.id)
+                                              Heap Fetches: 0
+                                              Index Searches: 50
+                                              Buffers: shared hit=252
+                          ->  Index Scan using named_pkey on named a (actual time=0.003..0.003 rows=1.00 loops=50)
+                                Index Cond: (thing = t.author)
+                                Index Searches: 50
+                                Buffers: shared hit=200
+                    ->  Seq Scan on known_as k (actual time=0.000..0.000 rows=0.00 loops=50)
+                          Filter: (place = $2)
+        ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=0.00 loops=50)
+              Index Cond: (thing = t.id)
+              Index Searches: 50
+              Buffers: shared hit=150
+  ->  Index Scan using said_pkey on said s (actual time=0.001..0.001 rows=1.00 loops=50)
+        Index Cond: (thing = t.id)
+        Index Searches: 50
+        Buffers: shared hit=200
+  SubPlan 11
+    ->  Limit (actual time=0.001..0.001 rows=0.00 loops=50)
+          Buffers: shared hit=150
+          ->  Index Only Scan using refers_pkey on refers r (actual time=0.001..0.001 rows=0.00 loops=50)
+                Index Cond: ((thing = p.thing) AND (how = 'reply'::text))
+                Heap Fetches: 0
+                Index Searches: 50
+                Buffers: shared hit=150
+Planning Time: 0.015 ms
+Execution Time: 2.237 ms

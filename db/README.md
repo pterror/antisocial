@@ -1,0 +1,226 @@
+# The world as tables
+
+What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `queries/` (each says what it takes), and `tests/` runs both on a real Postgres 18.
+
+    db/pg start && eval "$(db/pg env)" && cd db && cargo test
+
+`tests/together.rs` needs `wal_level = logical` and `max_prepared_transactions` above 0, which `pg` sets. To time it: `bench/generate.sql`, then `bench/run.sh` and `bench/writes.sh`.
+
+## The shape
+
+**A thing is a row in `thing`, and everything else is said about it in other tables.** A post is a thing with a row in `said`; give it a row in `poll` and it's a poll as well. A place is any thing with others placed in it. So a like, a rule or a price can be about anything, and there is one foreign key target. A like, a vote or a membership is a row and not a thing: it has no page of its own, no rules and no history.
+
+**`id` is this database's number and `key` is the thing's name everywhere.** Clients make the key, so they can make things while disconnected and send them twice.
+
+**Being somewhere is a row in `placed`.** `shares` says whether being there also opens the thing to whoever sees the place. A repost, a bookmark and a tag are placements that don't. `pos` is when it arrived, by the clock of whoever decides for the place. It only goes up, and a transaction holds its place's lock until it ends, so nobody's read position can pass something that was still on its way. `made_at` and `dated` are what the author's side says, and order nothing.
+
+**Who may do what is rows in `may`**: whoever *stands* so to something may, or may not, do an *act* to a thing, to what's inside it, or both. `can()` starts at the thing and goes up through the places that share it.
+
+- The nearest place that says anything decides. Among one place's rules the heaviest (`weight`) decide, and among equals yes beats no. "Everyone may, but not the muted" is a no with more weight.
+- What's said about one person by name comes before what's said about groups, at any height. A ban from a server reaches its channels.
+- `refuses` comes first of all: what someone may not do to anything a person made, wherever it is.
+- Rules say `manage`, `enter` and `react`, and `implies` says what those include. `write` is not included in `manage`: running a place doesn't let you put words in someone's mouth.
+
+`allowed()` is `can()` for many things at once. A test compares them on random worlds. Use it for lists, and in `from`, never in a select list, where Postgres may run it once per row.
+
+**Kept answers.** Counts (`tally`), words, notices, scores and history are written by triggers in the transaction of the fact, so they're never behind it, except scores: those wait in `rank_due` for `rank_again()`. A count can have several rows, which readers add up, so that people liking the same post don't wait for each other.
+
+**Errors.** `AN400` bad arguments, `AN403` not allowed, `AN404` nothing there (or nothing you may know of), `AN307` decided elsewhere, `AN409` taken or changed since, `AN410` over.
+
+## Adding a kind, a fact, a rule
+
+`add_maker` gives a person a database role and a schema. They create tables there and register them:
+
+| call | what the table gets |
+| --- | --- |
+| `add_kind` | permission, places, feeds, unread, search by its words, comments, likes, a card |
+| `add_fact` | deleted with what it's about, shown on the card as what I said |
+| `counts`, `tells`, `remembers` | counts, notices, history |
+| `add_standing` | rules can say "whoever has cooked this may comment" |
+| `add_act`, `add_ranking` | something people can do by name, an order places can keep |
+
+The tables in `migrations/0006_social.sql` are registered by the same calls. `examples/kitchen.sql` and `examples/board.sql` are two that aren't ours, run by such roles in the tests while the world is up.
+
+A maker's functions run with the maker's rights. In someone's name they can do only the acts they listed, and they read only what that person may see. One hole is left on purpose of standard Postgres ownership: a maker owns their tables, so they can switch row security off on those and read every row of their own kind, private places included. If that isn't acceptable, tables have to be created for makers and not by them.
+
+## What the server has to do
+
+- Log in as a role in `world_server`, not as a superuser, and act only through `perform_as(person, act, args, request)`. A request sent twice is done once.
+- Follow the publication `world` for changes. Each transaction arrives whole and in order, tables added later included.
+- Run `run_later()` when the earliest row in `later` is due, `rank_again()` every so often, and delete old rows from `done`.
+- Keep `connection` and `here` for the connections it holds, and clear its own at start. They're unlogged, so not in the publication: it announces presence itself. Cursors and typing go between connections and never reach a table.
+- Store file bytes by hash.
+- Merge text written together. Postgres has no merging text type, so `said_edit` keeps the edits as bytes, the server merges them with a library, and `take_edit` takes the result only if nobody was first (`AN409`: merge again). This is the one place where the schema departs from "a column whose type merges". An extension type could later replace it without other tables noticing.
+- Plan the two searches for their values each time (`plan_cache_mode = force_custom_plan`, or an unnamed statement).
+
+## How fast
+
+Measured with `bench/`, on 10 million things (posts, messages, comments), 200,000 people, 2,000 servers with 20,000 channels, 20 million likes, 10 million follows: 17 GB. Ryzen 9 9900X, 60 GB of memory, NVMe, 8 GB of shared buffers, and other programs keeping the machine fully loaded (load 40 on 24 threads). One client, on the same machine, caches warm, 100 runs. The data is random, so real skew will differ. The plans are in `bench/plans/`.
+
+The *busiest* person follows 2,040 and is in 100 servers with 1,000 channels. The *usual* one follows 50.
+
+| read | busiest: median, 99% ms | usual: median, 99% ms |
+| --- | --- | --- |
+| feed, 50 | 22, 35 | 4.6, 5.0 |
+| unread, one server's channels | 4.2, 5.5 (1,500 unread) | 42, 88 (11,000 unread) |
+| unread, every channel, counting all | 66, 139 (20,000 unread) | 65, 120 (17,000 unread) |
+| the same, stopping at 100 each | 56, 122 | 14, 23 |
+| notices, 30 | 1.5, 2.4 | 1.3, 1.9 |
+| a server's channels | 0.9, 4.6 | 0.9, 1.0 |
+| search everywhere, rare word | 21, 25 | 20, 29 |
+| search everywhere, common word | 16, 19 | 7, 8 |
+| search in all my channels, two common words | 274, 428 | 28, 30 |
+
+| read | median, 99% ms |
+| --- | --- |
+| a channel of 260,000 messages, newest 50 | 1.6, 2.6 |
+| the same, 50 from its middle | 1.6, 3.0 |
+| those 50 rows with no checks and no cards | 0.04, 0.8 |
+| a forum by score, 50 | 6.3, 9.0 |
+| 20 best of 7,796 replies | 28, 59 |
+| may I: one message | 0.18, 1.9 |
+| may I: 1,000 messages, together | 13, 17 |
+| may I: 1,000 messages, one by one | 120, 177 |
+
+A feed costs about 5 µs for each place followed, plus the page. Unread costs about 2 to 4 µs for each unread message. A permission check costs about 0.1 ms alone and 0.01 ms in a list.
+
+| act | 16 at once, a second | the same, not waiting for the disk |
+| --- | --- | --- |
+| say something on one's own page | 1,480 | 8,080 |
+| say something, all in one channel | 190 | 470 |
+| the same, 20 to a transaction | 640 | 1,540 |
+| like or unlike, all the same thing | 2,300 | 11,570 |
+
+One post is about 0.7 ms of work, and the rest is the disk. **One place takes one transaction at a time**, so posting into a single channel is as fast as the disk confirms: put several posts in one transaction when a channel is that busy.
+
+Added kinds don't slow what's there: with 300 more kinds and 300 more facts, a permission check costs the same, and a card 0.10 ms instead of 0.06.
+
+
+## Many machines
+
+Nothing here is distributed yet. This says what the shape allows. The tests cover two parts: a place someone else decides for (one database), and an exchange between two databases on one Postgres server. Copying rows between machines, and moving a place, are not written.
+
+**A place lives with what's in it.** Its placements, rules, members, roles, replies, counts, words and positions are on one machine: the one that decides for it. What's private to a person (settings, mutes, notices, who they follow) is on theirs. Another machine that needs to point at a thing has a row in `thing` with the same `key` and nothing else, so foreign keys stay local and need no answer from elsewhere. What a person costs is their own rows and their part of the places they're in.
+
+| stays on one machine | where |
+| --- | --- |
+| order of arrival, unread positions | the place |
+| one vote, one like, so many answers per person | the thing it's about |
+| whether someone may, if they're a member or have a role there | the place |
+| one holder of a thing; an amount not below its floor | the holder's book |
+| a name taken once | what it's a name within |
+| an offer taken only so many times | the offer |
+
+| crosses | how |
+| --- | --- |
+| buying from someone kept elsewhere | Each side runs `pass()` against a stand-in for the other machine, and both commit by `PREPARE TRANSACTION`. If the coordinator dies between, both sides' rows stay locked until it's back. |
+| a feed | Ask each machine for its newest from the places followed there, and merge by `pos`. Or have places push to followers' machines. Both read the same rows; which is cheaper depends on how many follow. |
+| friendship | Two rows, one per person, so each machine needs a copy of the other's. |
+| a block | `refuses` is on the machine of who blocks, and needed wherever their things are. It arrives late there. |
+| handles for the whole world | One namespace is one place. Divide it by name, or have a namespace per site, which `handle.within` allows. |
+| search everywhere | Every machine, or an index kept apart. |
+
+One place can't be divided: its order is one machine's, at the rates above. A conversation of millions writing at once has to be several places shown as one.
+
+**A kind added on one machine isn't known on others.** Its things still travel as things with a name, text and a place. The table has to be created there to hold more, and nothing sends it yet.
+
+## Sealed, and decided by someone else
+
+Neither is ruled out, and each is chosen per thing.
+
+**Sealed.** `sealed` holds ciphertext for a part of a thing, and `epoch_key` the place's key wrapped to each reader. Placement, order, unread, replies, likes, rules and files work as for anything. Search, mentions, rankings by content and name previews can't, since the server can't read it: those move to the reader's device. The server still sees who wrote where, when and how much. Deleting an epoch's keys erases what it sealed only if no reader kept a copy. The cryptography isn't here: the tests store bytes.
+
+**Decided by another.** A row in `decided` names who decides for a thing and what's inside. This server then refuses acts there with `AN307`, takes the decider's `pos` as given, and keeps `proposal` for acts on their way. How a decider's word is checked is code for each `how`, and none is written. What the schema can't give is several deciders with no agreement between them: one vote each, one holder and a balance above nothing need somebody to say which came first. Merging without that works for sets and text, which is what `said_edit` and the keyed rows are for.
+
+## The 28 mistakes
+
+From the survey. *Gone* means the schema can't have it. *Server* or *app* means the tables allow the right thing and the work is still to do there.
+
+| | | |
+| --- | --- | --- |
+| 1 | everything is the same heavy unit | Gone. A like is a row of about 100 bytes with its index. Address, permission and history each come separately. |
+| 2 | where it was born decides everything | Gone. In, reply to, quoted and shown on are separate rows. A thing can be in many places and move. |
+| 3 | read, write or admin on a whole thing | Gone per act and per thing. Not per field: a part readable by fewer people is a thing of its own, placed inside. `may.sql` answers what I may do, but not why not. |
+| 4 | exists means this device holds it | Gone on the server. The app's local copy has to say when it's partial. |
+| 5 | "something changed" | Server. The publication says which rows changed; matching them to open views is to be written. |
+| 6 | a list of what kinds there are | Gone. |
+| 7 | taking away is hiding | Gone. `take_out`, `remove` and `forget` are three acts. |
+| 8 | one change to one thing at a time | Gone within a machine. Between machines, for exchanges only. |
+| 9 | the author's clock | Gone. Deadlines use the database's clock. |
+| 10 | counting by scanning | Gone for counts, words, notices and rankings. A kind of kept answer that isn't one of those is a trigger its maker writes. |
+| 11 | relations belong to one side and say nothing | Gone. A relation is a table with its own columns and rules. |
+| 12 | a person with fixed pockets | Gone. `setting` is a row per person, thing and key. |
+| 13 | one opinion per name | Gone. Each fact's primary key says what may coexist. |
+| 14 | a file belongs to one property | Gone. `media` is a thing; several can share a `file`. |
+| 15 | one fixed kind of now | Partly. Presence ends with the connection. The pace of cursors is the server's. |
+| 16 | limits on reading only | Gone. `until` and `ends` are checked by reads and acts, `later` does things at a time. Nobody is told at the moment something ends unless the server watches for it. |
+| 17 | automation needs an account with full keys | Partly. `includes` and rules replace the plainest bots, `later` replaces timers, and a maker's act is held to its list. "When this happens, do that" is a trigger, which only a maker can write. |
+| 18 | blocking goes by a list of places | Gone. |
+| 19 | the core's log as history | Gone. `deed` is what people did, `history` what rows were. |
+| 20 | text in two forms | Gone for reading: always `said.body`. Writing together adds `said_edit`. |
+| 21 | fixed numbers | Gone. Limits are arguments or rows. One is left: 4,096 locks shared by all places, which costs waiting and never refuses. |
+| 22 | where things run | Server and app. |
+| 23 | addresses are keys, names loose text | Gone. `handle` is unique within something, old names still lead there, and a mention points at the thing. |
+| 24 | a conversation belongs to its starter | Gone. `between_us` is one row for the same people. A group chat belongs to nobody, see below. |
+| 25 | joining goes through the node | Gone. `invited`, `asked`, `invite`, `member`. |
+| 26 | inner states show through | Gone here: six codes. |
+| 27 | layouts saved whole | Gone. A part is a row, and mine are changes over it. |
+| 28 | game rules in the core | Gone. See `examples/board.sql`. |
+
+## The gaps AG-1 to AG-22
+
+| | | |
+| --- | --- | --- |
+| 1 | closed kinds | Closed. Drawing a new kind is the app's; the server gives its rows as JSON (`rows_of`). |
+| 2 | rights per prop | Closed by acts: `style`, `roles`, `arrange`, `edit` are separate, and a maker adds more. |
+| 3 | overwrites, hierarchy | Closed. A channel's rules come before its server's, `weight` orders everyone, roles and exceptions within one, `implies` has what depends on what, and role ranks limit who manages whom. "Synced with the category" is having no rules of its own. Not checked against Discord's behavior case by case. |
+| 4 | moving | Closed. |
+| 5 | deletion, erasure | Closed for this database, backups aside. `forget` leaves the fact that something was removed. Deleting a person leaves what they wrote elsewhere without an author, and no act yet deletes that too. Other machines can be asked, not made to. |
+| 6 | nothing acts on its own | `later` for things at a time. Bots are people with an account a program uses. |
+| 7 | calls, video | Not here, and doesn't belong in tables. A call is a place people are `here` in, with rules. Sound and pictures need a media server. |
+| 8 | visibility per field | Open as columns, closed as things: put the field in a thing of its own with its own rules. |
+| 9 | counts, views | Closed. `viewed` is a row per person and thing, which is a lot of rows for popular things. |
+| 10 | entitlements | Closed where the option is an act: a rule can say "whoever holds this". An option that's a number (upload size) is read by the server from what they hold, and no table says so yet. |
+| 11 | others' code | Closed for data and rules. Their interface needs a sandbox in the app. |
+| 12 | feed sources | Closed. A list, a tag and a person's page are places. A source that's a computation is a function its maker writes. |
+| 13 | unique names | Closed, per namespace. |
+| 14 | bans across scopes | Closed: a rule about one person reaches everything inside, and `refuses` reaches all of someone's things. Servers can share a ban list by refusing its members with some weight, but unlike a ban by name, a channel's own rules come before that. |
+| 15 | anonymity | Partly. A post with no author, or by a second person of the same account, tells readers nothing. Whoever runs the server can tell. |
+| 16 | metadata | Open. The server sees who, where, when and how much. A relational server can't avoid it for places it decides; places decided elsewhere can. |
+| 17 | rules over content | Partly. A trigger on `said` can refuse, for the whole world and by the operator. A place's own filter is not a row yet. |
+| 18 | notifications | Closed up to delivery. Push is the server's. |
+| 19 | taking back a public reader | Closed for people who are signed in, with `drop_follower` and `refuses`. Signed out, or as somebody else, they see what's public. |
+| 20 | a person per site | Closed: `known_as`, and an account can have many people. A profile that several people present isn't: that's a thing with a table relating it to people, and is not made. |
+| 21 | symmetric relations | Closed. Friends is two `approved` rows. |
+| 22 | including someone else's thing | Closed. Place it with `shares` if its author lets you, and without it otherwise: then only who may see the original sees it. |
+
+## What doesn't fit, or worries me
+
+**Trust and safety**
+
+- The makers' sandbox has tests for the ways out I thought of, and no review by anyone else. It doesn't stop a maker from using up time or disk, or from changing a table after it's registered (dropping a column its words came from makes later writes to that table fail).
+- Blocking and private accounts hold on every read in `queries/`. A new query has to call `can`, `allowed`, `shown` or `contents` itself: the server's role isn't held back by row security.
+- `forget` erases rows here. Backups and the write-ahead log keep them until they're rotated.
+
+**Growth**
+
+- Every fact table has foreign keys to `thing`, so deleting a thing looks in every table there is, and adding a table takes a short lock on `thing`. With 300 added kinds and 300 added facts, deleting something nobody touched took 65 ms.
+- The person in the largest measured case has 1,000 channels with 20,000 unread, and counting them takes 66 ms. Do it once when they connect, and then add what the publication brings.
+- `history` keeps every edit and removal until `forget`, and `notice` never shrinks.
+- Words are matched as written, without stems, and languages that don't put spaces between words need another Postgres parser.
+
+**Things people do that the rules don't have a good answer for yet**
+
+- A group chat belongs to nobody, so nobody can remove a person from it or change its rules.
+- Restricting someone (their comments are seen by them alone until I agree) is two rules about them, `add` no and `suggest` yes. There's no single act for it.
+- Muting words is not here. It's a setting the app applies.
+- An account's worth of things can't be deleted in one act.
+
+**Waiting for the user**
+
+- Whether old versions and removed things are kept until someone erases them (as now), or for as long as each place says.
+- Whether blocking someone hides me from them in a server we share. As built it does: they don't see what I write there.
+- Whether makers may read their own kind's rows everywhere, as owners of the tables, or not.
+- Whether running a place includes seeing its private channels. As built, its owner does and other managers don't unless a role lets them.
+- Whether a removed person's words stay, without their name.
+

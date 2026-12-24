@@ -55,6 +55,8 @@ create table may (
   reach text not null default 'both' check (reach in ('both', 'itself', 'inside')),
   yes boolean not null default true,
   until timestamptz,
+  -- Of the rules one place has about an act, the heaviest that apply decide: "everyone may, but not the muted".
+  weight int not null default 0,
   primary key (thing, act, stand, who, reach)
 );
 create index may_who on may (who);
@@ -93,7 +95,7 @@ end $$;
 -- someone not signed in.
 --
 -- From the thing up through the places it shares itself with, the nearest rule decides; among rules
--- in one place, yes beats no. Rules about one person in particular are looked for first, all the way
+-- in one place, the heaviest, and among those yes beats no. Rules about one person in particular are looked for first, all the way
 -- up, so a ban holds in rooms that say everyone may, and an owner isn't locked out of a private one.
 -- Through several places, any one is enough. Someone the author refuses is refused first.
 -- The cost is about what it measures at, so that plans check few rows late and not many early.
@@ -110,6 +112,7 @@ declare
   g boolean;
   personal boolean;
   general boolean;
+  heaviest int;
   r record;
   up bigint[];
   u bigint;
@@ -132,16 +135,17 @@ begin
     g := told[i];
     personal := null;
     general := null;
-    for r in select m.yes, m.stand, m.who from public.may m
+    for r in select m.yes, m.stand, m.who, m.weight from public.may m
         where m.thing = t and m.act = any (acts) and (m.until is null or m.until > now())
           and m.reach <> case when i = 1 and not inside_ then 'inside' else 'itself' end
           and (m.stand = 'self' and m.who = me or m.stand <> 'self' and g is null) loop
       if r.stand = 'self' then
         personal := r.yes or coalesce(personal, false);
-      elsif general is null or r.yes and not general then
+      elsif general is null or r.weight > heaviest or r.weight = heaviest and r.yes and not general then
         if r.stand = 'anyone' or (r.stand = 'author' and me = author_ and not inside_) or public.stands(r.stand, r.who, me)
             or (r.stand = 'member' and exists (select 1 from public.includes n where n.of = r.who) and public.belongs(me, r.who)) then
           general := r.yes;
+          heaviest := r.weight;
         end if;
       end if;
     end loop;
@@ -217,36 +221,37 @@ begin
     where r.who = me and r.act = any (acts) and (r.until is null or r.until > now());
   with recursive
   said as materialized (
-    select m.thing, m.stand, m.who, m.reach, m.yes from public.may m
+    select m.thing, m.stand, m.who, m.reach, m.yes, m.weight::bigint * 2 + m.yes::int as says from public.may m
     where m.thing = any (nodes || 1::bigint) and m.act = any (acts) and (m.until is null or m.until > now()) and (m.stand <> 'self' or m.who = me)),
   -- Each way to stand is asked about once, however many places name it.
   holds as materialized (
     select d.stand, d.who, public.stands(d.stand, d.who, me)
         or (d.stand = 'member' and exists (select 1 from public.includes n where n.of = d.who) and public.belongs(me, d.who)) as yes
     from (select distinct s.stand, s.who from said s where s.stand not in ('self', 'anyone', 'author')) d),
-  -- What each place says: of itself and of what's in it; to me in particular, in general, and to an author.
+  -- What each place says: of itself and of what's in it; to me in particular, in general, and to an author. The last two
+  -- as weight * 2, and 1 more for yes, so that the greatest decides.
   verdict as materialized (
     select s.thing, s.reach = 'inside' as deep, s.reach = 'itself' as shallow,
       bool_or(s.yes) filter (where s.stand = 'self') as personal,
-      bool_or(s.yes) filter (where s.stand not in ('self', 'author')) as general,
-      bool_or(s.yes) filter (where s.stand = 'author') as author
+      max(s.says) filter (where s.stand not in ('self', 'author')) as general,
+      max(s.says) filter (where s.stand = 'author') as author
     from said s left join holds h on h.stand = s.stand and h.who = s.who
     where s.stand in ('self', 'anyone', 'author') or h.yes group by 1, 2, 3),
   first as materialized (
-    select v.thing, bool_or(v.personal) as personal, bool_or(v.general) as general, bool_or(v.author) as author from verdict v where not v.deep group by 1),
+    select v.thing, bool_or(v.personal) as personal, max(v.general) as general, max(v.author) as author from verdict v where not v.deep group by 1),
   inner_ as materialized (
-    select v.thing, bool_or(v.personal) as personal, bool_or(v.general) as general, bool_or(v.author) as author from verdict v where not v.shallow group by 1),
+    select v.thing, bool_or(v.personal) as personal, max(v.general) as general, max(v.author) as author from verdict v where not v.shallow group by 1),
   edge as materialized (select distinct x.a, x.b from unnest(edge_from, edge_to) x(a, b)),
   -- A way up from each thing: where it has come to, and what was said about it by there, that place included.
   way as (
     select h.id as root, h.id as at, coalesce(h.author = me and not inside_, false) as mine,
       case when inside_ then i.personal else o.personal end as personal,
-      case when inside_ then i.general when h.author = me then case when o.general or o.author then true else coalesce(o.general, o.author) end else o.general end as general
+      (case when inside_ then i.general when h.author = me then greatest(o.general, o.author) else o.general end & 1) = 1 as general
     from public.thing h left join first o on o.thing = h.id left join inner_ i on i.thing = h.id
     where h.id = any (things) and (refusing is null or coalesce(h.author <> all (refusing), true) and h.id <> all (refusing))
     union
     select w.root, u.at, w.mine, i.personal,
-      coalesce(w.general, case when w.mine and (i.general or i.author) then true when w.mine then coalesce(i.general, i.author) else i.general end)
+      coalesce(w.general, (case when w.mine then greatest(i.general, i.author) else i.general end & 1) = 1)
     from way w left join edge e on e.a = w.at cross join lateral (select coalesce(e.b, 1) as at) u left join inner_ i on i.thing = u.at
     where w.personal is null and w.at <> 1)
   select array_agg(distinct w.root) filter (where w.personal or (w.personal is null and w.general and w.at = 1)),

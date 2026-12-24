@@ -1,0 +1,54 @@
+Sort (actual time=0.066..0.068 rows=5.00 loops=1)
+  Sort Key: n.name, m.of
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=59
+  ->  Nested Loop (actual time=0.034..0.060 rows=5.00 loops=1)
+        Buffers: shared hit=59
+        ->  Nested Loop Left Join (actual time=0.018..0.030 rows=5.00 loops=1)
+              Buffers: shared hit=38
+              ->  Nested Loop Anti Join (actual time=0.013..0.019 rows=5.00 loops=1)
+                    Buffers: shared hit=18
+                    ->  Index Scan using member_person on member m (actual time=0.007..0.010 rows=5.00 loops=1)
+                          Index Cond: (person = $1)
+                          Filter: ((until IS NULL) OR (until > now()))
+                          Index Searches: 1
+                          Buffers: shared hit=8
+                    ->  Index Only Scan using role_pkey on role r (actual time=0.001..0.001 rows=0.00 loops=5)
+                          Index Cond: (thing = m.of)
+                          Heap Fetches: 0
+                          Index Searches: 5
+                          Buffers: shared hit=10
+              ->  Index Scan using named_pkey on named n (actual time=0.002..0.002 rows=1.00 loops=5)
+                    Index Cond: (thing = m.of)
+                    Index Searches: 5
+                    Buffers: shared hit=20
+        ->  Aggregate (actual time=0.005..0.005 rows=1.00 loops=5)
+              Filter: (array_agg(k.name) IS NOT NULL)
+              Buffers: shared hit=21
+              ->  Nested Loop (actual time=0.004..0.004 rows=1.00 loops=5)
+                    Join Filter: (a.kind = k.id)
+                    Rows Removed by Join Filter: 1
+                    Buffers: shared hit=21
+                    ->  Index Only Scan using is_a_pkey on is_a a (actual time=0.002..0.002 rows=1.00 loops=5)
+                          Index Cond: (thing = m.of)
+                          Heap Fetches: 0
+                          Index Searches: 5
+                          Buffers: shared hit=16
+                    ->  Seq Scan on kind k (actual time=0.001..0.001 rows=2.00 loops=5)
+                          Filter: holds
+                          Rows Removed by Filter: 3
+                          Buffers: shared hit=5
+        SubPlan 1
+          ->  Limit (never executed)
+                ->  Sort (never executed)
+                      Sort Key: o.since, o.person
+                      ->  Nested Loop Left Join (never executed)
+                            ->  Index Scan using member_pkey on member o (never executed)
+                                  Index Cond: (of = m.of)
+                                  Filter: (person <> $1)
+                                  Index Searches: 0
+                            ->  Index Scan using named_pkey on named x (never executed)
+                                  Index Cond: (thing = o.person)
+                                  Index Searches: 0
+Planning Time: 0.011 ms
+Execution Time: 0.102 ms
