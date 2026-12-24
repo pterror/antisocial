@@ -1,0 +1,80 @@
+//! What happens somewhere, as those who have it open see it.
+
+mod common;
+use common::*;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_reaches_those_who_have_it_open_as_what_it_is() {
+    let t = Test::new("reaches").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let first = ada.say(room, "is anyone here").await;
+
+    let (_, m) = bo.open("place", json!({"place": room})).await;
+    assert_eq!(ids(&m), [first]);
+    let item = &row(&m, first)["item"];
+    assert_eq!(item["is"]["said"]["body"], "is anyone here");
+    assert_eq!(item["author"], json!(ada.key()));
+    assert!(m["people"].as_array().unwrap().iter().any(|p| p["person"] == json!(ada.key()) && p["name"] == "ada"), "{m}");
+
+    // Something new comes whole.
+    let second = ada.make("say", json!({"place": room, "text": "hello?", "reply_to": first, "mentions": [bo.key()]})).await;
+    let m = bo.find("the message", |m| m["in"] == json!(room)).await;
+    assert_eq!(m["thing"], json!(second));
+    assert_eq!(m["item"]["is"]["said"]["body"], "hello?");
+    let refers = m["item"]["refers"].as_array().unwrap();
+    assert!(refers.contains(&json!({"how": "reply", "to": first})), "{m}");
+    assert!(refers.contains(&json!({"how": "mention", "to": bo.key()})), "{m}");
+
+    // What changes comes as only that.
+    ada.act("change", json!({"thing": second, "text": "hello!"})).await;
+    let m = bo.find("the edit", |m| m["thing"] == json!(second) && m.get("is").is_some()).await;
+    assert_eq!(m["is"], json!({"said": {"body": "hello!"}}));
+    assert!(m.get("counts").is_none());
+
+    let (_, _) = ada.open("place", json!({"place": room})).await;
+    bo.act("like", json!({"thing": first})).await;
+    let m = ada.find("the like", |m| m["thing"] == json!(first) && m.get("counts").is_some()).await;
+    assert_eq!(m["counts"]["liked"], 1);
+    let m = bo.find("mine", |m| m["mine"] == json!(first)).await;
+    assert_eq!(m["marks"][0]["what"], "liked");
+    assert!(!ada.settle().await.iter().any(|m| m.get("mine").is_some()), "nobody is told whose like it is this way");
+
+    // No act lets people change their own name: `rename` needs `write`, which nobody has over a person.
+    t.run(format!("update named set name = 'ada l' where thing = {}", t.id(ada.key()).await)).await;
+    let m = bo.find("the name", |m| m.get("people").is_some() && m.get("view").is_none()).await;
+    assert_eq!(m["people"][0]["name"], "ada l");
+
+    ada.act("remove", json!({"thing": second})).await;
+    bo.find("that it's gone", |m| m["gone"] == json!(second) || m["out"] == json!(room)).await;
+
+    // Those who don't have it open hear nothing.
+    let mut cy = t.person(&s, "cy").await;
+    ada.say(room, "still here").await;
+    bo.find("the message", |m| m["in"] == json!(room)).await;
+    assert_eq!(cy.settle().await, Vec::<Value>::new());
+
+    // No number of this database's gets out.
+    for m in ada.log.iter().chain(&bo.log) {
+        no_ids(m);
+    }
+    s.stop().await;
+}
+
+fn no_ids(v: &Value) {
+    match v {
+        Value::Object(o) => {
+            for (k, v) in o {
+                if matches!(&**k, "thing" | "place" | "author" | "actor" | "to" | "person" | "who" | "target" | "picture" | "reply_to" | "of") {
+                    assert!(!v.is_number(), "{k}: {v}");
+                }
+                no_ids(v);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(no_ids),
+        _ => {}
+    }
+}

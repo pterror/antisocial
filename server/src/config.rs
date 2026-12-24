@@ -1,0 +1,126 @@
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+
+/// What whoever runs it decides. Every limit is here; the ones without a default aren't limited.
+#[derive(clap::Args, Clone, Debug)]
+pub struct Config {
+    /// The database, as a login that is in `world_server`, may replicate, and is no superuser
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
+    pub database_url: String,
+    #[arg(long, env = "LISTEN", default_value = "127.0.0.1:8790")]
+    pub listen: SocketAddr,
+    /// NATS, which carries presence and signals between server processes. Needed once there are two.
+    #[arg(long, env = "NATS_URL")]
+    pub nats: Option<String>,
+    /// Where file bytes are kept. Processes sharing a database share it
+    #[arg(long, env = "FILES", default_value = "files")]
+    pub files: PathBuf,
+    /// Origins besides this server's own whose pages may use someone's session, e.g. https://example.org
+    #[arg(long, env = "ORIGINS", value_delimiter = ',')]
+    pub origins: Vec<String>,
+    /// Whether people reach this over HTTPS, so that cookies are never sent without it
+    #[arg(long, env = "HTTPS")]
+    pub https: bool,
+    /// Whether what's open to anyone can be read without signing in
+    #[arg(long, env = "SIGNED_OUT")]
+    pub signed_out: bool,
+    /// Lets anybody be anybody. Exists only in debug builds, and only on a loopback address
+    #[cfg(debug_assertions)]
+    #[arg(long, env = "DEV_SIGN_IN")]
+    pub dev_sign_in: bool,
+
+    /// Database connections for what people do
+    #[arg(long, env = "ACT_CONNECTIONS", default_value_t = 16)]
+    pub act_connections: u32,
+    /// Database connections for what people open
+    #[arg(long, env = "READ_CONNECTIONS", default_value_t = 16)]
+    pub read_connections: u32,
+    /// How long one act may take in the database, in milliseconds
+    #[arg(long, env = "ACT_MS", default_value = "10000", value_parser = ms)]
+    pub act_time: Duration,
+
+    /// Messages waiting for one connection before it's closed, to come back and catch up
+    #[arg(long, env = "QUEUE", default_value_t = 1024)]
+    pub queue: usize,
+    /// The largest message a client may send, in bytes
+    #[arg(long, env = "MAX_MESSAGE", default_value_t = 1 << 20)]
+    pub max_message: usize,
+    /// Acts one connection may have waiting to be done
+    #[arg(long, env = "MAX_ACTS", default_value_t = 1024)]
+    pub max_acts: usize,
+    /// Views one connection may have open
+    #[arg(long, env = "MAX_VIEWS")]
+    pub max_views: Option<usize>,
+    /// Rows one view may ask for at once
+    #[arg(long, env = "MAX_ROWS", default_value_t = 1000)]
+    pub max_rows: i64,
+    /// Rows a view that follows a place keeps up to date as it grows
+    #[arg(long, env = "KEEP", default_value_t = 200)]
+    pub keep: usize,
+    /// Pieces (pictures, answers) sent along with the thing they're in
+    #[arg(long, env = "PARTS", default_value_t = 10)]
+    pub parts: usize,
+    /// The largest file, in bytes
+    #[arg(long, env = "MAX_FILE")]
+    pub max_file: Option<i64>,
+
+    /// The least time between two messages about one thing's counts, in milliseconds
+    #[arg(long, env = "COUNTS_MS", default_value = "100", value_parser = ms)]
+    pub counts_every: Duration,
+    /// The least time between working out one view again, for views that have to be, in milliseconds
+    #[arg(long, env = "AGAIN_MS", default_value = "100", value_parser = ms)]
+    pub again_every: Duration,
+    /// The least time between two messages of cursors and typing in one place, in milliseconds
+    #[arg(long, env = "NOW_MS", default_value = "33", value_parser = ms)]
+    pub now_every: Duration,
+    /// The largest cursor or other passing signal, in bytes
+    #[arg(long, env = "MAX_NOW", default_value_t = 4096)]
+    pub max_now: usize,
+    /// How often rankings are brought up to date, in milliseconds
+    #[arg(long, env = "RANK_MS", default_value = "500", value_parser = ms)]
+    pub rank_every: Duration,
+    /// How often a silent connection is asked if it's there, in milliseconds. After two it's gone
+    #[arg(long, env = "PING_MS", default_value = "15000", value_parser = ms)]
+    pub ping_every: Duration,
+    /// How far ahead to look for rights that end at a time, in milliseconds
+    #[arg(long, env = "AHEAD_MS", default_value = "600000", value_parser = ms)]
+    pub look_ahead: Duration,
+    /// How often to look for servers that died without saying so, in milliseconds
+    #[arg(long, env = "SWEEP_MS", default_value = "5000", value_parser = ms)]
+    pub sweep_every: Duration,
+    /// Things whose keys are kept in memory
+    #[arg(long, env = "KNOWN", default_value_t = 1_000_000)]
+    pub known: usize,
+    /// Texts written together that are kept in memory, merged
+    #[arg(long, env = "TEXTS", default_value_t = 1000)]
+    pub texts: usize,
+    /// How many days a session lasts
+    #[arg(long, env = "SESSION_DAYS", default_value_t = 90)]
+    pub session_days: i32,
+    /// How many days a request is remembered, which is how long an unsent act can wait and still be done just once
+    #[arg(long, env = "REQUEST_DAYS", default_value_t = 90)]
+    pub request_days: i32,
+}
+
+fn ms(s: &str) -> Result<Duration, std::num::ParseIntError> {
+    s.parse().map(Duration::from_millis)
+}
+
+impl Config {
+    /// What the defaults are, for tests and tools that start a server themselves.
+    pub fn new(database_url: &str) -> Self {
+        #[derive(clap::Parser)]
+        struct Only {
+            #[command(flatten)]
+            config: Config,
+        }
+        <Only as clap::Parser>::parse_from(["", "--database-url", database_url]).config
+    }
+    #[cfg(debug_assertions)]
+    pub fn dev_sign_in(&self) -> bool {
+        self.dev_sign_in
+    }
+    #[cfg(not(debug_assertions))]
+    pub fn dev_sign_in(&self) -> bool {
+        false
+    }
+}

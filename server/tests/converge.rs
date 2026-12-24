@@ -1,0 +1,198 @@
+//! Many people doing all sorts of things at once, some losing their connection or their rights in the middle. In the end,
+//! what each client made of the messages has to be what the database says when asked anew.
+
+mod common;
+use common::model::Model;
+use common::*;
+use rand::{Rng, SeedableRng, rngs::StdRng, seq::IndexedRandom};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Shared {
+    things: Vec<Uuid>,
+}
+
+const VIEWS: usize = 6;
+
+fn views(place: Uuid, rooms: &[Uuid]) -> Vec<(&'static str, Value, Option<Uuid>)> {
+    vec![
+        ("place", json!({"place": rooms[0], "count": 1000}), Some(rooms[0])),
+        ("place", json!({"place": rooms[1], "count": 1000}), Some(rooms[1])),
+        ("place", json!({"place": rooms[2], "count": 1000}), Some(rooms[2])),
+        ("holds", json!({"place": place}), Some(place)),
+        ("feed", json!({"count": 1000}), None),
+        ("members", json!({"place": place}), None),
+    ]
+}
+
+/// What `holds` is of: channels, here.
+fn holds(row: &serde_json::Map<String, Value>) -> bool {
+    row.get("item").and_then(|i| i.pointer("/is/channel")).is_some()
+}
+
+/// Everyone's model takes whatever is waiting for its client.
+struct Someone {
+    c: Client,
+    m: Model,
+    /// The number each view is open under now.
+    open: Vec<i64>,
+}
+
+impl Someone {
+    async fn open(&mut self, place: Uuid, rooms: &[Uuid], have: bool) {
+        let old: Vec<Option<common::model::View>> = (0..VIEWS).map(|i| self.open.get(i).and_then(|n| self.m.views.remove(n))).collect();
+        self.open.clear();
+        for ((view, args, on), old) in views(place, rooms).into_iter().zip(old) {
+            let old = old.filter(|_| have);
+            // Only what a view's own answers said has a version, and a patch makes it not known.
+            let versions = old.as_ref().map(|o| json!(o.versions)).unwrap_or(Value::Null);
+            let (n, first) = self.c.open_with(view, args, versions).await;
+            let only: Option<fn(&serde_json::Map<String, Value>) -> bool> = (view == "holds").then_some(holds);
+            self.m.open(n, on, only, old, &first);
+            self.open.push(n);
+        }
+    }
+    fn take(&mut self) {
+        while let Some(m) = self.c.waiting.pop_front() {
+            self.m.take(&m);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn everybody_ends_up_with_what_is_so() {
+    let seed: u64 = std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let steps: usize = std::env::var("STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    println!("SEED={seed} STEPS={steps}");
+    let t = Test::new(&format!("converge_{seed}")).await;
+    let mut config = t.config();
+    config.keep = 5000;
+    config.max_rows = 5000;
+    let s = Arc::new(world_server::start(config).await.unwrap());
+    let mut ada = t.person(&s, "ada").await;
+    let (place, room) = ada.community(&t, true).await;
+    let role = ada.make("create_role", json!({"place": place, "name": "keepers", "rank": 5, "acts": ["moderate"]})).await;
+    let secret = ada.make("create_channel", json!({"place": place, "name": "secret", "only": role})).await;
+    let other = ada.make("create_channel", json!({"place": place, "name": "other"})).await;
+    let rooms = vec![room, secret, other];
+    let mut whos = vec![ada.who.clone()];
+    for n in 0..7 {
+        let mut c = t.person(&s, &format!("p{n}")).await;
+        c.act("join_in", json!({"place": place})).await;
+        whos.push(c.who.clone());
+    }
+    for (i, w) in whos.iter().enumerate() {
+        let mut c = w.connect(&s).await;
+        c.act("follow", json!({"place": whos[(i + 1) % whos.len()].key})).await;
+        c.act("follow", json!({"place": room})).await;
+    }
+
+    let shared = Arc::new(Mutex::new(Shared::default()));
+    let mut tasks = vec![];
+    for (i, w) in whos.iter().cloned().enumerate() {
+        let (s, rooms, whos, shared) = (s.clone(), rooms.clone(), whos.clone(), shared.clone());
+        let mut rng = StdRng::seed_from_u64(seed * 1000 + i as u64);
+        tasks.push(tokio::spawn(async move {
+            let mut me = Someone { c: w.connect(&s).await, m: Model::default(), open: vec![] };
+            me.open(place, &rooms, false).await;
+            for step in 0..steps {
+                let thing = shared.lock().unwrap().things.choose(&mut rng).copied();
+                let on = *rooms.choose(&mut rng).unwrap();
+                let whom = whos.choose(&mut rng).unwrap().key;
+                let yes = rng.random_bool(0.5);
+                let any = thing.unwrap_or(on);
+                let key = Uuid::now_v7();
+                let (act, args) = match rng.random_range(0..100) {
+                    0..30 => ("say", json!({"place": on, "text": format!("{i} {step}"), "key": key, "reply_to": thing.filter(|_| yes)})),
+                    30..35 => ("say", json!({"place": on, "text": "with things", "with": [any], "key": key})),
+                    35..38 => ("say", json!({"place": w.key, "text": "on my page", "key": key})),
+                    38..45 => ("change", json!({"thing": any, "text": format!("changed {i} {step}")})),
+                    45..57 => ("like", json!({"thing": any, "yes": yes})),
+                    57..64 => ("emoji", json!({"thing": any, "emoji": "+", "yes": yes})),
+                    64..68 => ("remove", json!({"thing": any})),
+                    68..71 => ("put", json!({"thing": any, "place": on, "shares": yes})),
+                    71..74 => ("take_out", json!({"thing": any, "place": on})),
+                    74..76 => ("move", json!({"thing": any, "from": rooms[0], "to": rooms[2]})),
+                    76..80 => ("give_role", json!({"role": role, "person": whom, "yes": yes})),
+                    80..83 => ("allow", json!({"thing": any, "act": "see", "stand": if yes { "member" } else { "anyone" }, "who": if yes { json!(role) } else { json!("00000000-0000-0000-0000-000000000001") }, "yes": yes, "weight": yes as i32})),
+                    83..85 => ("no_rule", json!({"thing": any, "act": "see", "stand": "anyone"})),
+                    85..87 => ("allow", json!({"thing": on, "act": "see", "stand": "self", "who": whom, "yes": yes})),
+                    87..88 => ("no_rule", json!({"thing": on, "act": "see", "stand": "self", "who": whom})),
+                    88..90 => ("block", json!({"who": whom, "yes": yes})),
+                    90..92 => ("send_away", json!({"place": place, "person": whom, "ban": yes})),
+                    92..95 => ("join_in", json!({"place": place})),
+                    95..96 => ("follow", json!({"place": whom, "yes": yes})),
+                    96..97 => ("go_private", json!({"yes": yes})),
+                    _ => {
+                        // Gone without a word, and back.
+                        if yes {
+                            me.take();
+                            me.c = w.connect(&s).await;
+                            me.open(place, &rooms, true).await;
+                        }
+                        continue;
+                    }
+                };
+                let made = act == "say";
+                let r = me.c.try_act(act, args).await;
+                if made && r.get("done").is_some() {
+                    shared.lock().unwrap().things.push(key);
+                }
+                me.take();
+            }
+            me
+        }));
+    }
+    let mut everyone = vec![];
+    for t in tasks {
+        everyone.push(t.await.unwrap());
+    }
+
+    let mut wrong = vec![];
+    for me in &mut everyone {
+        let mut fresh = me.c.who.connect(&s).await;
+        for (i, (view, args, _)) in views(place, &rooms).into_iter().enumerate() {
+            let n = me.open[i];
+            // Counts come up to `counts_every` late.
+            let mut tries = 0;
+            loop {
+                me.c.settle_into(|m| me.m.take(m)).await;
+                let (_, now) = fresh.open_with(view, args.clone(), Value::Null).await;
+                let v = &me.m.views[&n];
+                let differs = if now.get("refused").is_some() {
+                    (!v.rows.is_empty()).then(|| format!("sees {} rows of what it may not", v.rows.len()))
+                } else if v.refused {
+                    // It would open it again.
+                    None
+                } else {
+                    let now: std::collections::BTreeMap<String, Value> = now["rows"].as_array().unwrap().iter().map(|r| (r[0].as_str().unwrap().to_owned(), r[2].clone())).collect();
+                    let keys: std::collections::BTreeSet<_> = now.keys().chain(v.rows.keys()).collect();
+                    let d: Vec<String> = keys
+                        .into_iter()
+                        .filter(|k| now.get(*k) != v.rows.get(*k))
+                        .map(|k| format!("{k}\n    is  {}\n    has {}", now.get(k).unwrap_or(&Value::Null), v.rows.get(k).unwrap_or(&Value::Null)))
+                        .collect();
+                    (!d.is_empty()).then(|| d.join("\n  "))
+                };
+                let Some(d) = differs else { break };
+                tries += 1;
+                if tries == 20 {
+                    let on = args.get("place").map(|p| p.as_str().unwrap().to_owned()).unwrap_or_else(|| me.c.key().to_string());
+                    let d = if d.starts_with("sees") { format!("{on} {d}") } else { d };
+                    let key = d.split_whitespace().next().unwrap().rsplit('/').next().unwrap().to_owned();
+                    let of: Vec<String> = me.c.log.iter().map(|m| m.to_string()).filter(|m| m.contains(&key) || m.contains("\"view\"")).map(|m| if m.contains("\"view\"") { format!("{} ... has it: {}", m.chars().take(120).collect::<String>(), m.contains(&format!("[\"{key}\""))) } else { m }).collect();
+                    let id = t.id(key.parse().unwrap()).await;
+                    let who = t.id(me.c.key()).await;
+                    let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}))")).await;
+                    wrong.push(format!("{} {view} {args}\n  {d}\n  {why}\n    {}", me.c.who.name, of.join("\n    ")));
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "SEED={seed}\n{}", wrong.join("\n"));
+    let rows: usize = everyone.iter().flat_map(|e| e.m.views.values()).map(|v| v.rows.len()).sum();
+    assert!(rows > 100, "there is something to compare: {rows}");
+}

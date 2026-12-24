@@ -1,0 +1,981 @@
+//! What clients can open, and how each is asked for, made into what they get, and known to have changed.
+//!
+//! The queries themselves are those of `db/queries`. Around each goes one statement that also gives, from the
+//! same snapshot, what every thing in the answer is, whether the person may look at all, and what their being
+//! allowed to rests on.
+
+use crate::catalog::Catalog;
+use crate::db::Seen;
+use crate::keys::Keys;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde_json::{Map, Value, json};
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::types::chrono::{DateTime, Utc};
+use sqlx::{Arguments, AssertSqlSafe, PgPool, Row as _};
+use std::borrow::Cow;
+use std::fmt::Write;
+use std::sync::LazyLock;
+use uuid::Uuid;
+use world_db::queries as db;
+
+/// How a view is kept up to date.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Live {
+    /// The newest of a place. Those who have it open share what's kept about it.
+    Tail,
+    /// Things in a place, in another order or not up to its end.
+    In,
+    /// The newest of everywhere one follows.
+    Feed,
+    /// How much is new in some places. After the answer the client counts.
+    Unread,
+    /// Who is somewhere now, and who is around. Kept by `now`.
+    Here,
+    People,
+    /// Edits to a text, each passed on as it comes.
+    Text,
+    /// Worked out again when something it follows changes, and only the difference sent.
+    Again,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Thing,
+    Things,
+    Text,
+    Texts,
+    Int,
+    Int4,
+    Count,
+    Real,
+    Time,
+    /// Yes unless they say no.
+    Yes,
+    /// A kind's name; the query takes its number.
+    KindName,
+}
+
+/// Which rows of the log matter: those with one of these things in the column.
+#[derive(Clone, Debug)]
+pub enum Side {
+    Me,
+    Arg(usize),
+    /// A column of the answer.
+    Row(&'static str),
+    /// Things that SQL gives, as an array.
+    Sql(&'static str),
+}
+
+#[derive(Clone, Debug)]
+pub struct Query {
+    pub name: Cow<'static, str>,
+    pub sql: Cow<'static, str>,
+    /// After `$1`, who asks. The last tells whether it must be given.
+    pub args: Vec<(&'static str, Kind, bool)>,
+    pub live: Live,
+    /// The columns that tell a row from the others. Without any, all of it does.
+    pub ids: Vec<Cow<'static, str>>,
+    /// The columns that hold things, besides `thing`; `a.b` is `b` in the object or objects in `a`.
+    pub things: Vec<Cow<'static, str>>,
+    /// Whether it has the columns of `card`, for a thing in `thing`.
+    pub items: bool,
+    /// SQL for the place a row is seen in, which people can have another name in.
+    pub within: &'static str,
+    /// Refused altogether without this: an act, on which argument, and whether on what's inside it.
+    pub right: Option<(&'static str, usize, bool)>,
+    /// SQL for the things from which up everything decides what may be seen, as an array.
+    pub above: &'static str,
+    pub when: Vec<(Cow<'static, str>, Side)>,
+    pub sorted: bool,
+}
+
+const IN_PLACE: &str = "array[$2::bigint] || array(select q.thing from q_ q where not q.shares)";
+const ARG: &str = "array[$2::bigint]";
+const ALL: &str = "array(select q.thing from q_ q)";
+const ALL_AND_ARG: &str = "$2::bigint || array(select q.thing from q_ q)";
+const NOTHING: &str = "'{}'::bigint[]";
+
+/// With what a placement says besides that it's there: whether that's for everyone, and until when.
+fn placed(sql: &str, place: &str, also: &str) -> String {
+    format!("select x.*, {also}, p.plain, p.quiet, p.held, p.until from (select row_number() over () as o_, y.* from ({sql}\n) y) x join placed p on p.thing = x.thing and p.place = {place} order by x.o_")
+}
+
+fn query(name: &'static str, sql: impl Into<Cow<'static, str>>, args: &[(&'static str, Kind, bool)], live: Live) -> Query {
+    Query {
+        name: name.into(),
+        sql: sql.into(),
+        args: args.to_vec(),
+        live,
+        ids: vec!["thing".into()],
+        things: vec!["thing".into()],
+        items: false,
+        within: "null::bigint",
+        right: None,
+        above: NOTHING,
+        when: vec![],
+        sorted: true,
+    }
+}
+
+impl Query {
+    fn ids(mut self, c: &[&'static str]) -> Self {
+        self.ids = c.iter().map(|c| (*c).into()).collect();
+        self
+    }
+    fn things(mut self, c: &[&'static str]) -> Self {
+        self.things.extend(c.iter().map(|c| (*c).into()));
+        self
+    }
+    fn items(mut self, within: &'static str) -> Self {
+        (self.items, self.within) = (true, within);
+        self
+    }
+    fn right(mut self, act: &'static str, arg: usize, inside: bool) -> Self {
+        self.right = Some((act, arg, inside));
+        self
+    }
+    fn above(mut self, sql: &'static str) -> Self {
+        self.above = sql;
+        self
+    }
+    fn when(mut self, on: &[(&'static str, Side)]) -> Self {
+        self.when = on.iter().map(|(c, s)| ((*c).into(), s.clone())).collect();
+        self
+    }
+    fn unsorted(mut self) -> Self {
+        self.sorted = false;
+        self
+    }
+}
+
+pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| {
+    use Kind::*;
+    use Side::*;
+    let count = ("count", Count, false);
+    let all = vec![
+        query("place", placed(db::PLACE, "$2", "p.rank"), &[("place", Thing, true), ("before", Int, false), count], Live::Tail)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("from", placed(db::PLACE_FROM, "$2", "p.rank"), &[("place", Thing, true), ("from", Int, true), count], Live::Tail)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("arranged", placed(db::ARRANGED, "$2", "p.pos"), &[("place", Thing, true), ("after", Text, false), count], Live::In)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("holds", format!(
+                "select h.thing, p.rank, p.pos, p.actor, p.shares, p.quiet, p.plain, c.* from ({}\n) h join placed p on p.thing = h.thing and p.place = $2, lateral card($1, h.thing, $2) c order by p.rank nulls last, p.pos",
+                db::HOLDS), &[("place", Thing, true)], Live::In)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("feed", placed(db::FEED, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count], Live::Feed)
+            .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
+            .above("array(select f.place from follow f where f.person = $1) || $1 || array(select q.thing from q_ q where not q.shares)")
+            .when(&[("follow.person", Me), ("mute.person", Me),
+                ("", Sql("array(select a from allowed($1, 'see', array(select f.place from follow f where f.person = $1) || $1, true) a)"))]),
+        query("unread", format!(
+                "select u.*, (select p.pos from placed p where p.place = u.place order by p.pos desc limit 1) as last from ({}\n) u", db::UNREAD),
+                &[("places", Things, true), ("stop", Int, false)], Live::Unread)
+            .ids(&["place"]).things(&["place"]).above("$2::bigint[]")
+            .when(&[("seen.person", Me), ("mute.person", Me)]).unsorted(),
+        // Who is there comes from `now`; this says whether they may be told.
+        query("here", "select null::bigint as thing where false", &[("place", Thing, true), ("be", Yes, false), ("tell", Yes, false)], Live::Here)
+            .right("see", 0, true).above(ARG),
+        query("people", "select p as thing from unnest($2::bigint[]) p where can($1, 'notice', p)", &[("people", Things, true)], Live::People)
+            .above(NOTHING),
+        query("text", "select e.version, e.actor, e.format, encode(e.edit, 'base64') as edit from said_edit e where e.thing = $2 and e.version > coalesce($3, 0) and can($1, 'see', $2) order by e.version",
+                &[("thing", Thing, true), ("after", Int, false)], Live::Text)
+            .ids(&["version"]).things(&["actor"]).right("see", 0, false).above(ARG),
+
+        query("thing", "select x.id as thing, c.* from unnest($2::bigint[]) with ordinality x(id, n), lateral card($1, x.id, null) c where x.id in (select a from allowed($1, 'see', $2) a) order by x.n",
+                &[("things", Things, true)], Live::Again)
+            .items("null::bigint").above("$2::bigint[]"),
+        query("notices", db::NOTICES, &[("before", Time, false), count], Live::Again)
+            .ids(&["at", "why", "actor", "about", "item"]).things(&["actor", "about", "item"])
+            .above("array(select coalesce(q.item, q.about) from q_ q)")
+            .when(&[("notice.person", Me), ("hears.person", Me), ("refers.target", Sql("array(select m.of from member m where m.person = $1)")),
+                ("placed.place", Sql("array(select h.place from hears h where h.person = $1 and h.why = 'in' and h.yes)"))]),
+        query("my_places", db::MY_PLACES, &[], Live::Again)
+            .ids(&["place"]).things(&["place", "people.person"])
+            .when(&[("member.person", Me), ("named.thing", Row("place")), ("member.of", Row("place"))]),
+        query("members", format!("select m.person, m.name, m.since, m.role, m.rank, m.color from ({}\n) m", db::MEMBERS),
+                &[("place", Thing, true), ("after", Text, false), ("after_person", Thing, false), count], Live::Again)
+            .ids(&["person"]).things(&["person", "role"]).right("members", 0, false).above(ARG)
+            .when(&[("member.of", Arg(0)), ("known_as.place", Arg(0)), ("named.thing", Row("person")), ("member.person", Row("person"))]),
+        query("person", db::PERSON, &[("person", Thing, true), ("place", Thing, false)], Live::Again)
+            .ids(&["id"]).things(&["id", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
+            .when(&[("named.thing", Arg(0)), ("said.thing", Arg(0)), ("handle.thing", Arg(0)), ("pictured.thing", Arg(0)), ("detail.thing", Arg(0)),
+                ("known_as.person", Arg(0)), ("follow.place", Arg(0)), ("follow.person", Arg(0)), ("approved.person", Arg(0)), ("approved.who", Arg(0))]),
+        query("replies", db::REPLIES, &[("thing", Thing, true), ("each", Int4, true), ("deep", Int4, true)], Live::Again)
+            .items("null::bigint").things(&["parent"]).right("see", 0, false).above(ALL_AND_ARG)
+            .when(&[("refers.target", Arg(0)), ("refers.target", Row("thing"))]),
+        query("ranked", db::RANKED, &[("place", Thing, true), ("ranking", Text, true), ("after", Real, false), ("after_thing", Thing, false), count, ("since", Time, false)], Live::Again)
+            .items("$2::bigint").right("see", 0, true).above(ALL_AND_ARG)
+            .when(&[("ranked.place", Arg(0)), ("placed.place", Arg(0))]),
+        query("backlinks", db::BACKLINKS, &[("thing", Thing, true), ("before", Thing, false), count], Live::Again)
+            .ids(&["how", "thing"]).right("see", 0, false).above(ALL_AND_ARG)
+            .when(&[("refers.target", Arg(0)), ("placed.thing", Arg(0))]),
+        query("poll", db::POLL, &[("poll", Thing, true)], Live::Again)
+            .ids(&["answer"]).things(&["answer"]).right("see", 0, false).above(ARG)
+            .when(&[("chose.poll", Arg(0)), ("placed.place", Arg(0)), ("poll.thing", Arg(0)), ("named.thing", Row("answer"))]),
+        query("events", db::EVENTS, &[("places", Things, true), ("from", Time, true), count], Live::Again)
+            .items("q.place").ids(&["place", "thing"]).things(&["place"])
+            .above("$2::bigint[] || array(select q.thing from q_ q)")
+            .when(&[("placed.place", Arg(0)), ("event.thing", Row("thing"))]),
+        query("layout", db::LAYOUT, &[("place", Thing, true)], Live::Again)
+            .ids(&["id"]).right("see", 0, false).above(ARG)
+            .when(&[("part.place", Arg(0)), ("part_mine.person", Me)]),
+        query("may", db::MAY, &[("thing", Thing, true), ("acts", Texts, true)], Live::Again)
+            .ids(&["act"]).above(ARG),
+        query("have", db::HAVE, &[], Live::Again)
+            .when(&[("holds.holder", Me), ("amount.holder", Me), ("holds.thing", Row("thing"))]),
+        query("held", db::HELD, &[("place", Thing, true)], Live::Again)
+            .items("$2::bigint").things(&["actor"]).right("arrange", 0, false).above(ARG)
+            .when(&[("placed.place", Arg(0))]),
+        query("requests", db::REQUESTS, &[], Live::Again)
+            .ids(&["what", "person", "place"]).things(&["person", "place"])
+            .when(&[("follow.place", Me), ("approved.who", Me), ("approved.person", Me), ("invited.person", Me),
+                ("asked.to", Sql("array(select m.of from member m where m.person = $1)"))]),
+        query("stories", db::STORIES, &[], Live::Again)
+            .ids(&["person"]).things(&["person"])
+            .above("array(select f.place from follow f where f.person = $1)")
+            .when(&[("follow.person", Me), ("viewed.person", Me), ("placed.place", Sql("array(select f.place from follow f where f.person = $1)"))]),
+        query("deeds", db::DEEDS, &[("place", Thing, true), ("before", Int, false), count], Live::Again)
+            .ids(&["id"]).things(&["who"]).right("moderate", 0, false).above(ARG).when(&[("deed.place", Arg(0))]),
+        query("versions", db::VERSIONS, &[("thing", Thing, true)], Live::Again)
+            .ids(&["at", "what", "op"]).things(&["actor", "was.thing"]).right("see", 0, false).above(ARG).when(&[("history.thing", Arg(0))]),
+
+        // As of when they're asked: something new doesn't come into them by itself, and what's in them is kept up to date.
+        query("trends", db::TRENDS, &[("place", Thing, true), ("since", Time, true), count], Live::Again)
+            .ids(&["tag"]).things(&["tag"]).right("see", 0, true).above(ARG),
+        query("search", db::SEARCH, &[("words", Text, true), ("by", Thing, false), ("kind", KindName, false), ("before", Thing, false), count], Live::Again)
+            .items("null::bigint").things(&["places"]).above(ALL),
+        query("search_in", db::SEARCH_IN, &[("words", Text, true), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count], Live::Again)
+            .items("null::bigint").above(ALL),
+        query("find", db::FIND, &[("start", Text, true), count], Live::Again),
+        query("made", db::MINE, &[("after", Thing, false), count], Live::Again)
+            .items("null::bigint").things(&["places.place"]),
+    ];
+    all.into_iter().map(|q| (match q.name { Cow::Borrowed(n) => n, _ => unreachable!() }, q)).collect()
+});
+
+/// What's one person's alone: the table, whose column, and what tells its rows apart.
+const OWN: &[(&str, &str, &str, &[&str])] = &[
+    ("setting", "setting", "person", &["about", "key"]),
+    ("mute", "mute", "person", &["who"]),
+    ("hears", "hears", "person", &["place", "why"]),
+    ("seen", "seen", "person", &["place"]),
+    ("follow", "follow", "person", &["place"]),
+    ("approved", "approved", "person", &["who"]),
+    ("approved_me", "approved", "who", &["person"]),
+    ("refuses", "refuses", "person", &["who", "act"]),
+    ("member", "member", "person", &["of"]),
+    ("invited", "invited", "person", &["to"]),
+    ("asked", "asked", "person", &["to"]),
+    ("known_as", "known_as", "person", &["place"]),
+    ("later", "later", "person", &["id"]),
+    ("part_mine", "part_mine", "person", &["part"]),
+    ("amount", "amount", "holder", &["unit"]),
+];
+
+#[derive(Debug)]
+pub enum Refusal {
+    /// A code of the schema's, or one of its kind, and words for people.
+    No(&'static str, String),
+    Broken(sqlx::Error),
+}
+impl Refusal {
+    /// A code, and words for whoever asked, which say nothing about what broke.
+    pub fn words(self) -> (&'static str, String) {
+        match self {
+            Refusal::No(code, why) => (code, why),
+            Refusal::Broken(e) => {
+                tracing::warn!("the database: {e}");
+                ("AN503", "this didn't work; it may later".into())
+            }
+        }
+    }
+}
+impl From<sqlx::Error> for Refusal {
+    fn from(e: sqlx::Error) -> Self {
+        Refusal::Broken(e)
+    }
+}
+pub fn bad(why: impl Into<String>) -> Refusal {
+    Refusal::No("AN400", why.into())
+}
+pub fn nothing() -> Refusal {
+    Refusal::No("AN404", "there is nothing here".into())
+}
+
+#[derive(Clone, Debug)]
+pub enum Val {
+    Thing(Option<i64>),
+    Things(Vec<i64>),
+    Text(Option<String>),
+    Texts(Vec<String>),
+    Int(Option<i64>),
+    Int4(Option<i32>),
+    Real(Option<f64>),
+    Time(Option<DateTime<Utc>>),
+    Yes(bool),
+    /// The arguments of somebody's function.
+    Json(Value),
+}
+
+/// One view as somebody asked for it.
+#[derive(Clone, Debug)]
+pub struct Asked {
+    pub query: std::sync::Arc<Query>,
+    pub vals: Vec<Val>,
+    /// Run in the person's name, since it's somebody else's code.
+    pub theirs: bool,
+}
+
+pub fn uuid(v: &Value) -> Option<Uuid> {
+    Uuid::parse_str(v.as_str()?).ok()
+}
+
+impl Asked {
+    pub async fn read(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, max_rows: i64) -> Result<Asked, Refusal> {
+        let empty = Map::new();
+        let given = args.as_object().unwrap_or(&empty);
+        let word = |k: &str| given.get(k).and_then(Value::as_str).ok_or_else(|| bad(format!("{view} needs \"{k}\"")));
+        let mut wants = given.clone();
+        let query = match view {
+            "mine" => {
+                let of = word("of")?;
+                let (_, table, person, ids) = OWN.iter().find(|o| o.0 == of).ok_or_else(nothing)?;
+                wants.remove("of");
+                let t = catalog.table(table).ok_or_else(nothing)?;
+                let mut q = self::query("mine", format!("select x.* from \"{table}\" x where x.\"{person}\" = $1"), &[], Live::Again).ids(ids).unsorted();
+                q.things = t.things.iter().map(|c| c.0.clone().into()).collect();
+                q.when = vec![(format!("{table}.{person}").into(), Side::Me)];
+                q
+            }
+            "who" => {
+                let fact = catalog.table(word("fact")?).filter(|t| t.mark).ok_or_else(nothing)?.clone();
+                let about = fact.about.clone().unwrap_or_default();
+                let mut q = self::query("who", db::WHO, &[("thing", Kind::Thing, true), ("fact", Kind::Text, true), ("count", Kind::Count, false)], Live::Again)
+                    .ids(&["person", "said"]).right("see", 0, false).above(ARG).unsorted();
+                q.things = vec!["person".into()];
+                q.things.extend(fact.things.iter().map(|c| format!("said.{}", c.0).into()));
+                q.when = vec![(format!("{}.{about}", fact.name).into(), Side::Arg(0))];
+                q
+            }
+            "facts" => {
+                let fact = catalog.table(word("fact")?).filter(|t| t.plain_fact()).ok_or_else(nothing)?.clone();
+                wants.remove("fact");
+                let about = fact.about.clone().unwrap_or_default();
+                let mut q = self::query("facts", format!("select x.* from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
+                    &[("thing", Kind::Thing, true), ("count", Kind::Count, false)], Live::Again).right("see", 0, false).above(ARG).unsorted();
+                q.ids = fact.key.iter().map(|c| c.clone().into()).collect();
+                q.things = fact.things.iter().map(|c| c.0.clone().into()).collect();
+                q.when = vec![(format!("{}.{about}", fact.name).into(), Side::Arg(0))];
+                q
+            }
+            _ => match QUERIES.get(view) {
+                Some(q) => q.clone(),
+                None => return function(view, given, catalog, keys).await,
+            },
+        };
+        let mut found = vec![];
+        for (_, v) in &wants {
+            found.extend(uuid(v));
+            found.extend(v.as_array().into_iter().flatten().filter_map(uuid));
+        }
+        let ids = keys.ids(&found).await?;
+        let mut vals = vec![];
+        for (name, kind, need) in &query.args {
+            let v = wants.remove(*name).filter(|v| !v.is_null());
+            if v.is_none() && *need {
+                return Err(bad(format!("{view} needs \"{name}\"")));
+            }
+            let wrong = || bad(format!("\"{name}\" is not what {view} takes"));
+            macro_rules! take {
+                ($f:expr) => {
+                    match &v {
+                        None => None,
+                        Some(v) => Some($f(v).ok_or_else(wrong)?),
+                    }
+                };
+            }
+            let thing = |v: &Value| uuid(v).map(|k| ids.get(&k).copied());
+            vals.push(match kind {
+                Kind::Thing => match take!(thing) {
+                    Some(None) => return Err(nothing()),
+                    id => Val::Thing(id.flatten()),
+                },
+                // One that isn't there is left out, as one that may not be seen is.
+                Kind::Things => Val::Things(take!(|v: &Value| v.as_array()?.iter().map(thing).collect::<Option<Vec<_>>>()).unwrap_or_default().into_iter().flatten().collect()),
+                Kind::Text => Val::Text(take!(|v: &Value| v.as_str().map(str::to_owned))),
+                Kind::Texts => Val::Texts(take!(|v: &Value| v.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()).unwrap_or_default()),
+                Kind::Int => Val::Int(take!(Value::as_i64)),
+                Kind::Int4 => Val::Int4(Some(take!(Value::as_i64).unwrap_or(0).clamp(0, max_rows) as i32)),
+                Kind::Count => Val::Int(Some(take!(Value::as_i64).unwrap_or(50).clamp(0, max_rows))),
+                Kind::Real => Val::Real(take!(Value::as_f64)),
+                Kind::Time => Val::Time(take!(|v: &Value| v.as_str()?.parse().ok())),
+                Kind::Yes => Val::Yes(take!(Value::as_bool).unwrap_or(true)),
+                Kind::KindName => Val::Int4(match take!(|v: &Value| v.as_str().map(str::to_owned)) {
+                    Some(k) => Some(catalog.table(&k).filter(|t| t.kind).ok_or_else(nothing)?.kind_id),
+                    None => None,
+                }),
+            });
+        }
+        if let Some(k) = wants.keys().next() {
+            return Err(bad(format!("{view} has no \"{k}\"")));
+        }
+        Ok(Asked { query: query.into(), vals, theirs: false })
+    }
+
+    pub fn thing(&self, arg: usize) -> Option<i64> {
+        match self.vals.get(arg) {
+            Some(Val::Thing(t)) => *t,
+            _ => None,
+        }
+    }
+    pub fn things(&self, arg: usize) -> &[i64] {
+        match self.vals.get(arg) {
+            Some(Val::Things(t)) => t,
+            Some(Val::Thing(Some(t))) => std::slice::from_ref(t),
+            _ => &[],
+        }
+    }
+    pub fn given(&self, name: &str) -> bool {
+        self.query.args.iter().position(|a| a.0 == name).is_some_and(|n| !matches!(self.vals[n], Val::Int(None)))
+    }
+    pub fn yes(&self, name: &str) -> bool {
+        self.query.args.iter().position(|a| a.0 == name).is_some_and(|n| matches!(self.vals[n], Val::Yes(true)))
+    }
+    pub fn count(&self) -> i64 {
+        let n = self.query.args.iter().position(|a| a.1 == Kind::Count);
+        match n.map(|n| &self.vals[n]) {
+            Some(Val::Int(Some(n))) => *n,
+            _ => i64::MAX,
+        }
+    }
+    pub fn set_count(&mut self, to: i64) {
+        if let Some(n) = self.query.args.iter().position(|a| a.1 == Kind::Count) {
+            self.vals[n] = Val::Int(Some(to));
+        }
+    }
+}
+
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+fn dotted(name: &str) -> String {
+    match name.split_once('.') {
+        Some((s, n)) => format!("{}.{}", quoted(s), quoted(n)),
+        None => quoted(name),
+    }
+}
+
+/// Something a maker wrote for reading by: a function in their schema that they let the server call.
+async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, keys: &Keys) -> Result<Asked, Refusal> {
+    let Some((schema, name)) = view.split_once('.') else { return Err(nothing()) };
+    let found = sqlx::query(
+        "select coalesce(f.proargnames[1:f.pronargs], '{}') as names, array(select t from unnest(f.proargtypes) with ordinality x(t, n) order by n) as types, array(select format_type(t, null) from unnest(f.proargtypes) with ordinality x(t, n) order by n) as wants,
+           c.oid as returns
+         from pg_proc f join pg_namespace n on n.oid = f.pronamespace join maker_role m on m.schema = n.nspname and m.role = f.proowner
+           join pg_type t on t.oid = f.prorettype left join pg_class c on c.oid = t.typrelid
+         where n.nspname = $1 and f.proname = $2 and f.prosecdef and f.provolatile <> 'v' and has_function_privilege(f.oid, 'execute')",
+    )
+    .bind(schema)
+    .bind(name)
+    .fetch_all(keys.pool())
+    .await?;
+    let [f] = &found[..] else { return Err(nothing()) };
+    let names: Vec<String> = f.get("names");
+    let types: Vec<sqlx::postgres::types::Oid> = f.get("types");
+    let wants: Vec<String> = f.get("wants");
+    let mut args = Value::Object(given.clone());
+    let mut params: Vec<(String, u32)> = names.iter().cloned().zip(types.iter().map(|t| t.0)).collect();
+    params.iter_mut().for_each(|p| p.0 = p.0.trim_end_matches('_').to_owned());
+    to_ids(&mut args, &params, keys, true).await?;
+    let (mut call, mut cols) = (vec![], vec![]);
+    for (k, _) in given {
+        let n = params.iter().position(|p| p.0 == *k).ok_or_else(|| bad(format!("{view} has no \"{k}\"")))?;
+        call.push(format!("{} => r.{}", quoted(&names[n]), quoted(k)));
+        cols.push(format!("{} {}", quoted(k), wants[n]));
+    }
+    let from = if cols.is_empty() { String::new() } else { format!("jsonb_to_record($2) as r({}), ", cols.join(", ")) };
+    let returns = f.get::<Option<sqlx::postgres::types::Oid>, _>("returns").and_then(|o| catalog.tables.get(&o.0).cloned());
+    let mut q = query("function", format!("select x.* from {from}lateral {}({}) x where $2::jsonb is not null", dotted(view), call.join(", ")), &[], Live::Again);
+    q.name = view.to_owned().into();
+    if let Some(t) = &returns {
+        q.ids = t.key.iter().map(|c| c.clone().into()).collect();
+        q.things = t.things.iter().map(|c| c.0.clone().into()).collect();
+    } else {
+        q.ids = vec![];
+    }
+    // What it reads can't be known. Its maker's own tables are the likeliest.
+    q.when = catalog.tables.values().filter(|t| t.name.starts_with(&format!("{schema}."))).map(|t| (t.name.clone().into(), Side::Me)).collect();
+    let above: Vec<i64> = params.iter().filter(|p| p.1 == crate::catalog::INT8).filter_map(|p| args.get(&p.0)?.as_i64()).collect();
+    q.above = NOTHING;
+    Ok(Asked { query: q.into(), vals: vec![Val::Json(args), Val::Things(above)], theirs: true })
+}
+
+/// Puts this database's numbers for the keys in an act's arguments: everywhere, or only in lists, which
+/// `perform_as` looks for by reading every thing there is.
+pub async fn to_ids(args: &mut Value, params: &[(String, u32)], keys: &Keys, all: bool) -> Result<(), Refusal> {
+    let Some(o) = args.as_object_mut() else { return Err(bad("the arguments are an object")) };
+    let mut found = vec![];
+    let is = |k: &str, t: u32| params.iter().any(|p| p.0 == k && p.1 == t);
+    for (k, v) in o.iter() {
+        if is(k, crate::catalog::INT8S) {
+            found.extend(v.as_array().into_iter().flatten().filter_map(uuid));
+        } else if all && is(k, crate::catalog::INT8) {
+            found.extend(uuid(v));
+        }
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let ids = keys.ids(&found).await?;
+    let put = |v: &mut Value| {
+        if let Some(k) = uuid(v) {
+            *v = json!(ids.get(&k).ok_or_else(nothing)?);
+        }
+        Ok::<_, Refusal>(())
+    };
+    for (k, v) in o.iter_mut() {
+        if is(k, crate::catalog::INT8S) {
+            for v in v.as_array_mut().into_iter().flatten() {
+                put(v)?;
+            }
+        } else if all && is(k, crate::catalog::INT8) {
+            put(v)?;
+        }
+    }
+    Ok(())
+}
+
+/// What tells a row from the others of its view.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RowId {
+    Key(Uuid),
+    Text(Box<str>),
+}
+impl RowId {
+    pub fn parse(s: &str) -> RowId {
+        match Uuid::parse_str(s) {
+            Ok(k) if s.len() == 36 => RowId::Key(k),
+            _ => RowId::Text(s.into()),
+        }
+    }
+    pub fn json(&self) -> Value {
+        match self {
+            RowId::Key(k) => json!(k),
+            RowId::Text(t) => json!(t),
+        }
+    }
+}
+
+/// A thing as someone who may see it does.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: i64,
+    pub key: Uuid,
+    pub author: Option<i64>,
+    /// It has rules of its own.
+    pub ruled: bool,
+    pub holds: bool,
+    pub value: Map<String, Value>,
+    /// What's shown along with it.
+    pub parts: Vec<(i64, Uuid)>,
+}
+
+#[derive(Debug)]
+pub struct AnswerRow {
+    pub id: RowId,
+    pub version: u64,
+    pub json: String,
+    /// Before its columns were turned into keys, those that `Side::Row` names.
+    pub columns: Vec<(&'static str, i64)>,
+    pub thing: Option<i64>,
+    pub place: Option<i64>,
+    pub pos: i64,
+    pub shares: bool,
+    /// Its place shows it to whoever may see into the place.
+    pub plain: bool,
+    pub item: Option<Item>,
+    /// Everything but the item.
+    pub rest: Map<String, Value>,
+}
+
+/// A person's name and picture, everywhere or in a place that has others for them.
+#[derive(Clone, Debug)]
+pub struct Named {
+    pub who: i64,
+    pub json: Value,
+}
+
+#[derive(Debug, Default)]
+pub struct Answer {
+    pub ok: bool,
+    /// When not: whether they may at least know it is there.
+    pub sees: bool,
+    pub seen: Seen,
+    pub refusers: Vec<i64>,
+    pub above: Vec<i64>,
+    pub follows: Vec<Vec<i64>>,
+    pub rows: Vec<AnswerRow>,
+    pub people: Vec<Named>,
+}
+
+const CARD: [&str; 10] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine"];
+
+/// The statement for a query: the query, and from the same snapshot everything else about its answer.
+pub fn statement(q: &Query, lsn: &str, parts: usize) -> String {
+    let mut s = format!("with recursive q_ as materialized (select row_number() over () as n_, q.* from ({}\n) q),\n", q.sql.trim());
+    if q.items {
+        // Pieces are placed when the thing is made, so they are the first in it and there's no need to look further.
+        write!(s, "i_ as materialized (select array_agg(distinct q.thing) as a from q_ q where q.key is not null),
+p_ as materialized (select b.parent, b.part, b.pos, b.rank, c.* from i_, unnest(i_.a) t(id)
+  cross join lateral (select p.place as parent, p.thing as part, p.pos, p.rank, p.shares from (select * from placed f where f.place = t.id order by f.pos limit {parts}) p
+    where p.quiet and p.plain and not exists (select 1 from may m where m.thing = p.thing)
+      and (not p.shares or (select h.author from thing h where h.id = p.thing) is not distinct from (select h.author from thing h where h.id = t.id))) b
+  left join lateral card($1, b.part, null) c on b.shares
+  where not exists (select 1 from is_a a join kind k on k.id = a.kind and k.holds where a.thing = t.id)
+    and (not exists (select 1 from may m where m.thing = t.id) or can($1, 'see', t.id, true))),
+a_ as materialized (select array(select unnest(i_.a) from i_ union select p.part from p_ p where p.key is not null) as a),
+w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p) x(who, place) where x.who is not null),\n",
+            w = q.within,
+            actor = if q.things.iter().any(|t| t == "actor") { format!(" union all select q.actor, {} from q_ q", q.within) } else { String::new() },
+        ).unwrap();
+    }
+    write!(s, "up_(t) as (select unnest({}) union select p.place from up_ u join placed p on p.thing = u.t and p.shares)
+select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers, (select array_agg(u.t) from up_ u) as above,
+  (select jsonb_agg(to_jsonb(q) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
+        if q.above.is_empty() { NOTHING } else { q.above },
+        match q.right {
+            Some((act, arg, inside)) => format!("can($1, '{act}', ${}, {inside})", arg + 2),
+            None => "true".into(),
+        },
+        match q.right {
+            Some((act, arg, _)) if act != "see" => format!("can($1, 'see', ${})", arg + 2),
+            _ => "false".into(),
+        },
+    ).unwrap();
+    for (n, (_, side)) in q.when.iter().enumerate() {
+        if let Side::Sql(sql) = side {
+            write!(s, ", {sql} as f{n}").unwrap();
+        }
+    }
+    if q.items {
+        s.push_str(",
+  (select jsonb_agg(to_jsonb(p) order by p.rank nulls last, p.pos) from p_ p) as parts,
+  (select jsonb_agg(jsonb_build_array(r.thing, r.kind, r.row_)) from a_, rows_of(a_.a) r) as kinds,
+  (select jsonb_agg(jsonb_build_array(r.thing, r.how, r.target) order by r.how, r.target) from a_, refers r where r.thing = any (a_.a)) as refers,
+  (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
+  (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
+  (select array_agg(distinct m.thing) from a_, may m where m.thing = any (a_.a)) as ruled,
+  (select jsonb_agg(jsonb_build_array(w.who, w.place, n.name, v.picture, k.person is not null, k.name, k.picture)) from w_ w left join named n on n.thing = w.who
+    left join pictured v on v.thing = w.who and v.use = 'avatar' left join known_as k on k.person = w.who and k.place = w.place) as people");
+    }
+    s
+}
+
+pub struct Asker<'a> {
+    pub db: &'a PgPool,
+    pub keys: &'a Keys,
+    pub catalog: &'a Catalog,
+    pub lsn: &'a str,
+    pub parts: usize,
+}
+
+impl Asker<'_> {
+    pub async fn ask(&self, me: Option<i64>, asked: &Asked) -> Result<Answer, Refusal> {
+        let q = &asked.query;
+        let sql = statement(q, self.lsn, self.parts);
+        let mut args = PgArguments::default();
+        args.add(me).map_err(sqlx::Error::Encode)?;
+        for v in &asked.vals {
+            match v {
+                Val::Thing(v) | Val::Int(v) => args.add(v),
+                Val::Things(v) => args.add(v),
+                Val::Text(v) => args.add(v),
+                Val::Texts(v) => args.add(v),
+                Val::Int4(v) => args.add(v),
+                Val::Real(v) => args.add(v),
+                Val::Time(v) => args.add(v),
+                Val::Yes(v) => args.add(v),
+                Val::Json(v) => args.add(v),
+            }
+            .map_err(sqlx::Error::Encode)?;
+            if asked.theirs {
+                break;
+            }
+        }
+        let once = matches!(&*q.name, "search" | "search_in") || asked.theirs;
+        // How common the words are decides how a search is best run, so it's planned for them each time.
+        let query = sqlx::query_with(AssertSqlSafe(sql), args).persistent(!once);
+        if !asked.theirs {
+            let row = query.fetch_one(self.db).await?;
+            return self.answer(q, row, me).await;
+        }
+        let mut t = self.db.begin().await?;
+        sqlx::query("select act_as($1, '{see}')").bind(me).execute(&mut *t).await?;
+        sqlx::query("set transaction read only").execute(&mut *t).await?;
+        let row = query.fetch_one(&mut *t).await?;
+        t.commit().await?;
+        let mut a = self.answer(q, row, me).await?;
+        a.above.extend(asked.things(1));
+        Ok(a)
+    }
+
+    pub async fn answer(&self, q: &Query, row: PgRow, me: Option<i64>) -> Result<Answer, Refusal> {
+        let ids = |c: &str| row.try_get::<Option<Vec<i64>>, _>(c).map(Option::unwrap_or_default);
+        let list = |c: &str| {
+            row.try_get::<Option<Value>, _>(c).map(|v| match v {
+                Some(Value::Array(a)) => a,
+                _ => vec![],
+            })
+        };
+        let mut a = Answer {
+            ok: row.try_get::<Option<bool>, _>("ok")?.unwrap_or(false),
+            sees: row.try_get::<Option<bool>, _>("sees")?.unwrap_or(false),
+            seen: Seen::parse(row.try_get("snapshot")?, row.try_get("lsn")?),
+            refusers: ids("refusers")?,
+            above: ids("above")?,
+            ..Default::default()
+        };
+        if !a.ok {
+            return Ok(a);
+        }
+        for (n, (_, side)) in q.when.iter().enumerate() {
+            a.follows.push(match side {
+                Side::Sql(_) => ids(&format!("f{n}"))?,
+                Side::Me => me.into_iter().collect(),
+                _ => vec![],
+            });
+        }
+        let rows = list("rows")?;
+        let mut wanted: Vec<i64> = vec![];
+        let mut items: FxHashMap<i64, Item> = FxHashMap::default();
+        let (mut parts, mut people) = (vec![], vec![]);
+        if q.items {
+            (parts, people) = (list("parts")?, list("people")?);
+            let mut kinds = list("kinds")?;
+            for r in rows.iter().chain(&parts) {
+                let id = r["part"].as_i64().or_else(|| r["thing"].as_i64());
+                if let (Some(id), Some(key)) = (id, uuid(&r["key"])) {
+                    self.keys.learn(id, key);
+                    items.entry(id).or_insert_with(|| self.item(id, key, r));
+                }
+            }
+            for k in &mut kinds {
+                let table = self.catalog.table(k[1].as_str().unwrap_or(""));
+                let Some(item) = k[0].as_i64().and_then(|id| items.get_mut(&id)) else { continue };
+                let (Some(name), Some(row)) = (k[1].as_str().map(str::to_owned), k[2].as_object_mut()) else { continue };
+                row.remove("thing");
+                item.holds |= table.is_some_and(|t| t.holds);
+                item.value["is"][&name] = Value::Object(std::mem::take(row));
+            }
+            for (name, column) in [("refers", "refers"), ("sealed", "sealed")] {
+                for mut r in list(column)? {
+                    let Some(item) = r[0].as_i64().and_then(|id| items.get_mut(&id)) else { continue };
+                    if name == "refers" {
+                        let v = json!({"how": r[1], "to": r[2]});
+                        item.value.entry("refers").or_insert_with(|| json!([])).as_array_mut().unwrap().push(v);
+                    } else {
+                        let part = r[1].as_str().unwrap_or("").to_owned();
+                        item.value.entry("sealed").or_insert_with(|| json!({}))[part] = r[2].take();
+                    }
+                }
+            }
+            for mut r in list("files")? {
+                let Some(media) = r[0].as_i64().and_then(|id| items.get_mut(&id)).and_then(|i| i.value["is"]["media"].as_object_mut()) else { continue };
+                if let Value::Object(file) = r[1].take() {
+                    media.extend(file);
+                }
+            }
+            for id in ids("ruled")? {
+                if let Some(i) = items.get_mut(&id) {
+                    i.ruled = true;
+                }
+            }
+            for i in items.values_mut() {
+                self.each_thing(&mut i.value, &mut |v| wanted.extend(v.as_i64()));
+            }
+            for p in &people {
+                wanted.extend([&p[0], &p[1], &p[3], &p[6]].iter().filter_map(|v| v.as_i64()));
+            }
+            wanted.extend(parts.iter().filter_map(|p| p["part"].as_i64()));
+        }
+        let mut rows: Vec<Map<String, Value>> = rows.into_iter().filter_map(|r| if let Value::Object(o) = r { Some(o) } else { None }).collect();
+        for r in &mut rows {
+            at_paths(r, &q.things, &mut |v| wanted.extend(v.as_i64()));
+        }
+        let keys = self.keys.keys(wanted).await?;
+        // A thing that's gone leaves nothing to point at.
+        let mut put = |v: &mut Value| *v = v.as_i64().and_then(|id| keys.get(&id)).map_or(Value::Null, |k| json!(k));
+        for i in items.values_mut() {
+            self.each_thing(&mut i.value, &mut put);
+        }
+        for p in &mut parts {
+            let (parent, part) = (p["parent"].as_i64().unwrap_or(0), p["part"].as_i64().unwrap_or(0));
+            let Some(key) = keys.get(&part) else { continue };
+            let mut v = json!({"thing": key, "pos": p["pos"], "rank": p["rank"]});
+            // One that's only pointed at isn't shown by this, whether or not it's in the answer for another reason.
+            if let Some(i) = items.get(&part).filter(|_| p["key"].is_string()) {
+                v["item"] = Value::Object(i.value.clone());
+            }
+            if let Some(i) = items.get_mut(&parent) {
+                i.value.entry("parts").or_insert_with(|| json!([])).as_array_mut().unwrap().push(v);
+                if p["key"].is_string() {
+                    i.parts.push((part, *key));
+                }
+            }
+        }
+        let mut general = FxHashSet::default();
+        for p in &people {
+            let Some(who) = p[0].as_i64() else { continue };
+            let key = |v: &Value| v.as_i64().and_then(|id| keys.get(&id));
+            if general.insert(who) {
+                a.people.push(Named { who, json: json!({"person": key(&p[0]), "name": p[2], "picture": key(&p[3])}) });
+            }
+            if p[4] == true {
+                a.people.push(Named { who, json: json!({"person": key(&p[0]), "place": key(&p[1]), "name": p[5], "picture": key(&p[6])}) });
+            }
+        }
+        let columns: Vec<&'static str> = q.when.iter().filter_map(|w| if let Side::Row(c) = w.1 { Some(c) } else { None }).collect();
+        for mut r in rows {
+            let thing = r.get("thing").and_then(Value::as_i64);
+            let place = r.get("place").and_then(Value::as_i64);
+            let columns = columns.iter().filter_map(|c| Some((*c, r.get(*c)?.as_i64()?))).collect();
+            at_paths(&mut r, &q.things, &mut put);
+            let mut item = None;
+            if q.items {
+                CARD.iter().for_each(|c| {
+                    r.remove(*c);
+                });
+                // As good as `shares` and the item, and what it answers is in the item.
+                r.remove("open");
+                r.remove("reply_to");
+                item = thing.and_then(|t| items.get(&t)).cloned();
+            }
+            let plain = r.remove("plain") == Some(Value::Bool(true));
+            if plain {
+                r.remove("held");
+                r.remove("until");
+            }
+            let id = match &q.ids[..] {
+                [c] if r.get(&**c).and_then(uuid).is_some() => RowId::Key(uuid(&r[&**c]).unwrap()),
+                [] => RowId::Text(format!("{:016x}", xxhash_rust::xxh3::xxh3_64(json!(r).to_string().as_bytes())).into()),
+                cs => RowId::Text(
+                    cs.iter()
+                        .map(|c| match &r.get(&**c) {
+                            Some(Value::String(s)) => s.clone(),
+                            None | Some(Value::Null) => String::new(),
+                            Some(v) => v.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("/")
+                        .into(),
+                ),
+            };
+            let mut whole = r.clone();
+            if let Some(i) = &item {
+                whole.insert("item".into(), Value::Object(i.value.clone()));
+            }
+            let json = Value::Object(whole).to_string();
+            a.rows.push(AnswerRow {
+                id,
+                version: xxhash_rust::xxh3::xxh3_64(json.as_bytes()),
+                json,
+                columns,
+                thing,
+                place,
+                pos: r.get("pos").and_then(Value::as_i64).unwrap_or(0),
+                shares: r.get("shares") == Some(&Value::Bool(true)),
+                plain,
+                item,
+                rest: r,
+            });
+        }
+        Ok(a)
+    }
+
+    fn item(&self, id: i64, key: Uuid, r: &Value) -> Item {
+        let mut value = Map::new();
+        let mut is = json!({});
+        for (column, kind) in [("name", "named"), ("body", "said")] {
+            if !r[column].is_null() {
+                is[kind] = json!({column: r[column]});
+            }
+        }
+        value.insert("author".into(), r["author"].clone());
+        value.insert("made_at".into(), r["made_at"].clone());
+        value.insert("is".into(), is);
+        for c in ["dated", "counts"] {
+            if !r[c].is_null() {
+                value.insert(c.into(), r[c].clone());
+            }
+        }
+        if !r["mine"].is_null() {
+            value.insert("mine".into(), r["mine"].clone());
+        }
+        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![] }
+    }
+
+    /// Everything in an item that is a thing.
+    fn each_thing(&self, item: &mut Map<String, Value>, f: &mut dyn FnMut(&mut Value)) {
+        if let Some(v) = item.get_mut("author") {
+            f(v);
+        }
+        for r in item.get_mut("refers").and_then(Value::as_array_mut).into_iter().flatten() {
+            f(&mut r["to"]);
+        }
+        if let Some(is) = item.get_mut("is").and_then(Value::as_object_mut) {
+            for (kind, row) in is {
+                self.of_table(kind, row, f);
+            }
+        }
+        if let Some(m) = item.get_mut("mine") {
+            self.marks(m, f);
+        }
+    }
+    /// What someone said about a thing, as `marks_of` gives it.
+    pub fn marks(&self, marks: &mut Value, f: &mut dyn FnMut(&mut Value)) {
+        for m in marks.as_array_mut().into_iter().flatten() {
+            let what = m["what"].as_str().unwrap_or("").to_owned();
+            self.of_table(&what, m, f);
+        }
+    }
+    fn of_table(&self, table: &str, row: &mut Value, f: &mut dyn FnMut(&mut Value)) {
+        let (Some(t), Some(row)) = (self.catalog.table(table), row.as_object_mut()) else { return };
+        for (c, _) in &t.things {
+            match row.get_mut(c) {
+                Some(Value::Array(a)) => a.iter_mut().for_each(&mut *f),
+                Some(v) if v.is_number() => f(v),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Every value at these places in a row.
+fn at_paths(r: &mut Map<String, Value>, paths: &[Cow<'static, str>], f: &mut dyn FnMut(&mut Value)) {
+    fn one(v: &mut Value, f: &mut dyn FnMut(&mut Value)) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(|v| one(v, f)),
+            Value::Number(_) => f(v),
+            _ => {}
+        }
+    }
+    for p in paths {
+        match p.split_once('.') {
+            None => {
+                if let Some(v) = r.get_mut(&**p) {
+                    one(v, f);
+                }
+            }
+            Some((outer, inner)) => match r.get_mut(outer) {
+                Some(Value::Object(o)) => {
+                    if let Some(v) = o.get_mut(inner) {
+                        one(v, f);
+                    }
+                }
+                Some(Value::Array(a)) => a.iter_mut().filter_map(|v| v.get_mut(inner)).for_each(|v| one(v, f)),
+                _ => {}
+            },
+        }
+    }
+}

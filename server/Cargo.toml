@@ -1,0 +1,43 @@
+[package]
+name = "world-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+arc-swap = "1"
+async-nats = { version = "0.53", default-features = false, features = ["ring", "server_2_10"] }
+axum = { version = "0.8", features = ["ws"] }
+axum-extra = { version = "0.12", features = ["cookie"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+indexmap = "2"
+mimalloc = { version = "0.1", default-features = false }
+pgwire-replication = "0.5"
+quick_cache = "0.6"
+rand = "0.9"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+slab = "0.4"
+smallvec = { version = "1", features = ["union"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "migrate", "json", "uuid", "chrono"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+world-db = { path = "../db" }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+yrs = { version = "0.28", features = ["sync"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+
+[profile.release]
+debug = 1
