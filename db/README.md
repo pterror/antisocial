@@ -124,6 +124,10 @@ A feed costs about 5 µs for each place followed, plus the page. Unread costs ab
 
 One post is about 0.7 ms of work, and the rest is the disk. **One place takes one transaction at a time**, so posting into a single channel is as fast as the disk confirms: put several posts in one transaction when a channel is that busy.
 
+These were measured before migrations 0012 to 0014. Measured since on the same data, taking turns between the old and the new permission functions, with the new `card` in both: no median moved by more than about 5%, except `unread` in every channel, which swings by more than that from run to run. The list of who is in a place of 21,000 went from 152 to 164 ms. Posts and likes, not waiting for the disk, are the same within the noise, which was up to 30%. Once anyone has a filter or a `when_then` for posts, posting on a page went from 18,000 to 13,000 a second and posting in one channel from 2,600 to 1,200: each post then looks for the places above it.
+
+**`card` has to keep to few joins.** With more tables in a query than `join_collapse_limit` (8), Postgres stops looking for the order that starts with the few rows wanted. Two more joins in `card` took a search from 0.3 to 12 seconds.
+
 Added kinds don't slow what's there: with 300 more kinds and 300 more facts, a permission check costs the same, and a card 0.10 ms instead of 0.06.
 
 

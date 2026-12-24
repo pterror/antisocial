@@ -1,17 +1,17 @@
-Limit (actual time=0.154..0.879 rows=10.00 loops=1)
-  Buffers: shared hit=248
-  ->  Nested Loop Left Join (actual time=0.154..0.878 rows=10.00 loops=1)
-        Buffers: shared hit=248
-        ->  Index Scan using handle_pkey on handle h (actual time=0.152..0.861 rows=10.00 loops=1)
+Limit (actual time=0.088..0.518 rows=10.00 loops=1)
+  Buffers: shared hit=268
+  ->  Nested Loop Left Join (actual time=0.088..0.517 rows=10.00 loops=1)
+        Buffers: shared hit=268
+        ->  Index Scan using handle_pkey on handle h (actual time=0.086..0.506 rows=10.00 loops=1)
               Index Cond: ((within = 1) AND (name >= 'person12'::text) AND (name < 'person12'::text))
               Filter: (current AND can('10000016'::bigint, 'see'::text, thing, false))
               Index Searches: 1
-              Buffers: shared hit=208
+              Buffers: shared hit=228
         ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=1.00 loops=10)
               Index Cond: (thing = h.thing)
               Index Searches: 10
               Buffers: shared hit=40
 Planning:
   Buffers: shared hit=12
-Planning Time: 0.139 ms
-Execution Time: 0.889 ms
+Planning Time: 0.079 ms
+Execution Time: 0.524 ms

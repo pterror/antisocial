@@ -1,41 +1,41 @@
-Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
-  Buffers: shared hit=1180
+Nested Loop Left Join (actual time=1.515..1.678 rows=30.00 loops=1)
+  Buffers: shared hit=1181
   CTE mine
-    ->  Index Scan using notice_person on notice n (actual time=0.010..0.058 rows=60.00 loops=1)
+    ->  Index Scan using notice_person on notice n (actual time=0.010..0.040 rows=60.00 loops=1)
           Index Cond: (person = $1)
           Filter: (at < COALESCE($2, 'infinity'::timestamp with time zone))
           Index Searches: 1
           Buffers: shared hit=51
   CTE told
-    ->  Limit (actual time=1.562..1.576 rows=30.00 loops=1)
-          Buffers: shared hit=831
-          ->  Append (actual time=1.562..1.574 rows=30.00 loops=1)
-                Buffers: shared hit=831
-                ->  Subquery Scan on "*SELECT* 1_2" (actual time=1.562..1.572 rows=30.00 loops=1)
-                      Buffers: shared hit=831
-                      ->  Limit (actual time=1.561..1.569 rows=30.00 loops=1)
-                            Buffers: shared hit=831
+    ->  Limit (actual time=1.463..1.472 rows=30.00 loops=1)
+          Buffers: shared hit=832
+          ->  Append (actual time=1.462..1.470 rows=30.00 loops=1)
+                Buffers: shared hit=832
+                ->  Subquery Scan on "*SELECT* 1_2" (actual time=1.462..1.468 rows=30.00 loops=1)
+                      Buffers: shared hit=832
+                      ->  Limit (actual time=1.461..1.464 rows=30.00 loops=1)
+                            Buffers: shared hit=832
                             InitPlan 2
-                              ->  Limit (actual time=0.001..0.066 rows=60.00 loops=1)
+                              ->  Limit (actual time=0.001..0.049 rows=60.00 loops=1)
                                     Buffers: shared hit=47
-                                    ->  CTE Scan on mine (actual time=0.000..0.063 rows=60.00 loops=1)
+                                    ->  CTE Scan on mine (actual time=0.000..0.045 rows=60.00 loops=1)
                                           Storage: Memory  Maximum Storage: 20kB
                                           Buffers: shared hit=47
-                            ->  Sort (actual time=1.561..1.562 rows=30.00 loops=1)
+                            ->  Sort (actual time=1.460..1.462 rows=30.00 loops=1)
                                   Sort Key: mine_1.id DESC
                                   Sort Method: quicksort  Memory: 29kB
-                                  Buffers: shared hit=831
-                                  ->  Nested Loop Semi Join (actual time=1.432..1.552 rows=59.00 loops=1)
+                                  Buffers: shared hit=832
+                                  ->  Nested Loop Semi Join (actual time=1.330..1.450 rows=59.00 loops=1)
                                         Join Filter: (COALESCE(mine_1.item, mine_1.about) = x.x)
                                         Rows Removed by Join Filter: 1293
-                                        Buffers: shared hit=831
+                                        Buffers: shared hit=832
                                         ->  Limit (actual time=0.011..0.018 rows=60.00 loops=1)
                                               Buffers: shared hit=4
-                                              ->  CTE Scan on mine mine_1 (actual time=0.011..0.014 rows=60.00 loops=1)
+                                              ->  CTE Scan on mine mine_1 (actual time=0.010..0.015 rows=60.00 loops=1)
                                                     Storage: Memory  Maximum Storage: 20kB
                                                     Buffers: shared hit=4
-                                        ->  Function Scan on allowed x (actual time=0.024..0.024 rows=22.53 loops=60)
-                                              Buffers: shared hit=827
+                                        ->  Function Scan on allowed x (actual time=0.022..0.023 rows=22.53 loops=60)
+                                              Buffers: shared hit=828
                 ->  Subquery Scan on n_1 (never executed)
                       Filter: can($1, 'see'::text, COALESCE(n_1.item, n_1.about), false)
                       ->  Limit (never executed)
@@ -48,11 +48,11 @@ Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
                 Sort Key: t.made_at DESC
                 Sort Method: quicksort  Memory: 25kB
                 Buffers: shared hit=19
-                ->  Nested Loop (actual time=0.015..0.016 rows=0.00 loops=1)
+                ->  Nested Loop (actual time=0.014..0.015 rows=0.00 loops=1)
                       Buffers: shared hit=19
-                      ->  Nested Loop (actual time=0.015..0.015 rows=0.00 loops=1)
+                      ->  Nested Loop (actual time=0.014..0.015 rows=0.00 loops=1)
                             Buffers: shared hit=19
-                            ->  Index Only Scan using member_person on member m (actual time=0.004..0.005 rows=5.00 loops=1)
+                            ->  Index Only Scan using member_person on member m (actual time=0.003..0.004 rows=5.00 loops=1)
                                   Index Cond: (person = $1)
                                   Heap Fetches: 0
                                   Index Searches: 1
@@ -74,26 +74,26 @@ Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
                                   Index Cond: (id = r.thing)
                                   Filter: ((made_at < COALESCE($2, 'infinity'::timestamp with time zone)) AND (author IS DISTINCT FROM $1))
                                   Index Searches: 0
-  ->  Nested Loop Left Join (actual time=1.611..1.711 rows=30.00 loops=1)
-        Buffers: shared hit=1060
-        ->  Nested Loop Left Join (actual time=1.607..1.686 rows=30.00 loops=1)
-              Buffers: shared hit=970
-              ->  Limit (actual time=1.601..1.606 rows=30.00 loops=1)
-                    Buffers: shared hit=850
-                    ->  Sort (actual time=1.601..1.604 rows=30.00 loops=1)
+  ->  Nested Loop Left Join (actual time=1.510..1.600 rows=30.00 loops=1)
+        Buffers: shared hit=1061
+        ->  Nested Loop Left Join (actual time=1.506..1.575 rows=30.00 loops=1)
+              Buffers: shared hit=971
+              ->  Limit (actual time=1.501..1.507 rows=30.00 loops=1)
+                    Buffers: shared hit=851
+                    ->  Sort (actual time=1.501..1.504 rows=30.00 loops=1)
                           Sort Key: told.at DESC
                           Sort Method: quicksort  Memory: 27kB
-                          Buffers: shared hit=850
-                          ->  Append (actual time=1.563..1.599 rows=30.00 loops=1)
-                                Buffers: shared hit=850
-                                ->  CTE Scan on told (actual time=1.563..1.576 rows=30.00 loops=1)
+                          Buffers: shared hit=851
+                          ->  Append (actual time=1.464..1.500 rows=30.00 loops=1)
+                                Buffers: shared hit=851
+                                ->  CTE Scan on told (actual time=1.463..1.476 rows=30.00 loops=1)
                                       Storage: Memory  Maximum Storage: 18kB
-                                      Buffers: shared hit=831
+                                      Buffers: shared hit=832
                                 ->  CTE Scan on called (actual time=0.017..0.017 rows=0.00 loops=1)
                                       Storage: Memory  Maximum Storage: 17kB
                                       Buffers: shared hit=19
-                                ->  Nested Loop (actual time=0.002..0.003 rows=0.00 loops=1)
-                                      ->  Seq Scan on hears h (actual time=0.001..0.002 rows=0.00 loops=1)
+                                ->  Nested Loop (actual time=0.002..0.004 rows=0.00 loops=1)
+                                      ->  Seq Scan on hears h (actual time=0.001..0.001 rows=0.00 loops=1)
                                             Filter: (yes AND (person = $1) AND (why = 'in'::text))
                                       ->  Limit (never executed)
                                             InitPlan 8
@@ -110,7 +110,7 @@ Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
                                                               Join Filter: (told_1.item = p.thing)
                                                               ->  Index Only Scan Backward using placed_in on placed p (never executed)
                                                                     Index Cond: ((place = h.place) AND (pos < COALESCE(((EXTRACT(epoch FROM $2) * '1000000'::numeric))::bigint, '9223372036854775807'::bigint)))
-                                                                    Filter: ((NOT quiet) AND (actor IS DISTINCT FROM $1) AND (plain OR EXISTS(SubPlan 5)) AND (((InitPlan 8).col1 IS NULL) OR COALESCE(((SubPlan 9) <> ALL ((InitPlan 10).col1)), true)) AND ((NOT shares) OR (NOT EXISTS(SubPlan 6)) OR can($1, 'see'::text, thing, false)))
+                                                                    Filter: ((NOT quiet) AND (actor IS DISTINCT FROM $1) AND (plain OR EXISTS(SubPlan 5)) AND ((NOT shares) OR (NOT EXISTS(SubPlan 6)) OR can($1, 'see'::text, thing, false)) AND (((InitPlan 8).col1 IS NULL) OR COALESCE(((SubPlan 9) <> ALL ((InitPlan 10).col1)), true) OR can($1, 'see'::text, thing, false)))
                                                                     Heap Fetches: 0
                                                                     Index Searches: 0
                                                                     SubPlan 5
@@ -118,14 +118,14 @@ Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
                                                                             Index Cond: ((thing = p.thing) AND (place = p.place))
                                                                             Filter: (((NOT held) OR (actor = $1)) AND ((until IS NULL) OR (until > now())))
                                                                             Index Searches: 0
-                                                                    SubPlan 9
-                                                                      ->  Index Scan using thing_pkey on thing t_1 (never executed)
-                                                                            Index Cond: (id = p.thing)
-                                                                            Index Searches: 0
                                                                     SubPlan 6
                                                                       ->  Index Only Scan using may_pkey on may m_1 (never executed)
                                                                             Index Cond: (thing = p.thing)
                                                                             Heap Fetches: 0
+                                                                            Index Searches: 0
+                                                                    SubPlan 9
+                                                                      ->  Index Scan using thing_pkey on thing t_1 (never executed)
+                                                                            Index Cond: (id = p.thing)
                                                                             Index Searches: 0
                                                               ->  CTE Scan on told told_1 (never executed)
                                                                     Storage: Memory  Maximum Storage: 18kB
@@ -139,9 +139,9 @@ Nested Loop Left Join (actual time=1.617..1.806 rows=30.00 loops=1)
               Index Cond: (thing = COALESCE(told.item, told.about))
               Index Searches: 30
               Buffers: shared hit=90
-  ->  Index Scan using said_pkey on said s (actual time=0.003..0.003 rows=1.00 loops=30)
+  ->  Index Scan using said_pkey on said s (actual time=0.002..0.002 rows=1.00 loops=30)
         Index Cond: (thing = COALESCE(told.item, told.about))
         Index Searches: 30
         Buffers: shared hit=120
-Planning Time: 0.013 ms
-Execution Time: 1.890 ms
+Planning Time: 0.011 ms
+Execution Time: 1.784 ms

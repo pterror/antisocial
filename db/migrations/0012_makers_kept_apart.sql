@@ -591,7 +591,7 @@ begin
     for r in select p.oid::regprocedure as fn from pg_proc p where p.proowner = m.role and not p.prosecdef and p.prokind in ('f', 'p') loop
       execute format('alter routine %s security definer', r.fn);
     end loop;
-    for r in select t.tbl from (select tbl from kind union select tbl from mark union select tbl from standing
+    for r in select t.tbl from (select g.tbl from guarding g union select tbl from kind union select tbl from mark union select tbl from standing
           union select tgrelid from pg_trigger t join pg_proc p on p.oid = t.tgfoid where p.pronamespace = 'kept'::regnamespace) t(tbl)
         join pg_class c on c.oid = t.tbl and c.relowner = m.role loop
       perform adopt(r.tbl);

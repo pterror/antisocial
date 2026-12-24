@@ -1,19 +1,19 @@
-Sort (actual time=0.520..0.524 rows=103.00 loops=1)
+Sort (actual time=0.475..0.479 rows=103.00 loops=1)
   Sort Key: n.name, m.of
   Sort Method: quicksort  Memory: 33kB
   Buffers: shared hit=1040
-  ->  Nested Loop (actual time=0.027..0.473 rows=103.00 loops=1)
+  ->  Nested Loop (actual time=0.020..0.435 rows=103.00 loops=1)
         Buffers: shared hit=1040
-        ->  Nested Loop Left Join (actual time=0.017..0.208 rows=103.00 loops=1)
+        ->  Nested Loop Left Join (actual time=0.010..0.188 rows=103.00 loops=1)
               Buffers: shared hit=627
-              ->  Nested Loop Anti Join (actual time=0.012..0.097 rows=103.00 loops=1)
+              ->  Nested Loop Anti Join (actual time=0.007..0.088 rows=103.00 loops=1)
                     Buffers: shared hit=215
-                    ->  Index Scan using member_person on member m (actual time=0.007..0.022 rows=103.00 loops=1)
+                    ->  Index Scan using member_person on member m (actual time=0.005..0.020 rows=103.00 loops=1)
                           Index Cond: (person = $1)
                           Filter: ((until IS NULL) OR (until > now()))
                           Index Searches: 1
                           Buffers: shared hit=9
-                    ->  Index Only Scan using role_pkey on role r (actual time=0.001..0.001 rows=0.00 loops=103)
+                    ->  Index Only Scan using role_pkey on role r (actual time=0.000..0.000 rows=0.00 loops=103)
                           Index Cond: (thing = m.of)
                           Heap Fetches: 0
                           Index Searches: 103
@@ -50,5 +50,5 @@ Sort (actual time=0.520..0.524 rows=103.00 loops=1)
                             ->  Index Scan using named_pkey on named x (never executed)
                                   Index Cond: (thing = o.person)
                                   Index Searches: 0
-Planning Time: 0.012 ms
-Execution Time: 0.561 ms
+Planning Time: 0.007 ms
+Execution Time: 0.505 ms

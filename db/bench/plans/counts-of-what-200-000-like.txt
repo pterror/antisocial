@@ -1,4 +1,4 @@
-Result (actual time=0.013..0.013 rows=1.00 loops=1)
-  Buffers: shared hit=4
-Planning Time: 0.003 ms
-Execution Time: 0.015 ms
+Result (actual time=0.010..0.010 rows=1.00 loops=1)
+  Buffers: shared hit=5
+Planning Time: 0.002 ms
+Execution Time: 0.011 ms

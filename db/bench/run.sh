@@ -21,7 +21,7 @@ now=$(date +%s)000000
 CASES=${CASES:-.}
 run() { [[ $1 =~ $CASES ]] || return 0 # name, query file or SQL, arguments...
   local name=$1 sql=$2; shift 2
-  local file=${name//[^a-zA-Z0-9]/-}
+  local file; file=$(tr -cs 'a-zA-Z0-9' '-' <<< "$name"); file=${file%-}
   if [ -e "queries/$sql.sql" ]; then sql=$(grep -v '^ *--' "queries/$sql.sql"); fi
   local call; call="execute c($(IFS='|'; echo "$*" | sed 's/|/, /g'))"
   # The first runs fill the caches and let Postgres settle on a plan it keeps.

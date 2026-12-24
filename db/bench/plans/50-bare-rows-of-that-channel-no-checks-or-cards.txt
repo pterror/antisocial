@@ -1,10 +1,10 @@
-Limit (actual time=0.004..0.010 rows=50.00 loops=1)
-  Buffers: shared hit=22
-  ->  Index Scan Backward using placed_in on placed (actual time=0.003..0.007 rows=50.00 loops=1)
+Limit (actual time=0.006..0.011 rows=50.00 loops=1)
+  Buffers: shared hit=7
+  ->  Index Scan Backward using placed_in on placed (actual time=0.006..0.008 rows=50.00 loops=1)
         Index Cond: (place = '30000000'::bigint)
         Index Searches: 1
-        Buffers: shared hit=22
+        Buffers: shared hit=7
 Planning:
   Buffers: shared hit=4
-Planning Time: 0.013 ms
-Execution Time: 0.013 ms
+Planning Time: 0.014 ms
+Execution Time: 0.014 ms

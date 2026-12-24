@@ -227,19 +227,19 @@ drop function card(bigint, bigint, bigint);
 create function card(me bigint, thing_ bigint, place_ bigint)
 returns table (key uuid, author bigint, author_name text, made_at timestamptz, dated timestamptz, name text, body text, kinds int[], counts jsonb, mine jsonb, profile bigint)
 language sql stable parallel safe as $$
-  select t.key, t.author, coalesce(k.name, kn.name, w.name, wn.name, a.name), t.made_at, t.dated, n.name, s.body,
+  -- How its author is known is looked up here and not joined: with more tables in one `from` than `join_collapse_limit`,
+  -- Postgres stops looking for the order that starts with the few things a list is about, and reads all there are.
+  select t.key, t.author, coalesce(
+      (select coalesce(k.name, (select x.name from public.named x where x.thing = k.profile)) from public.known_as k where k.person = t.author and k.place = place_),
+      (select coalesce(w.name, (select x.name from public.named x where x.thing = w.profile)) from public.known_as w where w.person = t.author and w.place = 1), a.name), t.made_at, t.dated, n.name, s.body,
     array(select i.kind from public.is_a i where i.thing = t.id),
     public.counts_of(t.id),
     public.marks_of(me, t.id, array(select distinct y.what from public.tally y where y.thing = t.id)),
-    coalesce(k.profile, w.profile)
+    coalesce((select k.profile from public.known_as k where k.person = t.author and k.place = place_), (select w.profile from public.known_as w where w.person = t.author and w.place = 1))
   from public.thing t
     left join public.named n on n.thing = t.id
     left join public.said s on s.thing = t.id
     left join public.named a on a.thing = t.author
-    left join public.known_as k on k.person = t.author and k.place = place_
-    left join public.named kn on kn.thing = k.profile
-    left join public.known_as w on w.person = t.author and w.place = 1
-    left join public.named wn on wn.thing = w.profile
   where t.id = thing_
 $$;
 

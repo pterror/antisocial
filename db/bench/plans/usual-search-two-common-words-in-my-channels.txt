@@ -1,66 +1,66 @@
-Sort (actual time=25.533..25.549 rows=20.00 loops=1)
+Sort (actual time=30.385..30.402 rows=20.00 loops=1)
   Sort Key: a_1.thing DESC
   Sort Method: quicksort  Memory: 29kB
-  Buffers: shared hit=1950
+  Buffers: shared hit=2331
   CTE mine
-    ->  Result (actual time=2.130..2.131 rows=1.00 loops=1)
-          Buffers: shared hit=148
+    ->  Result (actual time=1.558..1.559 rows=1.00 loops=1)
+          Buffers: shared hit=149
           InitPlan 1
-            ->  Function Scan on allowed x (actual time=2.121..2.124 rows=45.00 loops=1)
-                  Buffers: shared hit=148
+            ->  Function Scan on allowed x (actual time=1.550..1.551 rows=45.00 loops=1)
+                  Buffers: shared hit=149
   CTE found
-    ->  Limit (actual time=21.696..21.710 rows=43.00 loops=1)
-          Buffers: shared hit=900
-          ->  Merge Append (actual time=21.695..21.706 rows=43.00 loops=1)
+    ->  Limit (actual time=26.691..26.707 rows=43.00 loops=1)
+          Buffers: shared hit=1280
+          ->  Merge Append (actual time=26.691..26.704 rows=43.00 loops=1)
                 Sort Key: w.thing DESC
-                Buffers: shared hit=900
-                ->  Limit (actual time=21.685..21.691 rows=43.00 loops=1)
-                      Buffers: shared hit=898
-                      ->  Sort (actual time=21.684..21.688 rows=43.00 loops=1)
+                Buffers: shared hit=1280
+                ->  Limit (actual time=26.682..26.689 rows=43.00 loops=1)
+                      Buffers: shared hit=1278
+                      ->  Sort (actual time=26.681..26.685 rows=43.00 loops=1)
                             Sort Key: w.thing DESC
                             Sort Method: quicksort  Memory: 25kB
-                            Buffers: shared hit=898
-                            ->  Bitmap Heap Scan on words w (actual time=21.271..21.680 rows=43.00 loops=1)
-                                  Recheck Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{...}'::bigint[]))
+                            Buffers: shared hit=1278
+                            ->  Bitmap Heap Scan on words w (actual time=26.357..26.679 rows=43.00 loops=1)
+                                  Recheck Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                                   Filter: (SubPlan 4)
                                   Rows Removed by Filter: 6
                                   Heap Blocks: exact=49
-                                  Buffers: shared hit=898
-                                  ->  Bitmap Index Scan on words_tsv (actual time=19.090..19.090 rows=49.00 loops=1)
-                                        Index Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{...}'::bigint[]))
+                                  Buffers: shared hit=1278
+                                  ->  Bitmap Index Scan on words_tsv (actual time=24.753..24.754 rows=49.00 loops=1)
+                                        Index Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                                         Index Searches: 1
-                                        Buffers: shared hit=511
+                                        Buffers: shared hit=890
                                   SubPlan 4
-                                    ->  Limit (actual time=0.050..0.050 rows=0.88 loops=49)
-                                          Buffers: shared hit=338
+                                    ->  Limit (actual time=0.037..0.038 rows=0.88 loops=49)
+                                          Buffers: shared hit=339
                                           InitPlan 3
-                                            ->  CTE Scan on mine (actual time=2.133..2.134 rows=1.00 loops=1)
+                                            ->  CTE Scan on mine (actual time=1.561..1.561 rows=1.00 loops=1)
                                                   Storage: Memory  Maximum Storage: 17kB
-                                                  Buffers: shared hit=148
-                                          ->  Index Scan using placed_pkey on placed p (actual time=0.007..0.007 rows=0.88 loops=49)
+                                                  Buffers: shared hit=149
+                                          ->  Index Scan using placed_pkey on placed p (actual time=0.005..0.005 rows=0.88 loops=49)
                                                 Index Cond: ((thing = w.thing) AND (place = ANY ((InitPlan 3).col1)))
                                                 Filter: (plain OR (((NOT held) OR (actor = '10000016'::bigint)) AND ((until IS NULL) OR (until > now()))))
                                                 Index Searches: 49
                                                 Buffers: shared hit=190
-                ->  Limit (actual time=0.009..0.011 rows=0.00 loops=1)
+                ->  Limit (actual time=0.008..0.011 rows=0.00 loops=1)
                       Buffers: shared hit=2
-                      ->  Sort (actual time=0.008..0.011 rows=0.00 loops=1)
+                      ->  Sort (actual time=0.007..0.010 rows=0.00 loops=1)
                             Sort Key: w_1.thing DESC
                             Sort Method: quicksort  Memory: 25kB
                             Buffers: shared hit=2
-                            ->  Nested Loop (actual time=0.006..0.008 rows=0.00 loops=1)
+                            ->  Nested Loop (actual time=0.005..0.007 rows=0.00 loops=1)
                                   Buffers: shared hit=2
-                                  ->  HashAggregate (actual time=0.005..0.005 rows=0.00 loops=1)
+                                  ->  HashAggregate (actual time=0.004..0.005 rows=0.00 loops=1)
                                         Group Key: p_2.thing
                                         Batches: 1  Memory Usage: 32kB
                                         Buffers: shared hit=2
-                                        ->  Index Scan using placed_points on placed p_2 (actual time=0.003..0.004 rows=0.00 loops=1)
-                                              Index Cond: (place = ANY ('{...}'::bigint[]))
+                                        ->  Index Scan using placed_points on placed p_2 (actual time=0.003..0.003 rows=0.00 loops=1)
+                                              Index Cond: (place = ANY ('{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                                               Index Searches: 1
                                               Buffers: shared hit=2
                                   ->  Index Scan using words_pkey on words w_1 (never executed)
                                         Index Cond: (thing = p_2.thing)
-                                        Filter: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (NOT (places && '{...}'::bigint[])) AND (SubPlan 6))
+                                        Filter: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (NOT (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[])) AND (SubPlan 6))
                                         Index Searches: 0
                                         SubPlan 6
                                           ->  Limit (never executed)
@@ -87,10 +87,10 @@ Sort (actual time=25.533..25.549 rows=20.00 loops=1)
                 ->  Result (never executed)
                       One-Time Filter: ((InitPlan 9).col1 = 80)
                       ->  Bitmap Heap Scan on words w_2 (never executed)
-                            Recheck Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{...}'::bigint[]))
+                            Recheck Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                             Filter: ((thing < (InitPlan 8).col1) AND (SubPlan 11))
                             ->  Bitmap Index Scan on words_tsv (never executed)
-                                  Index Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{...}'::bigint[]))
+                                  Index Cond: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                                   Index Searches: 0
                             SubPlan 11
                               ->  Limit (never executed)
@@ -117,11 +117,11 @@ Sort (actual time=25.533..25.549 rows=20.00 loops=1)
                             ->  HashAggregate (never executed)
                                   Group Key: p_5.thing
                                   ->  Index Scan using placed_points on placed p_5 (never executed)
-                                        Index Cond: (place = ANY ('{...}'::bigint[]))
+                                        Index Cond: (place = ANY ('{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[]))
                                         Index Searches: 0
                             ->  Index Scan using words_pkey on words w_3 (never executed)
                                   Index Cond: ((thing = p_5.thing) AND (thing < (InitPlan 12).col1))
-                                  Filter: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (NOT (places && '{...}'::bigint[])) AND (SubPlan 15))
+                                  Filter: ((tsv @@ '''w3'' & ''w10'''::tsquery) AND (NOT (places && '{30000300,30000301,30000302,30000303,30000304,30000305,30000306,30000307,30000308,30000309,30003540,30003541,30003542,30003543,30003544,30003545,30003546,30003547,30003548,30003549,30007380,30007381,30007382,30007383,30007384,30007385,30007386,30007387,30007388,30007389,30009910,30009911,30009912,30009913,30009914,30009915,30009916,30009917,30009918,30009919,30013130,30013131,30013132,30013133,30013134,30013135,30013136,30013137,30013138,30013139}'::bigint[])) AND (SubPlan 15))
                                   Index Searches: 0
                                   SubPlan 15
                                     ->  Limit (never executed)
@@ -132,69 +132,84 @@ Sort (actual time=25.533..25.549 rows=20.00 loops=1)
                                                 Index Cond: ((thing = w_3.thing) AND (place = ANY ((InitPlan 14).col1)))
                                                 Filter: (plain OR (((NOT held) OR (actor = '10000016'::bigint)) AND ((until IS NULL) OR (until > now()))))
                                                 Index Searches: 0
-  ->  Nested Loop Left Join (actual time=23.736..25.523 rows=20.00 loops=1)
-        Join Filter: false
-        Buffers: shared hit=1950
-        ->  Nested Loop Left Join (actual time=23.521..23.806 rows=20.00 loops=1)
-              Buffers: shared hit=1656
-              ->  Nested Loop Left Join (actual time=23.513..23.715 rows=20.00 loops=1)
-                    Buffers: shared hit=1576
-                    ->  Nested Loop Left Join (actual time=23.502..23.589 rows=20.00 loops=1)
-                          Buffers: shared hit=1496
-                          ->  Nested Loop (actual time=23.493..23.557 rows=20.00 loops=1)
-                                Buffers: shared hit=1436
-                                ->  Limit (actual time=23.486..23.496 rows=20.00 loops=1)
-                                      Buffers: shared hit=1356
-                                      ->  Append (actual time=23.485..23.493 rows=20.00 loops=1)
-                                            Buffers: shared hit=1356
-                                            ->  Limit (actual time=23.485..23.489 rows=20.00 loops=1)
-                                                  Buffers: shared hit=1356
-                                                  InitPlan 19
-                                                    ->  CTE Scan on found found_4 (actual time=21.697..21.711 rows=43.00 loops=1)
-                                                          Storage: Memory  Maximum Storage: 18kB
-                                                          Buffers: shared hit=900
-                                                  ->  Sort (actual time=23.484..23.486 rows=20.00 loops=1)
-                                                        Sort Key: a_1.thing DESC
-                                                        Sort Method: top-N heapsort  Memory: 25kB
-                                                        Buffers: shared hit=1356
-                                                        ->  Function Scan on allowed a_1 (actual time=23.474..23.476 rows=43.00 loops=1)
-                                                              Buffers: shared hit=1356
-                                            ->  CTE Scan on rest (never executed)
-                                                  Filter: can('10000016'::bigint, 'see'::text, thing, false)
-                                                  Storage: Memory  Maximum Storage: 17kB
-                                ->  Index Scan using thing_pkey on thing t (actual time=0.002..0.002 rows=1.00 loops=20)
-                                      Index Cond: (id = a_1.thing)
-                                      Index Searches: 20
-                                      Buffers: shared hit=80
-                          ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=0.00 loops=20)
-                                Index Cond: (thing = t.id)
+  InitPlan 18
+    ->  Result (actual time=0.001..0.001 rows=0.00 loops=1)
+          One-Time Filter: false
+          SubPlan 17
+            ->  Index Scan using named_pkey on named x_3 (never executed)
+                  Index Cond: (thing = profile)
+                  Index Searches: 0
+  InitPlan 23
+    ->  Result (actual time=0.000..0.000 rows=0.00 loops=1)
+          One-Time Filter: false
+  ->  Nested Loop Left Join (actual time=29.201..30.378 rows=20.00 loops=1)
+        Buffers: shared hit=2331
+        ->  Nested Loop Left Join (actual time=28.938..29.095 rows=20.00 loops=1)
+              Buffers: shared hit=1957
+              ->  Nested Loop Left Join (actual time=28.928..29.006 rows=20.00 loops=1)
+                    Buffers: shared hit=1877
+                    ->  Nested Loop (actual time=28.920..28.984 rows=20.00 loops=1)
+                          Buffers: shared hit=1817
+                          ->  Limit (actual time=28.910..28.917 rows=20.00 loops=1)
+                                Buffers: shared hit=1737
+                                ->  Append (actual time=28.910..28.915 rows=20.00 loops=1)
+                                      Buffers: shared hit=1737
+                                      ->  Limit (actual time=28.909..28.912 rows=20.00 loops=1)
+                                            Buffers: shared hit=1737
+                                            InitPlan 25
+                                              ->  CTE Scan on found found_4 (actual time=26.693..26.705 rows=43.00 loops=1)
+                                                    Storage: Memory  Maximum Storage: 18kB
+                                                    Buffers: shared hit=1280
+                                            ->  Sort (actual time=28.908..28.909 rows=20.00 loops=1)
+                                                  Sort Key: a_1.thing DESC
+                                                  Sort Method: top-N heapsort  Memory: 25kB
+                                                  Buffers: shared hit=1737
+                                                  ->  Function Scan on allowed a_1 (actual time=28.900..28.901 rows=43.00 loops=1)
+                                                        Buffers: shared hit=1737
+                                      ->  CTE Scan on rest (never executed)
+                                            Filter: can('10000016'::bigint, 'see'::text, thing, false)
+                                            Storage: Memory  Maximum Storage: 17kB
+                          ->  Index Scan using thing_pkey on thing t (actual time=0.003..0.003 rows=1.00 loops=20)
+                                Index Cond: (id = a_1.thing)
                                 Index Searches: 20
-                                Buffers: shared hit=60
-                    ->  Index Scan using said_pkey on said s (actual time=0.006..0.006 rows=1.00 loops=20)
+                                Buffers: shared hit=80
+                    ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=0.00 loops=20)
                           Index Cond: (thing = t.id)
                           Index Searches: 20
-                          Buffers: shared hit=80
-              ->  Index Scan using named_pkey on named a (actual time=0.004..0.004 rows=1.00 loops=20)
-                    Index Cond: (thing = t.author)
+                          Buffers: shared hit=60
+              ->  Index Scan using said_pkey on said s (actual time=0.004..0.004 rows=1.00 loops=20)
+                    Index Cond: (thing = t.id)
                     Index Searches: 20
                     Buffers: shared hit=80
-        ->  Result (actual time=0.000..0.000 rows=0.00 loops=20)
-              One-Time Filter: false
-        SubPlan 17
-          ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.005..0.005 rows=1.00 loops=20)
+        ->  Index Scan using named_pkey on named a (actual time=0.004..0.004 rows=1.00 loops=20)
+              Index Cond: (thing = t.author)
+              Index Searches: 20
+              Buffers: shared hit=80
+        SubPlan 20
+          ->  Seq Scan on known_as w_4 (actual time=0.000..0.000 rows=0.00 loops=20)
+                Filter: ((person = t.author) AND (place = 1))
+                SubPlan 19
+                  ->  Index Scan using named_pkey on named x_4 (never executed)
+                        Index Cond: (thing = w_4.profile)
+                        Index Searches: 0
+        SubPlan 21
+          ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.004..0.004 rows=1.00 loops=20)
                 Index Cond: (thing = t.id)
                 Heap Fetches: 0
                 Index Searches: 20
                 Buffers: shared hit=61
-        SubPlan 18
-          ->  Unique (actual time=0.002..0.002 rows=1.15 loops=20)
+        SubPlan 22
+          ->  Unique (actual time=0.001..0.002 rows=1.15 loops=20)
                 Buffers: shared hit=80
-                ->  Index Only Scan using tally_pkey on tally y (actual time=0.001..0.002 rows=1.20 loops=20)
+                ->  Index Only Scan using tally_pkey on tally y (actual time=0.001..0.001 rows=1.20 loops=20)
                       Index Cond: (thing = t.id)
                       Heap Fetches: 0
                       Index Searches: 20
                       Buffers: shared hit=80
+        SubPlan 24
+          ->  Seq Scan on known_as w_5 (actual time=0.000..0.000 rows=0.00 loops=20)
+                Filter: ((person = t.author) AND (place = 1))
 Planning:
-  Buffers: shared hit=115
-Planning Time: 2.278 ms
-Execution Time: 25.725 ms
+  Buffers: shared hit=132
+Planning Time: 2.032 ms
+Execution Time: 30.523 ms

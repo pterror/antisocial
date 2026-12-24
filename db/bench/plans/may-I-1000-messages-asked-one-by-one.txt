@@ -1,14 +1,14 @@
-Aggregate (actual time=127.729..127.729 rows=1.00 loops=1)
-  Buffers: shared hit=29017
-  ->  Subquery Scan on x (actual time=0.213..127.579 rows=1000.00 loops=1)
+Aggregate (actual time=64.247..64.247 rows=1.00 loops=1)
+  Buffers: shared hit=30017
+  ->  Subquery Scan on x (actual time=0.202..64.176 rows=1000.00 loops=1)
         Filter: can($3, $4, x.thing, false)
-        Buffers: shared hit=29017
-        ->  Limit (actual time=0.015..0.439 rows=1000.00 loops=1)
+        Buffers: shared hit=30017
+        ->  Limit (actual time=0.013..0.193 rows=1000.00 loops=1)
               Buffers: shared hit=17
-              ->  Index Only Scan Backward using placed_in on placed (actual time=0.014..0.354 rows=1000.00 loops=1)
+              ->  Index Only Scan Backward using placed_in on placed (actual time=0.012..0.143 rows=1000.00 loops=1)
                     Index Cond: (place = $1)
                     Heap Fetches: 0
                     Index Searches: 1
                     Buffers: shared hit=17
-Planning Time: 0.014 ms
-Execution Time: 127.745 ms
+Planning Time: 0.012 ms
+Execution Time: 64.260 ms
