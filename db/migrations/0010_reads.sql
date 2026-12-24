@@ -8,7 +8,7 @@ language sql stable parallel safe as $$
   select t.key, t.author, coalesce(k.name, a.name), t.made_at, t.dated, n.name, s.body,
     array(select i.kind from public.is_a i where i.thing = t.id),
     public.counts_of(t.id),
-    (select jsonb_agg(m.said || jsonb_build_object('what', m.what)) from public.marks m where m.thing = t.id and m.person = me)
+    public.marks_of(me, t.id, array(select distinct y.what from public.tally y where y.thing = t.id))
   from public.thing t
     left join public.named n on n.thing = t.id
     left join public.said s on s.thing = t.id

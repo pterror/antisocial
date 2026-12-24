@@ -276,7 +276,9 @@ end $$;
 create table mark (
   what text collate "C" primary key,
   tbl regclass not null unique,
-  about name not null
+  about name not null,
+  -- Whether `tally` counts it about the same thing, so that things without any needn't be looked up.
+  counted boolean not null default false
 );
 create view marks as select null::text as what, null::bigint as thing, null::bigint as person, null::jsonb as said where false;
 create function marks_again() returns void language plpgsql security definer set search_path = public, pg_temp as $$
@@ -285,7 +287,16 @@ begin
   select string_agg(format('select %L::text as what, x.%I as thing, x.person, to_jsonb(x) - %3$L - ''person'' as said from %4$s x', m.what, m.about, m.about, m.tbl), ' union all ' order by m.what)
     into body from mark m;
   execute 'create or replace view public.marks as ' || body;
+  select coalesce(string_agg(format($f$
+      if %s then select got || coalesce(jsonb_agg(to_jsonb(x) - %L - 'person' || jsonb_build_object('what', %L)), '[]') into got from %s x where x.%I = thing_ and x.person = me; end if;$f$,
+      case when m.counted then format('%L = any (counted)', m.what) else 'true' end, m.about, m.what, (select format('%I.%I', n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = m.tbl), m.about), '' order by m.what), '')
+    into body from mark m;
+  execute format('create or replace function public.marks_of(me bigint, thing_ bigint, counted text[]) returns jsonb language plpgsql stable parallel safe as %L',
+    'declare got jsonb := ''[]''; begin if me is not null then ' || body || ' end if; return nullif(got, ''[]''); end');
 end $$;
+-- What `me` said about a thing, by every fact there is. `counted` is what `tally` counts about it, so
+-- that the cost is that of the facts it has and not of all that were ever added.
+create function marks_of(me bigint, thing_ bigint, counted text[]) returns jsonb language plpgsql stable as $$ begin return null; end $$;
 create function fact_marks(tbl regclass, about name) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if exists (select 1 from pg_attribute where attrelid = tbl and attname = 'person' and atttypid = 'int8'::regtype and not attisdropped) then
@@ -347,6 +358,8 @@ begin
   perform must_own(tbl);
   perform counts_where(tbl, thing_col, short_name(tbl),
     coalesce('x.' || quote_ident(key_col), ''''''), coalesce('x.' || quote_ident(total_col), 'null::bigint'), 'true');
+  update mark m set counted = true where m.tbl = counts.tbl and m.about = thing_col;
+  if found then perform marks_again(); end if;
 end $$;
 
 -- Tell `person_col` (or, without it, whoever made the thing) that `by_col` did this.
@@ -360,14 +373,16 @@ begin
       if tg_op = 'INSERT' then x := new; else x := old; end if;
       if not (%s) then return null; end if;
       if tg_op = 'INSERT' then perform tell(%s, %L, %s, x.%I, %s);
-      else delete from notice n where n.about = x.%6$I and n.why = %4$L and n.item is not distinct from %7$s and %8$s; end if;
+      -- Notices about something that's gone went with it. Each is found by its index: there may be a million others.
+      elsif exists (select 1 from thing t where t.id = x.%6$I) then
+        delete from notice n where n.about = x.%6$I and n.why = %4$L and n.item is not distinct from %7$s and %8$s; end if;
       return null;
     end $b$ $f$, fn, only_,
     coalesce('x.' || quote_ident(person_col), format('(select t.author from thing t where t.id = x.%I)', about_col)),
     why, case when by_col = 'author of item' then format('(select t.author from thing t where t.id = %s)', item) else format('x.%I', by_col) end,
     about_col, item,
     -- Once what happened is itself gone, so is who made it.
-    case when by_col = 'author of item' then 'true' else format('n.actor is not distinct from x.%I', by_col) end);
+    case when by_col = 'author of item' then 'true' else format('n.actor = x.%I', by_col) end);
   execute format('create trigger %I after insert or delete on %s for each row execute function %s()', 'tell_' || why, tbl, fn);
 end $$;
 create function tells(tbl regclass, by_col name, about_col name, person_col name default null, item_col name default null) returns void
