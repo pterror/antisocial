@@ -45,8 +45,8 @@ create function kitchen.score(counts jsonb, made timestamptz) returns float8
 language sql immutable security definer set search_path = pg_catalog, pg_temp as $$
   select coalesce((counts->'kitchen.cooked'->>1)::float8 / (counts->'kitchen.cooked'->>0)::float8, 0)
 $$;
-grant execute on function kitchen.quick(int) to world_server;
 
 select add_act('kitchen.write_down', 'kitchen.write_down', '{add,see,write}');
 select add_act('kitchen.cook', 'kitchen.cook', '{react}');
+select add_read('kitchen.quick', 'kitchen.quick');
 select add_ranking('kitchen.best', 'kitchen.score');

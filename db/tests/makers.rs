@@ -314,7 +314,8 @@ async fn what_someone_adds_reaches_no_further_than_whom_it_runs_for(db: PgPool) 
     no("select add_kind('said')", "AN403").await;
     no("select counts('liked', 'thing')", "AN403").await;
     no("select add_act('x', 'pg_sleep')", "AN403").await;
-    no("create function kitchen.sly() returns void language sql as 'select 1'; select add_act('kitchen.sly', 'kitchen.sly')", "AN403").await;
+    // A function that would run as its caller is made to run as its maker.
+    no("create function kitchen.sly() returns name language sql as 'select current_user'; do $$ begin if not (select prosecdef from pg_proc where oid = 'kitchen.sly'::regproc) then raise 'left as it was' using errcode = 'AN400'; end if; perform refuse('AN409', 'it was'); end $$", "AN409").await;
     no("create view kitchen.v as select 1::bigint a, 2::bigint b; select add_standing('kitchen.v', 'kitchen.v', 'a', 'b')", "AN403").await;
     let count: i64 = sqlx::query_scalar("select count(*) from said")
         .fetch_one(&mut maker)
