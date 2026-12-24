@@ -93,12 +93,14 @@ impl Model {
                 v.rows.retain(|_, r| r["thing"] != *t);
             }
         } else if let Some(t) = m.get("mine") {
-            self.each(t, &mut |i| put(i, "mine", &m["marks"]));
+            self.each(t, &mut |i, _| put(i, "mine", &m["marks"]));
         } else if let Some(t) = m.get("thing") {
-            self.each(t, &mut |i| {
+            self.each(t, &mut |i, part| {
                 for (k, v) in m.as_object().unwrap() {
                     match &**k {
                         "thing" | "people" => {}
+                        // What's in a thing is only shown where the thing is a row.
+                        "parts" if part => {}
                         "is" => {
                             for (kind, row) in v.as_object().unwrap() {
                                 if row.is_null() {
@@ -116,16 +118,16 @@ impl Model {
     }
 
     /// Wherever a thing is shown: as a row, or in one.
-    fn each(&mut self, thing: &Value, f: &mut dyn FnMut(&mut Value)) {
+    fn each(&mut self, thing: &Value, f: &mut dyn FnMut(&mut Value, bool)) {
         for v in self.views.values_mut() {
             for (id, row) in v.rows.iter_mut().filter(|r| r.1.get("item").is_some()) {
                 if row["thing"] == *thing {
-                    f(&mut row["item"]);
+                    f(&mut row["item"], false);
                     v.versions.remove(id);
                 }
                 for p in row["item"].get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten() {
                     if p["thing"] == *thing && p.get("item").is_some() {
-                        f(&mut p["item"]);
+                        f(&mut p["item"], true);
                         v.versions.remove(id);
                     }
                 }

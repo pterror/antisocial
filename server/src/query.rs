@@ -87,6 +87,8 @@ pub struct Query {
     pub above: &'static str,
     pub when: Vec<(Cow<'static, str>, Side)>,
     pub sorted: bool,
+    /// SQL for whether what's in a thing `t.id` that has rules of its own is given with it.
+    pub pieces: &'static str,
 }
 
 const IN_PLACE: &str = "array[$2::bigint] || array(select q.thing from q_ q where not q.shares)";
@@ -114,6 +116,7 @@ fn query(name: &'static str, sql: impl Into<Cow<'static, str>>, args: &[(&'stati
         above: NOTHING,
         when: vec![],
         sorted: true,
+        pieces: "can($1, 'see', t.id, true)",
     }
 }
 
@@ -633,10 +636,11 @@ p_ as materialized (select b.parent, b.part, b.pos, b.rank, c.* from i_, unnest(
       and (not p.shares or (select h.author from thing h where h.id = p.thing) is not distinct from (select h.author from thing h where h.id = t.id))) b
   left join lateral card($1, b.part, null) c on b.shares
   where not exists (select 1 from is_a a join kind k on k.id = a.kind and k.holds where a.thing = t.id)
-    and (not exists (select 1 from may m where m.thing = t.id) or can($1, 'see', t.id, true))),
+    and (not exists (select 1 from may m where m.thing = t.id) or {pieces})),
 a_ as materialized (select array(select unnest(i_.a) from i_ union select p.part from p_ p where p.key is not null) as a),
 w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p) x(who, place) where x.who is not null),\n",
             w = q.within,
+            pieces = q.pieces,
             actor = if q.things.iter().any(|t| t == "actor") { format!(" union all select q.actor, {} from q_ q", q.within) } else { String::new() },
         ).unwrap();
     }
@@ -815,7 +819,10 @@ impl Asker<'_> {
             let mut v = json!({"thing": key, "pos": p["pos"], "rank": p["rank"]});
             // One that's only pointed at isn't shown by this, whether or not it's in the answer for another reason.
             if let Some(i) = items.get(&part).filter(|_| p["key"].is_string()) {
-                v["item"] = Value::Object(i.value.clone());
+                // Not in turn with what's in that, whether or not that's in the answer as well.
+                let mut item = i.value.clone();
+                item.remove("parts");
+                v["item"] = Value::Object(item);
             }
             if let Some(i) = items.get_mut(&parent) {
                 i.value.entry("parts").or_insert_with(|| json!([])).as_array_mut().unwrap().push(v);

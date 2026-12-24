@@ -50,7 +50,8 @@ pub enum Cmd {
     /// Something that isn't in the log: a right that ended with time, or somebody arriving somewhere.
     Rows(Vec<Row>),
     Loaded { view: usize, gen_: u64, got: Result<Box<Loaded>, Refusal> },
-    Checked { views: Vec<(usize, u64)>, got: Option<(Arc<Seen>, FxHashSet<i64>)> },
+    /// Who may look into a place, and whether there's something in it that not everyone who may does see.
+    Checked { views: Vec<(usize, u64)>, got: Option<(Arc<Seen>, FxHashSet<i64>, bool)> },
 }
 
 /// A view's answer, ready to send.
@@ -115,6 +116,10 @@ struct View {
     loading: Option<u64>,
     /// What it's known by now already has everything this saw.
     seen: Arc<Seen>,
+    /// It was known at this moment that the place it is of may be looked into, and no more than that.
+    checked: Arc<Seen>,
+    /// When it was last set aside.
+    aside: Instant,
     things: IndexSet<i64>,
     above: Vec<i64>,
     names: Vec<i64>,
@@ -312,7 +317,7 @@ pub struct Hub {
     pending: Vec<Work>,
     recent: VecDeque<Recent>,
     /// Since when views are being worked out, and how many.
-    loading: std::collections::BTreeMap<u64, usize>,
+    loading: std::collections::BTreeMap<u64, (usize, Instant)>,
     seq: u64,
     /// How far the log has been read, and how far it has been passed on.
     read: u64,
@@ -342,9 +347,10 @@ static SHARED: LazyLock<Query> = LazyLock::new(|| Query {
     above: "",
     when: vec![],
     sorted: true,
+    pieces: "false",
 });
 /// The same for one thing that not everyone who sees into its place may see, with who of `$4` may see that it's there,
-/// and who may see it. Nobody signed in is 0.
+/// who may see it, and who may see what's in it. Nobody signed in is 0.
 static CHOOSY: LazyLock<Query> = LazyLock::new(|| {
     let mut q = SHARED.clone();
     q.args.push(("viewers", Kind::Things, true));
@@ -352,7 +358,9 @@ static CHOOSY: LazyLock<Query> = LazyLock::new(|| {
         ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v, placed p where p.thing = ($2::bigint[])[1] and p.place = ($3::bigint[])[1]
             and (p.plain or ((not p.held or p.actor = nullif(v, 0)) and (p.until is null or p.until > now()))) and (not p.shares or can(nullif(v, 0), 'see', p.thing)))")),
         ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v where can(nullif(v, 0), 'see', ($2::bigint[])[1]))")),
+        ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v where can(nullif(v, 0), 'see', ($2::bigint[])[1], true))")),
     ];
+    q.pieces = "true";
     q
 });
 
@@ -360,8 +368,8 @@ static CHOOSY: LazyLock<Query> = LazyLock::new(|| {
 struct Arrival {
     row: Option<AnswerRow>,
     people: Vec<Value>,
-    /// Who may see that it's there, and who may see it, where that isn't everyone.
-    who: Option<(FxHashSet<i64>, FxHashSet<i64>)>,
+    /// Who may see that it's there, who may see it, and who what's in it, where that isn't everyone.
+    who: Option<[FxHashSet<i64>; 3]>,
 }
 
 impl Hub {
@@ -469,10 +477,16 @@ impl Hub {
     /// What was passed on lately is kept while something that might not have seen it is being worked out. A commit can
     /// also reach the log a moment before others can see it, hence the second.
     fn forget_recent(&mut self) {
-        let oldest = self.loading.first_key_value().map_or(u64::MAX, |l| *l.0);
-        while self.recent.front().is_some_and(|r| r.seq < oldest && r.at.elapsed() > Duration::from_secs(1)) {
+        let (oldest, since) = self.loading.first_key_value().map_or((u64::MAX, Instant::now()), |l| (*l.0, l.1.1));
+        let keep = self.put_off().max(Duration::from_secs(1));
+        while self.recent.front().is_some_and(|r| r.seq < oldest && since.duration_since(r.at) > keep) {
             self.recent.pop_front();
         }
+    }
+
+    /// Longer than counts are ever put off.
+    fn put_off(&self) -> Duration {
+        self.world.config.counts_every * 2 + Duration::from_millis(100)
     }
 
     fn timers(&mut self) {
@@ -541,6 +555,8 @@ impl Hub {
                     live: false,
                     loading: None,
                     seen: Default::default(),
+                    checked: Default::default(),
+                    aside: Instant::now(),
                     things: Default::default(),
                     above: vec![],
                     names: vec![],
@@ -611,8 +627,8 @@ impl Hub {
         if let Some(since) = v.loading.take() {
             self.conns[v.conn].loading -= 1;
             if let Some(n) = self.loading.get_mut(&since) {
-                *n -= 1;
-                if *n == 0 {
+                n.0 -= 1;
+                if n.0 == 0 {
                     self.loading.remove(&since);
                 }
             }
@@ -623,7 +639,7 @@ impl Hub {
         if v.loading.is_none() {
             v.loading = Some(self.seq);
             self.conns[v.conn].loading += 1;
-            *self.loading.entry(self.seq).or_default() += 1;
+            self.loading.entry(self.seq).or_insert((0, Instant::now())).0 += 1;
         }
     }
 
@@ -660,7 +676,8 @@ impl Hub {
         let mut asked = (*v.asked).clone();
         if v.tail && !first {
             // It has grown since.
-            let held = v.things.len() as i64 + self.places.get(&v.places[0]).map_or(0, |p| p.rows.values().filter(|r| r.pos >= v.floor).count() as i64);
+            let kept = v.places.iter().filter_map(|p| self.places.get(p)).flat_map(|p| p.rows.values()).filter(|r| r.pos >= v.floor);
+            let held = (v.things.len() + kept.count()) as i64;
             asked.set_count(asked.count().max(held.min(self.world.config.keep as i64)));
         }
         let (gen_, conn, n, has) = (v.gen_, v.conn, v.n, std::mem::take(&mut v.has));
@@ -823,6 +840,7 @@ impl Hub {
     fn set_aside(&mut self, view: usize) {
         let v = &mut self.views[view];
         v.live = false;
+        v.aside = Instant::now();
         if matches!(v.asked.query.live, Live::Here | Live::People) {
             let (conn, n) = (v.conn, v.n);
             self.now(now::Cmd::Pause { conn, n });
@@ -832,12 +850,12 @@ impl Hub {
     /// Their rights may have changed: sets these aside, and works out what they may see now. Where it's one question
     /// for everybody who has a place open, it's asked for all of them at once.
     fn check(&mut self, views: Vec<(u32, usize, bool)>) {
-        let mut together: FxHashMap<(&'static str, i64, bool), Vec<usize>> = FxHashMap::default();
+        let mut together: FxHashMap<(&'static str, i64, bool), (i64, Vec<usize>)> = FxHashMap::default();
         let mut anew: FxHashSet<usize> = views.iter().filter(|v| v.2).map(|v| v.1).collect();
-        for (xid, view, _) in views {
+        for (xid, view, anew_) in views {
             let v = &self.views[view];
             // Already looked at since, or being looked at: then this is replayed if it came too late for that.
-            if !v.live || (xid != 0 && v.seen.has(xid)) {
+            if !v.live || (xid != 0 && (v.seen.has(xid) || !anew_ && v.checked.has(xid))) {
                 continue;
             }
             self.set_aside(view);
@@ -845,8 +863,11 @@ impl Hub {
             match (v.asked.query.right, v.asked.query.live) {
                 (Some((act, arg, inside)), Live::Tail | Live::In | Live::Here) if !v.ruled && v.loading.is_none() && !anew.remove(&view) => {
                     let on = v.asked.thing(arg).unwrap_or(0);
+                    let floor = if v.tail { v.floor } else { 0 };
                     self.start_loading(view);
-                    together.entry((act, on, inside)).or_default().push(view);
+                    let e = together.entry((act, on, inside)).or_insert((i64::MAX, vec![]));
+                    e.0 = e.0.min(floor);
+                    e.1.push(view);
                 }
                 // What is on its way for it is looked over when it arrives.
                 _ if v.loading.is_some() => {}
@@ -854,13 +875,13 @@ impl Hub {
             }
         }
         const AT_ONCE: usize = 250;
-        for ((act, on, inside), views) in together {
+        for ((act, on, inside), (floor, views)) in together {
             for some in views.chunks(AT_ONCE) {
                 let views: Vec<(usize, u64)> = some.iter().map(|v| (*v, self.views[*v].gen_)).collect();
                 let people: FxHashSet<i64> = some.iter().map(|v| self.conns[self.views[*v].conn].person.unwrap_or(0)).collect();
                 let (world, hub) = (self.world.clone(), self.me.clone());
                 tokio::spawn(async move {
-                    let got = who_may(&world, act, on, inside, people.into_iter().collect()).await;
+                    let got = who_may(&world, act, on, inside, floor, people.into_iter().collect()).await;
                     let got = got.inspect_err(|e| tracing::warn!("checking rights: {e}")).ok();
                     let _ = hub.send(Cmd::Checked { views, got }).await;
                 });
@@ -868,8 +889,9 @@ impl Hub {
         }
     }
 
-    fn checked(&mut self, views: Vec<usize>, got: Option<(Arc<Seen>, FxHashSet<i64>)>) {
-        let mut back: FxHashMap<u64, Vec<usize>> = FxHashMap::default();
+    fn checked(&mut self, views: Vec<usize>, got: Option<(Arc<Seen>, FxHashSet<i64>, bool)>) {
+        let put_off = self.put_off();
+        let mut back: FxHashMap<(u64, Instant), Vec<usize>> = FxHashMap::default();
         for v in views {
             let conn = self.views[v].conn;
             let person = self.conns[conn].person.unwrap_or(0);
@@ -880,24 +902,29 @@ impl Hub {
                 self.loaded(v, Err(no));
                 continue;
             }
+            if got.as_ref().is_some_and(|g| g.2) && self.views[v].asked.query.live != Live::Here {
+                self.load(v);
+                continue;
+            }
             let since = self.views[v].loading.unwrap_or(0);
             self.stop_loading(v);
             let w = &mut self.views[v];
             w.live = true;
-            back.entry(since).or_default().push(v);
+            back.entry((since, w.aside)).or_default().push(v);
             if w.asked.query.live == Live::Here {
                 let (n, c, place) = (w.n, &self.conns[conn], w.asked.thing(0));
                 let (be, tell) = (w.asked.yes("be"), w.asked.yes("tell"));
                 self.now(now::Cmd::Open { conn, n, who: c.person.zip(c.key), out: c.out.clone(), place, be, tell, people: vec![] });
             }
         }
-        // Everything since is made up for. Of what changed rights, only what the check hadn't seen.
-        if let Some((seen, _)) = got {
-            for (since, views) in back {
+        // Everything since is made up for, and what was put off before that and went out in the meantime. Of what
+        // changed rights, only what the check hadn't seen.
+        if let Some((seen, ..)) = got {
+            for ((since, aside), views) in back {
                 for v in &views {
-                    self.views[*v].seen = seen.clone();
+                    self.views[*v].checked = seen.clone();
                 }
-                self.replay(&views, |r| r.seq > since);
+                self.replay(&views, |r| r.seq > since || aside.duration_since(r.at) < put_off);
                 for v in views {
                     self.settled(self.views[v].conn);
                     self.run_again(v);
@@ -1145,10 +1172,14 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
     Ok(Loaded { seen: Arc::new(a.seen), refusers: a.refusers, above: vec![], message: message.into(), rows: vec![], names: vec![], when: vec![], places: vec![], floor: 0, tail: false, has, had, whole: true, part: true, lost })
 }
 
-async fn who_may(world: &World, act: &str, on: i64, inside: bool, people: Vec<i64>) -> sqlx::Result<(Arc<Seen>, FxHashSet<i64>)> {
-    let sql = format!("select array(select v from unnest($1::bigint[]) v where can(nullif(v, 0), $2, $3, $4)) as may, pg_current_snapshot()::text as snapshot, {}::text as lsn", world.about.lsn);
-    let r = crate::db::sql(&sql).bind(people).bind(act).bind(on).bind(inside).fetch_one(&world.reads).await?;
-    Ok((Arc::new(Seen::parse(r.get("snapshot"), r.get("lsn"))), r.get::<Vec<i64>, _>("may").into_iter().collect()))
+async fn who_may(world: &World, act: &str, on: i64, inside: bool, floor: i64, people: Vec<i64>) -> sqlx::Result<(Arc<Seen>, FxHashSet<i64>, bool)> {
+    let sql = format!(
+        "select array(select v from unnest($1::bigint[]) v where can(nullif(v, 0), $2, $3, $4)) as may, pg_current_snapshot()::text as snapshot, {}::text as lsn,
+           exists (select 1 from placed p where p.place = $3 and p.pos >= $5 and (not p.shares or exists (select 1 from may m where m.thing = p.thing))) as ruled",
+        world.about.lsn
+    );
+    let r = crate::db::sql(&sql).bind(people).bind(act).bind(on).bind(inside).bind(floor).fetch_one(&world.reads).await?;
+    Ok((Arc::new(Seen::parse(r.get("snapshot"), r.get("lsn"))), r.get::<Vec<i64>, _>("may").into_iter().collect(), r.get("ruled")))
 }
 
 /// What a change means.
@@ -1552,6 +1583,10 @@ impl Hub {
                 if self.places.contains_key(&place) {
                     plan.arrivals.entry((thing, place)).or_insert(To::All);
                 }
+                // A piece with rules of its own isn't shown with what it's in.
+                if self.watched(place) {
+                    plan.dirty.entry(place).or_insert_with(|| (Aspects::default(), To::All)).0.parts = true;
+                }
             }
             for m in r.get::<Option<Vec<i64>>, _>("media").unwrap_or_default() {
                 if self.watched(m) {
@@ -1620,8 +1655,9 @@ impl Hub {
                 });
                 saw(&seen);
                 let row = b.rows.pop().filter(|r| r.rest.get("there") == Some(&Value::Bool(true)));
-                let mut f = std::mem::take(&mut b.follows).into_iter().map(FxHashSet::from_iter);
-                let who = f.next().zip(f.next());
+                let who: Vec<FxHashSet<i64>> = std::mem::take(&mut b.follows).into_iter().map(FxHashSet::from_iter).collect();
+                // When it couldn't be told, nobody may.
+                let who = Some(who.try_into().unwrap_or_default());
                 let people = row.as_ref().map(|r| people(&b, r.item.as_ref(), r.rest.get("actor"))).unwrap_or_default();
                 // Something new said in it may have made it known by more than what the first look had.
                 a.people.append(&mut b.people);
@@ -1712,14 +1748,6 @@ impl Hub {
         }
         Ok(facts)
     }
-}
-
-/// The things in an item, and it itself, that anything is counted about, which are those people can have said something about.
-fn counted(item: &Item, itself: bool) -> Vec<i64> {
-    let has = |v: &Value| v.get("counts").is_some();
-    let own = (itself && item.value.contains_key("counts")).then_some(item.id);
-    let parts = item.value.get("parts").and_then(Value::as_array).into_iter().flatten().filter(|p| p.get("item").is_some_and(has));
-    own.into_iter().chain(parts.filter_map(|p| item.parts.iter().find(|(_, k)| p["thing"] == json!(k)).map(|p| p.0))).collect()
 }
 
 /// The things in an item, and it itself, that anything is counted about, which are those people can have said something about.
@@ -1822,7 +1850,9 @@ impl Hub {
         let author = item.and_then(|i| i.author);
         let ranked = a.row.as_ref().is_some_and(|r| r.rest.get("rank").is_some_and(|r| !r.is_null()));
         let holds = item.is_some_and(|i| i.holds);
-        let (mut full, mut bare, mut counts, mut out) = (vec![], vec![], vec![], vec![]);
+        let pieces = item.is_some_and(|i| i.value.contains_key("parts"));
+        // Those who get it with what's in it, without that, only that it's there, that there's something new, and that it's gone.
+        let (mut full, mut outside, mut bare, mut counts, mut out) = (vec![], vec![], vec![], vec![], vec![]);
         for (view, v) in p.viewers.iter().filter(|(n, _)| self.views[**n].live && to.has(**n)) {
             let person = self.conns[v.conn].person.unwrap_or(0);
             let is = match v.only {
@@ -1830,7 +1860,7 @@ impl Hub {
                 Only::Arranged => ranked,
                 Only::Holds => holds,
             };
-            let there = a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w.0.contains(&person)) && !self.refused(v.conn, author);
+            let there = a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && !self.refused(v.conn, author);
             if !there {
                 if v.counts && a.row.is_none() || holders.contains(view) {
                     out.push(*view);
@@ -1838,7 +1868,11 @@ impl Hub {
             } else if v.counts {
                 counts.push(*view);
             } else if v.tail || holders.contains(view) {
-                if a.who.as_ref().is_none_or(|w| w.1.contains(&person)) { full.push(*view) } else { bare.push(*view) }
+                match &a.who {
+                    Some(w) if !w[1].contains(&person) => bare.push(*view),
+                    Some(w) if pieces && !w[2].contains(&person) => outside.push(*view),
+                    _ => full.push(*view),
+                }
             }
         }
         if let Some(r) = a.row {
@@ -1862,6 +1896,12 @@ impl Hub {
                 self.each_once(bare.iter().copied(), &Value::Object(message.clone()).to_string().into());
             }
             if let Some(i) = &r.item {
+                if !outside.is_empty() {
+                    let mut item = i.value.clone();
+                    item.remove("parts");
+                    message.insert("item".into(), Value::Object(item));
+                    self.each_once(outside.iter().copied(), &Value::Object(message.clone()).to_string().into());
+                }
                 message.insert("item".into(), Value::Object(i.value.clone()));
             }
             // Whoever gets the thing itself needn't hear that there is one.
@@ -1876,12 +1916,13 @@ impl Hub {
             if everyones && full.iter().any(|v| self.views[*v].tail) {
                 self.keep(place, thing, r.pos, author, &parts);
             }
-            for v in full.into_iter().chain(bare) {
+            let within = full.len();
+            for (n, v) in full.into_iter().chain(outside).chain(bare).enumerate() {
                 if everyones && self.views[v].tail {
                     continue;
                 }
                 self.views[v].ruled |= !everyones;
-                for t in std::iter::once(thing).chain(parts.iter().copied()) {
+                for t in std::iter::once(thing).chain(parts.iter().copied().filter(|_| n < within)) {
                     if self.views[v].things.insert(t) {
                         self.things.entry(t).or_default().add(v);
                     }
@@ -1938,7 +1979,9 @@ impl Hub {
             m.insert("author".into(), item.value["author"].clone());
         }
         // In something with rules of its own, who may see what's in it is each one's own question.
-        if aspects.parts && !item.ruled && !item.holds {
+        if aspects.parts && item.ruled && !item.holds {
+            holders.iter().for_each(|v| self.again(*v, None));
+        } else if aspects.parts && !item.holds {
             m.insert("parts".into(), get("parts").unwrap_or_else(|| json!([])));
             for (part, _) in &item.parts {
                 for v in &holders {
