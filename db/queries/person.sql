@@ -1,0 +1,20 @@
+-- A person's page above their posts, as another sees them.
+-- $1 me, $2 person, $3 as known in this place (null: anywhere)
+select p.id, p.key, h.name as handle, coalesce(k.name, n.name) as name, coalesce(k.about, s.body) as about,
+  array(select jsonb_build_object('use', x.use, 'picture', x.picture) from pictured x where x.thing = p.id and can($1, 'see', x.picture)) as pictures,
+  array(select jsonb_build_object('label', d.label, 'value', d.value) from detail d where d.thing = p.id order by d.rank, d.label) as details,
+  (select coalesce(sum(y.n), 0) from tally y where y.thing = p.id and y.what = 'follow') as followers,
+  (select count(*) from follow f where f.person = p.id) as following,
+  can($1, 'see', p.id, true) as open,
+  exists (select 1 from follow f where f.person = $1 and f.place = p.id) as i_follow,
+  exists (select 1 from follow f where f.person = p.id and f.place = $1) as follows_me,
+  exists (select 1 from friend f where f.person = $1 and f.who = p.id) as friends,
+  exists (select 1 from approved a where a.person = p.id and a.who = $1) as approved_me,
+  exists (select 1 from approved a where a.person = $1 and a.who = p.id) as i_approved,
+  array(select o.of from member o join member u on u.of = o.of and u.person = $1 where o.person = p.id
+    and exists (select 1 from community c where c.thing = o.of)) as both_in,
+  array(select f.who from friend f join friend g on g.who = f.who and g.person = $1 where f.person = p.id) as both_know
+from thing p left join named n on n.thing = p.id left join said s on s.thing = p.id
+  left join handle h on h.thing = p.id and h.within = 1 and h.current
+  left join known_as k on k.person = p.id and k.place = $3
+where p.id = $2 and can($1, 'see', p.id)

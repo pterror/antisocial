@@ -1,0 +1,24 @@
+-- What concerns someone, newest first: what was told to them, mentions of groups they're in, and anything new in places they asked to hear everything from.
+-- $1 me, $2 before (null: now), $3 how many
+with told as (
+  select n.at, n.why, n.actor, n.about, n.item from notice n
+  where n.person = $1 and n.at < coalesce($2, 'infinity'::timestamptz) and can($1, 'see', coalesce(n.item, n.about))
+  order by n.id desc limit $3),
+called as (
+  select t.made_at, 'mention'::text, t.author, m.of, r.thing from member m
+    cross join lateral (select r.thing from refers r where r.target = m.of and r.how = 'mention' order by r.thing desc limit $3) r
+    join thing t on t.id = r.thing
+  where m.person = $1 and t.made_at < coalesce($2, 'infinity'::timestamptz) and t.author is distinct from $1 and can($1, 'see', r.thing)
+  order by t.made_at desc limit $3),
+near as (
+  select to_timestamp(p.pos / 1000000.0), 'in'::text, p.actor, h.place, p.thing from hears h
+    cross join lateral (select * from contents($1, h.place) c where c.pos < coalesce((extract(epoch from $2::timestamptz) * 1000000)::bigint, 9223372036854775807)
+      and c.actor is distinct from $1 and not c.quiet
+        and not exists (select 1 from told where told.item = c.thing) and not exists (select 1 from called where called.thing = c.thing) order by c.pos desc limit $3) p
+  where h.person = $1 and h.why = 'in' and h.yes)
+select x.*, a.name as by_name, i.name, s.body
+from (select * from told union all select * from called union all select * from near order by 1 desc limit $3) x(at, why, actor, about, item)
+  left join named a on a.thing = x.actor
+  left join named i on i.thing = coalesce(x.item, x.about)
+  left join said s on s.thing = coalesce(x.item, x.about)
+order by x.at desc

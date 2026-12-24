@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# A Postgres for working on db/, on its own data directory and socket: db/pg start | stop | env
+#   eval "$(db/pg env)"   sets what psql, sqlx and cargo test need
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+data=${WORLD_PG_DATA:-$here/.pg}
+# A socket's path may have about 100 characters, which a worktree's can pass.
+socket=${WORLD_PG_SOCKET:-${XDG_RUNTIME_DIR:-/tmp}/world-pg-$(printf %s "$data" | cksum | cut -d' ' -f1)}
+case ${1:-} in
+  start)
+    mkdir -p "$socket" && chmod 700 "$socket"
+    if [ ! -e "$data/PG_VERSION" ]; then
+      initdb -D "$data" -U postgres --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
+      cat >> "$data/postgresql.conf" <<CONF
+listen_addresses = ''
+wal_level = logical
+max_prepared_transactions = 20
+max_connections = 200
+random_page_cost = 1.1
+jit = off
+CONF
+    fi
+    pg_ctl -D "$data" -l "$data/log" -o "-k '$socket'" -w start >/dev/null
+    ;;
+  stop) pg_ctl -D "$data" -m fast -w stop >/dev/null ;;
+  env)
+    echo "export PGHOST='$socket' PGUSER=postgres"
+    echo "export DATABASE_URL='postgres://postgres@localhost/postgres?host=$socket'"
+    ;;
+  *) sed -n '2,3s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

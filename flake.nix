@@ -82,9 +82,11 @@
       in
       {
         devShells.default = pkgs.mkShell {
+          # postgresql through rustfmt are for db/ and the server built on it.
           # dex and mailpit are the local OIDC provider and mail sink the account tests run against;
           # openssl makes the certificates the SMTP TLS tests use.
-          buildInputs = [ pkgs.bun pkgs.chromium pkgs.minisign pkgs.dex-oidc pkgs.mailpit pkgs.openssl ];
+          buildInputs = [ pkgs.bun pkgs.chromium pkgs.minisign pkgs.dex-oidc pkgs.mailpit pkgs.openssl
+            pkgs.postgresql_18 pkgs.sqlx-cli pkgs.cargo pkgs.rustc pkgs.clippy pkgs.rustfmt ];
           CHROMIUM_PATH = "${pkgs.chromium}/bin/chromium";
           # deps/ holds the core (with its backends built) and interact, from this flake's inputs.
           # The core is a link, made a GC root so it outlives the shell. Interact is copied: its

@@ -1,0 +1,6 @@
+-- Who liked, reacted to, chose or said they'd go to a thing. A secret poll tells nobody.
+-- $1 me, $2 thing, $3 the fact ('liked', 'reaction', any other), $4 how many
+select m.person, n.name, m.said from marks m left join named n on n.thing = m.person
+where m.thing = $2 and m.what = $3 and can($1, 'see', $2) and not exists (select 1 from poll p where p.thing = $2 and p.secret)
+  and ($3 <> 'viewed' or exists (select 1 from thing t where t.id = $2 and t.author = $1))
+limit $4
