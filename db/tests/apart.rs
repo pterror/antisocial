@@ -318,7 +318,7 @@ async fn a_makers_code_keeps_to_its_limits(db: PgPool) {
     let (mut m, [cook, priya, _, open]) = kitchen(&w).await;
     // Limits are rows, and one maker can have their own.
     w.run(format!(
-        "insert into maker_limit values ('seconds', {cook}, 0.5), ('seconds to stop', {cook}, 1.5)"
+        "insert into bound values ('seconds', {cook}, 0.5), ('seconds to stop', {cook}, 1.5)"
     ))
     .await;
     runs(&mut m, "create function kitchen.spin() returns text language plpgsql as $$ begin perform pg_sleep(60); return ''; end $$;
@@ -370,7 +370,7 @@ async fn a_makers_code_keeps_to_its_limits(db: PgPool) {
     .await
     .unwrap();
     w.run(format!(
-        "insert into maker_limit values ('bytes', {cook}, 1000000)"
+        "insert into bound values ('bytes', {cook}, 1000000)"
     ))
     .await;
     w.one("select measure_makers()").await;
@@ -408,10 +408,8 @@ async fn a_makers_code_keeps_to_its_limits(db: PgPool) {
     )
     .await
     .unwrap();
-    w.run(format!(
-        "insert into maker_limit values ('tables', {cook}, 3)"
-    ))
-    .await;
+    w.run(format!("insert into bound values ('tables', {cook}, 3)"))
+        .await;
     assert_eq!(
         runs(&mut m, "create table kitchen.one_more (a int)").await,
         Err("AN403".into())

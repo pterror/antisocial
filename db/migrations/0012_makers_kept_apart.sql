@@ -5,7 +5,7 @@
 --   guards it. Changing one goes through `add_column` and the others below.
 -- * In someone's name it sees and changes only what it was given: the things in the act's arguments, what is
 --   inside them, what it made, and what anyone may see.
--- * What it may use is rows in `maker_limit`. `mind_makers`, which the server runs every so often, holds it to them.
+-- * What it may use is rows in `bound`. `mind_makers`, which the server runs every so often, holds it to them.
 --
 -- What this can't do: an act run on a private thing is code that sees that thing, and Postgres has ways for code
 -- to leave word (NOTIFY is one) that can't be taken from it.
@@ -28,34 +28,39 @@ end $$;
 -- Tables a maker has registered.
 create table registered (
   tbl regclass primary key,
-  maker bigint not null references thing on delete cascade
+  maker bigint not null
 );
+-- What someone made goes on being used when they're gone, and is held to the same limits.
+alter table maker_role drop constraint maker_role_person_fkey;
 create index registered_maker on registered (maker);
 -- They have used up their room: they can read, delete and drop, and nothing more is written until there's room.
 alter table maker_role add column no_room boolean not null default false;
 
--- What a maker may use. A row about the world is for whoever has none of their own; without either there's no limit.
-create table maker_limit (
+-- How much someone may use. A row about the world is for whoever has none of their own; without either there's no limit.
+create table bound (
   what text not null,
   person bigint not null default 1 references thing on delete cascade,
   n numeric not null check (n >= 0),
   primary key (what, person),
-  check (what in ('seconds', 'seconds to stop', 'seconds waiting', 'bytes', 'bytes for sorting', 'tables', 'connections'))
+  check (what in ('seconds', 'seconds to stop', 'seconds waiting', 'bytes', 'bytes for sorting', 'tables', 'connections', 'rules', 'runs an hour', 'steps'))
 );
-create index maker_limit_person on maker_limit (person);
-comment on table maker_limit is '
+create index bound_person on bound (person);
+comment on table bound is '
 seconds            how long an act of theirs, or a transaction on their own connection, may take
 seconds to stop    when an act that ignores being canceled loses its connection
 seconds waiting    how long their own connection waits for a lock, unless they say otherwise
 bytes              the size of their tables with their indexes
 bytes for sorting  temporary files of one of their connections
 tables             how many
-connections        how many at once';
-insert into maker_limit (what, n) values ('seconds', 10), ('seconds to stop', 20), ('seconds waiting', 2),
-  ('bytes', 10e9), ('bytes for sorting', 1e9), ('tables', 1000), ('connections', 5);
+connections        how many at once
+rules              how many "when this happens, do that" someone has (0014)
+runs an hour       how often all of someone''s together do something
+steps              how many of them can set each other off in a row';
+insert into bound (what, n) values ('seconds', 10), ('seconds to stop', 20), ('seconds waiting', 2),
+  ('bytes', 10e9), ('bytes for sorting', 1e9), ('tables', 1000), ('connections', 5), ('rules', 1000), ('runs an hour', 10000), ('steps', 10);
 
 create function limit_of(person_ bigint, what_ text) returns numeric language sql stable set search_path = public, pg_temp as $$
-  select n from maker_limit where what = what_ and person in (person_, 1) order by person = 1 limit 1
+  select n from bound where what = what_ and person in (person_, 1) order by person = 1 limit 1
 $$;
 -- The limits that Postgres itself holds a role to.
 create function apply_limits(person_ bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
@@ -73,12 +78,12 @@ begin
   execute format('alter role %s set lock_timeout = %L', role_, case when n < 2e6 then ceil(n * 1000)::int else 0 end);
 end $$;
 create function limits_changed() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-declare row_ maker_limit := case when tg_op = 'DELETE' then old else new end;
+declare row_ bound := case when tg_op = 'DELETE' then old else new end;
 begin
   perform apply_limits(m.person) from maker_role m where row_.person in (1, m.person);
   return null;
 end $$;
-create trigger limits_changed after insert or update or delete on maker_limit for each row execute function limits_changed();
+create trigger limits_changed after insert or update or delete on bound for each row execute function limits_changed();
 
 -- Runs a maker's code as that maker, whatever it is: called from here, the defaults of its parameters would run
 -- as whoever calls. One for each maker, made by `add_maker`.
@@ -100,15 +105,17 @@ $$;
 -- prepared would outlive even a rollback, and run as whoever used the name next.
 create function run_as_maker(role_ oid, sql text, args jsonb) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare fn oid := to_regprocedure(format('kept.%I(text, jsonb)', 'as ' || role_::regrole::text)); out_ jsonb; bad boolean; before text[] := left_in_session();
+  since int := extract(epoch from clock_timestamp());
 begin
   if fn is null or not (select p.prosecdef and p.proowner = role_ from pg_proc p where p.oid = fn) then
     perform refuse('AN403', 'this can''t be run');
   end if;
-  -- Seen by `mind_makers`, which finds from it what runs for too long.
-  perform pg_advisory_xact_lock_shared(20260104, role_::bigint::bit(32)::int);
+  -- Seen by `mind_makers`: whose code this is, and since when.
+  perform pg_advisory_lock_shared(20260104, role_::bigint::bit(32)::int), pg_advisory_lock_shared(20260105, since);
   begin
     execute format('select %s($1, $2)', fn::regproc) into out_ using sql, args;
   exception when query_canceled or assert_failure or others then
+    perform pg_advisory_unlock_shared(20260104, role_::bigint::bit(32)::int), pg_advisory_unlock_shared(20260105, since);
     perform tidy_session(before);
     raise;
   end;
@@ -116,6 +123,7 @@ begin
   -- ones made with `set local`.
   execute 'reset all';
   perform pg_catalog.set_config('search_path', 'public, pg_temp', true);
+  perform pg_advisory_unlock_shared(20260104, role_::bigint::bit(32)::int), pg_advisory_unlock_shared(20260105, since);
   bad := public.tidy_session(before);
   if bad then perform refuse('AN403', 'this tried to leave something in the session'); end if;
   return out_;
@@ -372,15 +380,18 @@ begin
     select distinct p.thing, p.place, b.ranking, k.fn, f.proowner as role, o.rolsuper as ours, coalesce(counts_of(p.thing), '{}') as counts, t.made_at from due d
       join thing t on t.id = d.thing join placed p on p.thing = d.thing join ranks_by b on b.place = p.place join ranking k on k.name = b.ranking
       join pg_proc f on f.oid = k.fn join pg_roles o on o.oid = f.proowner
+    where not exists (select 1 from stopped s where s.what = 'ranking' and s.id = (hashtext(b.ranking) & 2147483647))
     order by 1, 2, 3
   loop
     if r.ours then
       execute format('select %s($1, $2)', r.fn::oid::regproc) into s using r.counts, r.made_at;
     else
+      perform pg_advisory_lock_shared(20260107, hashtext(r.ranking) & 2147483647);
       begin
         s := (run_as_maker(r.role, format('select to_jsonb(%s($1 -> ''counts'', ($1 ->> ''made'')::timestamptz)::float8)', r.fn::oid::regproc),
           jsonb_build_object('counts', r.counts, 'made', r.made_at)) #>> '{}')::float8;
-      exception when others then s := null; end;
+      exception when query_canceled or assert_failure or others then s := null; end;
+      perform pg_advisory_unlock_shared(20260107, hashtext(r.ranking) & 2147483647);
     end if;
     continue when s is null;
     insert into ranked values (r.thing, r.place, r.ranking, s)
@@ -508,16 +519,31 @@ begin
   return role_;
 end $$;
 
+-- Work of the server's that a maker's code had to be stopped in, by its advisory lock: a row of `later`, or a ranking.
+create table stopped (
+  what text not null,
+  id bigint not null,
+  at timestamptz not null default now(),
+  primary key (what, id)
+);
 -- Stops makers' code that has run for too long, and returns how many. The server runs it every so often, on a
 -- connection of its own; how often is how far past a limit somebody can get. It waits for no lock a maker can hold.
 create function mind_makers() returns int language plpgsql security definer set search_path = public, pg_temp as $$
 declare m record; r record; n int := 0;
 begin
   for m in select k.role, limit_of(k.person, 'seconds') as soft, limit_of(k.person, 'seconds to stop') as hard from maker_role k loop
-    for r in select a.pid, extract(epoch from clock_timestamp() - a.xact_start) as age, a.usesysid = m.role as own from pg_stat_activity a
-        where a.xact_start is not null and a.pid <> pg_backend_pid() and (a.usesysid = m.role or a.pid in (select l.pid from pg_locks l
-          where l.locktype = 'advisory' and l.classid = 20260104 and l.objid = m.role and l.database = (select oid from pg_database where datname = current_database()))) loop
-      if (r.own and r.age > m.soft) or r.age > m.hard then perform pg_terminate_backend(r.pid); n := n + 1;
+    for r in select a.pid, extract(epoch from clock_timestamp() - a.xact_start) as age, true as own from pg_stat_activity a
+          where a.xact_start is not null and a.pid <> pg_backend_pid() and a.usesysid = m.role
+        union all select l.pid, extract(epoch from clock_timestamp()) - max(s.objid::bigint), false from pg_locks l
+          join pg_locks s on s.pid = l.pid and s.locktype = 'advisory' and s.classid = 20260105
+          where l.locktype = 'advisory' and l.classid = 20260104 and l.objid = m.role and l.database = (select oid from pg_database where datname = current_database())
+          group by l.pid loop
+      if (r.own and r.age > m.soft) or r.age > m.hard then
+        -- What was running goes back to where it was and would be run again, and again be stopped here.
+        insert into stopped select case s.classid when 20260106 then 'later' else 'ranking' end, s.objid from pg_locks s
+          where s.pid = r.pid and s.locktype = 'advisory' and s.classid in (20260106, 20260107) on conflict do nothing;
+        perform pg_terminate_backend(r.pid);
+        n := n + 1;
       elsif r.age > m.soft then perform pg_cancel_backend(r.pid); n := n + 1; end if;
     end loop;
   end loop;

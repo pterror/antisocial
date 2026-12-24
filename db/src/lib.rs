@@ -19,6 +19,7 @@ queries! {
     DEEDS = "deeds",
     EVENTS = "events",
     FEED = "feed",
+    FILTERS = "filters",
     FIND = "find",
     HAVE = "have",
     HELD = "held",
@@ -43,5 +44,6 @@ queries! {
     TRENDS = "trends",
     UNREAD = "unread",
     VERSIONS = "versions",
+    WHENEVERS = "whenevers",
     WHO = "who",
 }
