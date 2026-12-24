@@ -118,7 +118,7 @@ create index known_as_place on known_as (place);
 create index known_as_picture on known_as (picture);
 
 -- Ways a person can stand to something, for rules and groups to name. Each is a table with a column for
--- the something and one for the person. `stands` is all of them as one view, made again when one is added.
+-- the something and one for the person. `stands` asks any of them, and is made again when one is added.
 create table standing (
   name text collate "C" primary key,
   tbl regclass not null,

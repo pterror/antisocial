@@ -458,3 +458,46 @@ async fn every_pointer_has_an_index(db: PgPool) {
         .await;
     assert_eq!(bare, json!([]));
 }
+
+/// `allowed` is `can` about many things at once. Worlds made at random, rings and refusals included, find where they differ.
+#[sqlx::test(migrations = "./migrations")]
+async fn asking_about_many_is_asking_about_each(db: PgPool) {
+    let w = World::new(db);
+    let world = "
+        delete from thing where id <> 1;
+        insert into thing (id, author) select g, case when g > 10 and random() < 0.7 then 2 + floor(random() * 8)::int end from generate_series(2, 45) g order by g;
+        insert into placed (thing, place, actor, shares, held, until)
+          select t, p, 2 + floor(random() * 8)::int, random() < 0.9, random() < 0.1, case when random() < 0.1 then now() + (random() - 0.5) * interval '1 day' end
+          from (select distinct 2 + floor(random() * 44)::int t, 11 + floor(random() * 35)::int p from generate_series(1, 55)) x where t <> p;
+        insert into member (of, person) select distinct 11 + floor(random() * 35)::int, 2 + floor(random() * 8)::int from generate_series(1, 40);
+        insert into approved select distinct a, b from (select 2 + floor(random() * 8)::int a, 2 + floor(random() * 8)::int b from generate_series(1, 25)) x where a <> b;
+        insert into includes select distinct 11 + floor(random() * 35)::int, (array['member', 'friend', 'approved'])[1 + floor(random() * 3)::int], 2 + floor(random() * 44)::int from generate_series(1, 12);
+        insert into refuses select distinct 2 + floor(random() * 8)::int, 2 + floor(random() * 8)::int, (array['enter', 'react'])[1 + floor(random() * 2)::int] from generate_series(1, 4);
+        insert into may (thing, act, stand, who, reach, yes, until)
+          select case when random() < 0.05 then 1 else 2 + floor(random() * 44)::int end, (array['see', 'enter', 'manage', 'react'])[1 + floor(random() * 4)::int],
+            (array['self', 'anyone', 'author', 'member', 'member', 'friend', 'approved'])[1 + floor(random() * 7)::int], 2 + floor(random() * 44)::int,
+            (array['both', 'both', 'itself', 'inside'])[1 + floor(random() * 4)::int], random() < 0.7,
+            case when random() < 0.1 then now() + (random() - 0.5) * interval '1 day' end
+          from generate_series(1, 45) on conflict do nothing;";
+    let differ = "select coalesce(jsonb_agg(jsonb_build_array(p.me, a.act, i.inside, t.id)), '[]')
+        from (select null::bigint me union all select generate_series(2, 9)) p, unnest('{see,react,write}'::text[]) a(act), (values (true), (false)) i(inside), thing t
+        where can(p.me, a.act, t.id, i.inside) <> (t.id in (select x from allowed(p.me, a.act, array(select id from thing), i.inside) x))";
+    let mut yes = 0;
+    for seed in 0..16 {
+        w.run(format!(
+            "select setseed({}); {world}",
+            f64::from(seed) / 60.0
+        ))
+        .await;
+        assert_eq!(w.one(differ).await, json!([]), "seed {seed}");
+        yes += w
+            .one("select count(*) from generate_series(2, 9) p, thing t where can(p, 'see', t.id)")
+            .await
+            .as_i64()
+            .unwrap();
+    }
+    assert!(
+        yes > 500,
+        "worlds where nobody may do anything show nothing: {yes}"
+    );
+}

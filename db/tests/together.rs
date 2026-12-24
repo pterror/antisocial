@@ -279,7 +279,7 @@ async fn a_text_written_together_takes_edits_one_after_another(db: PgPool) {
         ids(
             &w.ask(
                 SEARCH,
-                vec![Id(priya), Text("turns"), NoId, NoId, NoId, NoId, Count(5)]
+                vec![Id(priya), Text("turns"), NoId, NoId, NoId, Count(5)]
             )
             .await,
             "thing"

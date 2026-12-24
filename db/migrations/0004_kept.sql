@@ -23,9 +23,12 @@ create table tally (
 
 create table words (
   thing bigint primary key references thing on delete cascade,
-  tsv tsvector not null
+  tsv tsvector not null,
+  -- The places it's shared in, so that words and places are looked up in one index. Places that only point at it aren't
+  -- here: a post can have a million reposts.
+  places bigint[] not null default '{}'
 );
-create index words_tsv on words using gin (tsv);
+create index words_tsv on words using gin (tsv, places);
 
 -- Something that concerns someone. `about` is their thing, or the thing it happened to; `item` is what
 -- happened, when that's a thing.
@@ -252,7 +255,13 @@ begin
           mine := mine || coalesce(more, '');
         end loop;
         if tg_op = 'DELETE' and not exists (select 1 from thing where id = id_) then return null; end if;
-        insert into words values (id_, mine) on conflict (thing) do update set tsv = excluded.tsv;
+        update words set tsv = mine where thing = id_;
+        if not found then
+          -- Whoever is placing it now is waited for, or waits, so that neither misses the other.
+          perform 1 from thing where id = id_ for update;
+          insert into words values (id_, mine, array(select p.place from placed p where p.thing = id_ and p.shares))
+            on conflict (thing) do update set tsv = excluded.tsv;
+        end if;
         return null;
       end $b$ $f$, fn, expr, id_);
     execute format('create trigger words after insert or delete or update of %s on %s for each row execute function %s()',
@@ -422,3 +431,11 @@ begin
   return new;
 end $$;
 create trigger placed_pos before insert on placed for each row execute function placed_pos();
+
+create function placed_words() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if tg_op <> 'INSERT' and old.shares then update words set places = array_remove(places, old.place) where thing = old.thing; end if;
+  if tg_op <> 'DELETE' and new.shares then update words set places = places || new.place where thing = new.thing and new.place <> all (places); end if;
+  return null;
+end $$;
+create trigger placed_words after insert or delete or update of shares on placed for each row execute function placed_words();

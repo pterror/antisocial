@@ -8,8 +8,12 @@ newest as materialized (
     select p.pos from placed p where p.place = s.place and (p.pos, p.thing) < (coalesce($2, 9223372036854775807), coalesce($3, 9223372036854775807))
     order by p.pos desc, p.thing desc limit 1) n
   order by n.pos desc),
--- Read in order and stopped at n, so the check is made for about n places however many are followed.
-best as materialized (select place from newest where can($1, 'see', place, true) limit $4),
+-- Twice as many as are wanted are checked together, and more only if too few of them may be seen.
+best as materialized (
+  (select place from allowed($1, 'see', array(select place from newest limit $4 * 2), true) place join newest using (place) order by pos desc limit $4)
+  union all
+  select place from (select place from newest offset $4 * 2) more where can($1, 'see', place, true)
+  limit $4),
 page as materialized (
   select b.place, i.* from best b, lateral (
     select * from shown($1, b.place) x where (x.pos, x.thing) < (coalesce($2, 9223372036854775807), coalesce($3, 9223372036854775807))

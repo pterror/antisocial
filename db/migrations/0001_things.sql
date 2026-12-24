@@ -97,6 +97,8 @@ create table placed (
 );
 create index placed_in on placed (place, pos, thing) include (actor, shares, quiet, plain);
 create index placed_apart on placed (place, pos) where not plain;
+-- Saved lists, tags, reposts: what a place only points at.
+create index placed_points on placed (place, pos) where not shares;
 create index placed_rank on placed (place, rank, thing) where rank is not null;
 create index placed_until on placed (until) where until is not null;
 

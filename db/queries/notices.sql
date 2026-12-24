@@ -1,9 +1,14 @@
 -- What concerns someone, newest first: what was told to them, mentions of groups they're in, and anything new in places they asked to hear everything from.
 -- $1 me, $2 before (null: now), $3 how many
-with told as (
-  select n.at, n.why, n.actor, n.about, n.item from notice n
-  where n.person = $1 and n.at < coalesce($2, 'infinity'::timestamptz) and can($1, 'see', coalesce(n.item, n.about))
-  order by n.id desc limit $3),
+with mine as materialized (
+  select n.id, n.at, n.why, n.actor, n.about, n.item from notice n where n.person = $1 and n.at < coalesce($2, 'infinity'::timestamptz) order by n.id desc),
+-- Twice as many as are wanted are checked together, and one at a time after those.
+told as materialized (
+  (select n.at, n.why, n.actor, n.about, n.item from (select * from mine limit $3 * 2) n
+    where coalesce(n.item, n.about) in (select x from allowed($1, 'see', array(select coalesce(item, about) from mine limit $3 * 2)) x) order by n.id desc limit $3)
+  union all
+  select n.at, n.why, n.actor, n.about, n.item from (select * from mine offset $3 * 2) n where can($1, 'see', coalesce(n.item, n.about))
+  limit $3),
 called as (
   select t.made_at, 'mention'::text, t.author, m.of, r.thing from member m
     cross join lateral (select r.thing from refers r where r.target = m.of and r.how = 'mention' order by r.thing desc limit $3) r

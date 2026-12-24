@@ -475,28 +475,34 @@ async fn words_are_found_by_whoever_may_see_them(db: PgPool) {
             json!({"place": tomek, "name": "Lighthouse", "text": "nine rooms"}),
         )
         .await;
-    let find = async |who: i64, words: &'static str, place: Arg| {
-        ids(
-            &w.ask(
+    let find = async |who: i64, words: &'static str, places: Vec<i64>| {
+        let found = if places.is_empty() {
+            w.ask(
                 SEARCH,
-                vec![Id(who), Text(words), place, NoId, NoId, NoId, Count(10)],
+                vec![Id(who), Text(words), NoId, NoId, NoId, Count(10)],
             )
-            .await,
-            "thing",
-        )
+            .await
+        } else {
+            w.ask(
+                SEARCH_IN,
+                vec![Id(who), Text(words), Ids(places), NoId, NoId, Count(10)],
+            )
+            .await
+        };
+        ids(&found, "thing")
     };
     assert_eq!(
-        find(tomek, "lighthouse nine", NoId).await,
+        find(tomek, "lighthouse nine", vec![]).await,
         [titled, m],
         "words of its name and its text together"
     );
-    assert_eq!(find(dae, "lighthouse", NoId).await, [titled]);
+    assert_eq!(find(dae, "lighthouse", vec![]).await, [titled]);
     assert_eq!(
-        find(tomek, "lighthouse", Id(server)).await,
+        find(tomek, "lighthouse", vec![general]).await,
         [m],
-        "in a server is in its channels"
+        "only there"
     );
-    assert_eq!(find(tomek, "lighthouse -rooms", NoId).await, [m]);
+    assert_eq!(find(tomek, "lighthouse -rooms", vec![]).await, [m]);
     w.act(
         priya,
         "change",
@@ -504,7 +510,7 @@ async fn words_are_found_by_whoever_may_see_them(db: PgPool) {
     )
     .await;
     assert_eq!(
-        find(tomek, "lighthouse", Id(server)).await,
+        find(tomek, "lighthouse", vec![general]).await,
         Vec::<i64>::new()
     );
     let there = w
@@ -521,6 +527,38 @@ async fn words_are_found_by_whoever_may_see_them(db: PgPool) {
         )
         .await;
     assert_eq!(ids(&there, "thing"), [m]);
+    // A saved list only points at it, twice is once, and what waits in a place isn't found there by others.
+    let (list, kept) = (
+        a_list(&w, tomek, 900_001).await,
+        a_list(&w, tomek, 900_002).await,
+    );
+    w.run(format!("insert into placed (thing, place, actor, shares) values ({m}, {list}, {tomek}, false), ({m}, {kept}, {tomek}, false)")).await;
+    assert_eq!(find(tomek, "lamp", vec![list, kept]).await, [m]);
+    assert_eq!(find(tomek, "lamp", vec![list, general]).await, [m]);
+    assert_eq!(
+        find(dae, "lamp", vec![list, general]).await,
+        Vec::<i64>::new()
+    );
+    w.run(format!(
+        "insert into placed (thing, place, actor, held) values ({titled}, {general}, {tomek}, true)"
+    ))
+    .await;
+    assert_eq!(find(priya, "nine", vec![general]).await, Vec::<i64>::new());
+    w.run(format!(
+        "update placed set held = false where thing = {titled} and place = {general}"
+    ))
+    .await;
+    assert_eq!(find(priya, "nine", vec![general]).await, [titled]);
+    assert_eq!(
+        find(tomek, "nine", vec![general, tomek]).await,
+        [titled],
+        "in both, once"
+    );
+    w.run(format!(
+        "delete from placed where thing = {titled} and place = {general}"
+    ))
+    .await;
+    assert_eq!(find(priya, "nine", vec![general]).await, Vec::<i64>::new());
     let was = w.ask(VERSIONS, vec![Id(tomek), Id(m)]).await;
     assert_eq!(
         (was[0]["was"]["body"].as_str(), was[0]["actor"].as_i64()),
@@ -978,4 +1016,10 @@ async fn the_rest_of_the_queries_answer(db: PgPool) {
         .await,
         2
     );
+}
+
+/// Somewhere of their own to point at things from.
+async fn a_list(w: &World, person: i64, id: i64) -> i64 {
+    w.run(format!("insert into thing (id, author) values ({id}, {person}); insert into placed (thing, place, actor) values ({id}, {person}, {person})")).await;
+    id
 }
