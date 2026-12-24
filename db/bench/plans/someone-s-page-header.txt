@@ -1,71 +1,114 @@
-Nested Loop Left Join (actual time=0.355..0.359 rows=1.00 loops=1)
-  Buffers: shared hit=124
-  ->  Nested Loop Left Join (actual time=0.187..0.188 rows=1.00 loops=1)
-        Buffers: shared hit=35
-        ->  Nested Loop Left Join (actual time=0.183..0.184 rows=1.00 loops=1)
-              Buffers: shared hit=31
-              ->  Nested Loop Left Join (actual time=0.180..0.181 rows=1.00 loops=1)
-                    Buffers: shared hit=28
-                    ->  Index Scan using thing_pkey on thing p (actual time=0.177..0.177 rows=1.00 loops=1)
-                          Index Cond: (id = $2)
-                          Filter: can($1, 'see'::text, id, false)
-                          Index Searches: 1
-                          Buffers: shared hit=24
-                    ->  Index Scan using named_pkey on named n (actual time=0.002..0.002 rows=1.00 loops=1)
-                          Index Cond: (thing = $2)
-                          Index Searches: 1
-                          Buffers: shared hit=4
-              ->  Index Scan using said_pkey on said s (actual time=0.003..0.003 rows=0.00 loops=1)
-                    Index Cond: (thing = $2)
-                    Index Searches: 1
-                    Buffers: shared hit=3
-        ->  Index Scan using handle_thing on handle h (actual time=0.003..0.003 rows=1.00 loops=1)
+Nested Loop Left Join (actual time=0.202..0.206 rows=1.00 loops=1)
+  Buffers: shared hit=128
+  ->  Nested Loop Left Join (actual time=0.107..0.108 rows=1.00 loops=1)
+        Buffers: shared hit=30
+        ->  Index Scan using thing_pkey on thing p (actual time=0.105..0.105 rows=1.00 loops=1)
+              Index Cond: (id = $2)
+              Filter: can($1, 'see'::text, id, false)
+              Index Searches: 1
+              Buffers: shared hit=26
+        ->  Index Scan using handle_thing on handle h (actual time=0.002..0.002 rows=1.00 loops=1)
               Index Cond: (thing = $2)
               Filter: (current AND (within = 1))
               Index Searches: 1
               Buffers: shared hit=4
-  ->  Seq Scan on known_as k (actual time=0.001..0.001 rows=0.00 loops=1)
-        Filter: ((place = $3) AND (person = $2))
+  ->  Nested Loop Left Join (actual time=0.009..0.011 rows=1.00 loops=1)
+        Buffers: shared hit=7
+        ->  Nested Loop Left Join (actual time=0.008..0.010 rows=1.00 loops=1)
+              Buffers: shared hit=7
+              ->  Nested Loop Left Join (actual time=0.006..0.008 rows=1.00 loops=1)
+                    Buffers: shared hit=7
+                    ->  Nested Loop Left Join (actual time=0.006..0.007 rows=1.00 loops=1)
+                          Buffers: shared hit=7
+                          ->  Nested Loop Left Join (actual time=0.005..0.006 rows=1.00 loops=1)
+                                Buffers: shared hit=7
+                                ->  Nested Loop Left Join (actual time=0.005..0.006 rows=1.00 loops=1)
+                                      Buffers: shared hit=7
+                                      ->  Nested Loop Left Join (actual time=0.004..0.005 rows=1.00 loops=1)
+                                            Buffers: shared hit=7
+                                            ->  Nested Loop Left Join (actual time=0.004..0.005 rows=1.00 loops=1)
+                                                  Buffers: shared hit=7
+                                                  ->  Nested Loop Left Join (actual time=0.003..0.004 rows=1.00 loops=1)
+                                                        Buffers: shared hit=7
+                                                        ->  Nested Loop Left Join (actual time=0.002..0.002 rows=1.00 loops=1)
+                                                              Buffers: shared hit=4
+                                                              ->  Result (actual time=0.000..0.000 rows=1.00 loops=1)
+                                                              ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=1.00 loops=1)
+                                                                    Index Cond: (thing = p.id)
+                                                                    Index Searches: 1
+                                                                    Buffers: shared hit=4
+                                                        ->  Index Scan using said_pkey on said s (actual time=0.001..0.001 rows=0.00 loops=1)
+                                                              Index Cond: (thing = p.id)
+                                                              Index Searches: 1
+                                                              Buffers: shared hit=3
+                                                  ->  Seq Scan on known_as h_1 (actual time=0.000..0.000 rows=0.00 loops=1)
+                                                        Filter: ((person = p.id) AND (place = $3))
+                                            ->  Index Scan using named_pkey on named hn (actual time=0.000..0.000 rows=0.00 loops=1)
+                                                  Index Cond: (thing = h_1.profile)
+                                                  Index Searches: 0
+                                      ->  Index Scan using said_pkey on said hs (actual time=0.000..0.000 rows=0.00 loops=1)
+                                            Index Cond: (thing = h_1.profile)
+                                            Index Searches: 0
+                                ->  Seq Scan on known_as w (actual time=0.000..0.000 rows=0.00 loops=1)
+                                      Filter: ((person = p.id) AND (place = 1))
+                          ->  Index Scan using named_pkey on named wn (actual time=0.000..0.000 rows=0.00 loops=1)
+                                Index Cond: (thing = w.profile)
+                                Index Searches: 0
+                    ->  Index Scan using said_pkey on said ws (actual time=0.000..0.000 rows=0.00 loops=1)
+                          Index Cond: (thing = w.profile)
+                          Index Searches: 0
+              ->  Limit (actual time=0.001..0.002 rows=0.00 loops=1)
+                    ->  Sort (actual time=0.001..0.001 rows=0.00 loops=1)
+                          Sort Key: x.use
+                          Sort Method: quicksort  Memory: 25kB
+                          ->  Seq Scan on pictured x (actual time=0.000..0.000 rows=0.00 loops=1)
+                                Filter: (thing = h_1.profile)
+        ->  Limit (actual time=0.001..0.001 rows=0.00 loops=1)
+              ->  Sort (actual time=0.000..0.000 rows=0.00 loops=1)
+                    Sort Key: x_1.use
+                    Sort Method: quicksort  Memory: 25kB
+                    ->  Seq Scan on pictured x_1 (actual time=0.000..0.000 rows=0.00 loops=1)
+                          Filter: (thing = w.profile)
   SubPlan 1
-    ->  Seq Scan on pictured x (actual time=0.001..0.001 rows=0.00 loops=1)
-          Filter: ((thing = p.id) AND can($1, 'see'::text, picture, false))
+    ->  Seq Scan on pictured x_2 (actual time=0.000..0.000 rows=0.00 loops=1)
+          Filter: ((thing = COALESCE((COALESCE(h_1.profile, w.profile)), p.id)) AND can($1, 'see'::text, picture, false))
   SubPlan 2
-    ->  Sort (actual time=0.004..0.004 rows=0.00 loops=1)
+    ->  Sort (actual time=0.001..0.001 rows=0.00 loops=1)
           Sort Key: d.rank COLLATE "C", d.label
           Sort Method: quicksort  Memory: 25kB
-          ->  Seq Scan on detail d (actual time=0.001..0.001 rows=0.00 loops=1)
+          ->  Seq Scan on detail d (actual time=0.000..0.000 rows=0.00 loops=1)
                 Filter: (thing = p.id)
   SubPlan 3
-    ->  Aggregate (actual time=0.005..0.006 rows=1.00 loops=1)
+    ->  Aggregate (actual time=0.003..0.003 rows=1.00 loops=1)
           Buffers: shared hit=4
-          ->  Index Scan using tally_pkey on tally y (actual time=0.003..0.003 rows=1.00 loops=1)
+          ->  Index Scan using tally_pkey on tally y (actual time=0.002..0.002 rows=1.00 loops=1)
                 Index Cond: ((thing = p.id) AND (what = 'follow'::text))
                 Index Searches: 1
                 Buffers: shared hit=4
   SubPlan 4
-    ->  Aggregate (actual time=0.016..0.016 rows=1.00 loops=1)
+    ->  Aggregate (actual time=0.008..0.009 rows=1.00 loops=1)
           Buffers: shared hit=34
-          ->  Index Only Scan using follow_pkey on follow f (actual time=0.005..0.012 rows=70.00 loops=1)
+          ->  Index Only Scan using follow_pkey on follow f (actual time=0.002..0.006 rows=70.00 loops=1)
                 Index Cond: (person = p.id)
                 Heap Fetches: 0
                 Index Searches: 1
                 Buffers: shared hit=34
   SubPlan 5
-    ->  Index Only Scan using follow_place on follow f_1 (actual time=0.003..0.003 rows=0.00 loops=1)
+    ->  Index Only Scan using follow_place on follow f_1 (actual time=0.001..0.001 rows=0.00 loops=1)
           Index Cond: ((place = p.id) AND (person = $1))
           Heap Fetches: 0
           Index Searches: 1
           Buffers: shared hit=3
   SubPlan 7
-    ->  Index Only Scan using follow_place on follow f_2 (actual time=0.002..0.002 rows=0.00 loops=1)
+    ->  Index Only Scan using follow_place on follow f_2 (actual time=0.001..0.001 rows=0.00 loops=1)
           Index Cond: ((place = $1) AND (person = p.id))
           Heap Fetches: 0
           Index Searches: 1
           Buffers: shared hit=3
   SubPlan 9
-    ->  Nested Loop (actual time=0.002..0.002 rows=0.00 loops=1)
+    ->  Nested Loop (actual time=0.001..0.001 rows=0.00 loops=1)
           Buffers: shared hit=3
-          ->  Index Only Scan using approved_who on approved a (actual time=0.002..0.002 rows=0.00 loops=1)
+          ->  Index Only Scan using approved_who on approved a (actual time=0.001..0.001 rows=0.00 loops=1)
                 Index Cond: ((who = p.id) AND (person = $1))
                 Heap Fetches: 0
                 Index Searches: 1
@@ -87,17 +130,17 @@ Nested Loop Left Join (actual time=0.355..0.359 rows=1.00 loops=1)
           Index Searches: 1
           Buffers: shared hit=3
   SubPlan 15
-    ->  Nested Loop (actual time=0.007..0.007 rows=0.00 loops=1)
+    ->  Nested Loop (actual time=0.003..0.003 rows=0.00 loops=1)
           Buffers: shared hit=8
-          ->  Merge Join (actual time=0.006..0.006 rows=0.00 loops=1)
+          ->  Merge Join (actual time=0.003..0.003 rows=0.00 loops=1)
                 Merge Cond: (o.of = u.of)
                 Buffers: shared hit=8
-                ->  Index Only Scan using member_person on member o (actual time=0.002..0.002 rows=3.00 loops=1)
+                ->  Index Only Scan using member_person on member o (actual time=0.001..0.001 rows=3.00 loops=1)
                       Index Cond: (person = p.id)
                       Heap Fetches: 0
                       Index Searches: 1
                       Buffers: shared hit=4
-                ->  Index Only Scan using member_person on member u (actual time=0.001..0.002 rows=3.00 loops=1)
+                ->  Index Only Scan using member_person on member u (actual time=0.001..0.001 rows=3.00 loops=1)
                       Index Cond: (person = $1)
                       Heap Fetches: 0
                       Index Searches: 1
@@ -107,21 +150,21 @@ Nested Loop Left Join (actual time=0.355..0.359 rows=1.00 loops=1)
                 Heap Fetches: 0
                 Index Searches: 0
   SubPlan 16
-    ->  Nested Loop (actual time=0.008..0.008 rows=0.00 loops=1)
+    ->  Nested Loop (actual time=0.003..0.004 rows=0.00 loops=1)
           Join Filter: (a_4.who = b_2.person)
           Buffers: shared hit=8
-          ->  Nested Loop (actual time=0.008..0.008 rows=0.00 loops=1)
+          ->  Nested Loop (actual time=0.003..0.004 rows=0.00 loops=1)
                 Join Filter: (a_3.who = b_2.person)
                 Buffers: shared hit=8
-                ->  Merge Join (actual time=0.007..0.008 rows=0.00 loops=1)
+                ->  Merge Join (actual time=0.003..0.003 rows=0.00 loops=1)
                       Merge Cond: (b_1.person = b_2.person)
                       Buffers: shared hit=8
-                      ->  Index Only Scan using approved_who on approved b_1 (actual time=0.002..0.002 rows=7.00 loops=1)
+                      ->  Index Only Scan using approved_who on approved b_1 (actual time=0.001..0.002 rows=7.00 loops=1)
                             Index Cond: (who = p.id)
                             Heap Fetches: 0
                             Index Searches: 1
                             Buffers: shared hit=4
-                      ->  Index Only Scan using approved_who on approved b_2 (actual time=0.004..0.004 rows=3.00 loops=1)
+                      ->  Index Only Scan using approved_who on approved b_2 (actual time=0.001..0.001 rows=3.00 loops=1)
                             Index Cond: (who = $1)
                             Heap Fetches: 0
                             Index Searches: 1
@@ -134,5 +177,5 @@ Nested Loop Left Join (actual time=0.355..0.359 rows=1.00 loops=1)
                 Index Cond: ((who = b_1.person) AND (person = $1))
                 Heap Fetches: 0
                 Index Searches: 0
-Planning Time: 0.014 ms
-Execution Time: 0.436 ms
+Planning Time: 0.008 ms
+Execution Time: 0.252 ms

@@ -18,12 +18,29 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 
 - The nearest place that says anything decides. Among one place's rules the heaviest (`weight`) decide, and among equals yes beats no. "Everyone may, but not the muted" is a no with more weight.
 - What's said about one person by name comes before what's said about groups, at any height. A ban from a server reaches its channels.
-- `refuses` comes first of all: what someone may not do to anything a person made, wherever it is.
+- `refuses` comes first of all: what someone may not do to anything a person made, wherever it is. `shared` false lets them go on seeing it in places both are in.
+- `through` says otherwise for one rule: true makes a rule about a group hold at any height, false makes one about a person give way to something nearer.
 - Rules say `manage`, `enter` and `react`, and `implies` says what those include. `write` is not included in `manage`: running a place doesn't let you put words in someone's mouth.
 
 `allowed()` is `can()` for many things at once. A test compares them on random worlds. Use it for lists, and in `from`, never in a select list, where Postgres may run it once per row.
 
 **Kept answers.** Counts (`tally`), words, notices, scores and history are written by triggers in the transaction of the fact, so they're never behind it, except scores: those wait in `rank_due` for `rank_again()`. A count can have several rows, which readers add up, so that people liking the same post don't wait for each other.
+
+**What's chosen, by whom.** Each is a row, and without one it's as in the last column.
+
+| choice | whose | act | otherwise |
+| --- | --- | --- | --- |
+| how long old versions and removed things are kept | each place, for what's in it | `keep_for` | until erased |
+| whether a block hides me in places we share | whoever blocks | `block`, `shared` | it does |
+| whether running a place includes seeing its private parts | the place | `oversee` | its owner does, others who run it don't |
+| whether my words stay when I go | me | `delete_me`, `words_stay` | they stay, with no name |
+| who runs a group chat | its people | `start_group`, `run_by`, then `allow` and `no_rule` | everyone in it |
+
+`remove_mine` erases what I wrote, in one place or everywhere, without my leaving. A post with others' replies in it stays as an empty one, and a place with others in it stays. It goes before a place's `keep_for`: a place can't hold on to what its author erased.
+
+Whoever runs a place can change its rules, so `oversee` with no keeps out only an owner who agrees to it. Changing it is in `deeds`.
+
+**Filters** (`add_filter`) refuse, hold or tell of words in a place, at any depth and of any kind, edits and names included. **"When this happens, do that"** (`when_then`) waits for a row of any registered fact to come or go, and does any act, as the person whose rule it is and with their rights at that moment. It happens in `run_later`, so whoever set it off doesn't wait. **A profile** (`create_profile`, `appear_as`) is a thing whose members can appear as it, in one place or everywhere. It doesn't hide who wrote what: `author` is still the person.
 
 **Errors.** `AN400` bad arguments, `AN403` not allowed, `AN404` nothing there (or nothing you may know of), `AN307` decided elsewhere, `AN409` taken or changed since, `AN410` over.
 
@@ -38,16 +55,30 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 | `counts`, `tells`, `remembers` | counts, notices, history |
 | `add_standing` | rules can say "whoever has cooked this may comment" |
 | `add_act`, `add_ranking` | something people can do by name, an order places can keep |
+| `add_read` | something people can ask by name, with `read_as` |
+| `add_column`, `drop_column`, `add_index`, `add_check`, `drop_table` | changes after it's registered |
 
 The tables in `migrations/0006_social.sql` are registered by the same calls. `examples/kitchen.sql` and `examples/board.sql` are two that aren't ours, run by such roles in the tests while the world is up.
 
-A maker's functions run with the maker's rights. In someone's name they can do only the acts they listed, and they read only what that person may see. One hole is left on purpose of standard Postgres ownership: a maker owns their tables, so they can switch row security off on those and read every row of their own kind, private places included. If that isn't acceptable, tables have to be created for makers and not by them.
+**A maker can't read or change other people's private rows, of their own kind either.** Registering a table hands it to the role `keeper`, so nobody can switch off what guards it. After that:
+
+- On their own connection a maker has the rows about things they made, and reads what anyone may see.
+- An act of theirs, run by someone, has the things in its arguments, what's inside those, and what it makes. Not everything that person may see. So whoever runs an act on a private thing shows that thing to its maker's code, and to nothing else.
+- A read of theirs sees all that person may, and can write nothing down.
+- What an act may do in that person's name is still the acts it listed, on anything they could do them to.
+- Their code runs as them wherever it runs. A function of theirs is made `security definer` whether they say so or not.
+- Dropping a column with something in it leaves it there, no longer required. Dropping a table with rows about others' things is refused.
+
+**Limits are rows in `bound`**, for everyone or for one person: seconds, disk, tables, connections, rules, runs an hour, steps in a chain. `delete from bound` and there are none. Out of room means a maker's tables take no new rows; people can still read and delete.
 
 ## What the server has to do
 
 - Log in as a role in `world_server`, not as a superuser, and act only through `perform_as(person, act, args, request)`. A request sent twice is done once.
 - Follow the publication `world` for changes. Each transaction arrives whole and in order, tables added later included.
-- Run `run_later()` when the earliest row in `later` is due, `rank_again()` every so often, and delete old rows from `done`.
+- Run `run_later()` when the earliest row in `later` is due, and again until it returns 0. Run `rank_again()` every so often, and delete old rows from `done`.
+- Run `forget_old()` until it returns true, every so often. It is what makes `keep_for` happen: until a round is through, old rows are still there.
+- Run `mind_makers()` every second or so and `measure_makers()` every minute or so, each on a connection of its own. Without the first, makers' code has no time limit; without the second, no disk limit.
+- Ask makers' reads with `read_as` in a transaction of their own, and roll it back.
 - Keep `connection` and `here` for the connections it holds, and clear its own at start. They're unlogged, so not in the publication: it announces presence itself. Cursors and typing go between connections and never reach a table.
 - Store file bytes by hash.
 - Merge text written together. Postgres has no merging text type, so `said_edit` keeps the edits as bytes, the server merges them with a library, and `take_edit` takes the result only if nobody was first (`AN409`: merge again). This is the one place where the schema departs from "a column whose type merges". An extension type could later replace it without other tables noticing.
@@ -92,6 +123,10 @@ A feed costs about 5 µs for each place followed, plus the page. Unread costs ab
 | like or unlike, all the same thing | 2,300 | 11,570 |
 
 One post is about 0.7 ms of work, and the rest is the disk. **One place takes one transaction at a time**, so posting into a single channel is as fast as the disk confirms: put several posts in one transaction when a channel is that busy.
+
+These were measured before migrations 0012 to 0014. Measured since on the same data, taking turns between the old and the new permission functions, with the new `card` in both: no median moved by more than about 5%, except `unread` in every channel, which swings by more than that from run to run. The list of who is in a place of 21,000 went from 152 to 164 ms. Posts and likes, not waiting for the disk, are the same within the noise, which was up to 30%. Once anyone has a filter or a `when_then` for posts, posting on a page went from 18,000 to 13,000 a second and posting in one channel from 2,600 to 1,200: each post then looks for the places above it.
+
+**`card` has to keep to few joins.** With more tables in a query than `join_collapse_limit` (8), Postgres stops looking for the order that starts with the few rows wanted. Two more joins in `card` took a search from 0.3 to 12 seconds.
 
 Added kinds don't slow what's there: with 300 more kinds and 300 more facts, a permission check costs the same, and a card 0.10 ms instead of 0.06.
 
@@ -154,14 +189,14 @@ From the survey. *Gone* means the schema can't have it. *Server* or *app* means 
 | 14 | a file belongs to one property | Gone. `media` is a thing; several can share a `file`. |
 | 15 | one fixed kind of now | Partly. Presence ends with the connection. The pace of cursors is the server's. |
 | 16 | limits on reading only | Gone. `until` and `ends` are checked by reads and acts, `later` does things at a time. Nobody is told at the moment something ends unless the server watches for it. |
-| 17 | automation needs an account with full keys | Partly. `includes` and rules replace the plainest bots, `later` replaces timers, and a maker's act is held to its list. "When this happens, do that" is a trigger, which only a maker can write. |
+| 17 | automation needs an account with full keys | Gone. `includes` and rules replace the plainest bots, `later` replaces timers, and a maker's act is held to its list. "When this happens, do that" is a row. |
 | 18 | blocking goes by a list of places | Gone. |
 | 19 | the core's log as history | Gone. `deed` is what people did, `history` what rows were. |
 | 20 | text in two forms | Gone for reading: always `said.body`. Writing together adds `said_edit`. |
 | 21 | fixed numbers | Gone. Limits are arguments or rows. One is left: 4,096 locks shared by all places, which costs waiting and never refuses. |
 | 22 | where things run | Server and app. |
 | 23 | addresses are keys, names loose text | Gone. `handle` is unique within something, old names still lead there, and a mention points at the thing. |
-| 24 | a conversation belongs to its starter | Gone. `between_us` is one row for the same people. A group chat belongs to nobody, see below. |
+| 24 | a conversation belongs to its starter | Gone. `between_us` is one row for the same people. A group chat belongs to nobody, and its people run it. |
 | 25 | joining goes through the node | Gone. `invited`, `asked`, `invite`, `member`. |
 | 26 | inner states show through | Gone here: six codes. |
 | 27 | layouts saved whole | Gone. A part is a row, and mine are changes over it. |
@@ -175,8 +210,8 @@ From the survey. *Gone* means the schema can't have it. *Server* or *app* means 
 | 2 | rights per prop | Closed by acts: `style`, `roles`, `arrange`, `edit` are separate, and a maker adds more. |
 | 3 | overwrites, hierarchy | Closed. A channel's rules come before its server's, `weight` orders everyone, roles and exceptions within one, `implies` has what depends on what, and role ranks limit who manages whom. "Synced with the category" is having no rules of its own. Not checked against Discord's behavior case by case. |
 | 4 | moving | Closed. |
-| 5 | deletion, erasure | Closed for this database, backups aside. `forget` leaves the fact that something was removed. Deleting a person leaves what they wrote elsewhere without an author, and no act yet deletes that too. Other machines can be asked, not made to. |
-| 6 | nothing acts on its own | `later` for things at a time. Bots are people with an account a program uses. |
+| 5 | deletion, erasure | Closed for this database, backups aside. `forget` leaves the fact that something was removed. Someone who goes chooses whether their words stay. Other machines can be asked, not made to. |
+| 6 | nothing acts on its own | Closed: `later` for things at a time, `when_then` for things that follow from others. Bots are people with an account a program uses. |
 | 7 | calls, video | Not here, and doesn't belong in tables. A call is a place people are `here` in, with rules. Sound and pictures need a media server. |
 | 8 | visibility per field | Open as columns, closed as things: put the field in a thing of its own with its own rules. |
 | 9 | counts, views | Closed. `viewed` is a row per person and thing, which is a lot of rows for popular things. |
@@ -187,10 +222,10 @@ From the survey. *Gone* means the schema can't have it. *Server* or *app* means 
 | 14 | bans across scopes | Closed: a rule about one person reaches everything inside, and `refuses` reaches all of someone's things. Servers can share a ban list by refusing its members with some weight, but unlike a ban by name, a channel's own rules come before that. |
 | 15 | anonymity | Partly. A post with no author, or by a second person of the same account, tells readers nothing. Whoever runs the server can tell. |
 | 16 | metadata | Open. The server sees who, where, when and how much. A relational server can't avoid it for places it decides; places decided elsewhere can. |
-| 17 | rules over content | Partly. A trigger on `said` can refuse, for the whole world and by the operator. A place's own filter is not a row yet. |
+| 17 | rules over content | Closed for words: a place's filters are rows. Pictures would need something that looks at them. |
 | 18 | notifications | Closed up to delivery. Push is the server's. |
 | 19 | taking back a public reader | Closed for people who are signed in, with `drop_follower` and `refuses`. Signed out, or as somebody else, they see what's public. |
-| 20 | a person per site | Closed: `known_as`, and an account can have many people. A profile that several people present isn't: that's a thing with a table relating it to people, and is not made. |
+| 20 | a person per site | Closed: `known_as`, and an account can have many people. Several people can present one `profile`. |
 | 21 | symmetric relations | Closed. Friends is two `approved` rows. |
 | 22 | including someone else's thing | Closed. Place it with `shares` if its author lets you, and without it otherwise: then only who may see the original sees it. |
 
@@ -198,29 +233,24 @@ From the survey. *Gone* means the schema can't have it. *Server* or *app* means 
 
 **Trust and safety**
 
-- The makers' sandbox has tests for the ways out I thought of, and no review by anyone else. It doesn't stop a maker from using up time or disk, or from changing a table after it's registered (dropping a column its words came from makes later writes to that table fail).
+- The makers' sandbox has tests for the ways out I thought of, and no review by anyone else. Three are left. Memory isn't limited: their code can set `work_mem` high. What their code writes through the acts (posts, notices) isn't counted as their disk. And code that is shown a private thing can leak it slowly, by how long it takes or by errors.
+- Limits hold as often as the server checks them. A maker can go past one for as long as that takes.
 - Blocking and private accounts hold on every read in `queries/`. A new query has to call `can`, `allowed`, `shown` or `contents` itself: the server's role isn't held back by row security.
-- `forget` erases rows here. Backups and the write-ahead log keep them until they're rotated.
+- `forget`, `remove_mine` and `delete_me` erase rows here. Someone's bare number can stay where they reposted or changed others' things, with nothing to say whose it was.
+- A filter's `pattern` can be slow on purpose. Only the server's own `statement_timeout` limits that.
+- Backups and the write-ahead log keep them until they're rotated.
 
 **Growth**
 
 - Every fact table has foreign keys to `thing`, so deleting a thing looks in every table there is, and adding a table takes a short lock on `thing`. With 300 added kinds and 300 added facts, deleting something nobody touched took 65 ms.
 - The person in the largest measured case has 1,000 channels with 20,000 unread, and counting them takes 66 ms. Do it once when they connect, and then add what the publication brings.
-- `history` keeps every edit and removal until `forget`, and `notice` never shrinks.
+- `history` keeps every edit and removal unless a place says otherwise, and `notice` never shrinks. `said_edit` isn't shortened by `keep_for`, since the merging library needs it whole.
+- `remove_mine` and `delete_me` take as long as there is to remove. For someone with a lot, call `remove_mine` with `up_to` until it returns 0, and then `delete_me`.
 - Words are matched as written, without stems, and languages that don't put spaces between words need another Postgres parser.
 
 **Things people do that the rules don't have a good answer for yet**
 
-- A group chat belongs to nobody, so nobody can remove a person from it or change its rules.
 - Restricting someone (their comments are seen by them alone until I agree) is two rules about them, `add` no and `suggest` yes. There's no single act for it.
 - Muting words is not here. It's a setting the app applies.
-- An account's worth of things can't be deleted in one act.
-
-**Waiting for the user**
-
-- Whether old versions and removed things are kept until someone erases them (as now), or for as long as each place says.
-- Whether blocking someone hides me from them in a server we share. As built it does: they don't see what I write there.
-- Whether makers may read their own kind's rows everywhere, as owners of the tables, or not.
-- Whether running a place includes seeing its private channels. As built, its owner does and other managers don't unless a role lets them.
-- Whether a removed person's words stay, without their name.
+- A person's money and things go with them. `delete_me` doesn't ask who should have them.
 

@@ -1,22 +1,22 @@
-Sort (actual time=20.216..20.224 rows=20.00 loops=1)
+Sort (actual time=8.272..8.278 rows=20.00 loops=1)
   Sort Key: a_1.thing DESC
   Sort Method: quicksort  Memory: 29kB
-  Buffers: shared hit=3580
+  Buffers: shared hit=3960
   CTE found
-    ->  Limit (actual time=4.599..4.607 rows=80.00 loops=1)
-          Buffers: shared hit=1523
-          ->  Sort (actual time=4.598..4.602 rows=80.00 loops=1)
+    ->  Limit (actual time=2.744..2.751 rows=80.00 loops=1)
+          Buffers: shared hit=1902
+          ->  Sort (actual time=2.743..2.747 rows=80.00 loops=1)
                 Sort Key: w.thing DESC
                 Sort Method: top-N heapsort  Memory: 25kB
-                Buffers: shared hit=1523
-                ->  Bitmap Heap Scan on words w (actual time=0.234..4.412 rows=1520.00 loops=1)
+                Buffers: shared hit=1902
+                ->  Bitmap Heap Scan on words w (actual time=1.722..2.565 rows=1520.00 loops=1)
                       Recheck Cond: (tsv @@ '''w29000'''::tsquery)
                       Heap Blocks: exact=1518
-                      Buffers: shared hit=1523
-                      ->  Bitmap Index Scan on words_tsv (actual time=0.147..0.147 rows=1520.00 loops=1)
+                      Buffers: shared hit=1902
+                      ->  Bitmap Index Scan on words_tsv (actual time=1.638..1.638 rows=1520.00 loops=1)
                             Index Cond: (tsv @@ '''w29000'''::tsquery)
                             Index Searches: 1
-                            Buffers: shared hit=5
+                            Buffers: shared hit=384
   CTE rest
     ->  Sort (never executed)
           Sort Key: w_1.thing DESC
@@ -36,77 +36,92 @@ Sort (actual time=20.216..20.224 rows=20.00 loops=1)
                       ->  Bitmap Index Scan on words_tsv (never executed)
                             Index Cond: (tsv @@ '''w29000'''::tsquery)
                             Index Searches: 0
-  ->  Nested Loop Left Join (actual time=16.514..20.204 rows=20.00 loops=1)
-        Join Filter: false
-        Buffers: shared hit=3580
-        ->  Nested Loop Left Join (actual time=16.227..16.520 rows=20.00 loops=1)
-              Buffers: shared hit=3207
-              ->  Nested Loop Left Join (actual time=16.212..16.423 rows=20.00 loops=1)
-                    Buffers: shared hit=3127
-                    ->  Nested Loop Left Join (actual time=16.197..16.317 rows=20.00 loops=1)
-                          Buffers: shared hit=3047
-                          ->  Nested Loop (actual time=16.189..16.285 rows=20.00 loops=1)
-                                Buffers: shared hit=2987
-                                ->  Limit (actual time=16.175..16.185 rows=20.00 loops=1)
-                                      Buffers: shared hit=2907
-                                      ->  Append (actual time=16.174..16.181 rows=20.00 loops=1)
-                                            Buffers: shared hit=2907
-                                            ->  Limit (actual time=16.173..16.178 rows=20.00 loops=1)
-                                                  Buffers: shared hit=2907
-                                                  InitPlan 8
-                                                    ->  CTE Scan on found found_2 (actual time=4.602..4.618 rows=80.00 loops=1)
-                                                          Storage: Memory  Maximum Storage: 19kB
-                                                          Buffers: shared hit=1523
-                                                  ->  Sort (actual time=16.172..16.175 rows=20.00 loops=1)
-                                                        Sort Key: a_1.thing DESC
-                                                        Sort Method: quicksort  Memory: 25kB
-                                                        Buffers: shared hit=2907
-                                                        ->  Function Scan on allowed a_1 (actual time=16.164..16.166 rows=37.00 loops=1)
-                                                              Buffers: shared hit=2907
-                                            ->  CTE Scan on rest (never executed)
-                                                  Filter: can('10000000'::bigint, 'see'::text, thing, false)
-                                                  Storage: Memory  Maximum Storage: 17kB
-                                ->  Index Scan using thing_pkey on thing t (actual time=0.004..0.004 rows=1.00 loops=20)
-                                      Index Cond: (id = a_1.thing)
-                                      Index Searches: 20
-                                      Buffers: shared hit=80
-                          ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=0.00 loops=20)
-                                Index Cond: (thing = t.id)
+  InitPlan 6
+    ->  Result (actual time=0.000..0.001 rows=0.00 loops=1)
+          One-Time Filter: false
+          SubPlan 5
+            ->  Index Scan using named_pkey on named x (never executed)
+                  Index Cond: (thing = profile)
+                  Index Searches: 0
+  InitPlan 11
+    ->  Result (actual time=0.000..0.000 rows=0.00 loops=1)
+          One-Time Filter: false
+  ->  Nested Loop Left Join (actual time=6.602..8.264 rows=20.00 loops=1)
+        Buffers: shared hit=3960
+        ->  Nested Loop Left Join (actual time=6.419..6.547 rows=20.00 loops=1)
+              Buffers: shared hit=3507
+              ->  Nested Loop Left Join (actual time=6.414..6.478 rows=20.00 loops=1)
+                    Buffers: shared hit=3427
+                    ->  Nested Loop (actual time=6.409..6.453 rows=20.00 loops=1)
+                          Buffers: shared hit=3367
+                          ->  Limit (actual time=6.404..6.411 rows=20.00 loops=1)
+                                Buffers: shared hit=3287
+                                ->  Append (actual time=6.403..6.409 rows=20.00 loops=1)
+                                      Buffers: shared hit=3287
+                                      ->  Limit (actual time=6.403..6.406 rows=20.00 loops=1)
+                                            Buffers: shared hit=3287
+                                            InitPlan 14
+                                              ->  CTE Scan on found found_2 (actual time=2.745..2.760 rows=80.00 loops=1)
+                                                    Storage: Memory  Maximum Storage: 19kB
+                                                    Buffers: shared hit=1902
+                                            ->  Sort (actual time=6.403..6.404 rows=20.00 loops=1)
+                                                  Sort Key: a_1.thing DESC
+                                                  Sort Method: quicksort  Memory: 25kB
+                                                  Buffers: shared hit=3287
+                                                  ->  Function Scan on allowed a_1 (actual time=6.398..6.399 rows=37.00 loops=1)
+                                                        Buffers: shared hit=3287
+                                      ->  CTE Scan on rest (never executed)
+                                            Filter: can('10000000'::bigint, 'see'::text, thing, false)
+                                            Storage: Memory  Maximum Storage: 17kB
+                          ->  Index Scan using thing_pkey on thing t (actual time=0.002..0.002 rows=1.00 loops=20)
+                                Index Cond: (id = a_1.thing)
                                 Index Searches: 20
-                                Buffers: shared hit=60
-                    ->  Index Scan using said_pkey on said s (actual time=0.005..0.005 rows=1.00 loops=20)
+                                Buffers: shared hit=80
+                    ->  Index Scan using named_pkey on named n (actual time=0.001..0.001 rows=0.00 loops=20)
                           Index Cond: (thing = t.id)
                           Index Searches: 20
-                          Buffers: shared hit=80
-              ->  Index Scan using named_pkey on named a (actual time=0.004..0.004 rows=1.00 loops=20)
-                    Index Cond: (thing = t.author)
+                          Buffers: shared hit=60
+              ->  Index Scan using said_pkey on said s (actual time=0.003..0.003 rows=1.00 loops=20)
+                    Index Cond: (thing = t.id)
                     Index Searches: 20
                     Buffers: shared hit=80
-        ->  Result (actual time=0.000..0.000 rows=0.00 loops=20)
-              One-Time Filter: false
-        SubPlan 5
-          ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.004..0.004 rows=1.00 loops=20)
+        ->  Index Scan using named_pkey on named a (actual time=0.003..0.003 rows=1.00 loops=20)
+              Index Cond: (thing = t.author)
+              Index Searches: 20
+              Buffers: shared hit=80
+        SubPlan 8
+          ->  Seq Scan on known_as w_2 (actual time=0.000..0.000 rows=0.00 loops=20)
+                Filter: ((person = t.author) AND (place = 1))
+                SubPlan 7
+                  ->  Index Scan using named_pkey on named x_1 (never executed)
+                        Index Cond: (thing = w_2.profile)
+                        Index Searches: 0
+        SubPlan 9
+          ->  Index Only Scan using is_a_pkey on is_a i (actual time=0.003..0.003 rows=1.00 loops=20)
                 Index Cond: (thing = t.id)
                 Heap Fetches: 0
                 Index Searches: 20
                 Buffers: shared hit=61
-        SubPlan 6
-          ->  Unique (actual time=0.002..0.002 rows=1.20 loops=20)
+        SubPlan 10
+          ->  Unique (actual time=0.001..0.002 rows=1.20 loops=20)
                 Buffers: shared hit=79
-                ->  Index Only Scan using tally_pkey on tally y (actual time=0.001..0.002 rows=1.20 loops=20)
+                ->  Index Only Scan using tally_pkey on tally y (actual time=0.001..0.001 rows=1.20 loops=20)
                       Index Cond: (thing = t.id)
                       Heap Fetches: 0
                       Index Searches: 20
                       Buffers: shared hit=79
-        SubPlan 7
-          ->  Aggregate (actual time=0.006..0.006 rows=1.00 loops=20)
+        SubPlan 12
+          ->  Seq Scan on known_as w_3 (actual time=0.000..0.000 rows=0.00 loops=20)
+                Filter: ((person = t.author) AND (place = 1))
+        SubPlan 13
+          ->  Aggregate (actual time=0.003..0.003 rows=1.00 loops=20)
                 Buffers: shared hit=80
-                ->  Index Scan using placed_pkey on placed p (actual time=0.005..0.005 rows=1.00 loops=20)
+                ->  Index Scan using placed_pkey on placed p (actual time=0.002..0.002 rows=1.00 loops=20)
                       Index Cond: (thing = a_1.thing)
                       Filter: shares
                       Index Searches: 20
                       Buffers: shared hit=80
 Planning:
-  Buffers: shared hit=69
-Planning Time: 2.354 ms
-Execution Time: 20.314 ms
+  Buffers: shared hit=86
+Planning Time: 1.187 ms
+Execution Time: 8.349 ms

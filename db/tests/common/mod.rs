@@ -142,6 +142,19 @@ impl World {
         (place, channel.as_i64().unwrap())
     }
 
+    /// The same maker, connected again.
+    pub async fn maker_again(&self, person: i64) -> PgConnection {
+        let role = self
+            .one(format!(
+                "select role::regrole::text from maker_role where person = {person}"
+            ))
+            .await;
+        let as_them: PgConnectOptions = (*self.db.connect_options())
+            .clone()
+            .username(role.as_str().unwrap());
+        as_them.connect().await.unwrap()
+    }
+
     /// Someone who makes new sorts of things, connected as the role they were given.
     pub async fn maker(&self, person: i64, schema: &str) -> PgConnection {
         let role: String = sqlx::query_scalar("select add_maker($1, $2::text::name)::text")
