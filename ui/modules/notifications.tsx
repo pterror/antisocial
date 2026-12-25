@@ -71,6 +71,8 @@ const WORDS: Record<string, string> = {
 
 export const notificationsOptions = options({
   title: opt.text("Notifications"),
+  /** Everything there's a notice of, or only what happens to posts and people, for a site that shows no places people share. */
+  of: opt.choice(["everything", "posts"] as const, "everything"),
   /** Each `{ label, why }`, the reasons whose rows it shows (`*` for all), or `{ label, list }`. What was said is there once, for the first of the reasons it's there for. */
   tabs: opt.json<Tab[]>([{ label: "All", why: ["*"], list: null }, { label: "Mentions", why: ["mention"], list: null }], tabsOf),
   /** What each reason is called; `mention` stands for those under it that have no words of their own. */

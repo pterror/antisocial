@@ -5,6 +5,7 @@ import { module } from "../compose.tsx";
 import { called, isThread, words } from "../item.ts";
 import { createThing, createTimeline, type PlaceList } from "../live.ts";
 import { feed, feedCommands, feedOptions } from "../modules/feed.tsx";
+import { FIRST } from "../parts/feeds.ts";
 import { whoIn } from "../parts/names.ts";
 import type { Reading } from "../parts/unread.ts";
 
@@ -14,13 +15,12 @@ declare module "../compose.tsx" {
     source: { name: string; open: () => { list: PlaceList; of: () => Key | null } };
     /** Puts what a feed shows in another order, or leaves some out, while its choice is made; null while it isn't. */
     arrange: () => ((rows: readonly Row[]) => readonly Row[]) | null;
+    /** Which of a feed's items are shown while a choice is made, the others left out; null while it isn't. */
+    among: () => ((row: Row) => boolean) | null;
     /** What's read, for whoever moves it on. */
     reading: Reading;
   }
 }
-
-/** How many are asked for at first: a screen or two. */
-const FIRST = 50;
 
 /** What arrives quietly is where it is for others to find: channels, roles, pictures of emoji. A thread started in it is part of what went on. */
 const said = (r: Row) => r.quiet !== true || isThread(r.item);
@@ -40,11 +40,13 @@ export default module({
     const place = () => app.shown?.thing ?? null;
     const source = of.lent("source", app).find((s) => s.name === o.source)?.open() ?? { list: createTimeline(app.client, () => { const p = place(); return p === null ? null : placeLine(p); }, FIRST), of: place };
     const arrange = of.lent("arrange", app);
+    const among = of.lent("among", app);
+    const shown = o.shows === "threads" ? threads : said;
     const read = of.lent("reading", app)[0];
     const reacting = of.lent("reacting", app)[0];
     const [like] = reacting?.values ?? [];
     return feed(o, {
-      list: only(source.list, o.shows === "threads" ? threads : said),
+      list: only(source.list, (r) => shown(r) && among.every((a) => a()?.(r) !== false)),
       of: source.of,
       arrange: () => {
         const now = arrange.map((a) => a()).filter((a) => a !== null);
