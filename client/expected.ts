@@ -23,14 +23,14 @@ export interface Around {
 export type Expect = (args: Args, a: Around) => Expected[];
 
 /** Those whose new thing is shown before the server has it, so its key has to be made on this side. */
-export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "start_thread", "open_poll", "forward"]);
+export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "start_thread", "open_poll", "forward", "create_list"]);
 
-const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
-const key = (v: Json | undefined): Key => (typeof v === "string" ? v : "");
+export const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
+export const key = (v: Json | undefined): Key => (typeof v === "string" ? v : "");
 const keys = (v: Json | undefined): Key[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
-const yes = (a: Args): boolean => a.yes !== false;
+export const yes = (a: Args): boolean => a.yes !== false;
 
-const count = (item: Item, what: string, by: number, total = 0): Item => {
+export const count = (item: Item, what: string, by: number, total = 0): Item => {
   const was = item.counts?.[what];
   const n = (typeof was === "number" ? was : (was?.[0] ?? 0)) + by;
   const rest = Object.fromEntries(Object.entries(item.counts ?? {}).filter(([k]) => k !== what));
@@ -166,7 +166,6 @@ export const EXPECTED: Record<string, Expect> = {
   },
   be_known_as: (args, a) => (args.person === undefined || args.person === a.me ? [own("known_as", [key(args.place)], { place: key(args.place), person: a.me, name: str(args.name), picture: str(args.picture), about: str(args.about) })] : []),
   remove: (args) => [{ gone: key(args.thing) }, emojiRow(key(args.thing), () => null), rowsWith("roles", "role", key(args.thing), () => null)],
-  take_out: (args) => [{ out: key(args.place), thing: key(args.thing) }],
   move: (args, a) => {
     const item = a.item(key(args.thing));
     const to = key(args.to);
@@ -272,14 +271,14 @@ export const EXPECTED: Record<string, Expect> = {
   mute: (args) => [own("mute", [key(args.who)], yes(args) ? { who: key(args.who), until: str(args.until) } : null)],
   block: (args) => [refuses(key(args.who), false, yes(args), str(args.until))],
   restrict: (args) => [refuses(key(args.who), true, yes(args), str(args.until))],
-  hear: (args) => [own("hears", [key(args.place), key(args.why)], args.yes === null ? null : { place: key(args.place), why: key(args.why), yes: yes(args) })],
+  hear: (args) => [own("hears", [key(args.place), key(args.why)], args.yes === null ? null : { place: key(args.place), why: key(args.why), yes: yes(args), followed: args.followed === true })],
   follow: (args, a) => [
     own("follow", [key(args.place)], yes(args) ? { place: key(args.place), since: new Date(a.at).toISOString() } : null),
     { view: "person", where: (v) => v.person === args.place, edit: (rows) => { for (const id of [...rows.keys()]) { const r = rows.get(id); if (r !== undefined && r.i_follow !== yes(args)) rows.set(id, { ...r, i_follow: yes(args), followers: Math.max(0, Number(r.followers ?? 0) + (yes(args) ? 1 : -1)) }); } } },
   ],
   approve: (args, a) => [
     own("approved", [key(args.person)], yes(args) ? { who: key(args.person), since: new Date(a.at).toISOString() } : null),
-    { view: "requests", edit: (rows) => { for (const id of [...rows.keys()]) if (rows.get(id)?.what === "friend" && rows.get(id)?.person === args.person) rows.delete(id); } },
+    { view: "requests", edit: (rows) => { for (const id of [...rows.keys()]) if (["friend", "follow"].includes(key(rows.get(id)?.what)) && rows.get(id)?.person === args.person) rows.delete(id); } },
   ],
   ignore: (args) => (yes(args) ? [rowsWith("requests", "person", key(args.who), (r) => (r.what === "friend" || r.what === "follow" ? null : r))] : []),
   change_role: (args) => [rowsWith("roles", "role", key(args.role), (r) => ({

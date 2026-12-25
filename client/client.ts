@@ -4,6 +4,7 @@
  * a reload; and what passes by. There is nothing of any screen in it.
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
+import { EXPECTED_LISTS } from "./expected-lists.ts";
 import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
 import { memoryStore, type KeptView, type Queued, type Store } from "./store.ts";
@@ -127,7 +128,7 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries(EXPECTED));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS }));
   private pending: Pending[] = [];
   private next = 1;
   private lastN = 0;
