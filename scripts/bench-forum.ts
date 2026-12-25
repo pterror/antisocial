@@ -20,6 +20,10 @@ if (base === undefined) throw new Error("say --old or --new, and where it is");
 const demo = o.demo === undefined ? null : ((await Bun.file(o.demo).json()) as Demo);
 const times = Number(o.times);
 const [posts, comments] = [Number(o.posts), Number(o.comments)];
+/** How fast the list is gone down, in px a second: a hard flick. */
+const SPEED = 10_000;
+/** How many comments have to be drawn for the post to count as open: the old app leaves out a few of the last. */
+const MOST = Math.floor(comments * 0.9);
 const BUSY = "busy thread";
 /** How many comments answer the post itself; each after them answers one before it, a third as far along. */
 const ROOTS = 30;
@@ -52,7 +56,14 @@ const inPage = `
 
 const middle = (n: number[]): number => n.toSorted((a, b) => a - b)[Math.floor(n.length / 2)] ?? NaN;
 const worst = (n: number[]): number => n.toSorted((a, b) => a - b)[Math.floor(n.length * 0.95)] ?? NaN;
-const say = (what: string, n: number[]) => { console.log(`${what.padEnd(56)} ${middle(n).toFixed(1).padStart(8)} ms   95%: ${worst(n).toFixed(1)}`); };
+const say = (what: string, all: (number | null)[]) => {
+  const n = all.filter((x) => x !== null);
+  if (n.length === 0) { console.log(`${what.padEnd(56)}    never, within 10 s`); return; }
+  console.log(`${what.padEnd(56)} ${middle(n).toFixed(1).padStart(8)} ms   95%: ${worst(n).toFixed(1)}`);
+};
+
+/** Waits until a page asks for nothing more, but not for long: the old app always has requests waiting for news, some of pages left before. */
+const quiet = (page: Page, idleTime = 500) => page.waitForNetworkIdle({ idleTime, concurrency: 2, timeout: 5000 }).catch(() => undefined);
 
 /** How long something has waited for the machine so far, in µs, and when that was. */
 const waited = async () => {
@@ -90,7 +101,7 @@ async function open(browser: Browser, who: "priya" | "tomek"): Promise<Somebody>
     await page.click(".profile-btn");
     await page.evaluate(`once(() => document.querySelector("[data-device^=${who}]"))`);
     await page.evaluate(`document.querySelector("[data-device^=${who}]").click()`);
-    await page.waitForNetworkIdle();
+    await quiet(page);
   }
   await page.goto(home, { waitUntil: "networkidle2" });
   await page.evaluate(`once(() => titles().length > 0)`);
@@ -99,17 +110,18 @@ async function open(browser: Browser, who: "priya" | "tomek"): Promise<Somebody>
   let here = demo?.places.frogposting ?? "";
   if (demo === null) {
     const sent = new Promise<string>((yes) => { page.on("request", (r) => { if (r.url().includes("/api/act")) yes(r.url()); }); });
-    const press = `item("PSA: pond etiquette").querySelector(".reaction").click()`;
+    const press = `(window.probed ??= titles()[0], item(probed).querySelector(".reaction").click())`;
     await page.evaluate(press);
     act = await sent;
-    await page.waitForNetworkIdle();
+    await quiet(page);
     await page.evaluate(press);
-    await page.waitForNetworkIdle();
-    await page.evaluate(`item("PSA: pond etiquette").querySelector(".thread-link").click()`);
+    await quiet(page);
+    await page.evaluate(`item(probed).querySelector(".thread-link").click()`);
     await page.waitForFunction(`location.pathname.includes("/c/")`);
     here = /\/c\/([^/]+)/.exec(page.url())?.[1] ?? "";
     await page.goto(home, { waitUntil: "networkidle2" });
   }
+  await page.evaluate(`once(() => titles().length > 0)`);
   return { page, act, here };
 }
 
@@ -126,9 +138,8 @@ const doing = ({ act, here }: Somebody) =>
        const vote = (thing) => done({ kind: "mark", in: thing, props: { vote: 1 }, readers: ["read@" + thing], writers: [] });`;
 
 async function filled(a: Somebody, b: Somebody): Promise<void> {
-  await b.page.evaluate("choose('newest')");
-  await b.page.evaluate("once(() => chosen('newest'))");
-  if ((await b.page.evaluate(`titles().some((t) => t.startsWith("measured") || t.startsWith("filler"))`)) === true) return;
+  // Voted for by both, it's among the first there; and the first posts were drawn when the page was opened.
+  if ((await b.page.evaluate(`item(${JSON.stringify(BUSY)}) !== undefined`)) === true) return;
   // Nothing of it is drawn meanwhile. The old app's requests need no page of its own.
   for (const s of [a, b]) if (demo === null) await s.page.goto("about:blank");
   const done = (s: Somebody, what: string) => (demo === null ? (0, eval)(what) as Promise<unknown> : s.page.evaluate(what));
@@ -161,7 +172,7 @@ try {
   const measured = async (what: string, address: string, test: string) => {
     const again: number[] = [];
     await opening(a, address, test);
-    for (let i = 0; i < times; i++) { await a.waitForNetworkIdle(); again.push(await opening(a, address, test)); }
+    for (let i = 0; i < times; i++) { await quiet(a); again.push(await opening(a, address, test)); }
     say(`opening ${what}, been there before`, again);
     const cold: number[] = [];
     for (let i = 0; i < times; i++) {
@@ -169,21 +180,21 @@ try {
       await cdp.send("Network.clearBrowserCache");
       await cdp.send("Storage.clearDataForOrigin", { origin: new URL(base).origin, storageTypes: o.old === undefined ? "indexeddb,service_workers,cache_storage" : "service_workers,cache_storage" });
       cold.push(await opening(a, address, test));
-      await a.waitForNetworkIdle();
+      await quiet(a);
     }
     say(`opening ${what}, nothing kept`, cold);
   };
   await measured("the community (hot)", home, `titles().length > 3`);
 
-  const orders: Record<string, number[]> = { newest: [], top: [], hot: [] };
-  const order = (to: string, test: string) => a.evaluate(`(async () => { const t = performance.now(); choose("${to}"); return (await once(() => chosen("${to}") && titles().length > 3 && ${test})) - t; })()`) as Promise<number>;
+  const orders: Record<string, (number | null)[]> = { newest: [], top: [], hot: [] };
+  const order = (to: string, test: string) => a.evaluate(`(async () => { const t = performance.now(); choose("${to}"); return await once(() => chosen("${to}") && titles().length > 3 && ${test}, 10000).then((at) => at - t, () => null); })()`) as Promise<number | null>;
   for (let i = 0; i < times; i++) {
     await opening(a, home, `titles().length > 3`);
-    await a.waitForNetworkIdle();
+    await quiet(a);
     orders.newest?.push(await order("newest", `titles()[0].startsWith("filler")`));
-    await a.waitForNetworkIdle();
+    await quiet(a);
     orders.top?.push(await order("top", `!titles()[0].startsWith("filler ${String(posts - 1)}")`));
-    await a.waitForNetworkIdle();
+    await quiet(a);
     orders.hot?.push(await order("hot", `!titles()[0].startsWith("filler ${String(posts - 1)}")`));
   }
   say("to newest, first time in the page", orders.newest ?? []);
@@ -191,13 +202,15 @@ try {
   say("back to hot", orders.hot ?? []);
   await pressure("opening and ordering");
 
-  await a.evaluate(`(async () => { choose("top"); await once(() => item(${JSON.stringify(BUSY)})); item(${JSON.stringify(BUSY)}).querySelector(".thread-link").click(); await once(() => comments().length >= ${String(comments)}); })()`);
+  await a.evaluate(`(async () => { choose("top"); await once(() => item(${JSON.stringify(BUSY)})); item(${JSON.stringify(BUSY)}).querySelector(".thread-link").click(); await once(() => comments().length >= ${String(MOST)}); })()`);
   const address = a.url();
-  await measured(`a post with ${String(comments)} comments`, address, `comments().length >= ${String(comments)}`);
+  await quiet(a, 2000);
+  console.log(`${String(await a.evaluate("comments().length"))} of the ${String(comments)} comments are drawn`);
+  await measured(`a post with ${String(comments)} comments`, address, `comments().length >= ${String(MOST)}`);
   await pressure("opening the post");
 
-  await opening(b, address, `comments().length >= ${String(comments)}`);
-  await Promise.all([a, b].map((p) => p.waitForNetworkIdle()));
+  await opening(b, address, `comments().length >= ${String(MOST)}`);
+  await Promise.all([a, b].map((p) => quiet(p)));
   const own: number[] = [];
   const other: number[] = [];
   const voted: number[] = [];
@@ -210,7 +223,7 @@ try {
     const sent = (await a.evaluate(`(async () => { const send = space().querySelector(".replies .composer-submit"); await once(() => !send.disabled); const t = performance.now(); send.click(); return { at: performance.timeOrigin + t, took: (await once(() => comment(${JSON.stringify(text)}))) - t }; })()`)) as { at: number; took: number };
     own.push(sent.took);
     other.push((await there) - sent.at);
-    await Promise.all([a, b].map((p) => p.waitForNetworkIdle({ idleTime: 200 })));
+    await Promise.all([a, b].map((p) => quiet(p, 200)));
     const told = a.evaluate(`once(() => score(comment(${JSON.stringify(text)})) === 1).then((t) => performance.timeOrigin + t)`) as Promise<number>;
     const vote = (await b.evaluate(`(async () => { const t = performance.now(); comment(${JSON.stringify(text)}).querySelector(".reaction").click(); return { at: performance.timeOrigin + t, took: (await once(() => comment(${JSON.stringify(text)}).querySelector(".reaction").getAttribute("aria-pressed") === "true")) - t }; })()`)) as { at: number; took: number };
     voted.push(vote.took);
@@ -223,27 +236,34 @@ try {
   await pressure("commenting and voting");
 
   await opening(a, home, `titles().length > 3`);
-  await a.evaluate(`(async () => { choose("newest"); await once(() => titles()[0].startsWith("filler")); })()`);
-  await a.waitForNetworkIdle();
-  /** Down a screen each few frames, waiting where more has to come, until the first of the filling is there. */
-  const down = (await a.evaluate(`(async () => {
+  await quiet(a);
+  /**
+   * Down as a wheel does it, for as long as it takes until the least of them is in view. It's the
+   * browser that scrolls: a list that keeps its rows in place takes a script's scrolling for its rows'.
+   */
+  await a.bringToFront();
+  const watched = a.evaluate(`(async () => {
+    const there = () => { const x = item("PSA: pond etiquette"); return x !== undefined && x.getBoundingClientRect().top < innerHeight; };
     const s = scroller();
     const frames = [];
-    const t = performance.now();
-    let last = t;
-    const there = () => titles().includes("filler 0");
-    while (!there()) {
+    let blank = 0;
+    let t = 0;
+    let last = 0;
+    const from = performance.now();
+    while (!there() && performance.now() - from < 30000) {
       await new Promise((r) => requestAnimationFrame(r));
+      if (s.scrollTop === 0) continue;
       const now = performance.now();
-      frames.push(now - last);
+      if (t === 0) t = now; else frames.push(now - last);
       last = now;
-      s.scrollTop += 300;
-      if (now - t > 30000) break;
+      if (!items().some((x) => { const r = x.getBoundingClientRect(); return r.top < innerHeight / 2 && r.bottom > innerHeight / 2 - 20; })) blank++;
     }
-    return { took: last - t, frames, drawn: items().length, whole: there() };
-  })()`)) as { took: number; frames: number[]; drawn: number; whole: boolean };
-  if (!down.whole) console.log("it stopped before the oldest of them, with nothing more coming");
-  console.log(`${`down ${String(posts)} posts, 300 px a frame`.padEnd(56)} ${down.took.toFixed(0).padStart(8)} ms   frames: middle ${middle(down.frames).toFixed(1)}, 95% ${worst(down.frames).toFixed(1)}, longest ${Math.max(...down.frames).toFixed(0)}; ${String(down.frames.filter((f) => f > 50).length)} over 50 ms; ${String(down.drawn)} posts in the document`);
+    return { took: last - t, frames, blank, drawn: items().length, whole: there() };
+  })()`) as Promise<{ took: number; frames: number[]; blank: number; drawn: number; whole: boolean }>;
+  void cdp.send("Input.synthesizeScrollGesture", { x: 700, y: 600, yDistance: -200 * posts, speed: SPEED, gestureSourceType: "mouse" }).catch(() => undefined);
+  const down = await watched;
+  if (!down.whole) console.log("it stopped before the last of them, with nothing more coming");
+  console.log(`${`down ${String(posts)} posts, ${String(SPEED)} px a second`.padEnd(56)} ${down.took.toFixed(0).padStart(8)} ms   frames: middle ${middle(down.frames).toFixed(1)}, 95% ${worst(down.frames).toFixed(1)}, longest ${Math.max(...down.frames).toFixed(0)}; ${String(down.frames.filter((f) => f > 50).length)} over 50 ms; ${String(down.blank)} with nothing in the middle; ${String(down.drawn)} posts in the document`);
   await pressure("going down");
 
   const heap = async () => {
@@ -254,19 +274,19 @@ try {
   await opening(a, home, `titles().length > 3`);
   await a.evaluate(`choose("top")`);
   await a.evaluate(`once(() => item(${JSON.stringify(BUSY)}))`);
-  const toPost = () => a.evaluate(`(async () => { const t = performance.now(); item(${JSON.stringify(BUSY)}).querySelector(".thread-link").click(); return (await once(() => comments().length >= ${String(comments)})) - t; })()`) as Promise<number>;
+  const toPost = () => a.evaluate(`(async () => { const t = performance.now(); item(${JSON.stringify(BUSY)}).querySelector(".thread-link").click(); return (await once(() => comments().length >= ${String(MOST)})) - t; })()`) as Promise<number>;
   const toList = () => a.evaluate(`(async () => { const t = performance.now(); [...space().querySelectorAll("a, button")].find((x) => x.textContent.includes("Back")).click(); return (await once(() => comments().length === 0 && item(${JSON.stringify(BUSY)}))) - t; })()`) as Promise<number>;
   await toPost();
-  await a.waitForNetworkIdle();
+  await quiet(a);
   await toList();
-  await a.waitForNetworkIdle();
+  await quiet(a);
   const before = await heap();
   const [there, back]: [number[], number[]] = [[], []];
   for (let i = 0; i < Number(o.moves) / 2; i++) {
     there.push(await toPost());
-    await a.waitForNetworkIdle({ idleTime: 50 });
+    await quiet(a, 50);
     back.push(await toList());
-    await a.waitForNetworkIdle({ idleTime: 50 });
+    await quiet(a, 50);
   }
   say("going to the post with the comments", there);
   say("going back to the community", back);
