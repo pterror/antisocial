@@ -267,6 +267,7 @@ describe.skipIf(!canBrowse)("Photoloop", () => {
     await priya.evaluate(`photo("heron study").querySelector(".reaction").click()`);
     await so(priya, `photo("heron study")?.querySelector(".reaction")?.getAttribute("aria-pressed") === "true"`);
     await comment(priya, `photo("heron study")`, "from a tunnel");
+    await so(priya, `photo("heron study")?.querySelector(".item-more .thread-link")?.textContent.includes("View 1 comment")`);
     // Sharing a photo needs the server there, and says so with the photo still chosen.
     await press(priya, ".site-nav button", "Create");
     await choose(priya, ".composer-dialog input[type=file]", "p1.svg");

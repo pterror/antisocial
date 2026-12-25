@@ -136,7 +136,8 @@ export const EXPECTED: Record<string, Expect> = {
       ...keys(args.mentions).map((to) => ({ how: "mention", to })),
     ];
     const parts = keys(args.with).map((thing, i): Row => ({ thing, pos: a.at * 1000 + i, item: a.item(thing) ?? { author: a.me, made_at: new Date(a.at).toISOString() } }));
-    return [arrives(args, a, key(args.place), { ...(text === null ? {} : { said: { body: text, version: 1 } }), ...(name === null ? {} : { named: { name } }) }, { ...(refers.length === 0 ? {} : { refers }), ...(parts.length === 0 ? {} : { parts }) }, { quiet: args.quiet === true })];
+    const answered: Expected[] = str(args.reply_to) === null ? [] : [{ thing: key(args.reply_to), alter: (item) => count(item, "refers reply", 1) }];
+    return [...answered, arrives(args, a, key(args.place), { ...(text === null ? {} : { said: { body: text, version: 1 } }), ...(name === null ? {} : { named: { name } }) }, { ...(refers.length === 0 ? {} : { refers }), ...(parts.length === 0 ? {} : { parts }) }, { quiet: args.quiet === true })];
   },
   create_channel: (args, a) => [
     arrives(args, a, key(args.place), { named: { name: key(args.name) }, channel: { topic: str(args.topic), style: str(args.style) ?? "chat" } }, {}, { quiet: true }),
