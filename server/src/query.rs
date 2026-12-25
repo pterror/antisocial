@@ -168,6 +168,10 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
                 "select h.thing, p.rank, p.pos, p.actor, p.shares, p.quiet, p.plain, c.* from ({}\n) h join placed p on p.thing = h.thing and p.place = $2, lateral card($1, h.thing, $2) c order by p.rank nulls last, p.pos",
                 db::HOLDS), &[("place", Thing, true)], Live::In)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("pages", format!("select g.*, c.* from ({}\n) g, lateral card($1, g.thing, g.place) c order by g.thing", db::PAGES),
+                &[("place", Thing, true), ("styles", Texts, false), ("after", Thing, false), count], Live::Again)
+            .items("q.place").things(&["place", "actor"]).right("see", 0, true).above(ALL_AND_ARG)
+            .when(&[("inner_place.place", Sql("array(select within(array[$2]))")), ("placed.thing", Row("thing"))]),
         query("feed", placed(db::FEED, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count], Live::Feed)
             .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
             .above("array(select f.place from follow f where f.person = $1) || array_remove(array[$1::bigint], null) || array(select q.thing from q_ q where not q.shares)")
@@ -183,7 +187,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .right("see", 0, true).above(ARG),
         query("people", "select p as thing from unnest($2::bigint[]) p where can($1, 'notice', p)", &[("people", Things, true)], Live::People)
             .above(NOTHING),
-        query("text", "select e.version, e.actor, e.format, encode(e.edit, 'base64') as edit from said_edit e where e.thing = $2 and e.version > coalesce($3, 0) and can($1, 'see', $2) order by e.version",
+        query("text", "select e.version, e.actor, e.format, translate(encode(e.edit, 'base64'), E'\\n', '') as edit from said_edit e where e.thing = $2 and e.version > coalesce($3, 0) and can($1, 'see', $2) order by e.version",
                 &[("thing", Thing, true), ("after", Int, false)], Live::Text)
             .ids(&["version"]).things(&["actor"]).right("see", 0, false).above(ARG),
 
@@ -461,6 +465,13 @@ impl Asked {
             found.extend(v.as_array().into_iter().flatten().filter_map(uuid));
         }
         let ids = keys.ids(&found).await?;
+        if let ("text", Some(page)) = (view, wants.remove("page").filter(|v| !v.is_null())) {
+            // What it says is a thing of its own: the oldest that it points at so, if several began at once. Whether
+            // that may be seen is asked of it, as if it had been given.
+            let page = uuid(&page).and_then(|k| ids.get(&k)).ok_or_else(nothing)?;
+            let text = keys.said_by(*page).await?.ok_or_else(nothing)?;
+            return Ok(Asked { query: query.into(), vals: vec![Val::Thing(Some(text)), Val::Int(given.get("after").and_then(Value::as_i64))], theirs: false });
+        }
         let mut vals = vec![];
         for (name, kind, need) in &query.args {
             let v = wants.remove(*name).filter(|v| !v.is_null());
@@ -782,6 +793,14 @@ pub struct Asker<'a> {
 impl Asker<'_> {
     pub async fn ask(&self, me: Option<i64>, asked: &Asked) -> Result<Answer, Refusal> {
         let q = &asked.query;
+        let mut inside = None;
+        if q.name == "search_in" {
+            // Looked up before, so that the search is planned for how many places these are.
+            let mut all = asked.clone();
+            all.vals[1] = Val::Things(sqlx::query_scalar("select within($1)").bind(asked.things(1)).fetch_all(self.db).await?);
+            inside = Some(all);
+        }
+        let asked = inside.as_ref().unwrap_or(asked);
         let sql = statement(q, self.lsn, self.parts);
         let mut args = PgArguments::default();
         args.add(me).map_err(sqlx::Error::Encode)?;

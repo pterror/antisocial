@@ -411,3 +411,39 @@ async fn what_some_are_told_early_is_told_to_everyone() {
     }
     Arc::into_inner(s).unwrap().stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_crashed_starts_while_others_have_transactions_open() {
+    let t = Test::new("again_slot").await;
+    let mut config = t.config();
+    config.keep_slot = Some(true);
+    let s = world_server::start(config.clone()).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    let who = ada.who.clone();
+    s.abandon();
+
+    // Whatever else is in this Postgres.
+    let mut open = t.db.begin().await.unwrap();
+    sqlx::query("create table something (n int)").execute(&mut *open).await.unwrap();
+    while t.one::<bool>("select exists (select 1 from pg_replication_slots where database = current_database() and active)").await {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let before = std::time::Instant::now();
+    let s = world_server::start(config.clone()).await.unwrap();
+    assert!(before.elapsed() < std::time::Duration::from_secs(5));
+    let mut ada = who.connect(&s).await;
+    ada.open("place", json!({"place": room})).await;
+    let said = ada.say(room, "still here").await;
+    ada.find("it", |m| m["thing"] == json!(said)).await;
+    assert_eq!(t.one::<i64>("select count(*) from pg_replication_slots where database = current_database()").await, 1);
+    open.rollback().await.unwrap();
+    s.stop().await;
+
+    // One that isn't kept would keep this database from being deleted.
+    let slots = "select count(*) from pg_replication_slots where database = current_database() and active";
+    while t.one::<i64>(slots).await > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    t.run("select pg_drop_replication_slot(slot_name) from pg_replication_slots where database = current_database()").await;
+}

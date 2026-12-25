@@ -152,8 +152,18 @@ async fn text_is_written_together() {
         .await;
     }
     assert_eq!(pens[0].text(), pens[1].text());
-    let words: String = t.one(format!("select body from said where thing = {}", t.id(page).await)).await;
+    // It's written down a while after the last edit.
+    let id = t.id(page).await;
+    let said = async || t.one::<String>(format!("select body from said where thing = {id}")).await;
+    for _ in 0..100 {
+        if said().await == pens[0].text() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let words = said().await;
     assert_eq!(words, pens[0].text());
+    assert!(t.one::<i64>(format!("select count(*) from said_edit where thing = {id}")).await < 60, "one took the place of many");
     assert!((0..30).all(|n| words.contains(&format!("[0:{n}]")) && words.contains(&format!("[1:{n}]"))) && words.contains("the end"), "{words}");
 
     // An act that knows nothing of this is taken in as an edit too.
@@ -240,5 +250,105 @@ async fn a_file_is_sent_in_pieces_and_seen_by_those_who_may() {
     http.post(at("/files")).bearer_auth(&ada.who.token).json(&other).send().await.unwrap();
     let r = http.patch(at(&format!("/files/{}", "0".repeat(64)))).bearer_auth(&ada.who.token).header("upload-offset", 0).body("abc").send().await.unwrap();
     assert_eq!(r.status(), 422);
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_text_costs_what_its_edits_are_long() {
+    let t = Test::new("long_text").await;
+    let mut config = t.config();
+    config.text_every = std::time::Duration::from_millis(200);
+    let s = world_server::start(config.clone()).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    let page = ada.make("create_channel", json!({"place": room, "name": "page", "style": "page"})).await;
+    let n = ada.begin_open("text", json!({"page": page}), Value::Null).await;
+    ada.find("that nothing is written yet", |m| m["view"] == n && m["refused"]["code"] == "AN404").await;
+    let text = ada.make("say", json!({"place": page, "text": "", "quiet": true})).await;
+    ada.act("refer_to", json!({"thing": page, "target": text, "how": "text"})).await;
+    let id = t.id(text).await;
+
+    let pen = Pen { doc: Doc::new() };
+    let away = pen.write(0, "[written while away]");
+    let first = pen.write(20, &"many words ".repeat(20_000));
+    let first = {
+        let all = pen.doc.transact().encode_diff_v1(&StateVector::default());
+        assert!(!first.is_empty());
+        base64::prelude::BASE64_STANDARD.encode(all)
+    };
+    ada.act("merge", json!({"thing": text, "edit": first})).await;
+    // One who left now has this.
+    let gone = Pen { doc: Doc::new() };
+    gone.take(&json!(first));
+
+    // Written down again and again, but not at each edit.
+    let wal = async || t.one::<i64>("select (pg_current_wal_insert_lsn() - '0/0')::int8").await;
+    let before = wal().await;
+    for n in 0..100 {
+        ada.act("merge", json!({"thing": text, "edit": pen.write(0, &format!("{n} "))})).await;
+    }
+    let spent = wal().await - before;
+    assert!(spent < 100 * 220_000 / 4, "{spent} bytes in the log for a hundred edits of a few");
+    let settled = async || {
+        for _ in 0..200 {
+            if !t.one::<bool>(format!("select exists (select 1 from text_due where thing = {id})")).await {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("it was never written down");
+    };
+    settled().await;
+    assert_eq!(t.one::<String>(format!("select body from said where thing = {id}")).await, pen.text());
+
+    // What somebody wrote who was away for long is still merged, though the edits they knew are gone by now.
+    ada.act("merge", json!({"thing": text, "edit": gone.write(3, "LATE")})).await;
+    let (_, m) = ada.open("text", json!({"page": page})).await;
+    assert_eq!(m["text"], json!(text));
+    let all = Pen { doc: Doc::new() };
+    m["rows"].as_array().unwrap().iter().for_each(|r| all.take(&r[2]["edit"]));
+    assert!(all.text().contains("LATE") && all.text().len() == pen.text().len() + 4 && !away.is_empty());
+
+    // A server that dies before it's written down leaves that to the next.
+    s.abandon();
+    config.text_every = std::time::Duration::from_secs(3600);
+    let s = world_server::start(config).await.unwrap();
+    settled().await;
+    assert_eq!(t.one::<String>(format!("select body from said where thing = {id}")).await, all.text());
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pages_are_listed_and_searched_at_any_depth() {
+    let t = Test::new("pages").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let book = ada.make("create_list", json!({"name": "notes"})).await;
+    let mut pages = vec![];
+    let mut place = book;
+    for name in ["top", "middle", "low"] {
+        place = ada.make("create_channel", json!({"place": place, "name": name, "style": "page"})).await;
+        pages.push(place);
+    }
+    let words = ada.make("say", json!({"place": place, "text": "x ".repeat(400) + "a frog in the reeds", "quiet": true})).await;
+    let (n, m) = ada.open("pages", json!({"place": book, "styles": ["page"]})).await;
+    assert_eq!(ids(&m), pages);
+    assert_eq!((&row(&m, pages[2])["place"], &row(&m, pages[2])["item"]["is"]["named"]["name"]), (&json!(pages[1]), &json!("low")));
+
+    // One more, as deep as it goes, and one that moves with all in it.
+    let new = ada.make("create_channel", json!({"place": place, "name": "lowest", "style": "page"})).await;
+    let m = ada.find("the new page", |m| m["view"] == n && row(m, new).is_object()).await;
+    assert_eq!(row(&m, new)["place"], json!(place));
+    ada.act("rename", json!({"thing": new, "name": "deep"})).await;
+    ada.find("its name", |m| m.to_string().contains("\"deep\"")).await;
+
+    let (_, m) = ada.open("search_in", json!({"places": [book], "words": "the ree"})).await;
+    assert_eq!(ids(&m), [words]);
+    let r = row(&m, words);
+    assert_eq!((&r["place"], &r["cut"]), (&json!(place), &json!(true)));
+    assert!(r["excerpt"].as_str().unwrap().contains("the\u{3} \u{2}reeds\u{3}"), "{r}");
+    assert!(r["item"]["is"]["said"]["body"].as_str().unwrap().len() < 400, "{r}");
+    ada.act("remove", json!({"thing": pages[1]})).await;
+    ada.find("what's left", |m| m["view"] == n && m["gone"].as_array().is_some_and(|g| g.len() == 3)).await;
     s.stop().await;
 }

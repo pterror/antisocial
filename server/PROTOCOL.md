@@ -147,6 +147,10 @@ These say what happened to a thing or a place, not in which view. **Apply each t
 
 A view only follows the newest `keep` rows of a place. What a client keeps beyond that it asks for again when it's shown.
 
+### Searching
+
+`words` are as people type them: `"in quotes"`, `-not`, `or`. The last word can be only the start of one, unless a space or a quote comes after it. `search_in` looks through everything in `places` at any depth: a community's channels and threads, a page's pages, comments. Where rows are asked for by words, each has `excerpt`: what it says around them, with U+0002 before and U+0003 after each word that was found. Of something longer than 500 characters `cut` is true, and `is.said.body` is only the excerpt.
+
 ### The views there are
 
 `count` is up to `max_rows`, 50 if not given. Arguments marked `?` can be left out.
@@ -161,7 +165,8 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `unread` | `places, stop?` | rows `{place, n, mentions, first, last}`. After the answer the client counts itself: `new` adds one if its `pos` is after `last`, isn't `quiet` and isn't by them, and `refers` says whom it mentions, which can be a group or role they're in. The row comes again when they've read (`read_to`, on any screen), mute somebody, or something is taken out |
 | `here` | `place, be?, tell?` | who is there; see below |
 | `people` | `people` | which of these are around; see below |
-| `text` | `thing, after?` | edits of a text written together; see below |
+| `pages` | `place, styles?, after?, count?` | the places in a place at any depth, by when they were made: a notebook's pages, a server's channels and threads. `place` in a row is what each is directly in; `styles` is a list, for only those; `after` is the last one there is, for more. It follows along |
+| `text` | `thing` or `page`, `after?` | edits of a text written together; see below |
 | `thing` | `things` | these, as items |
 | `notices` | `before?, count?` | what concerns them; `place` is where it was, `within` what that is in |
 | `my_places` | | the communities, groups and conversations they're in, with their `style` and `pictures` |
@@ -243,10 +248,14 @@ at most every `now_every`. Of what one connection says under one `what`, only th
 The words of a thing can be a [Yjs](https://github.com/yjs/yjs) document, with the text under the name `body`. Its edits are Yjs updates (version 1) in base64.
 
 1. Send the act `merge` with only `thing`, so that there are edits to start from. It needs the right to `write`. Who only reads opens the view, and while that's empty the words are `is.said.body`.
-2. Open `text` with the thing. Rows are `{version, actor, format, edit}`; apply every `edit`, in any order. Later, `{"text": thing, "version", "edit"}` comes with each new one.
+2. Open `text` with the thing. Rows are `{version, actor, format, edit}`; apply every `edit`, in any order. Later, `{"text": thing, "version", "edit"}` comes with each new one. A row can stand for all before it, whose versions are gone then.
 3. Send what they write as `{"act": "merge", "args": {"thing", "edit"}, "request"}`. The edits go through the queue as other acts do, also when they were made offline.
 
-To catch up, open `text` with `after`, the last version there is without a gap. What a `change` did to the words arrives as an edit too. In other views, `is.said.body` follows along, not on every key. Cursors in the text go by `now`.
+To catch up, open `text` with `after`, the last version there is without a gap. What a `change` did to the words arrives as an edit too. Cursors in the text go by `now`.
+
+An edit costs what it's long, however long the text is. In other views and in search, `is.said.body` follows about a second after an edit, and later the longer the text is. Its earlier versions (`versions`) are kept when about as much was written since the last as it's long, and at least once an hour while somebody writes. A client can be away for any time and still merge what it wrote. `copy` takes along everything the edits say.
+
+A page whose words are a thing of their own points at it (`refer_to` with `how: "text"`). For the words of a page, open `text` with `page` in place of `thing`, at the same time as the page itself. The answer says which thing they are, as `text`. If several were begun at once, it's the oldest. `AN404` means that there are none yet.
 
 ## Files
 

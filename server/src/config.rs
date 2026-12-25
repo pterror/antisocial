@@ -165,6 +165,18 @@ pub struct Config {
     /// Texts written together that are kept in memory, merged
     #[arg(long, env = "TEXTS", default_value_t = 1000)]
     pub texts: usize,
+    /// Whether the place in Postgres's log outlives this server, so that the next one starts at once even while others'
+    /// transactions are open. If it isn't said: where Postgres has `max_slot_wal_keep_size` or
+    /// `idle_replication_slot_timeout`, as it keeps the log for a server that never comes back otherwise
+    #[arg(long, env = "KEEP_SLOT")]
+    pub keep_slot: Option<bool>,
+    /// How long after an edit of a text written together its words are written down for search and for whoever only reads
+    /// them, in milliseconds
+    #[arg(long, env = "TEXT_MS", default_value = "1000", value_parser = ms)]
+    pub text_every: Duration,
+    /// How much later that is for long texts: how many bytes of one are written down a second
+    #[arg(long, env = "TEXT_RATE", default_value_t = 200_000.0)]
+    pub text_rate: f64,
     /// How many days a session lasts
     #[arg(long, env = "SESSION_DAYS", default_value_t = SESSION_DAYS)]
     pub session_days: i32,

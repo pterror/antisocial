@@ -1330,6 +1330,9 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         let keys = world.keys.keys(followed.iter().copied()).await?;
         write!(m, ",\"places\":{}", json!(followed.iter().filter_map(|p| keys.get(p)).collect::<Vec<_>>())).unwrap();
     }
+    if let (Live::Text, Some(key)) = (kind, asked.thing(0).and_then(|t| world.keys.cached(t))) {
+        write!(m, ",\"text\":{}", json!(key)).unwrap();
+    }
     m.push_str(",\"rows\":[");
     let old: FxHashMap<&RowId, u64> = has.iter().map(|h| (&h.0, h.1)).collect();
     let mut first = true;
@@ -1614,7 +1617,8 @@ impl Hub {
                 }
             }
             "said_edit" => {
-                if let (Some(t), Some(v)) = (r.thing("thing"), r.text("version").and_then(|v| v.parse().ok())) {
+                // One that takes the place of others says nothing new.
+                if let (Some(t), Some(v), Op::New, Some("f")) = (r.thing("thing"), r.text("version").and_then(|v| v.parse().ok()), r.op, r.text("whole")) {
                     plan.often.push((t, xid));
                     plan.texts.push((t, v));
                 }
@@ -2213,7 +2217,7 @@ impl Hub {
             let sql = format!(
                 "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
                    (select jsonb_agg(jsonb_build_array(e.thing, e.version, translate(encode(e.edit, 'base64'), E'\\n', '')) order by e.thing, e.version)
-                    from said_edit e join unnest($1::bigint[], $2::int[]) x(thing, version) using (thing, version)) as edits"
+                    from said_edit e join unnest($1::bigint[], $2::int[]) x(thing, version) using (thing, version) where not e.whole) as edits"
             );
             let (_, edits) = after!(xids, {
                 let r = crate::db::sql(&sql).bind(&things).bind(&versions).fetch_one(db).await?;
@@ -2221,6 +2225,12 @@ impl Hub {
             });
             // What an edit says never changes, so having read past these transactions doesn't matter.
             facts.edits = edits.map(serde_json::from_value).transpose().map_err(|e| sqlx::Error::Decode(e.into()))?.unwrap_or_default();
+            // Another has taken its place already.
+            let there: FxHashSet<(i64, i32)> = facts.edits.iter().map(|e| (e.0, e.1)).collect();
+            for (t, _) in plan.texts.iter().filter(|t| !there.contains(t)) {
+                let views = self.above.get(t).into_iter().flat_map(|v| v.iter()).filter(|v| self.views[*v].asked.query.live == Live::Text);
+                plan.again.extend(views.map(|v| (0, v)));
+            }
         }
         Ok(facts)
     }
