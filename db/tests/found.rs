@@ -207,6 +207,12 @@ async fn what_holds_things_is_said(db: PgPool) {
     assert_eq!(
         others,
         json!([
+            "copying.after",
+            "copying.found",
+            "copying.made",
+            "copying_lacks.job",
+            "copying_of.job",
+            "copying_of.laid",
             "fade_walk.after",
             "fade_walk.gone_after",
             "fade_walk.job",
@@ -434,6 +440,7 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         ("arranged", ARRANGED, "T, null, 50"),
         ("backlinks", BACKLINKS, "T, null, 50"),
         ("banned", BANNED, "T"),
+        ("copying", COPYING, "50"),
         ("deeds", DEEDS, "T, null, 50"),
         ("emojis", EMOJIS, "A"),
         ("epochs", EPOCHS, "T"),

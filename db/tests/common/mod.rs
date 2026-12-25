@@ -65,6 +65,19 @@ impl World {
             .await
     }
 
+    /// Everything that's left of a copy, one portion after another.
+    pub async fn finish_copying(&self) {
+        while self
+            .one("select to_jsonb(exists (select 1 from later where heard ? 'copying' and at <= now()))")
+            .await
+            == json!(true)
+        {
+            self.run("select run_later()").await;
+            // One that failed is tried again in a minute. Here it says why.
+            self.run("select go_on_copying((heard ->> 'copying')::bigint, 'infinity') from later where heard ? 'tries'").await;
+        }
+    }
+
     /// The rows of one of `queries/`.
     pub async fn ask(&self, query: &str, mut args: Vec<Arg>) -> Vec<Value> {
         // Searches, for the newest unless a ranking is given.

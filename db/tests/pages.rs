@@ -190,6 +190,7 @@ async fn an_edit_costs_what_it_is_long(db: PgPool) {
     let copy = w
         .make(a, "copy", json!({"thing": text, "place": room}))
         .await;
+    w.finish_copying().await;
     assert_eq!(
         w.one(format!(
             "select count(*) from said_edit x join said_edit y using (version, edit, whole) where x.thing = {text} and y.thing = {copy}"
