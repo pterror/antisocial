@@ -86,7 +86,9 @@ button:where(.byline-name, .byline-avatar, .avatar-open, .member, .reply-preview
 
 /* --- Items -------------------------------------------------------------------------------------- */
 .items { display: flex; flex-direction: column; }
-.items-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; height: 70vh; }
+.items-scroll { flex: 1; overflow-anchor: none; }
+/* A conversation scrolls in its column; elsewhere the page does. */
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .items-scroll { min-height: 0; overflow-y: auto; height: 70vh; }
 .items-scroll > .items { display: block; }
 .item { gap: calc(10px * var(--density)); padding: var(--gap); background: var(--surface); border-block-end: 1px solid var(--line); }
 .item-content { flex: 1 1 auto; gap: 2px; }
