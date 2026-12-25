@@ -234,7 +234,7 @@ async fn a_place_says_how_long_it_keeps_things(db: PgPool) {
     .await;
     sweep().await;
     assert_eq!([kept(things[0][0]).await, kept(things[0][1]).await], [0, 1]);
-    w.run("update gone set at = at - interval '31 days'").await;
+    w.run("update gone set at = at - interval '31 days'; update fade set at = at - interval '31 days'").await;
     sweep().await;
     assert_eq!(kept(things[0][1]).await, 0);
     assert_eq!(
@@ -257,7 +257,10 @@ async fn a_place_says_how_long_it_keeps_things(db: PgPool) {
     w.act(owner, "remove", json!({"thing": place})).await;
     sweep().await;
     assert_eq!(kept(last).await, 1);
-    w.run("update gone set at = at - interval '2 days'").await;
+    w.run(
+        "update gone set at = at - interval '2 days'; update fade set at = at - interval '2 days'",
+    )
+    .await;
     sweep().await;
     assert!(kept(last).await == 0 && kept(place).await > 0);
     // The world's own is for everywhere that says nothing.
@@ -339,11 +342,8 @@ async fn everything_i_wrote_can_go(db: PgPool) {
         assert_eq!(left(t).await, n, "{t}");
     }
     // Everywhere, a few at a time.
-    let mut rounds = 0;
-    while w.act(priya, "remove_mine", json!({"up_to": 2})).await != json!(0) {
-        rounds += 1;
-        assert!(rounds < 50);
-    }
+    w.act(priya, "remove_mine", json!({"up_to": 2})).await;
+    while w.one("select run_later()").await != json!(0) {}
     assert_eq!(texts(&w, sam, priya).await, ["hello priya"]);
     for (t, n) in [
         (page, 0),
