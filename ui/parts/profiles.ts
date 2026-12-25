@@ -1,0 +1,64 @@
+/** How somebody is known, as the page above their posts says it. */
+import type { Client, Key } from "../../client/index.ts";
+import { hueOf } from "../../public/common.tsx";
+import type { Loaded } from "../../public/space/read.ts";
+import { createView, loadedOf } from "../live.ts";
+import { pictureOf } from "../people.ts";
+
+/** As `person` has it. */
+interface PersonRow {
+  key: Key;
+  handle: string | null;
+  name: string | null;
+  about: string | null;
+  pictures: readonly { use: string; picture: Key }[];
+  details: readonly { label: string; value: string }[];
+  both_in: readonly Key[];
+  both_know: readonly Key[];
+}
+
+export interface Profile {
+  id: Key;
+  name: string;
+  /** Without its sign; empty for somebody who has none. */
+  handle: string;
+  about: string;
+  pronouns: string;
+  /** Where their pictures are served. */
+  avatar: string | null;
+  banner: string | null;
+  /** The CSS color of the banner where there's no picture: the one they chose, else one that's always theirs. */
+  bannerColor: string;
+  chosenColor: string | null;
+  /** The communities the viewer is in too, and the friends they both have. */
+  bothIn: readonly Key[];
+  bothKnow: readonly Key[];
+}
+
+/** The headings under which someone's details keep what profiles here draw in places of their own. */
+export const PRONOUNS = "pronouns";
+export const BANNER_COLOR = "banner color";
+
+const COLOR = /^#[0-9a-f]{6}$/i;
+
+export function profileOf(r: PersonRow): Profile {
+  const detail = (label: string) => r.details.find((d) => d.label === label)?.value ?? "";
+  const picture = (use: string) => pictureOf(r.pictures.find((p) => p.use === use)?.picture);
+  const color = detail(BANNER_COLOR);
+  const chosenColor = COLOR.test(color) ? color : null;
+  return {
+    id: r.key, name: r.name ?? "Someone", handle: r.handle ?? "", about: r.about ?? "", pronouns: detail(PRONOUNS),
+    avatar: picture("avatar"), banner: picture("banner"), chosenColor, bannerColor: chosenColor ?? `hsl(${String(hueOf(r.key))} 45% 42%)`,
+    bothIn: r.both_in, bothKnow: r.both_know,
+  };
+}
+
+/** Somebody's profile, as they're known in a place where one is given; null for somebody the viewer may not see. */
+export function createProfile(client: Client, id: () => Key | null, place: () => Key | null = () => null): () => Loaded<Profile | null> {
+  const view = createView<PersonRow>(client, () => {
+    const person = id();
+    const at = place();
+    return person === null ? null : { view: "person", args: { person, ...(at === null ? {} : { place: at }) } };
+  });
+  return () => loadedOf(view, () => { const r = view.rows()[0]; return r === undefined ? null : profileOf(r); });
+}

@@ -122,7 +122,7 @@ const MAX_ZOOM = 4;
  * shape, dragged to place it and zoomed with a slider, then Apply. Answers the cropped picture, or
  * null when cancelled.
  */
-function Crop(props: { file: File; aspect: number; round: boolean; icon: PictureNeeds["icon"]; done: (blob: Blob | null) => void; failed: (reason: string) => void }) {
+export function Crop(props: { file: File; aspect: number; round: boolean; icon: PictureNeeds["icon"]; done: (blob: Blob | null) => void; failed: (reason: string) => void }) {
   const wide = props.aspect >= 1.5;
   const fw = wide ? FRAME.wide : FRAME.square;
   const fh = Math.round(fw / props.aspect);

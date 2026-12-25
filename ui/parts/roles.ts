@@ -1,6 +1,7 @@
 /** The space's roles, and who is in it. */
+import { createMemo, mapArray, type Accessor } from "solid-js";
 import type { Key } from "../../client/index.ts";
-import { shared } from "../compose.tsx";
+import { shared, type App, type Of } from "../compose.tsx";
 import { createView, type Live } from "../live.ts";
 
 /** As `roles` has it, highest first. */
@@ -44,3 +45,19 @@ export const colorOf = shared((app, of) => {
   const members = membersHere(app, of);
   return (person: Key): string | null => members.row(person)?.color ?? null;
 });
+
+/** Who has a role by name. */
+export function createHolders(app: App, role: () => Key): Accessor<readonly Key[]> {
+  const live = createView<{ person: Key }>(app.client, () => ({ view: "facts", args: { thing: role(), fact: "member", count: MOST } }));
+  return createMemo(() => live.rows().map((r) => r.person));
+}
+
+/** The space's roles that somebody has, highest first. No view says that, so each role is asked who has it. */
+export function createRolesOf(app: App, of: Of, person: () => Key): Accessor<readonly Role[]> {
+  const roles = rolesHere(app, of);
+  const each = mapArray(() => roles.rows().map((r) => r.role), (role) => {
+    const holders = createHolders(app, () => role);
+    return () => (holders().includes(person()) ? roles.row(role) : undefined);
+  });
+  return createMemo(() => each().flatMap((r) => r() ?? []));
+}
