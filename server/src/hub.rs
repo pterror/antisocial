@@ -1409,6 +1409,12 @@ impl Hub {
                 if r.op != Op::New || r.text("quiet") == Some("t") {
                     dirty(plan, place, Aspects { parts: true, ..Default::default() });
                 }
+                // Who points at it from where is theirs to know. One that goes says only where it was, which is who it
+                // was if that's their own page.
+                let by = if r.op == Op::New && r.text("shares") == Some("f") { r.thing("actor") } else { (r.op == Op::Gone).then_some(place) };
+                if let Some(p) = by.filter(|p| connected(*p) && self.watched(thing)) {
+                    plan.mine.insert((p, thing));
+                }
                 // Something that only points here opens nothing.
                 if self.above.contains_key(&thing) && !(r.op == Op::New && r.text("shares") == Some("f")) {
                     plan.moved.push((xid, thing));
@@ -1490,7 +1496,7 @@ impl Hub {
             "file" => plan.files.extend(r.text("hash").map(str::to_owned)),
             _ => {}
         }
-        if r.table.kind
+        if (r.table.kind || r.table.shown)
             && let Some(t) = r.about()
         {
             dirty(plan, t, Aspects { kinds: vec![r.table.name.as_str().into()], ..Default::default() });

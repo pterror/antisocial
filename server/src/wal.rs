@@ -265,7 +265,7 @@ async fn stream(
                 }
                 let (Some(d), Some(r)) = (&mut did, relations.get(&b.get_u32())) else { continue };
                 if let Some(t) = &r.table {
-                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies");
+                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies" | "travels");
                 }
                 let mut before = None;
                 if what == b'U' && b[0] != b'N' {

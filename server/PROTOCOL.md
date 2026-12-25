@@ -115,8 +115,9 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
    "sealed": {"<part>": {"epoch": …, "format": …, "cipher": "<base64>"}}}}
 ```
 
-- `is` has a row for each kind the thing is, by the kind's name. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that.
+- `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that.
 - What's empty isn't there: no `counts` means none.
+- `mine` also has `{"what": "kept", "place"}` for each place from which they point at it: their own page (a repost), a list of theirs. When it's taken out of a list on another screen, that shows once the thing is read again.
 - Without `item`, they may know that something is there and not what it is. `shares: false` says it's only pointed to, as in a repost: it's shown by its own rules.
 - `parts` are what was said along with it (pictures, a quoted card), up to a number; `item` in them has no `parts` of its own.
 - `held` and `until` are there when something waits to be let in or is there only for a while.
@@ -180,15 +181,28 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `versions` | `thing` | what it was before |
 | `who` | `thing, fact, count?` | who said this about it: `liked`, `reaction`, `kitchen.cooked` |
 | `facts` | `thing, fact, count?` | rows of a fact that isn't anybody's |
-| `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `later`, `part_mine`, `amount` |
+| `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `known_detail`, `ignored`, `later`, `part_mine`, `amount` |
 | `made` | `after?, count?` | everything they made, for taking it with them |
 | `trends` | `place, since, count?` | as of when it's asked |
 | `search` | `words, by?, kind?, before?, count?` | the same |
 | `search_in` | `words, places, by?, before?, count?` | the same |
 | `find` | `start, count?` | names being typed; the same |
+| `pins` | `place` | pinned things, as items |
+| `threads` | `place, closed?, count?` | side conversations in a place or about something said in it; without `closed: false`, the closed ones too |
+| `labels` | `place` | the labels it offers |
+| `labeled` | `place, label, before?, count?` | what has one |
+| `emojis` | `places` | their own emoji; the picture is `GET /media/<emoji>` |
+| `roles` | `place` | |
+| `invites` | `place` | |
+| `banned` | `place` | who is kept out, or quiet for a while |
+| `welcome` | `place` | one row: what it says to newcomers and asks them |
+| `lists` | `person, thing?` | the lists someone keeps; `has` says whether the thing is on it |
+| `feed_of` | `list, before?, before_thing?, count?` | as `feed`, of everyone and everything on a list |
+| `follows` | `person, they?, before?, count?` | whom they follow, or with `"they": false` who follows them |
+| `epochs` | `place` | the keys of sealed content, wrapped to them |
 | any other name | its own | a read somebody added (`add_read`) |
 
-Columns of the rows are those of the query of that name in `db/queries`, with keys where it has numbers of things. Those that aren't things stay numbers: `id` in `filters`, `whenevers`, `deeds`, `layout` and in `mine` of `later`; they go back into acts as they are (`no_filter`). "The same" means that what's found doesn't grow by itself; what's in it is kept up to date.
+Columns of the rows are those of the query of that name in `db/queries`, with keys where it has numbers of things. Those that aren't things stay numbers: `id` in `filters`, `whenevers`, `deeds`, `layout` and in `mine` of `later`; they go back into acts as they are (`no_filter`, `cancel_later`, `my_part`). "The same" means that what's found doesn't grow by itself; what's in it is kept up to date.
 
 ## Who is here
 
@@ -233,70 +247,121 @@ To catch up, open `text` with `after`, the last version there is without a gap. 
 
 1. Work out the file's SHA-256, and `POST /files` `{"hash": "<hex>", "size", "type"}`. The answer is `{"size", "arrived"}`: how many bytes the server has already, which can be all.
 2. Send the rest with `PATCH /files/<hash>`, in pieces of any size, each with `Upload-Offset`. The answer has the new `Upload-Offset`. `409` says that it's another one: go on from there.
-3. The act `add_media` `{file: "<hash>", width?, height?, seconds?, key?}` makes a thing of it, to go `with` something said. It can come before the bytes have. `is.media.arrived` says how far they are.
+3. The act `add_media` `{file: "<hash>", width?, height?, seconds?, key?, name?, alt?, poster?, waveform?}` makes a thing of it, to go `with` something said. It can come before the bytes have. `is.media.arrived` says how far they are.
 
-`GET /media/<thing>` gives the bytes to whoever may see the thing, also in ranges.
+`GET /media/<thing>` gives the bytes to whoever may see the thing, or something it's the picture of (`set_picture`), also in ranges.
 
 ## Acts there are now
 
 Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine` and `delete_me` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
 
 ```
+add_block(place thing, text? text, type? text, checked? boolean, rank? text, key? uuid)
+add_emoji(place thing, name text, picture thing)
 add_filter(place thing, what text, does? text, how? text, why? text, spares? text)
-add_media(file text, width? number, height? number, seconds? number, key? uuid)
+add_label(place thing, name text, emoji? text, background? text, color? text, rank? text, key? uuid)
+add_media(file text, width? number, height? number, seconds? number, key? uuid, name? text, alt? text, poster? thing, waveform? number[])
+add_part(place thing, module text, within? number, rank? text, options? json, layout? text, mine? boolean)
+agree(place thing)
 allow(thing thing, act text, stand text, who? thing, yes? boolean, reach? text, until? time, weight? number)
 appear_as(profile thing, place? thing)
 approve(person thing, yes? boolean)
 ask_in(place thing, words? text)
+ask_newcomers(place thing, poll thing, required? boolean, first? boolean, rank? text, yes? boolean)
+be_known_as(place thing, name? text, picture? thing, about? text, person? thing)
 block(who thing, yes? boolean, acts? text[], until? time, shared? boolean)
 buy(offer thing, times? number)
+call_here(thing thing)
+cancel_event(event thing, yes? boolean)
+cancel_later(id number)
 change(thing thing, text text)
+change_block(block thing, type? text, checked? boolean)
+change_event(event thing, starts time, ends? time, place_name? text, place_in? thing, zone? text, repeats? text, last? time)
+change_label(label thing, name text, emoji? text, background? text, color? text)
+change_part(part number, module? text, within? number, rank? text, options? json, out? boolean)
+change_role(role thing, name? text, color? text, apart? boolean, mentionable? boolean, rank? number)
 choose(poll thing, answers things)
+close_channel(channel thing, yes? boolean)
 converse(with things, key? uuid)
-create_channel(place thing, name text, topic? text, only? thing, style? text, rank? text, key? uuid)
+copy(thing thing, place thing, name? text, rank? text, key? uuid)
+create_channel(place thing, name text, topic? text, only? thing, style? text, rank? text, key? uuid, seen? boolean)
 create_community(name text, about? text, open? boolean, channels? text[], key? uuid)
+create_event(place thing, name text, starts time, ends? time, text? text, place_name? text, place_in? thing, picture? thing, zone? text, repeats? text, last? time, key? uuid)
+create_list(name text, about? text, open? boolean, style? text, place? thing, key? uuid)
 create_profile(name text, about? text, people? things, key? uuid)
 create_role(place thing, name text, rank number, acts? text[], color? text, key? uuid)
 delete_me(words_stay? boolean)
+describe(place thing, about? text, style? text)
+describe_media(thing thing, alt text)
 do_later(at time, act text, args? json)
+drop_epoch(place thing, epoch number)
 drop_follower(person thing)
 emoji(thing thing, emoji text, yes? boolean)
+end_invite(code text)
+end_poll(poll thing)
 follow(place thing, yes? boolean)
 forget(thing thing)
+forward(thing thing, place thing, named? boolean, key? uuid)
 give_it(unit thing, to thing, n? number, why? text)
 give_role(role thing, person thing, yes? boolean, until? time)
 go_private(yes? boolean)
-hear(place thing, why text, yes? boolean)
+hear(place thing, why text, yes? boolean, until? time, followed? boolean)
+ignore(who thing, yes? boolean)
+include(group thing, who thing, stand? text, yes? boolean)
 issue_it(unit thing, to thing, n number)
 join_in(place thing)
 keep_for(place thing, what text, lasts? interval)
+label_it(thing thing, labels things)
 leave(place thing)
+let_back(place thing, person thing)
 let_in(place thing, person thing)
 let_stay(thing thing, place thing)
 like(thing thing, yes? boolean)
+limit_labels(place thing, most? number)
 make_exist(thing thing)
 make_invite(place thing, code text, until? time, uses? number, roles? things)
 mint(name text, key? uuid)
 move(thing thing, from thing, to thing, rank? text)
 mute(who thing, yes? boolean, until? time)
+my_part(part number, hidden? boolean, within? number, rank? text, options? json)
 no_filter(id number)
 no_rule(thing thing, act text, stand text, who? thing, reach? text)
 no_when(id number)
-open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid)
+open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things)
 oversee(place thing, yes boolean)
+pause_invites(place thing, yes? boolean, until? time)
 pin(place thing, thing thing, yes? boolean, rank? text)
+publish(thing thing)
 put(thing thing, place thing, shares? boolean, rank? text, quiet? boolean, until? time)
 quiet_down(place thing, person thing, until time, why? text)
+rank_by(place thing, ranking text, yes? boolean)
 read_to(place thing, pos number)
+refer_to(thing thing, target thing, how? text, yes? boolean)
 remove(thing thing, why? text)
 remove_mine(place? thing, up_to? number)
+remove_part(part number)
 rename(thing thing, name text)
+rename_emoji(emoji thing, name text)
+reset_layout(place thing, layout? text)
+restrict(who thing, yes? boolean, until? time)
 rsvp(event thing, answer text)
-say(place thing, text? text, name? text, reply_to? thing, quotes? thing, mentions? things, with? things, quiet? boolean, until? time, dated? time, rank? text, key? uuid)
+say(place thing, text? text, name? text, reply_to? thing, quotes? thing, mentions? things, with? things, quiet? boolean, until? time, dated? time, rank? text, key? uuid, here? boolean, tell? boolean)
+say_sealed(place thing, epoch number, format text, cipher text, reply_to? thing, with? things, until? time, key? uuid)
+seal(thing thing, epoch number, format text, cipher text, part? text)
 sell(place thing, gives thing, wants thing, wants_n number, gives_n? number, times? number, text? text, ends? time, key? uuid)
 send_away(place thing, person thing, ban? boolean, until? time, sweep? interval, why? text)
+set_detail(thing thing, label text, value? text, rank? text)
+set_detail_here(place thing, label text, value? text, rank? text, person? thing)
+set_field(place thing, name text, type? text, rank? text, yes? boolean)
+set_layout(place thing, parts json, layout? text, mine? boolean)
 set_mine(key text, value json, about? thing)
+set_picture(thing thing, use text, picture? thing)
+set_sheet(place thing, css? text, name? text)
+set_welcome(place thing, words? text, given? boolean, guidelines? text[], channels? things)
+share_epoch(place thing, epoch number, wrapped json)
 start_group(name text, people things, key? uuid, run_by? things)
+start_thread(on thing, name text, text? text, idle? interval, style? text, key? uuid)
+take_edit(thing thing, version number, format text, edit bytea, body text)
 take_handle(name text, thing thing, within? thing)
 take_out(thing thing, place thing, why? text)
 use_invite(code text)

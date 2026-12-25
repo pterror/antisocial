@@ -32,7 +32,7 @@ async fn a_change_reaches_those_who_have_it_open_as_what_it_is() {
     // What changes comes as only that.
     ada.act("change", json!({"thing": second, "text": "hello!"})).await;
     let m = bo.find("the edit", |m| m["thing"] == json!(second) && m.get("is").is_some()).await;
-    assert_eq!(m["is"], json!({"said": {"body": "hello!"}}));
+    assert_eq!((m["is"].as_object().unwrap().len(), &m["is"]["said"]["body"]), (1, &json!("hello!")));
     assert!(m.get("counts").is_none());
 
     let (_, _) = ada.open("place", json!({"place": room})).await;
