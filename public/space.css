@@ -2090,7 +2090,7 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 .byline-name[data-coloured], .member[data-coloured] .member-name { color: light-dark(oklch(from var(--role-colour) min(l, 0.45) c h), oklch(from var(--role-colour) max(l, 0.75) c h)); }
 .mention[data-label] { font-size: 0; }
 .mention[data-label]::before { content: attr(data-label); font-size: 1rem; }
-.mention[data-label][style] { color: light-dark(oklch(from var(--role-colour) min(l, 0.45) c h), oklch(from var(--role-colour) max(l, 0.75) c h)); background: color-mix(in oklch, var(--role-colour) 18%, transparent); }
+.mention[style] { color: light-dark(oklch(from var(--role-colour) min(l, 0.45) c h), oklch(from var(--role-colour) max(l, 0.75) c h)); background: color-mix(in oklch, var(--role-colour) 18%, transparent); }
 .roles-settings { display: grid; gap: 14px; }
 .roles-bar { display: flex; gap: 12px; align-items: center; }
 .roles-search { flex: 1; }
