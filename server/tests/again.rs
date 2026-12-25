@@ -283,3 +283,41 @@ async fn a_server_that_starts_again_is_the_same_to_whoever_comes_back() {
     assert_eq!(ids(&m), [key(&done["thing"])], "{m}");
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shown_comes_after_what_a_view_missed_while_it_was_opened() {
+    let t = Test::new("again_shown").await;
+    let s = t.serve().await;
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let old = ada.say(room, "old").await;
+    bo.act("like", json!({"thing": old})).await;
+    ada.open("place", json!({"place": room})).await;
+    ada.settle().await;
+
+    // Bo's view stands still after its snapshot was taken, where it looks for what bo said about something. What's
+    // new has nothing of that kind, so everything else goes on.
+    let mut hold = t.db.begin().await.unwrap();
+    sqlx::query("lock table liked in access exclusive mode").execute(&mut *hold).await.unwrap();
+    let n = bo.begin_open("place", json!({"place": room}), Value::Null).await;
+    let waits = "select exists (select 1 from pg_locks where relation = 'liked'::regclass and not granted)";
+    while !t.one::<bool>(waits).await {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let request = bo.ask("say", json!({"place": room, "text": "new"})).await;
+    let new = key(&bo.answer(request).await["thing"]);
+    ada.find("what's new", |m| m["in"] == json!(room) && m["thing"] == json!(new)).await;
+    // One round more, by which bo's request waits for nothing but the view.
+    ada.settle().await;
+    assert!(!bo.log.iter().any(|m| m["view"] == n || m["shown"] == json!(request)));
+    hold.rollback().await.unwrap();
+
+    bo.find("shown", |m| m["shown"] == json!(request)).await;
+    let at = |what: &str, like: &dyn Fn(&Value) -> bool| bo.log.iter().position(like).unwrap_or_else(|| panic!("no {what} before shown: {:#?}", bo.log));
+    let view = at("view", &|m| m["view"] == n);
+    assert!(row(&bo.log[view], new).is_null(), "the view was read before it");
+    let came = at("message", &|m| m["in"] == json!(room) && m["thing"] == json!(new));
+    assert!(view < came && came < at("shown", &|m| m["shown"] == json!(request)));
+    s.stop().await;
+}

@@ -376,6 +376,8 @@ pub struct Hub {
     /// Transactions read ahead and not yet passed on.
     ahead: VecDeque<Did>,
     acted: BinaryHeap<std::cmp::Reverse<(u64, usize, Uuid)>>,
+    /// Connections that may be told what's shown once what's waiting here has been passed on.
+    unsettled: FxHashSet<usize>,
     /// Things whose counts went out lately, and what changed since.
     counted: FxHashMap<i64, Option<Aspects>>,
     late: Vec<(i64, Aspects, To)>,
@@ -466,6 +468,7 @@ impl Hub {
             did: 0,
             ahead: VecDeque::new(),
             acted: BinaryHeap::new(),
+            unsettled: Default::default(),
             counted: Default::default(),
             late: vec![],
             loading: Default::default(),
@@ -512,6 +515,11 @@ impl Hub {
             }
             if self.ahead.is_empty() {
                 self.did = self.did.max(self.read);
+            }
+            for conn in std::mem::take(&mut self.unsettled) {
+                if self.conns.contains(conn) {
+                    self.settled(conn);
+                }
             }
             while let Some(a) = self.acted.peek().filter(|a| a.0.0 <= self.did) {
                 let (_, conn, request) = a.0;
@@ -729,7 +737,10 @@ impl Hub {
 
     /// Everything of theirs that was being worked out has arrived.
     fn settled(&mut self, conn: usize) {
-        if self.conns[conn].loading == 0 {
+        // What a view missed while it was worked out may still be about to be sent.
+        if !self.pending.is_empty() || !self.late.is_empty() {
+            self.unsettled.insert(conn);
+        } else if self.conns[conn].loading == 0 {
             for request in std::mem::take(&mut self.conns[conn].waiting) {
                 self.send(conn, json!({"shown": request}).to_string().into());
             }
