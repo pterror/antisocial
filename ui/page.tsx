@@ -1,7 +1,7 @@
 /** One page of a site: its space found, its composition drawn in the space's frame, and the tools for a look and a layout beside it. */
 import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack, type JSX } from "solid-js";
 import modules from "ui:modules";
-import type { Client, Key, Row } from "../client/index.ts";
+import { NOBODY, type Client, type Key, type Row } from "../client/index.ts";
 import type { Commands } from "../public/commands.ts";
 import { Closed, Ready, Skeleton } from "../public/common.tsx";
 import type { IconElementFn, IconFn } from "../public/icons/icons.tsx";
@@ -53,9 +53,14 @@ interface Drawing {
   shown: Row | null;
 }
 
+/** What a visitor's page is of: somebody who isn't anybody. */
+const VISITOR: Row = { thing: NOBODY, pos: 0, item: { author: null, made_at: "", is: { named: { name: "" } } } };
+
 export function Page(props: PageProps) {
   const spaceId = createMemo(() => (props.plan.space === "me" ? props.client.person : props.plan.space));
-  const space = createThing(props.client, spaceId);
+  const visiting = () => props.plan.visitors === true && spaceId() === NOBODY;
+  const asked = createThing(props.client, () => (visiting() ? null : spaceId()));
+  const space = { live: asked.live, thing: () => (visiting() ? VISITOR : asked.thing()) };
   const first = createMemo(() => {
     const { first, shown } = props.plan;
     return shown !== null || first === undefined ? null : first(spaceId(), { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
@@ -121,7 +126,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
   const styles = createMemo(() => { const css = tried(); return css === null ? sheets.rows().map((s) => s.css) : [css]; }, [], { equals: sameJson });
   const unheard = createUnheard(props.client);
   const plain = () => props.settings.plain().includes(props.site.host);
-  const logo = (): JSX.Element => <Logo mark={props.site.mark} size={30} mono />;
+  const logo = (size?: number): JSX.Element => <Logo mark={props.site.mark} size={size ?? 30} mono={size === undefined} />;
   const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c)));
   createEffect(() => { if (!props.editingLayout) untrack(() => setDraft(null)); });
   return (

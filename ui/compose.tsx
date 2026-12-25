@@ -92,8 +92,8 @@ export interface App {
   /** Opens the editor of how the space looks to everyone, for whoever may change that. */
   style: () => void;
   icon: IconFn;
-  /** The site's mark. */
-  logo: () => JSX.Element | null;
+  /** The site's mark, as an icon among others; with a size (px), in its own colors. */
+  logo: (size?: number) => JSX.Element | null;
   /** Which of the site's named pages this is, if any. */
   page: string | null;
   /** Brings an item drawn in the space into view and marks it; false when it isn't drawn. */
@@ -257,7 +257,7 @@ export interface ComposedProps {
   style: () => void;
   icon: IconFn;
   iconElement: IconElementFn;
-  logo: () => JSX.Element | null;
+  logo: (size?: number) => JSX.Element | null;
   page: string | null;
   muted: (row: Row) => boolean;
   /** Mark regions and entries for the layout editor. */
@@ -333,7 +333,7 @@ export function Composed(props: ComposedProps) {
         arrange: () => { props.arrange(); },
         style: () => { props.style(); },
         icon: (meaning, label) => props.icon(meaning, label),
-        logo: () => props.logo(),
+        logo: (size) => props.logo(size),
         get page() { return props.page; },
         reveal,
         motion,

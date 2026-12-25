@@ -48,7 +48,7 @@ export default module({
   about: { label: "Following", description: "How the site follows people: its words, the button for the person shown, requests to follow, and a private page.", places: "layout", fields: followingOptions.fields },
   lends: {
     follow: (o, app, of) => (who) => <Button o={o} app={app} of={of} who={who} />,
-    source: (_o, app) => ({ name: "followed", open: () => ({ list: createTimeline(app.client, () => ({ view: "feed", args: {} }), FIRST), of: () => app.me }) }),
+    source: (_o, app) => ({ name: "followed", open: () => ({ list: createTimeline(app.client, () => (app.me === NOBODY ? null : { view: "feed", args: {} }), FIRST), of: () => (app.me === NOBODY ? null : app.me) }) }),
     noticeList: (o, app, of) => ({ name: "follow-requests", draw: () => <FollowRequests o={o} n={asking(app, of)} /> }),
   },
   make: (o, app, of) => {

@@ -46,6 +46,8 @@ export interface Plan {
   /** An item for the list to go to, and mark. */
   at?: Key | null;
   page: string | null;
+  /** Whether a page that's the viewer's own (`me`) is drawn for a visitor too, who has nothing on it: one that leads to what others made. */
+  visitors?: boolean;
   links: Links;
   title: (space: string, shown: string) => string;
 }

@@ -57,6 +57,13 @@ const site: Site = {
       title: (server) => `${server} | Roomful`,
     };
   },
+  shows: (chain) => {
+    const server = chain.find((r) => r.item?.is?.community !== undefined)?.thing;
+    const at = chain.findIndex((r) => r.item?.is?.channel !== undefined || r.item?.is?.between_us !== undefined);
+    const channel = chain[at]?.thing;
+    if (channel === undefined) return server === undefined ? null : inServer(server);
+    return withItem(server === undefined ? inTalk(channel) : inServer(server, channel), at === 0 ? undefined : chain[at - 1]?.thing);
+  },
 };
 
 export default site;
