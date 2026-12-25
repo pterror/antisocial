@@ -298,7 +298,7 @@ impl Live {
                     let ok = m.get("done").is_some();
                     self.send(m.to_string().into(), late, kill).await?;
                     if ok {
-                        self.world.hub.send(hub::Cmd::Acted { conn: self.conn, request: d.request, lsn: d.lsn }).await?;
+                        self.world.hub.send(hub::Cmd::Acted { conn: self.conn, request: d.request, lsn: d.lsn, xid: d.xid }).await?;
                     }
                     self.begin();
                 }

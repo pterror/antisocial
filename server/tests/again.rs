@@ -340,3 +340,33 @@ async fn shown_comes_after_lists_that_are_read_again() {
     }
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shown_comes_after_counts_that_were_put_off() {
+    let t = Test::new("again_counts").await;
+    let mut config = t.config();
+    config.counts_every = std::time::Duration::from_millis(1500);
+    let s = world_server::start(config).await.unwrap();
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let said = ada.say(room, "liked twice").await;
+    bo.open("place", json!({"place": room})).await;
+    for (who, n) in [(&mut ada, 1), (&mut bo, 2)] {
+        let request = who.ask("like", json!({"thing": said})).await;
+        who.answer(request).await;
+        who.find("shown", |m| m["shown"] == json!(request)).await;
+        if n == 2 {
+            let counted = |m: &Value| m["thing"] == json!(said) && m["counts"]["liked"] == 2;
+            assert!(who.log.iter().any(counted), "shown before the count: {:#?}", who.log);
+            // What has nothing to do with it isn't waited with.
+            let request = who.ask("like", json!({"thing": said, "yes": false})).await;
+            who.answer(request).await;
+            let since = std::time::Instant::now();
+            let request = who.ask("say", json!({"place": room, "text": "at once"})).await;
+            who.find("shown", |m| m["shown"] == json!(request)).await;
+            assert!(since.elapsed() < std::time::Duration::from_millis(1000));
+        }
+    }
+    s.stop().await;
+}

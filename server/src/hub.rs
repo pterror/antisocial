@@ -58,6 +58,7 @@ pub enum Cmd {
         conn: usize,
         request: Uuid,
         lsn: u64,
+        xid: u32,
     },
     /// Something that isn't in the log: a right that ended with time, or somebody arriving somewhere.
     Rows(Vec<Row>),
@@ -135,6 +136,8 @@ struct Waiting {
     seq: u64,
     /// What was being worked out then: each view, and which of its `answered` will have it.
     views: Vec<(usize, u64, u64)>,
+    /// When counts that it changed go out, if they were put off.
+    counts: Option<Instant>,
 }
 
 struct View {
@@ -334,6 +337,8 @@ struct Plan {
     /// Things that may be seen by others than before.
     turned: FxHashSet<i64>,
     texts: Vec<(i64, i32)>,
+    /// What changes so often that it may be put off, and by which transaction.
+    often: Vec<(i64, u32)>,
     files: Vec<String>,
     /// Things whose rules about groups changed: whether for seeing, or only for something else.
     rules: Vec<(u32, i64, bool)>,
@@ -388,11 +393,16 @@ pub struct Hub {
     did: u64,
     /// Transactions read ahead and not yet passed on.
     ahead: VecDeque<Did>,
-    acted: BinaryHeap<std::cmp::Reverse<(u64, usize, Uuid)>>,
+    acted: BinaryHeap<std::cmp::Reverse<(u64, usize, Uuid, u32)>>,
     /// Connections that may be told what's shown once what's waiting here has been passed on.
     unsettled: FxHashSet<usize>,
     /// Things whose counts went out lately, and what changed since.
-    counted: FxHashMap<i64, Option<Aspects>>,
+    counted: FxHashMap<i64, (Instant, Option<Aspects>)>,
+    /// Transactions of which something was put off, and until when; and connections that wait for such a moment.
+    put_off: FxHashMap<u32, Instant>,
+    counts_wait: Vec<(Instant, usize)>,
+    /// What was due by then has been passed on.
+    counts_upto: Instant,
     late: Vec<(i64, Aspects, To)>,
     count_due: VecDeque<(Instant, i64)>,
     due: BinaryHeap<std::cmp::Reverse<(Instant, usize, u64)>>,
@@ -483,6 +493,9 @@ impl Hub {
             acted: BinaryHeap::new(),
             unsettled: Default::default(),
             counted: Default::default(),
+            put_off: Default::default(),
+            counts_wait: vec![],
+            counts_upto: Instant::now(),
             late: vec![],
             loading: Default::default(),
             count_due: VecDeque::new(),
@@ -536,9 +549,9 @@ impl Hub {
                 }
             }
             while let Some(a) = self.acted.peek().filter(|a| a.0.0 <= self.did) {
-                let (_, conn, request) = a.0;
+                let (_, conn, request, xid) = a.0;
                 self.acted.pop();
-                self.shown(conn, request);
+                self.shown(conn, request, xid);
             }
             self.forget_recent();
         }
@@ -576,11 +589,21 @@ impl Hub {
     fn timers(&mut self) {
         let now = Instant::now();
         while self.count_due.front().is_some_and(|d| d.0 <= now) {
-            let (_, thing) = self.count_due.pop_front().unwrap();
-            if let Some(Some(aspects)) = self.counted.remove(&thing) {
+            let (due, thing) = self.count_due.pop_front().unwrap();
+            self.counts_upto = due;
+            if let Some((_, Some(aspects))) = self.counted.remove(&thing) {
                 self.late.push((thing, aspects, To::All));
             }
         }
+        let upto = self.counts_upto;
+        self.put_off.retain(|_, t| *t > upto);
+        let unsettled = &mut self.unsettled;
+        self.counts_wait.retain(|(t, conn)| {
+            if *t <= upto {
+                unsettled.insert(*conn);
+            }
+            *t > upto
+        });
         while self.due.peek().is_some_and(|d| d.0.0 <= now) {
             let (_, v, gen_) = self.due.pop().unwrap().0;
             if let Some(view) = self.views.get_mut(v).filter(|w| w.gen_ == gen_) {
@@ -670,7 +693,7 @@ impl Hub {
                     self.close(v);
                 }
             }
-            Cmd::Acted { conn, request, lsn } => self.acted.push(std::cmp::Reverse((lsn, conn, request))),
+            Cmd::Acted { conn, request, lsn, xid } => self.acted.push(std::cmp::Reverse((lsn, conn, request, xid))),
             Cmd::Rows(rows) => {
                 self.seq += 1;
                 self.pending.extend(rows.iter().map(|row| Work { seq: self.seq, xid: 0, row: row.clone(), only: None }));
@@ -759,11 +782,12 @@ impl Hub {
         } else {
             let mut waiting = std::mem::take(&mut self.conns[conn].waiting);
             waiting.retain_mut(|w| {
+                w.counts = w.counts.filter(|t| *t > self.counts_upto);
                 w.views.retain(|(v, gen_, need)| {
                     let same = self.views.get(*v).filter(|v| v.gen_ == *gen_);
                     same.is_some_and(|v| v.answered < *need && (v.loading.is_some() || v.again != Again::No))
                 });
-                let done = w.views.is_empty();
+                let done = w.views.is_empty() && w.counts.is_none();
                 if done {
                     self.send(conn, json!({"shown": w.request}).to_string().into());
                 }
@@ -772,11 +796,13 @@ impl Hub {
             self.conns[conn].waiting = waiting;
         }
     }
-    fn shown(&mut self, conn: usize, request: Uuid) {
+    fn shown(&mut self, conn: usize, request: Uuid, xid: u32) {
         let Some(c) = self.conns.get(conn) else { return };
         let views = c.views.values().filter_map(|v| self.needs(*v)).collect();
         let seq = self.seq;
-        self.conns[conn].waiting.push(Waiting { request, seq, views });
+        let counts = self.put_off.get(&xid).copied();
+        self.counts_wait.extend(counts.map(|t| (t, conn)));
+        self.conns[conn].waiting.push(Waiting { request, seq, views, counts });
         self.settled(conn);
     }
     /// The answer that a view will have everything in that was passed on until now. None if it has it.
@@ -1554,6 +1580,7 @@ impl Hub {
             }
             "tally" => {
                 if let Some(t) = r.thing("thing") {
+                    plan.often.push((t, xid));
                     dirty(plan, t, Aspects { counts: true, ..Default::default() });
                 }
             }
@@ -1569,6 +1596,7 @@ impl Hub {
             }
             "said_edit" => {
                 if let (Some(t), Some(v)) = (r.thing("thing"), r.text("version").and_then(|v| v.parse().ok())) {
+                    plan.often.push((t, xid));
                     plan.texts.push((t, v));
                 }
             }
@@ -1696,6 +1724,7 @@ impl Hub {
 
         // Counts change all the time on what's popular. One message says as much as a hundred.
         let (now, every) = (Instant::now(), self.world.config.counts_every);
+        let mut waits: FxHashMap<i64, Instant> = FxHashMap::default();
         plan.dirty.retain(|thing, (aspects, to)| {
             // Text written together changes as often.
             let often = plan.texts.iter().any(|t| t.0 == *thing);
@@ -1704,7 +1733,8 @@ impl Hub {
             }
             let said = |k: &Arc<str>| often && &**k == "said";
             match self.counted.get_mut(thing) {
-                Some(wait) => {
+                Some((due, wait)) => {
+                    waits.insert(*thing, *due);
                     let mut put_off = Aspects { counts: aspects.counts, ..Default::default() };
                     put_off.kinds = aspects.kinds.iter().filter(|k| said(k)).cloned().collect();
                     aspects.counts = false;
@@ -1712,12 +1742,18 @@ impl Hub {
                     wait.get_or_insert_default().add(put_off);
                 }
                 None => {
-                    self.counted.insert(*thing, None);
+                    self.counted.insert(*thing, (now + every, None));
                     self.count_due.push_back((now + every, *thing));
                 }
             }
             !aspects.is_empty()
         });
+        for (thing, xid) in &plan.often {
+            if let Some(due) = waits.get(thing) {
+                let t = self.put_off.entry(*xid).or_insert(*due);
+                *t = (*t).max(*due);
+            }
+        }
 
         let mut upto = 0;
         let facts = match self.look_up(&xids, &mut plan, &mut upto).await {

@@ -5,7 +5,7 @@
 //! comparing, and goes in as an edit of its own before the next one.
 
 use crate::World;
-use crate::acts::Job;
+use crate::acts::{Got, Job};
 use crate::query::{Refusal, bad, nothing};
 use base64::Engine;
 use quick_cache::sync::Cache;
@@ -82,7 +82,7 @@ impl Texts {
 
 /// `{"thing": key, "edit": base64}`, where the edit is a Yjs update (v1) of a document whose text is `body`. Without
 /// an edit, it makes sure the edits say what the words are, which is where a client starts from.
-pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
+pub async fn merge(world: &World, job: &Job) -> Got {
     let key = job.args.get("thing").and_then(crate::query::uuid).ok_or_else(|| bad("merge needs \"thing\""))?;
     let edit = match job.args.get("edit") {
         None | Some(Value::Null) => None,
@@ -112,7 +112,7 @@ pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
     }
 }
 
-async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Option<&[u8]>) -> Result<Value, Refusal> {
+async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Option<&[u8]>) -> Got {
     // One statement, so that the words and the edits are of one moment.
     let rows: Vec<(String, i32, Option<i32>, Option<Vec<u8>>)> = sqlx::query_as(
         "select s.body, s.version, e.version, e.edit from said s left join said_edit e on e.thing = s.thing and e.version > $2 and e.format = 'yjs' where s.thing = $1 order by e.version",
@@ -142,7 +142,7 @@ async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Optio
     let changes = std::mem::take(&mut *m.changes.lock().unwrap());
     let new = match &changes[..] {
         // All of it was there already.
-        [] => return Ok(Value::Null),
+        [] => return Ok((Value::Null, 0)),
         [one] => one.clone(),
         more => yrs::merge_updates_v1(more).map_err(|_| bad("\"edit\" is not a Yjs update"))?,
     };
@@ -155,9 +155,9 @@ async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Optio
     let args = json!({"thing": thing, "version": version + 1, "format": "yjs", "edit": hex, "body": body});
     let (done, _) = tokio::sync::mpsc::unbounded_channel();
     let take = Job { person: job.person, act: "take_edit".into(), args, request: job.request, done };
-    crate::acts::alone(world, &take).await?;
+    let did = crate::acts::alone(world, &take).await?;
     m.version = version + 1;
-    Ok(Value::Null)
+    Ok(did)
 }
 
 #[test]
