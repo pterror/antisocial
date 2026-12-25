@@ -155,8 +155,9 @@ export class View {
 
   /** Starts it empty, for a place that is only being made. */
   begin(): void {
-    if (this.state !== "waiting") return;
+    if (this.state === "ready") return;
     this.state = "ready";
+    this.refusal = null;
     this.tail = true;
   }
 

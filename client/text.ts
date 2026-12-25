@@ -3,7 +3,7 @@
  * the name `body`, whose edits go through the queue as any act does.
  */
 import * as Y from "yjs";
-import type { Client } from "./client.ts";
+import type { Client, Draft } from "./client.ts";
 import type { Key, Refusal, Row } from "./protocol.ts";
 
 const decode = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -26,7 +26,7 @@ export interface Together {
   close(): void;
 }
 
-/** How long what's written is gathered before it's sent, in ms. */
+/** How long what's written is gathered before it's sent, in ms. It's written down here at once. */
 const GATHER_MS = 60;
 /** How much of the longest message an edit's bytes may take, which base64 makes a third longer. */
 const SHARE = 0.6;
@@ -106,44 +106,38 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
   const stop = view.watch(take);
   take();
 
-  let gathered: Uint8Array[] = [];
+  /** What's gathered since the last was sent. */
+  let gathered: { edit: Uint8Array; draft: Draft } | null = null;
   let sending: ReturnType<typeof setTimeout> | undefined;
-  const say = (edit: Uint8Array) => {
-    void client.act("merge", { thing, edit: encode(edit) }).done.then((o) => {
+  const send = () => {
+    clearTimeout(sending);
+    if (gathered === null) return;
+    const { draft } = gathered;
+    gathered = null;
+    const { request, done } = draft.send();
+    // The view tells of it later, as of anything they do. It's in the text already.
+    taken.add(request);
+    void done.then((o) => {
       // Everything after it rests on it, so it goes along with what's written next.
       if (!o.ok) behind = true;
       if (open) refuse(o.ok ? null : o);
     });
   };
-  const send = () => {
-    clearTimeout(sending);
-    sending = undefined;
-    if (gathered.length === 0) return;
-    if (behind) {
-      behind = false;
-      gathered = [];
-      say(Y.encodeStateAsUpdate(doc, Y.encodeStateVector(theirs)));
-      return;
-    }
-    const most = (client.hello?.max_message ?? Infinity) * SHARE;
-    let some: Uint8Array[] = [];
-    let size = 0;
-    for (const u of gathered) {
-      if (size > 0 && size + u.length > most) {
-        say(Y.mergeUpdates(some));
-        some = [];
-        size = 0;
-      }
-      some.push(u);
-      size += u.length;
-    }
-    gathered = [];
-    say(Y.mergeUpdates(some));
-  };
   doc.on("update", (u: Uint8Array, origin: unknown) => {
     if (origin === from) return;
-    gathered.push(u);
-    sending ??= setTimeout(send, GATHER_MS);
+    if (gathered !== null && gathered.edit.length + u.length > (client.hello?.max_message ?? Infinity) * SHARE) send();
+    const edit = behind ? Y.encodeStateAsUpdate(doc, Y.encodeStateVector(theirs)) : gathered === null ? u : Y.mergeUpdates([gathered.edit, u]);
+    behind = false;
+    const args = { thing, edit: encode(edit) };
+    if (gathered === null) {
+      const draft = client.draft("merge", args);
+      taken.add(draft.request);
+      gathered = { edit, draft };
+      sending = setTimeout(send, GATHER_MS);
+    } else {
+      gathered.edit = edit;
+      gathered.draft.change(args);
+    }
   });
   return {
     doc,

@@ -42,6 +42,8 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     const page = await (await browser.createBrowserContext()).newPage();
     await page.setViewport({ width: 1400, height: 850 });
     page.on("pageerror", (e) => { problems.push(String(e)); });
+    // A part of the editor that failed is only said here, and from then on what's typed stays on the screen.
+    page.on("console", (m) => { if (m.text().includes("plugin crashed")) problems.push(m.text()); });
     await page.evaluateOnNewDocument(HERE);
     if (who !== null) {
       await page.goto(`${base}/build`);
@@ -311,24 +313,42 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await done(priya, tomek);
   });
 
-  test("what's written offline is kept over a reload", async () => {
-    const priya = await as(0);
-    await fresh(priya, "kept");
-    await priya.keyboard.type("before. ");
-    await saved(priya);
-    await server.kill();
-    await so(priya, `document.querySelector("[data-offline]") !== null`);
-    await priya.keyboard.type("while it was gone");
-    await Bun.sleep(1500);
-    await priya.reload();
-    await are(priya, "text: before. while it was gone");
-    await server.start();
-    await priya.evaluate(`window.dispatchEvent(new Event("online"))`);
-    await saved(priya);
-    await priya.reload();
-    await are(priya, "text: before. while it was gone");
-    await done(priya);
-  }, 60_000);
+  /** The page's database, telling of everything this much later than it's so: a disk that's busy. */
+  const slowly = (ms: number) => `for (const [of, on] of [[IDBRequest, "onsuccess"], [IDBTransaction, "oncomplete"]]) {
+    const was = Object.getOwnPropertyDescriptor(of.prototype, on);
+    Object.defineProperty(of.prototype, on, { ...was, set(fn) { was.set.call(this, fn === null ? null : (e) => { setTimeout(() => fn.call(this, e), ${String(ms)}); }); } });
+  }`;
+  for (const [how, ms, pause] of [["", 0, 1500], [", at once and with a disk that's slow", 400, 0]] as const) {
+    test(`what's written offline is kept over a reload${how}`, async () => {
+      const priya = await as(0);
+      if (ms > 0) {
+        await priya.evaluateOnNewDocument(slowly(ms));
+        await priya.reload();
+      }
+      const name = `kept ${String(ms)}`;
+      await fresh(priya, name);
+      await priya.keyboard.type("before. ");
+      await saved(priya);
+      await server.kill();
+      try {
+        await so(priya, `document.querySelector("[data-offline]") !== null`);
+        await priya.keyboard.type("while it was gone");
+        await Bun.sleep(pause);
+        await priya.reload();
+        // Whatever is drawn on the way there, no page of it is short of words.
+        await priya.evaluate(`window.short = []; (function look() { const l = lines(); if (title() !== undefined && title() !== ${JSON.stringify(name)} || l.length > 0 && l[0] !== "text: before. while it was gone") short.push([title(), l]); requestAnimationFrame(look); })()`);
+        await are(priya, "text: before. while it was gone");
+        expect(await priya.evaluate("[title(), short]")).toEqual([name, []]);
+      } finally {
+        await server.start();
+      }
+      await priya.evaluate(`window.dispatchEvent(new Event("online"))`);
+      await saved(priya);
+      await priya.reload();
+      await are(priya, "text: before. while it was gone");
+      await done(priya);
+    }, 60_000);
+  }
 
   test("a visitor is asked to sign in, and one without a notebook is told", async () => {
     const [nobody, dae] = await Promise.all([as(null), as(2)]);

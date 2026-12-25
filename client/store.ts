@@ -26,10 +26,11 @@ export interface KeptView {
 
 export interface Store {
   acts(person: Key): Promise<Queued[]>;
-  putAct(q: Queued): Promise<void>;
-  dropAct(request: string): Promise<void>;
+  /** Writes an act down, in place of the one asked as `instead`. `firmly`: also against the machine losing power, which takes longer. */
+  putAct(q: Queued, o?: { instead?: string; firmly?: boolean }): Promise<void>;
   view(key: string): Promise<KeptView | undefined>;
-  putViews(views: readonly (readonly [string, KeptView | null])[]): Promise<void>;
+  /** Writes views down and forgets acts, both or neither: an act is only forgotten with what it changed written down. */
+  save(views: readonly (readonly [string, KeptView | null])[], done: readonly string[]): Promise<void>;
   /** Forgets everything of one person. */
   forget(person: Key): Promise<void>;
 }
@@ -40,16 +41,14 @@ export function memoryStore(): Store {
   const views = new Map<string, KeptView>();
   return {
     acts: (person) => Promise.resolve([...acts.values()].filter((a) => a.person === person).sort((a, b) => a.n - b.n)),
-    putAct: (q) => {
+    putAct: (q, o = {}) => {
+      if (o.instead !== undefined) acts.delete(o.instead);
       acts.set(q.request, q);
       return Promise.resolve();
     },
-    dropAct: (request) => {
-      acts.delete(request);
-      return Promise.resolve();
-    },
     view: (key) => Promise.resolve(views.get(key)),
-    putViews: (list) => {
+    save: (list, done) => {
+      for (const r of done) acts.delete(r);
       for (const [k, v] of list) {
         if (v === null) views.delete(k);
         else views.set(k, v);
@@ -78,8 +77,12 @@ const finished = (t: IDBTransaction): Promise<void> =>
 /** How many views are kept, the last written ones. */
 const VIEWS = 300;
 
-/** In the browser's IndexedDB, shared by its tabs. */
-export async function browserStore(name = "world"): Promise<Store> {
+/**
+ * In the browser's IndexedDB, shared by its tabs. It's there at once, and whatever is asked of it
+ * waits for the database to open. That can take as long as another page keeps it: one that the
+ * browser froze while it was opening it does so for as long as it's frozen (Chromium 157).
+ */
+export function browserStore(name = "world"): Store {
   let opened: Promise<IDBDatabase> | null = null;
   /** Opens it again if it was closed: by the browser, when what it keeps is cleared, or for another tab. */
   const database = (): Promise<IDBDatabase> => {
@@ -100,35 +103,40 @@ export async function browserStore(name = "world"): Promise<Store> {
     mine.catch(() => { if (opened === mine) opened = null; });
     return mine;
   };
-  await database();
   const read = async <T>(store: string, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => asked(fn((await database()).transaction(store).objectStore(store)));
-  const write = async (store: string, fn: (s: IDBObjectStore) => void): Promise<void> => {
-    const t = (await database()).transaction(store, "readwrite", { durability: "relaxed" });
-    fn(t.objectStore(store));
-    return finished(t);
+  const write = async (stores: string | string[], fn: (s: (name: string) => IDBObjectStore) => void, durability: IDBTransactionDurability = "relaxed"): Promise<void> => {
+    const t = (await database()).transaction(stores, "readwrite", { durability });
+    const over = finished(t);
+    fn((s) => t.objectStore(s));
+    // Said now rather than found out once the requests have answered, which a page that's closing doesn't hear.
+    t.commit();
+    return over;
   };
   const prune = async () => {
     const extra = (await read("views", (s) => s.count())) - VIEWS;
     if (extra <= 0) return;
     const keys = await read("views", (s) => s.index("at").getAllKeys(null, extra));
-    await write("views", (s) => { for (const k of keys) s.delete(k); });
+    await write("views", (s) => { for (const k of keys) s("views").delete(k); });
   };
   void prune().catch(() => undefined);
   return {
     acts: async (person) => ((await read("acts", (s) => s.index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
-    putAct: (q) => write("acts", (s) => { s.put(q); }),
-    dropAct: (request) => write("acts", (s) => { s.delete(request); }),
+    putAct: (q, o = {}) => write("acts", (s) => {
+      if (o.instead !== undefined) s("acts").delete(o.instead);
+      s("acts").put(q);
+    }, o.firmly === true ? "strict" : "relaxed"),
     view: (key) => read("views", (s) => s.get(key) as IDBRequest<KeptView | undefined>),
-    putViews: (list) => write("views", (s) => {
+    save: (list, done) => write(["acts", "views"], (s) => {
       for (const [k, v] of list) {
-        if (v === null) s.delete(k);
-        else s.put(v, k);
+        if (v === null) s("views").delete(k);
+        else s("views").put(v, k);
       }
+      for (const r of done) s("acts").delete(r);
     }),
     forget: async (person) => {
-      await write("views", (s) => { s.delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
+      await write("views", (s) => { s("views").delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
       const mine = await read("acts", (s) => s.index("person").getAllKeys(person));
-      await write("acts", (s) => { for (const k of mine) s.delete(k); });
+      await write("acts", (s) => { for (const k of mine) s("acts").delete(k); });
     },
   };
 }

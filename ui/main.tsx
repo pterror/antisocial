@@ -182,11 +182,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
 }
 
 watchPresses();
-/** A page the browser froze while it was making the store keeps every later one waiting for it, for as long as it's frozen (Chromium 157). Without a store, only what outlives the page is lost. */
-const STORE_MS = 1000;
-const [store] = await Promise.all([
-  Promise.race([browserStore().catch(() => null), new Promise<null>((r) => { setTimeout(() => { r(null); }, STORE_MS); })]).then((s) => s ?? memoryStore()),
-  loadSpaceSheet(),
-]);
+const store = browserStore();
+await loadSpaceSheet();
 const root = document.getElementById("app");
 if (root !== null) render(() => <App store={store} />, root);
