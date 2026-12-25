@@ -198,6 +198,8 @@ const random = (seed: number) => () => {
 };
 const FROM = Number(process.env.FROM ?? 1);
 const SEEDS = Number(process.env.SEEDS ?? 150);
+/** An error that says what it was caused by itself, as bun prints no `cause`. */
+const because = (where: string, e: unknown): Error => new Error(`${where}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
 const TYPES = ["text", "to-do", "code", "heading-1"];
 /**
  * Three people write at once, each going without the others for a while now and then. Every letter
@@ -212,6 +214,7 @@ function together(seed: number, does: (r: () => number, w: Writer, letters: (n: 
   // What Yjs does about two edits in one place rests on these, which are random otherwise.
   const ids = [1, 2, 3].sort(() => r() - 0.5);
   all.forEach((w, i) => { w.doc.clientID = ids[i] ?? 0; });
+  wrote.clear();
   /** Who took a letter out, by deleting it or taking back writing it. */
   const took = new Map<string, Set<Writer>>();
   let step = 0;
@@ -219,7 +222,11 @@ function together(seed: number, does: (r: () => number, w: Writer, letters: (n: 
     for (; step < 45; step++) {
       const w = all[Math.floor(r() * 3)] ?? a;
       const before = w.view.state.doc.toString();
-      does(r, w, letters);
+      does(r, w, (n) => {
+        const out = letters(n);
+        for (const l of out) wrote.set(l, w);
+        return out;
+      });
       const after = new Set(w.view.state.doc.toString());
       for (const l of before) if (l !== "\n" && !after.has(l)) took.set(l, (took.get(l) ?? new Set()).add(w));
       same(w);
@@ -248,12 +255,21 @@ function together(seed: number, does: (r: () => number, w: Writer, letters: (n: 
     }
     check(all, took);
   } catch (e) {
-    throw new Error(`seed ${String(seed)}, step ${String(step)}`, { cause: e });
+    throw because(`seed ${String(seed)}, step ${String(step)}`, e);
   }
 }
 
-/** Anything one can do, by chance; with or without taking things back and doing them again. */
-const anything = (r: () => number, w: Writer, letters: (n: number) => string, back = true): void => {
+/** Who wrote each letter, in `together`. */
+const wrote = new Map<string, Writer>();
+/** Takes back what one did, which takes out no letter of anybody else's. */
+const takeBack = (w: Writer): void => {
+  const before = w.view.state.doc.toString();
+  undo(w.view);
+  const after = new Set(w.view.state.doc.toString());
+  for (const l of before) if (!after.has(l) && (wrote.get(l) ?? w) !== w) throw new Error(`taking back took out ${l}, which somebody else wrote`);
+};
+/** Anything one can do, by chance. */
+const anything = (r: () => number, w: Writer, letters: (n: number) => string): void => {
   const n = (to: number) => Math.floor(r() * to);
   const { state } = w.view;
   const count = segmentsOf(state).length;
@@ -270,8 +286,8 @@ const anything = (r: () => number, w: Writer, letters: (n: number) => string, ba
     case 3: case 4: case 5: moveBlock(w.view, s.key, seg(w, n(count)).key, r() < 0.5); break;
     case 6: removeBlock(w.view, s.key); break;
     case 7: insertAfter(w.view, s.key, { type, checked: false }, `${letters(1)}\n${letters(1)}`); break;
-    case 8: if (back) undo(w.view); break;
-    case 9: if (back) redo(w.view); break;
+    case 8: takeBack(w); break;
+    case 9: redo(w.view); break;
     case 10: if (s.from > 0) w.view.dispatch({ changes: { from: s.from - 1, to: s.from } }); break;
     case 11: w.view.dispatch({ changes: { from: at, to, insert: `${letters(1)}\n${letters(1)}` } }); break;
     default: w.view.dispatch({ changes: { from: at, to: r() < 0.6 ? at : to, insert: letters(1 + n(3)) } });
@@ -305,33 +321,49 @@ test("words put in or taken out make of the page what reading it again would", (
           const text = (p: typeof now) => p.blocks.map((b) => b.parts.map((p) => p.runs.map((x) => x.text).join("")).join("")).join("\n");
           expect(text(now)).toBe(text(before).slice(0, said.from) + words + text(before).slice(said.from + gone));
         } catch (e) {
-          throw new Error(`${String(at)} -${String(gone)} +${words} in ${JSON.stringify(plain)}`, { cause: e });
+          throw because(`${String(at)} -${String(gone)} +${words} in ${JSON.stringify(plain)}`, e);
         }
       }
     });
   }
-  expect(quick).toBeGreaterThan(SEEDS);
+  expect(quick).toBeGreaterThan(SEEDS - FROM);
 }, 120_000);
+
+test("a line break that two brought back is two, and what's done to one isn't to the other", () => {
+  const a = writer(page(block("one"), block("two", "to-do"), block("three")));
+  const b = writer(a.doc);
+  turn(a.view, seg(a, 1).key, { type: "code", checked: false });
+  meet(a, b);
+  for (const w of [a, b]) w.view.dispatch({ changes: { from: seg(w, 1).from - 1, to: seg(w, 1).from } });
+  meet(a, b);
+  undo(a.view);
+  undo(b.view);
+  meet(a, b);
+  expect(same(a)).toEqual(same(b));
+  expect(same(a).map((x) => x.type)).toEqual(["text", "code", "code", "text"]);
+  turn(a.view, seg(a, 1).key, { type: "quote", checked: false });
+  expect(same(a).map((x) => x.type)).toEqual(["text", "quote", "code", "text"]);
+  // Nor does either become the other when that one goes.
+  a.view.dispatch({ changes: { from: seg(a, 1).from - 1, to: seg(a, 1).from } });
+  expect(same(a).map((x) => x.type)).toEqual(["text", "code", "text"]);
+  meet(a, b);
+  expect(same(a)).toEqual(same(b));
+});
+
+test("seed 600135, where two had brought back one line break and one of them joined it", () => {
+  together(600135, (r, w, letters) => { anything(r, w, letters); }, () => undefined);
+});
 
 test("who takes back all they did has the page they began with, and again what they made of it", () => {
   for (let seed = FROM; seed <= SEEDS; seed++) {
     const r = random(seed);
     let next = 0x4e00;
     const letters = (n: number) => Array.from({ length: n }, () => String.fromCharCode(next++)).join("");
+    wrote.clear();
     const w = writer(page(block(letters(3)), block(letters(3), "to-do"), block(`${letters(1)}\n${letters(1)}`, "code"), block(letters(2))));
     const was = same(w);
-    const back = seed % 2 === 0;
-    for (let i = 0; i < 25; i++) anything(r, w, letters, back);
-    /**
-     * Yjs may leave some of what one typed where it's typed into text that had been taken out and
-     * brought back, so there only that nothing is missing is asked.
-     */
-    const are = (want: Block[]) => {
-      const now = same(w);
-      if (!back) expect(now).toEqual(want);
-      expect(now.map((b) => [b.type, b.checked])).toEqual(want.map((b) => [b.type, b.checked]));
-      expect(now.map((b, i) => Array.from(want[i]?.text ?? "").filter((l) => !b.text.includes(l)))).toEqual(want.map(() => []));
-    };
+    for (let i = 0; i < 25; i++) anything(r, w, letters);
+    const are = (want: Block[]) => { expect(same(w)).toEqual(want); };
     // What was taken back by then can be done again until one does something else.
     insertAfter(w.view, seg(w, 0).key, { type: "text", checked: false }, letters(1));
     const made = same(w);
@@ -343,13 +375,13 @@ test("who takes back all they did has the page they began with, and again what t
       for (let i = 0; i < 40; i++) undo(w.view);
       are(was);
     } catch (e) {
-      throw new Error(`seed ${String(seed)}`, { cause: e });
+      throw because(`seed ${String(seed)}`, e);
     }
   }
 }, 120_000);
 
 test("what's written in a block stays in it, whoever moves it, ticks it or takes that back", () => {
-  for (let seed = 1; seed <= SEEDS; seed++) {
+  for (let seed = FROM; seed <= SEEDS; seed++) {
     const home = new Map<string, string>();
     together(seed, (r, w, letters) => {
       const n = (to: number) => Math.floor(r() * to);
@@ -359,7 +391,7 @@ test("what's written in a block stays in it, whoever moves it, ticks it or takes
       switch (n(8)) {
         case 0: case 1: case 2: moveBlock(w.view, s.key, seg(w, n(all.length)).key, r() < 0.5); break;
         case 3: turn(w.view, s.key, { type: s.type, checked: !s.checked }); break;
-        case 4: if (r() < 0.6) undo(w.view); else redo(w.view); break;
+        case 4: if (r() < 0.6) takeBack(w); else redo(w.view); break;
         default: {
           const insert = letters(1 + n(3));
           for (const l of insert) home.set(l, s.key);

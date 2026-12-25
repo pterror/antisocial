@@ -41,7 +41,9 @@ const bodyOf = (doc: Y.Doc): Y.Text => doc.getText("body");
 const firstOf = (doc: Y.Doc): Y.Map<unknown> => doc.getMap("first");
 /**
  * By a line break's id and one of `type`, `checked` and `at`, with a space between. One that was taken
- * out and brought back is another to Yjs, and `as` says of it which one it stands for.
+ * out and brought back is another to Yjs: `as` says of it which one it stands for, and `by` says of
+ * that one which it is now. Two people may each bring back the same one. Then `by` has the say, and
+ * the other is a block of its own, which begins as it was then: `was`.
  */
 const saidLater = (doc: Y.Doc): Y.Map<unknown> => doc.getMap("blocks");
 /** All that a page is kept in. */
@@ -98,19 +100,24 @@ const slotOf = (p: Part): string => (p.place.startsWith("+") ? p.place.slice(1) 
 const text = (runs: readonly Run[]): string => (runs.length === 1 ? (runs[0]?.text ?? "") : runs.map((r) => r.text).join(""));
 export const textOf = (b: Drawn): string => b.parts.map((p) => text(p.runs)).join("");
 
+type Kind = "type" | "checked" | "at";
+/** The one a line break stands for, or itself. */
+function standing(later: Y.Map<unknown>, br: string): string {
+  const as = later.get(`${br} as`);
+  return typeof as === "string" && later.get(`${as} by`) === br ? as : br;
+}
+const saidOfIt = (later: Y.Map<unknown>, id: string, what: Kind): unknown => later.get(`${id} ${what}`) ?? (later.get(`${id} was`) as Said | undefined)?.[what];
+
 export function readPage(doc: Y.Doc): Page {
   const [body, first, later] = pageIn(doc);
   const parts: Part[] = [];
   const slots = new Map<string, Slot>();
   const within = new Map<number, Slot[]>();
-  /** Two people who bring back the same line break each have one of their own; the second goes by its own id. */
-  const ids = new Set<string>();
   let begun = { id: "first", br: "first", at: -1, type: first.get("type"), checked: first.get("checked"), place: first.get("at") };
   let runs: Run[] = [];
   let size = 0;
   const end = () => {
     const { id, br, at, type, checked, place } = begun;
-    ids.add(id);
     parts.push({ id, br, at, nth: parts.length, type: typeof type === "string" ? type : TEXT, checked: checked === true, place: typeof place === "string" ? place : "", runs, size });
   };
   const write = (at: number, words: string) => {
@@ -135,9 +142,9 @@ export function readPage(doc: Y.Doc): Page {
           write(at + from, str.slice(from, i));
           end();
           const br = `${String(item.id.client)}:${String(item.id.clock + i)}`;
-          const as = later.size === 0 ? undefined : later.get(`${br} as`);
-          const now = (what: string) => (later.size === 0 ? undefined : later.get(`${br} ${what}`) ?? (typeof as === "string" ? later.get(`${as} ${what}`) : undefined)) ?? said[what];
-          begun = { id: typeof as === "string" && !ids.has(as) ? as : br, br, at: at + i, type: now("type"), checked: now("checked"), place: now("at") };
+          const id = later.size === 0 ? br : standing(later, br);
+          const now = (what: Kind) => (later.size === 0 ? undefined : saidOfIt(later, id, what)) ?? said[what];
+          begun = { id, br, at: at + i, type: now("type"), checked: now("checked"), place: now("at") };
           runs = [];
           size = 0;
           from = i + 1;
@@ -309,7 +316,17 @@ export function setShown(doc: Y.Doc, p: Part, to: Shown): void {
 }
 
 /** Says of a line break that was brought back which one it stands for. */
-export const standsFor = (doc: Y.Doc, br: string, id: string): void => { saidLater(doc).set(`${br} as`, id); };
+export function standsFor(doc: Y.Doc, br: string, id: string): void {
+  const later = saidLater(doc);
+  const was: Record<string, unknown> = {};
+  for (const what of ["type", "checked", "at"] as const) {
+    const v = saidOfIt(later, id, what);
+    if (v !== undefined) was[what] = v;
+  }
+  later.set(`${br} as`, id);
+  later.set(`${id} by`, br);
+  later.set(`${br} was`, was);
+}
 
 interface Spot {
   readonly at: number;

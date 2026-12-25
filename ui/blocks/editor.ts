@@ -409,6 +409,41 @@ function broughtBack(doc: Y.Doc, id: string): string | undefined {
   }
 }
 
+type Letters = Y.UndoManager["undoStack"][number]["insertions"];
+/**
+ * What's still there of some letters, wherever they went, each run cut free of what's beside it. A
+ * letter that was taken out and brought back is another one to Yjs. Its own taking back takes the
+ * whole run that the first of them is in by now, which can have grown together with others', and
+ * none of the runs that the rest are in (yjs 13.6.33).
+ */
+function whatIsLeft(tr: Y.Transaction, letters: Letters): Y.Item[] {
+  const { store } = tr.doc;
+  const runs: { id: Y.ID; len: number }[] = [];
+  for (const [client, all] of letters.clients) {
+    for (const run of all) {
+      for (let clock = run.clock; clock < run.clock + run.len; ) {
+        let id = Y.createID(client, clock);
+        let len = run.clock + run.len - clock;
+        let item: Y.Item | Y.GC;
+        for (;;) {
+          item = Y.getItem(store, id);
+          const into = id.clock - item.id.clock;
+          len = Math.min(len, item.length - into);
+          if (!(item instanceof Y.Item) || item.redone === null) break;
+          id = Y.createID(item.redone.client, item.redone.clock + into);
+        }
+        if (!item.deleted) runs.push({ id, len });
+        clock += len;
+      }
+    }
+  }
+  return runs.map(({ id, len }) => {
+    const item = Y.getItemCleanStart(tr, id);
+    if (item.length > len) Y.getItemCleanStart(tr, Y.createID(id.client, id.clock + len));
+    return item;
+  });
+}
+
 /** The page's text, and the extension that keeps an editor starting with it and the page the same. */
 export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } {
   const all = pageIn(doc);
@@ -568,7 +603,17 @@ export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } 
       const selection = selected(was, view.state.selection.main);
       let before: Before | undefined;
       quietly(view, () => {
-        const item = how === "undo" ? past.undo() : past.redo();
+        const steps = [...from];
+        const item = doc.transact((tr) => {
+          // All of them, as it goes on to the one before where there's nothing left to take back.
+          const left = steps.map((s) => whatIsLeft(tr, s.insertions));
+          const done = how === "undo" ? past.undo() : past.redo();
+          // It's over for Yjs, but what's taken out besides is to be of the same step.
+          past[how === "undo" ? "undoing" : "redoing"] = true;
+          for (const i of left.slice(from.length).flat()) if (!i.deleted) i.delete(tr);
+          return done;
+        }, past);
+        past.undoing = past.redoing = false;
         known = undefined;
         before = item?.meta.get(BEFORE) as Before | undefined;
         to.at(-1)?.meta.set(BEFORE, { gone: new Map(lost(was, page())), selection } satisfies Before);
