@@ -2,7 +2,7 @@
 -- $1 me, $2 $3 before this position and thing (null: from the newest), $4 how many
 --
 -- The newest n things are in the n places whose newest thing is newest, so only those are read into.
-with source as (select place from follow where person = $1 union select $1),
+with source as (select place from follow where person = $1 and place not in (select m.who from mute m where m.person = $1 and (m.until is null or m.until > now())) union select $1),
 newest as materialized (
   select s.place, n.pos from source s, lateral (
     select p.pos from placed p where p.place = s.place and (p.pos, p.thing) < (coalesce($2, 9223372036854775807), coalesce($3, 9223372036854775807))

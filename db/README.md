@@ -42,6 +42,18 @@ Whoever runs a place can change its rules, so `oversee` with no keeps out only a
 
 **Filters** (`add_filter`) refuse, hold or tell of words in a place, at any depth and of any kind, edits and names included. A place without any above it does nothing for those elsewhere: `attended` has the places that have or had a filter, a rule or a time to keep things, and whoever acts looks up from where they are. The world is a place too, and a filter there is everyone's. **"When this happens, do that"** (`when_then`) waits for a row of any registered fact to come or go, and does any act, as the person whose rule it is and with their rights at that moment. It happens in `run_later`, so whoever set it off doesn't wait. **A profile** (`create_profile`, `appear_as`) is a thing whose members can appear as it, in one place or everywhere. It doesn't hide who wrote what: `author` is still the person.
 
+**What the apps do** is in `0017_what_apps_do.sql`, and `select name, fn from act` lists every act with its arguments. The less obvious parts:
+
+- **Pictures.** `add_media` makes a thing of a file, and `set_picture` shows something with it (`avatar`, `banner`, `icon`, an event's `cover`). Whoever may see the thing may look at its pictures, wherever those are: ask `may_look`, not `can`, before giving out a file.
+- **`detail`** holds whatever is said about something under a heading: pronouns, flair and its colors, a poll answer's emoji, a table's values. `set_detail_here` and `be_known_as` say it for one place.
+- **What goes along with a thing.** `rows_of` gives a thing's kinds, and `facts_of` the facts registered with `travels`: labels, details, where it was forwarded from. A kind or fact registered as copied goes with a `copy`.
+- **Threads** are channels that whoever writes in them joins. Closing one lasts until something is said in it. `is_closed` works that out, also after `idle`, so nothing has to run for it.
+- **`hear`** says what reaches someone: from a place, a thing, a group (`call`), or by a person. The nearest one decides. `mute` of a person or place comes before all of them.
+- **`restrict`** holds back what someone puts in my things, for me to let stay, without telling them. `ignore` hides a request.
+- **Announcements that others' channels take over** are `publish`, and `when_then` on `published` doing `forward`. **What an answer gives a newcomer** is `include(role, answer, 'chose')`.
+- **Events** repeat by an RRULE of RFC 5545, which clients work out. The database only knows when the last is over.
+- **Layouts** are rows, one a part. `set_layout` says a whole one at once and keeps the parts given with their id, so that people's own changes to those stay.
+
 **Errors.** `AN400` bad arguments, `AN403` not allowed, `AN404` nothing there (or nothing you may know of), `AN307` decided elsewhere, `AN409` taken or changed since, `AN410` over.
 
 ## Adding a kind, a fact, a rule
