@@ -151,6 +151,17 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await done(priya);
   });
 
+  test("marks pair within a block, and never with one in the next", async () => {
+    const priya = await as(0);
+    await fresh(priya, "marks");
+    await priya.keyboard.type("*alone");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("also* and *slanted* here");
+    await so(priya, `lines().length === 2 && all(".document-body em, .document-body [class*=emphasis]").length > 0`);
+    expect(await priya.evaluate(`all(".document-body em, .document-body [class*=emphasis]").map((e) => e.textContent.replaceAll("*", "")).join("|")`)).toBe("slanted");
+    await done(priya);
+  });
+
   test("the menus: \"/\" turns a block and makes a page, \"[[\" links, and a block's own menu", async () => {
     const priya = await as(0);
     await fresh(priya, "menus");

@@ -12,7 +12,7 @@ import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { suggestions } from "@pterror/interact-editor";
+import { grammarLanguage, suggestions } from "@pterror/interact-editor";
 import type * as Y from "yjs";
 import type { Json } from "../../client/index.ts";
 import { Closed, Skeleton } from "../../public/common.tsx";
@@ -21,6 +21,7 @@ import { BlockHandle, type Turning } from "../../public/space/block-handle.tsx";
 import { Bad, opt, options } from "../../public/space/options.ts";
 import { turnBlock } from "../../public/text/block-types.ts";
 import { extensions, toolsWith, type EditorCommands, type Suggest } from "../../public/text/editor.tsx";
+import { grammar } from "../../public/text/markdown.ts";
 import { PLAIN, TEXT, type Block, type Shown } from "../blocks/blocks.ts";
 import { blocksEditor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turned } from "../blocks/editor.ts";
 
@@ -44,6 +45,12 @@ export interface BlockType {
 }
 
 const kind = (type: string, shortcuts: readonly string[], more: Partial<BlockType> = {}): BlockType => ({ type, shortcuts, ends: false, numbered: false, check: false, lines: false, marker: "", placeholder: "", ...more });
+
+/**
+ * What's written on a page is read a line at a time, tables apart: read as one text, a mark in a block
+ * would pair with one in the next, and thousands of blocks be one paragraph that's read again at each key.
+ */
+const pageGrammar = grammar.configure({ parseBlock: [{ name: "EachLine", endLeaf: (_, __, leaf) => !leaf.content.includes("|") }], remove: ["IndentedCode"] });
 
 /** Notion's block types and markdown shortcuts (`>` is Notion's toggle, which isn't here). */
 const BLOCK_TYPES: readonly BlockType[] = [
@@ -415,6 +422,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
         shortcuts,
         turning,
         writable.of(permitted(page().writable)),
+        // Ahead of the one every editor has, as the first language given is the one used.
+        grammarLanguage(pageGrammar),
         extensions("Page", o.placeholder, "markdown"),
         placeholderLine(o.placeholder),
         ...(n.suggest.length === 0 ? [] : [suggestions(n.suggest)]),
