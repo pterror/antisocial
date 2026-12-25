@@ -77,6 +77,17 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     }
     await page.mouse.up();
   };
+  /** From the next page on, what the server says waits while `holds` finds something in it. */
+  const holding = (page: Page, holds: string) => page.evaluateOnNewDocument(`{
+    const held = []; window.holds = ${holds};
+    window.release = () => { holds = () => false; for (const f of held.splice(0)) f(); };
+    window.WebSocket = class extends WebSocket {
+      constructor(...a) {
+        super(...a);
+        this.addEventListener("message", (e) => { if (holds(e.data)) { e.stopImmediatePropagation(); held.push(() => this.dispatchEvent(new MessageEvent("message", { data: e.data }))); } });
+      }
+    };
+  }`);
   /** Waits until what's written here is so in the page. */
   const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
     await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
@@ -319,7 +330,8 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
 
   test("written offline, meanwhile written in by somebody else, and all of it there when they're back", async () => {
     const [priya, tomek] = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
-    await Promise.all([so(priya, `lines().length > 0`), so(tomek, `lines().length > 0`)]);
+    // The page comes before the list of them, and one who has never had that can't have it offline.
+    await Promise.all([so(priya, `lines().length > 0 && link("frogs (research)") !== undefined`), so(tomek, `lines().length > 0`)]);
     await priya.setOfflineMode(true);
     await so(priya, `document.querySelector("[data-offline]") !== null`);
     const first = (await lines(priya))[0]?.slice(6, 16) ?? "";
@@ -385,6 +397,28 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
       await done(priya);
     }, 60_000);
   }
+
+  test("offline before the list of pages ever came, one writes on the page all the same, and the list is there once they're back", async () => {
+    const priya = await as(0);
+    const place = await fresh(priya, "first of all");
+    await priya.keyboard.type("one");
+    await saved(priya);
+    const other = await as(0, "quiet");
+    await holding(other, `(m) => m.includes("books 📚")`);
+    await other.goto(`${base}/https/jotter.notes/${place}`);
+    await are(other, "text: one");
+    await other.setOfflineMode(true);
+    await so(other, `document.querySelector("[data-offline]") !== null`);
+    expect(await other.evaluate(`all(".tree-link").length`)).toBe(0);
+    await cursor(other, "one");
+    await other.keyboard.type(" and two");
+    await other.evaluate("holds = () => false");
+    await other.setOfflineMode(false);
+    await so(other, `link("books 📚") !== undefined`);
+    for (const p of [priya, other]) await are(p, "text: one and two");
+    await saved(other);
+    await done(priya, other);
+  });
 
   test("a block moved while another writes in it, moves it too, or is offline, is there once with all that was written", async () => {
     const [priya, tomek] = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
@@ -480,17 +514,6 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     });
   }
 
-  /** From the next page on, what the server says waits while `holds` finds something in it. */
-  const holding = (page: Page, holds: string) => page.evaluateOnNewDocument(`{
-    const held = []; let holds = ${holds};
-    window.release = () => { holds = () => false; for (const f of held.splice(0)) f(); };
-    window.WebSocket = class extends WebSocket {
-      constructor(...a) {
-        super(...a);
-        this.addEventListener("message", (e) => { if (holds(e.data)) { e.stopImmediatePropagation(); held.push(() => this.dispatchEvent(new MessageEvent("message", { data: e.data }))); } });
-      }
-    };
-  }`);
   /** What says whether somebody may write, and what came of what they did. */
   const RIGHTS = `(m) => m.includes('"write"') || m.startsWith('{"done"') || m.startsWith('{"refused"') || m.includes('"refused":"')`;
   const allow = (page: Page, place: string, act: string, yes = true) => page.evaluate(async (args) => { const o = await (window as unknown as { world: { act: (a: string, x: unknown) => { done: Promise<{ ok: boolean; why?: string }> } } }).world.act("allow", args).done; if (!o.ok) throw new Error(o.why); }, { thing: place, act, stand: "self", who: demo.people.tomek, yes });
@@ -559,9 +582,15 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await done(priya, tomek);
   });
 
+  /** From the next page on, whatever is read from the store takes this much longer, in ms, as on a busy disk. */
+  const slowStore = (page: Page, ms: number) => page.evaluateOnNewDocument(`{
+    const { set } = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "onsuccess");
+    Object.defineProperty(IDBRequest.prototype, "onsuccess", { set(fn) { set.call(this, (e) => { setTimeout(() => fn.call(this, e), ${String(ms)}); }); } });
+  }`);
+
   for (const [what, acts] of [["to write", ["write"]], ["to see it at all", ["write", "see"]]] as const) {
-    for (const reload of [false, true]) {
-      test(`who had the right ${what} taken away while offline keeps what they wrote${reload ? ", also closed meanwhile" : ""}`, async () => {
+    for (const [reload, slow] of [[false, 0], [true, 0], [true, 700]] as const) {
+      test(`who had the right ${what} taken away while offline keeps what they wrote${reload ? ", also closed meanwhile" : ""}${slow > 0 ? ", on a slow disk" : ""}`, async () => {
         const [priya, tomek] = await Promise.all([as(0), as(1)]);
         const place = await fresh(priya, "taken away");
         await priya.keyboard.type("one");
@@ -585,6 +614,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
         if (reload) {
           await tomek.goto("about:blank");
           await tomek.setOfflineMode(false);
+          if (slow > 0) await slowStore(tomek, slow);
           await tomek.goto(`${base}/https/quipline.social/`);
         } else await tomek.setOfflineMode(false);
         // What she wrote before it was refused may be in the paragraph already.
@@ -595,6 +625,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
           await are(tomek, "text: still one");
           await so(tomek, `space().querySelector(".cm-content").contentEditable === "false"`);
         } else await so(tomek, `lines().length === 0`);
+        await so(tomek, `document.querySelector(".unsent button") !== null`);
         await tomek.evaluate(`[...document.querySelectorAll(".unsent button")].at(-1).click()`);
         await so(tomek, `document.querySelector(".unsent") === null`);
         await are(priya, "text: still one");
