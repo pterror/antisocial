@@ -67,6 +67,8 @@ export const composerOptions = options({
   attachMax: opt.int(10),
   attachBytes: opt.intOrNone(),
   alt: opt.bool(false),
+  /** It's sent only with a file (a photo site's posts). */
+  needsFile: opt.bool(false),
   /** The label of a button gathering the composer's own controls (choosing files, starting parts) into a menu, as Discord's "+"; none: they sit in the bar. */
   menu: opt.textOrNone(),
   /** The label of the plain post where the parts are offered as kinds of post above the field, as Reddit's Text and Poll; none: parts start from the bar. */
@@ -124,11 +126,12 @@ export function composer(o: ComposerOptions, n: ComposerNeeds) {
       ) : (
         <Composer o={o} n={n} into={n.into()} />
       ),
-    item: (row: Row, depth: number) => (depth > 0 ? null : <Composer o={o} n={n} into={row.thing} />),
+    item: (row: Row, depth: number) => (depth > 0 ? null : <Composer o={o} n={n} into={row.thing} answers={row.thing} />),
   };
 }
 
-function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | null }) {
+/** `answers`: the item it's placed in, which what's written there answers. */
+function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | null; answers?: Key }) {
   const { o, n } = props;
   const [text, setText] = createSignal("");
   const [title, setTitle] = createSignal("");
@@ -145,7 +148,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   };
   useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && o.surface === "inline" && props.into !== null);
   const parts = n.parts.map((make) => make());
-  const held = () => parts.map((p) => (p.active() ? p.problem() : null)).find((x) => x !== null) ?? tray.waiting();
+  const held = () => parts.map((p) => (p.active() ? p.problem() : null)).find((x) => x !== null) ?? tray.waiting() ?? (o.needsFile && !tray.any() ? "Add a photo or video first." : null);
   /** Says it, with the files chosen: they're made things of first, and their bytes follow. */
   const post = async (into: Key, text: string, more: Record<string, Json>, by: ComposerPart["say"]) => {
     const files = await tray.take();
@@ -160,6 +163,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   };
   const send = async (into: Key, d: Drafts) => {
     const replyTo = answering();
+    const answers = replyTo ?? props.answers;
     const sentTitle = d.title?.take() ?? "";
     const by = answeredBy();
     n.typing?.(into, "");
@@ -169,7 +173,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
       const text = body.trim();
       const named = await n.named(text);
       const mentions = [...new Set([...named.mentions, ...(replyTo !== null && mention() && by !== null && by !== n.me ? [by] : [])])];
-      return post(into, text, { ...(o.title && sentTitle.trim() !== "" ? { name: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { reply_to: replyTo }), ...(mentions.length === 0 ? {} : { mentions }), ...(named.here ? { here: true } : {}) }, parts.find((p) => p.active() && p.say !== null)?.say ?? null);
+      return post(into, text, { ...(o.title && sentTitle.trim() !== "" ? { name: sentTitle.trim() } : {}), ...(answers === undefined ? {} : { reply_to: answers }), ...(mentions.length === 0 ? {} : { mentions }), ...(named.here ? { here: true } : {}) }, parts.find((p) => p.active() && p.say !== null)?.say ?? null);
     });
     if (ok) done(parts);
     else {
@@ -214,7 +218,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     </Show>
   );
   return (
-    <Show when={props.into !== null && (o.surface === "dialog" || !n.focused()) ? props.into : null} keyed>
+    <Show when={props.into !== null && (o.surface === "dialog" || props.answers !== undefined || !n.focused()) ? props.into : null} keyed>
       {(into) => (
         <Show
           when={open()}
