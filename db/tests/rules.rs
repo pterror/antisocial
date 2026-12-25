@@ -465,6 +465,8 @@ async fn asking_about_many_is_asking_about_each(db: PgPool) {
     let w = World::new(db);
     let world = "
         delete from thing where id <> 1;
+        -- The ids are given out again, which never happens otherwise.
+        delete from gone;
         insert into thing (id, author) select g, case when g > 10 and random() < 0.7 then 2 + floor(random() * 8)::int end from generate_series(2, 45) g order by g;
         insert into placed (thing, place, actor, shares, held, until)
           select t, p, 2 + floor(random() * 8)::int, random() < 0.9, random() < 0.1, case when random() < 0.1 then now() + (random() - 0.5) * interval '1 day' end
