@@ -102,7 +102,7 @@ hits as (
   select thing from rest where can($1, 'see', thing) and ($7::text[] is null or sees_it_has($1, thing, $7))
   limit $6)
 select h.thing, w.place, w.pos, c.key, c.author, c.author_name, c.made_at, c.dated, c.name,
-  case when e.cut then coalesce(translate(e.excerpt, E'\x02\x03', ''), left(c.body, 300) || '…') else c.body end as body,
+  case when e.cut then translate(e.excerpt, E'\x02\x03', '') else c.body end as body,
   c.kinds, c.counts, c.mine, c.profile, c.edited_at, e.excerpt, e.cut
 from hits h, lateral card($1, h.thing, null) c,
   lateral (select x.place, x.pos from ((select p.place, p.pos, 1 as far from placed p where p.thing = h.thing and p.place = any ((select places from mine)::bigint[])
@@ -110,5 +110,5 @@ from hits h, lateral card($1, h.thing, null) c,
     order by p.shares desc, p.pos limit 1)
     union all select f.place, f.pos, 2 from found_in($1, h.thing, (select places from mine)::bigint[], $9, $10) f order by far limit 1) x) w,
   -- Of something long only what it says around the words, which is all of it that a list of what was found shows.
-  lateral (select case when $2::text is not null and c.body is not null then excerpt(c.body, looking_for($2)) end as excerpt, length(c.body) > 500 as cut) e
+  lateral (select case when $2::text is not null and c.body is not null then excerpt(c.body, looking_for($2)) end as excerpt, $2::text is not null and length(c.body) > 500 as cut) e
 order by h.thing desc
