@@ -66,10 +66,15 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     const grip = (await page.evaluate(`(() => { const r = space().querySelector(".block-handle-grip").getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()`)) as [number, number];
     await page.mouse.move(...grip);
     await page.mouse.down();
-    const [, to] = await middle(page, under);
     await page.mouse.move(grip[0], grip[1] + 10, { steps: 4 });
-    await page.mouse.move(grip[0], to + 5, { steps: 6 });
-    await Bun.sleep(100);
+    // The page may scroll meanwhile, so it's followed until the line says that's where it goes.
+    for (let i = 0; ; i++) {
+      const [, to] = await middle(page, under);
+      await page.mouse.move(grip[0], to + 5, { steps: 3 });
+      await Bun.sleep(30);
+      if (await page.evaluate(`(() => { const l = space().querySelector(".block-drop")?.getBoundingClientRect(); const r = all(".document-body .cm-line").findLast((x) => x.textContent.includes(${JSON.stringify(under)})).getBoundingClientRect(); return l !== undefined && Math.abs(l.top + l.height / 2 - r.bottom) < 5; })()`)) break;
+      if (i > 60) throw new Error(`no line under ${under}`);
+    }
     await page.mouse.up();
   };
   /** Waits until what's written here is so in the page. */
