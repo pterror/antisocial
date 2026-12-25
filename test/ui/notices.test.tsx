@@ -58,7 +58,7 @@ test("the inbox draws replies whole and reactions as a line that leads there, ma
   const list = [notice("reply", "dae", { item: "r1", at: 20 }), notice("reaction", "tomek", { at: 8, text: "first light" }), notice("mention/role", "ana", { item: "m1", at: 4 })];
   const host = draw(() => notifications(notificationsOptions.decode({ tabs: [{ label: "For You", why: ["*"] }, { label: "Unreads", list: "unreads" }, { label: "Elsewhere", list: "absent" }, { label: "Mentions", why: ["mention"] }] }), {
     notices: () => list, ready: () => true, item: (id) => message(id, "lovely"), seen: { get: seen, set: (v) => { setSeen(v); return ok(); } }, who, drawItem,
-    linkTo: (id) => () => `/at/${id}`, person: () => null, lists: (name) => (name === "unreads" ? () => <p class="brought" /> : null), icon,
+    linkTo: (id) => () => `/at/${id}`, person: () => null, lists: (name) => (name === "unreads" ? () => <p class="brought" /> : null), follow: null, picture: () => null, icon,
   }).draw());
   await settled();
   expect([...host.querySelectorAll("[data-drawn]")].map((e) => e.getAttribute("data-drawn"))).toEqual(["r1", "m1"]);

@@ -88,6 +88,10 @@ export const notificationsOptions = options({
   sections: opt.json<Section[]>([], sectionsOf),
   /** Lists other parts bring drawn above the rows of every tab, by name; one nothing brings is left out. */
   above: opt.texts([]),
+  /** Reasons whose rows carry the button following whoever it was ("Follow back"). */
+  follow: opt.texts([]),
+  /** The first picture of what a row is about, at its end. */
+  pictures: opt.bool(false),
 });
 
 export type NotificationsOptions = ReturnType<typeof notificationsOptions.decode>;
@@ -108,6 +112,10 @@ export interface NotificationsNeeds {
   person: (id: Key) => string | null;
   /** A list another part draws, by the name a tab gives it; null where nothing brings it. */
   lists: (name: string) => (() => JSX.Element) | null;
+  /** The site's button following a person, where it follows people. */
+  follow: ((who: Key) => JSX.Element) | null;
+  /** Where the first picture of something is served, if it has one. */
+  picture: (thing: Key) => string | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -264,8 +272,10 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: read
   const people = [...new Set(props.row.flatMap((x) => (x.by === null ? [] : [x.by])))];
   const person = first.why === "follow" || first.why === "approved";
   const href = person ? () => (first.by === null ? null : n.person(first.by)) : n.linkTo(first.item ?? first.about);
+  const followed = among(first.why, props.o.follow) && people.length === 1 ? first.by : null;
+  const picture = () => (props.o.pictures && !person ? n.picture(first.about) : null);
   const name = (id: Key | undefined) => <strong class="notification-who">{nameOf(n, id)}</strong>;
-  return (
+  const line = () => (
     <a class="notification-line" href={href() ?? undefined}>
       <span class="notification-icon"><ReasonIcon n={n} meaning={entryOf(props.o.icons, first.why)} /></span>
       <span class="notification-avatars">
@@ -280,7 +290,14 @@ function Line(props: { o: NotificationsOptions; n: NotificationsNeeds; row: read
         </time>
       </span>
       <Show when={!person && first.text !== ""}><span class="notification-about">{first.text}</span></Show>
+      <Show when={picture()}>{(src) => <img class="notification-picture" src={src()} alt="" loading="lazy" />}</Show>
     </a>
+  );
+  return (
+    <>
+      {line()}
+      <Show when={followed}>{(by) => <span class="notification-follow">{n.follow?.(by())}</span>}</Show>
+    </>
   );
 }
 

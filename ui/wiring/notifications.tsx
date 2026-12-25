@@ -1,6 +1,9 @@
-import { createResource, type JSX } from "solid-js";
+import { createMemo, createResource, type JSX } from "solid-js";
+import { mediaPath } from "../../client/files.ts";
 import type { Key } from "../../client/index.ts";
 import { module } from "../compose.tsx";
+import { createView } from "../live.ts";
+import { filesOf } from "../modules/attachments.tsx";
 import { notifications, notificationsOptions } from "../modules/notifications.tsx";
 import { whoIn } from "../parts/names.ts";
 import { noticesOf } from "../parts/notices.ts";
@@ -20,8 +23,11 @@ export default module({
     const told = noticesOf(app, of);
     const lists = of.lent("noticeList", app);
     const find = linkInPlace(app, of);
+    const notices = o.of === "posts" ? told.ofPosts() : told.all;
+    const pictured = createMemo<readonly Key[]>(() => (o.pictures ? [...new Set(notices().flatMap((x) => (x.about === app.me ? [] : [x.about])))].sort() : []), [], { equals: (a, b) => a.join() === b.join() });
+    const about = createView(app.client, () => (pictured().length === 0 ? null : { view: "thing", args: { things: [...pictured()] } }), { hold: true });
     return notifications(o, {
-      notices: o.of === "posts" ? told.ofPosts() : told.all,
+      notices,
       ready: told.ready,
       item: told.item,
       seen: app.setting("notices.seen"),
@@ -34,6 +40,12 @@ export default module({
       },
       person: (id) => app.links.person(id),
       lists: (name) => lists.find((l) => l.name === name)?.draw ?? null,
+      follow: of.lent("follow", app)[0] ?? null,
+      picture: (thing) => {
+        const row = about.row(thing);
+        const file = row === undefined ? undefined : filesOf(row).find((f) => f.type.startsWith("image/") || f.poster !== null);
+        return file === undefined ? null : mediaPath(file.type.startsWith("image/") ? file.id : (file.poster ?? file.id));
+      },
       icon: app.icon,
     });
   },
