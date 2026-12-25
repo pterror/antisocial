@@ -101,7 +101,7 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
         .await[0];
     assert_eq!(
         card["counts"],
-        json!({"liked": 1, "reaction 🌿": 1, "refers reply": 1, "kitchen.cooked": [1, 4]})
+        json!({"liked": 1, "reaction 🌿": 1, "refers reply": 1, "kitchen.cooked": [1, 4], "repost": 1})
     );
     let mine: Vec<&str> = card["mine"]
         .as_array()
@@ -109,7 +109,7 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
         .iter()
         .map(|m| m["what"].as_str().unwrap())
         .collect();
-    assert_eq!(mine, ["kitchen.cooked", "liked", "reaction"]);
+    assert_eq!(mine, ["kept", "kitchen.cooked", "liked", "reaction"]);
     let told = w.ask(NOTICES, vec![Id(priya), NoTime, Count(9)]).await;
     assert_eq!(
         told.iter()

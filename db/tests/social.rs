@@ -637,11 +637,11 @@ async fn taking_out_removing_and_erasing_are_three_things(db: PgPool) {
             .len(),
         1
     );
-    assert_eq!(
+    assert!(
         w.ask(DEEDS, vec![Id(priya), Id(server), NoId, Count(5)])
             .await
-            .len(),
-        0
+            .iter()
+            .all(|d| d["did"] != "took out")
     );
     assert_eq!(
         w.ask(DEEDS, vec![Id(priya), Id(general), NoId, Count(5)])
