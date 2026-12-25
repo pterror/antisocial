@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use std::sync::Arc;
 use world_server::config::Config;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -369,4 +370,44 @@ async fn shown_comes_after_counts_that_were_put_off() {
         }
     }
     s.stop().await;
+}
+
+/// While others keep opening a place, what they missed meanwhile is passed on together with what's new to everyone, and
+/// what's read for that is often newer than what the rest have heard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_some_are_told_early_is_told_to_everyone() {
+    let t = Test::new("again_early").await;
+    let s = Arc::new(t.serve().await);
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let (n, _) = bo.open("place", json!({"place": room})).await;
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut others = vec![];
+    for i in 0..6 {
+        let mut c = t.person(&s, &format!("c{i}")).await;
+        c.act("join_in", json!({"place": place})).await;
+        let done = done.clone();
+        others.push(tokio::spawn(async move {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let (n, _) = c.open("place", json!({"place": room})).await;
+                c.send(json!({"close": n})).await;
+                c.log.clear();
+            }
+        }));
+    }
+    for _ in 0..100 {
+        let hidden = ada.say(room, "to be hidden").await;
+        let reply = ada.make("say", json!({"place": room, "text": "reply", "reply_to": hidden})).await;
+        ada.act("allow", json!({"thing": hidden, "act": "see", "stand": "anyone", "yes": false, "weight": 1})).await;
+        // Bo has the reply again, or for the first time, and not what it replies to.
+        let has = |m: &Value| m["view"] == n && row(m, reply).is_object() || m["in"] == json!(room) && m["thing"] == json!(reply);
+        bo.find("the reply by itself", |m| has(m) && !m.to_string().contains(&hidden.to_string())).await;
+        bo.log.clear();
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    for o in others {
+        o.await.unwrap();
+    }
+    Arc::into_inner(s).unwrap().stop().await;
 }
