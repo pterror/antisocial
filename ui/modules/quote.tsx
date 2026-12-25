@@ -26,7 +26,7 @@ function Quoted(props: { n: QuoteNeeds; of: Key; depth: number }) {
     <div class="quoted">
       <Ready load={live.refused() !== null ? { state: "ready" as const, value: null } : loadedOf(live, thing)}>
         {(q) => (
-          <Show when={q?.item === undefined ? null : q} fallback={<Closed what="post" />}>
+          <Show when={q?.item == null ? null : q} fallback={<Closed what="post" />}>
             {(row) => props.n.drawItem(row(), props.depth + 1)}
           </Show>
         )}

@@ -81,7 +81,7 @@ function List(props: { o: PinsOptions; n: PinsNeeds }) {
             <h2>{o.title}</h2>
           </header>
           <ol class="pins-list">
-            <For each={n.pins().filter((p) => p.item !== undefined)} fallback={<li class="pins-empty">{o.empty}</li>}>
+            <For each={n.pins().filter((p) => p.item != null)} fallback={<li class="pins-empty">{o.empty}</li>}>
               {(p) => {
                 const by = () => n.who(p.item?.author ?? "");
                 return (
