@@ -1225,7 +1225,7 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) .profile-tabs button[aria-selected="true"] { border-color: var(--text); color: var(--text); }
 :where(.space[data-composition="photo-profile"]) .space-header > .person-actions { position: absolute; inset-block-start: 40px; inset-inline-end: 24px; }
 :where(.space[data-composition="photo-profile"]) .space-header { position: relative; }
-.post-modal-body { inline-size: min(1000px, 88vw); max-inline-size: 100%; }
+.post-modal-body { inline-size: min(1000px, 88vw); max-inline-size: 100%; outline: 0; }
 .post-modal-body > .item > .item-photo { min-block-size: min(600px, 80vh); }
 .post-modal-close { color: var(--text); }
 :where(.space[data-composition="photo-profile"]) .profile-tabs { display: flex; }
