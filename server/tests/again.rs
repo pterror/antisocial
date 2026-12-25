@@ -89,7 +89,11 @@ async fn a_queue_is_done_in_its_order_whatever_fails() {
         many.push(tokio::spawn(async move {
             let mut asked = vec![];
             for i in 0..40 {
-                let args = if i % 7 == 3 { json!({"place": room, "text": "no", "reply_to": Uuid::now_v7()}) } else { json!({"place": room, "text": format!("{n}:{i}")}) };
+                let args = if i % 7 == 3 {
+                    json!({"place": room, "text": "no", "reply_to": Uuid::now_v7()})
+                } else {
+                    json!({"place": room, "text": format!("{n}:{i}")})
+                };
                 asked.push((i % 7 == 3, c.ask("say", args).await));
             }
             for (fails, r) in asked {
@@ -101,7 +105,7 @@ async fn a_queue_is_done_in_its_order_whatever_fails() {
         m.await.unwrap();
     }
     let (_, m) = ada.open("place", json!({"place": room, "count": 1000})).await;
-    let mut last = vec![40; 8];
+    let mut last = [40; 8];
     let mut n = 0;
     for r in m["rows"].as_array().unwrap() {
         let Some((who, i)) = r[2]["item"]["is"]["said"]["body"].as_str().unwrap().split_once(':') else { continue };

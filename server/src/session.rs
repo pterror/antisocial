@@ -41,10 +41,11 @@ pub async fn new(world: &World, account: Uuid) -> sqlx::Result<String> {
 pub async fn find(world: &World, headers: &HeaderMap) -> sqlx::Result<Option<Session>> {
     let Some(token) = token(headers) else { return Ok(None) };
     let token = Sha256::digest(&token).to_vec();
-    let found: Option<(Uuid, f64)> = sqlx::query_as("select account, extract(epoch from until - now())::float8 from server.session where token = $1 and until > now()")
-        .bind(&token)
-        .fetch_optional(&world.reads)
-        .await?;
+    let found: Option<(Uuid, f64)> =
+        sqlx::query_as("select account, extract(epoch from until - now())::float8 from server.session where token = $1 and until > now()")
+            .bind(&token)
+            .fetch_optional(&world.reads)
+            .await?;
     Ok(found.map(|(account, left)| Session { account, token, left }))
 }
 

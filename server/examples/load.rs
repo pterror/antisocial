@@ -99,7 +99,16 @@ struct Person {
     room: Uuid,
 }
 
-async fn connect(n: usize, a: SocketAddr, key: Uuid, token: String, stats: Arc<Stats>, start: Instant, next: Option<Uuid>, stop: Arc<AtomicU64>) -> mpsc::UnboundedSender<String> {
+async fn connect(
+    n: usize,
+    a: SocketAddr,
+    key: Uuid,
+    token: String,
+    stats: Arc<Stats>,
+    start: Instant,
+    next: Option<Uuid>,
+    stop: Arc<AtomicU64>,
+) -> mpsc::UnboundedSender<String> {
     // One address has fewer than 28,000 ports to go out from.
     let from = Ipv4Addr::new(127, 0, 1 + (n / 20_000) as u8, 1);
     let stream = loop {
@@ -211,7 +220,12 @@ async fn main() {
             for some in part.chunks(500) {
                 let (n, acc): (Vec<i64>, Vec<Uuid>) = some.iter().copied().unzip();
                 let r: Vec<(i64, i64)> =
-                    sqlx::query_as("select n, create_person('person ' || n, null, a, uuidv7()) from unnest($1::bigint[], $2::uuid[]) x(n, a)").bind(n).bind(acc).fetch_all(&db).await.unwrap();
+                    sqlx::query_as("select n, create_person('person ' || n, null, a, uuidv7()) from unnest($1::bigint[], $2::uuid[]) x(n, a)")
+                        .bind(n)
+                        .bind(acc)
+                        .fetch_all(&db)
+                        .await
+                        .unwrap();
                 found.extend(r);
             }
             found
@@ -223,11 +237,23 @@ async fn main() {
             ids[n as usize] = id;
         }
     }
-    let keys: std::collections::HashMap<i64, Uuid> = sqlx::query_as("select id, key from thing where id = any ($1)").bind(&ids).fetch_all(&db).await.unwrap().into_iter().collect();
+    let keys: std::collections::HashMap<i64, Uuid> =
+        sqlx::query_as("select id, key from thing where id = any ($1)").bind(&ids).fetch_all(&db).await.unwrap().into_iter().collect();
     let community = async |owner: i64| -> (Uuid, Uuid) {
         let key = Uuid::now_v7();
-        sqlx::query("select perform_as($1, 'create_community', $2)").bind(owner).bind(json!({"name": "a room", "open": true, "key": key})).execute(&db).await.unwrap();
-        let channel = sqlx::query_scalar("select t.key from thing c join placed p on p.place = c.id join channel h using (thing) join thing t on t.id = p.thing where c.key = $1").bind(key).fetch_one(&db).await.unwrap();
+        sqlx::query("select perform_as($1, 'create_community', $2)")
+            .bind(owner)
+            .bind(json!({"name": "a room", "open": true, "key": key}))
+            .execute(&db)
+            .await
+            .unwrap();
+        let channel = sqlx::query_scalar(
+            "select t.key from thing c join placed p on p.place = c.id join channel h using (thing) join thing t on t.id = p.thing where c.key = $1",
+        )
+        .bind(key)
+        .fetch_one(&db)
+        .await
+        .unwrap();
         (key, channel)
     };
     let mut channels = vec![];
@@ -290,11 +316,22 @@ async fn main() {
     until("greeting", || stats.messages.load(Relaxed) >= a.people as u64).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     let idle = process(a.pid);
-    println!("{} connected in {:.1} s ({:.0} a second), with nothing open: {:.0} MB, {:.1} KB each", a.people, took.as_secs_f64(), a.people as f64 / took.as_secs_f64(), idle.0 as f64 / 1e6, (idle.0 - empty.0) as f64 / a.people as f64 / 1e3);
+    println!(
+        "{} connected in {:.1} s ({:.0} a second), with nothing open: {:.0} MB, {:.1} KB each",
+        a.people,
+        took.as_secs_f64(),
+        a.people as f64 / took.as_secs_f64(),
+        idle.0 as f64 / 1e6,
+        (idle.0 - empty.0) as f64 / a.people as f64 / 1e3
+    );
 
     let at = Instant::now();
     for (n, p) in all.iter().enumerate() {
-        for (i, (view, args)) in [("place", json!({"place": p.room})), ("here", json!({"place": p.room})), ("unread", json!({"places": [p.room]})), ("my_places", json!({}))].into_iter().enumerate() {
+        for (i, (view, args)) in
+            [("place", json!({"place": p.room})), ("here", json!({"place": p.room})), ("unread", json!({"places": [p.room]})), ("my_places", json!({}))]
+                .into_iter()
+                .enumerate()
+        {
             let _ = p.to.send(json!({"open": i, "view": view, "args": args}).to_string());
         }
         if n % 200 == 199 {
@@ -305,7 +342,13 @@ async fn main() {
     let took = at.elapsed();
     tokio::time::sleep(Duration::from_secs(3)).await;
     let open = process(a.pid);
-    println!("each with a room, who is there, what's new and their places open, all opened in {:.1} s ({:.0} views a second): {:.0} MB, {:.1} KB each", took.as_secs_f64(), 4.0 * a.people as f64 / took.as_secs_f64(), open.0 as f64 / 1e6, (open.0 - empty.0) as f64 / a.people as f64 / 1e3);
+    println!(
+        "each with a room, who is there, what's new and their places open, all opened in {:.1} s ({:.0} views a second): {:.0} MB, {:.1} KB each",
+        took.as_secs_f64(),
+        4.0 * a.people as f64 / took.as_secs_f64(),
+        open.0 as f64 / 1e6,
+        (open.0 - empty.0) as f64 / a.people as f64 / 1e3
+    );
     stats.take();
 
     for rate in &a.rates {
@@ -324,7 +367,12 @@ async fn main() {
         }
         let took = from.elapsed().as_secs_f64();
         let (seen, done) = stats.take();
-        println!("\n{rate} things said a second in rooms of {}, {:.0} messages a second out, server at {:.0} % of a core", a.room, (stats.messages.load(Relaxed) - before) as f64 / took, (process(a.pid).1 - cpu) / took * 100.0);
+        println!(
+            "\n{rate} things said a second in rooms of {}, {:.0} messages a second out, server at {:.0} % of a core",
+            a.room,
+            (stats.messages.load(Relaxed) - before) as f64 / took,
+            (process(a.pid).1 - cpu) / took * 100.0
+        );
         if seen.len() != expected {
             println!("  {} of {expected} arrived", seen.len());
         }
@@ -341,7 +389,12 @@ async fn main() {
         stop.store(1, Relaxed);
         let cpu = process(a.pid).1 - from;
         let (_, done) = stats.take();
-        println!("\n{} people in as many rooms, each saying the next thing once the last is done: {:.0} a second, server at {:.0} % of a core", writers.len(), done.len() as f64 / a.seconds as f64, cpu / a.seconds as f64 * 100.0);
+        println!(
+            "\n{} people in as many rooms, each saying the next thing once the last is done: {:.0} a second, server at {:.0} % of a core",
+            writers.len(),
+            done.len() as f64 / a.seconds as f64,
+            cpu / a.seconds as f64 * 100.0
+        );
         show("until it's done", &done);
         tokio::time::sleep(Duration::from_secs(3)).await;
         stats.take();
@@ -382,5 +435,10 @@ async fn main() {
         let took = until("everyone losing the room", || stats.refused.load(Relaxed) >= refused + some.len() as u64 - 1).await;
         println!("the room closed to all of them: the last is told after {:.0} ms", took.as_secs_f64() * 1e3);
     }
-    println!("\nserver at the end: {:.0} MB; {} connections were closed; {:.1} GB of messages", process(a.pid).0 as f64 / 1e6, stats.closed.load(Relaxed), stats.bytes.load(Relaxed) as f64 / 1e9);
+    println!(
+        "\nserver at the end: {:.0} MB; {} connections were closed; {:.1} GB of messages",
+        process(a.pid).0 as f64 / 1e6,
+        stats.closed.load(Relaxed),
+        stats.bytes.load(Relaxed) as f64 / 1e9
+    );
 }

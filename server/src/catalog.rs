@@ -152,9 +152,7 @@ impl Catalog {
                 t.about = Some(col);
             }
         }
-        for (oid, id, holds) in
-            sqlx::query_as::<_, (sqlx::postgres::types::Oid, i32, bool)>("select tbl::oid, id, holds from kind").fetch_all(&mut *t).await?
-        {
+        for (oid, id, holds) in sqlx::query_as::<_, (sqlx::postgres::types::Oid, i32, bool)>("select tbl::oid, id, holds from kind").fetch_all(&mut *t).await? {
             tables.entry(oid.0).and_modify(|t| (t.kind, t.kind_id, t.holds) = (true, id, holds));
         }
         for (oid, key) in sqlx::query_as::<_, (sqlx::postgres::types::Oid, Vec<String>)>(

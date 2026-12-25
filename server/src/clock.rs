@@ -42,7 +42,9 @@ pub async fn later(world: Arc<World>) {
             // What one did can be what others wait for. A few at a time, as all of a call is one transaction.
             while sqlx::query_scalar::<_, i32>("select run_later(10)").fetch_one(&db).await? > 0 {}
             // What's due and still there is being done by another.
-            sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later where at > now()").fetch_one(&world.reads).await
+            sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later where at > now()")
+                .fetch_one(&world.reads)
+                .await
         };
         let wait = match next.await {
             Ok(None) => Duration::from_secs(86400),
@@ -148,7 +150,9 @@ pub async fn until(world: Arc<World>, mut rows: mpsc::UnboundedReceiver<(i64, Ro
 async fn ending(world: &World, t: &Arc<Table>, within: Duration) -> sqlx::Result<Vec<(i64, Row)>> {
     let name = t.name.split('.').map(quoted).collect::<Vec<_>>().join(".");
     let until = quoted(t.until.as_deref().unwrap_or("until"));
-    let sql = format!("select (extract(epoch from x.{until}) * 1000000)::bigint, to_jsonb(x) from {name} x where x.{until} > now() and x.{until} <= now() + make_interval(secs => $1)");
+    let sql = format!(
+        "select (extract(epoch from x.{until}) * 1000000)::bigint, to_jsonb(x) from {name} x where x.{until} > now() and x.{until} <= now() + make_interval(secs => $1)"
+    );
     let rows = crate::db::sql(&sql).bind(within.as_secs_f64()).fetch_all(&world.reads).await?;
     let texts = TEXTS.iter().find(|x| x.0 == t.name).map_or(&[][..], |x| x.1);
     Ok(rows
@@ -169,7 +173,12 @@ fn quoted(s: &str) -> String {
 /// who is here counts only as long.
 pub struct Lease;
 impl Lease {
-    pub async fn take(options: &PgConnectOptions, server: &Arc<str>, alone: bool, now: mpsc::UnboundedSender<now::Cmd>) -> Result<tokio::task::JoinHandle<()>, crate::Error> {
+    pub async fn take(
+        options: &PgConnectOptions,
+        server: &Arc<str>,
+        alone: bool,
+        now: mpsc::UnboundedSender<now::Cmd>,
+    ) -> Result<tokio::task::JoinHandle<()>, crate::Error> {
         let mut db = Self::hold(options, server, alone).await?;
         let (options, server) = (options.clone(), server.clone());
         Ok(tokio::spawn(async move {
@@ -234,7 +243,8 @@ pub async fn sweep(world: Arc<World>) {
 }
 
 async fn dead(world: &World) -> sqlx::Result<()> {
-    let others: Vec<String> = sqlx::query_scalar("select distinct server from connection where server <> $1").bind(&*world.server).fetch_all(&world.reads).await?;
+    let others: Vec<String> =
+        sqlx::query_scalar("select distinct server from connection where server <> $1").bind(&*world.server).fetch_all(&world.reads).await?;
     for server in others {
         let mut t = world.reads.begin().await?;
         let gone: bool = sqlx::query_scalar("select pg_try_advisory_xact_lock(hashtextextended($1, 1))").bind(&server).fetch_one(&mut *t).await?;
@@ -243,7 +253,10 @@ async fn dead(world: &World) -> sqlx::Result<()> {
         }
         tracing::info!("server {server} is gone");
         let were: Vec<(i64, i64)> =
-            sqlx::query_as("delete from here h using connection c where c.id = h.connection and c.server = $1 returning h.place, h.person").bind(&server).fetch_all(&mut *t).await?;
+            sqlx::query_as("delete from here h using connection c where c.id = h.connection and c.server = $1 returning h.place, h.person")
+                .bind(&server)
+                .fetch_all(&mut *t)
+                .await?;
         sqlx::query("delete from connection where server = $1").bind(&server).execute(&mut *t).await?;
         t.commit().await?;
         now::died(world, &server).await;

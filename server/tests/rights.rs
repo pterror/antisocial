@@ -62,7 +62,13 @@ async fn whoever_is_sent_away_hears_nothing_said_after() {
             let mut all: Vec<u64> = m
                 .iter()
                 .filter(|m| m.get("in").is_some() || m.get("view").is_some())
-                .flat_map(|m| m.pointer("/item/is/said/body").into_iter().chain(m.get("rows").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r[2].pointer("/item/is/said/body"))).cloned().collect::<Vec<_>>())
+                .flat_map(|m| {
+                    m.pointer("/item/is/said/body")
+                        .into_iter()
+                        .chain(m.get("rows").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r[2].pointer("/item/is/said/body")))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
                 .filter_map(|b| b.as_str()?.strip_prefix(&format!("{round}:"))?.parse().ok())
                 .collect();
             all.sort();
@@ -141,7 +147,12 @@ async fn every_way_of_losing_a_right_is_noticed() {
     ada.act("allow", json!({"thing": note, "act": "see", "stand": "member", "who": role, "weight": 1})).await;
     bo.settle().await;
     ada.act("change", json!({"thing": note, "text": "for keepers only"})).await;
-    let m = bo.find("the change", |m| m["thing"] == json!(note) && m.pointer("/is/said/body") == Some(&json!("for keepers only")) || m.pointer("/item/is/said/body") == Some(&json!("for keepers only"))).await;
+    let m = bo
+        .find("the change", |m| {
+            m["thing"] == json!(note) && m.pointer("/is/said/body") == Some(&json!("for keepers only"))
+                || m.pointer("/item/is/said/body") == Some(&json!("for keepers only"))
+        })
+        .await;
     assert!(m.is_object());
     assert!(!cy.settle().await.iter().any(|m| m.to_string().contains("keepers only")));
 

@@ -141,8 +141,7 @@ impl Model {
     }
 }
 
-fn put(
-item: &mut Value, k: &str, v: &Value) {
+fn put(item: &mut Value, k: &str, v: &Value) {
     let empty = v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(|o| o.is_empty());
     if empty {
         item.as_object_mut().unwrap().remove(k);

@@ -214,7 +214,8 @@ impl Client {
     /// A community and its first channel.
     pub async fn community(&mut self, t: &Test, open: bool) -> (Uuid, Uuid) {
         let c = self.make("create_community", json!({"name": "pond people", "open": open})).await;
-        let channel = t.one(format!("select t.key from placed p join channel c using (thing) join thing t on t.id = p.thing where p.place = {}", t.id(c).await)).await;
+        let channel =
+            t.one(format!("select t.key from placed p join channel c using (thing) join thing t on t.id = p.thing where p.place = {}", t.id(c).await)).await;
         (c, channel)
     }
 

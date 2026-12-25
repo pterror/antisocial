@@ -111,11 +111,12 @@ struct As {
 /// Somebody's session and which person they are by it, if they may be.
 async fn who(world: &World, headers: &HeaderMap, person: Option<Uuid>) -> Result<Option<(Session, i64, Uuid)>, Fault> {
     let Some(s) = session::find(world, headers).await? else { return Ok(None) };
-    let people: Vec<(i64, Uuid)> = sqlx::query_as("select t.id, t.key from acts_as a join thing t on t.id = a.person where a.account = $1 and ($2::uuid is null or t.key = $2) limit 2")
-        .bind(s.account)
-        .bind(person)
-        .fetch_all(&world.reads)
-        .await?;
+    let people: Vec<(i64, Uuid)> =
+        sqlx::query_as("select t.id, t.key from acts_as a join thing t on t.id = a.person where a.account = $1 and ($2::uuid is null or t.key = $2) limit 2")
+            .bind(s.account)
+            .bind(person)
+            .fetch_all(&world.reads)
+            .await?;
     match people[..] {
         [(id, key)] => {
             world.keys.learn(id, key);
@@ -221,7 +222,14 @@ impl Live {
         ended
     }
 
-    async fn live(&mut self, id: Uuid, left: Option<f64>, mut waiting: mpsc::Receiver<Utf8Bytes>, mut dones: mpsc::UnboundedReceiver<Done>, kill: &CancellationToken) -> Ended {
+    async fn live(
+        &mut self,
+        id: Uuid,
+        left: Option<f64>,
+        mut waiting: mpsc::Receiver<Utf8Bytes>,
+        mut dones: mpsc::UnboundedReceiver<Done>,
+        kill: &CancellationToken,
+    ) -> Ended {
         let c = self.world.config.clone();
         let hello = json!({"hello": {
             "connection": id, "person": self.person.map(|p| p.1), "now": now::micros(), "request_days": c.request_days,
@@ -323,7 +331,7 @@ impl Live {
         if let Some(n) = said.open {
             let view = said.view.unwrap_or_default();
             let asked = Asked::read(&view, &said.args, &self.world.catalog.load(), &self.world.keys, self.world.config.max_rows).await;
-            let have = said.have.map(|h| h.iter().filter_map(|(k, v)| Some((RowId::parse(k), u64::from_str_radix(v.as_str().unwrap_or("x"), 16).unwrap_or(0)))).collect());
+            let have = said.have.map(|h| h.iter().map(|(k, v)| (RowId::parse(k), u64::from_str_radix(v.as_str().unwrap_or("x"), 16).unwrap_or(0))).collect());
             match asked {
                 Ok(asked) => self.world.hub.send(hub::Cmd::Open { conn: self.conn, n, asked, have }).await?,
                 Err(e) => {

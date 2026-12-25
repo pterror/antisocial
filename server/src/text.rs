@@ -90,7 +90,8 @@ pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
     };
     let thing = world.keys.id(key).await?.ok_or_else(nothing)?;
     // Before anything is spent on it, and so that a refusal doesn't tell what's there.
-    let (may, sees): (Option<bool>, Option<bool>) = sqlx::query_as("select can($1, 'write', $2), can($1, 'see', $2)").bind(job.person).bind(thing).fetch_one(&world.reads).await?;
+    let (may, sees): (Option<bool>, Option<bool>) =
+        sqlx::query_as("select can($1, 'write', $2), can($1, 'see', $2)").bind(job.person).bind(thing).fetch_one(&world.reads).await?;
     if may != Some(true) {
         return Err(if sees == Some(true) { Refusal::No("AN403", "you may not write this".into()) } else { nothing() });
     }

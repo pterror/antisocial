@@ -43,15 +43,34 @@ pub struct NewConn {
 pub enum Cmd {
     Connect(NewConn, oneshot::Sender<usize>),
     Disconnect(usize),
-    Open { conn: usize, n: i64, asked: Asked, have: Option<Vec<(RowId, u64)>> },
-    Close { conn: usize, n: i64 },
+    Open {
+        conn: usize,
+        n: i64,
+        asked: Asked,
+        have: Option<Vec<(RowId, u64)>>,
+    },
+    Close {
+        conn: usize,
+        n: i64,
+    },
     /// An act of theirs is in the log by here.
-    Acted { conn: usize, request: Uuid, lsn: u64 },
+    Acted {
+        conn: usize,
+        request: Uuid,
+        lsn: u64,
+    },
     /// Something that isn't in the log: a right that ended with time, or somebody arriving somewhere.
     Rows(Vec<Row>),
-    Loaded { view: usize, gen_: u64, got: Result<Box<Loaded>, Refusal> },
+    Loaded {
+        view: usize,
+        gen_: u64,
+        got: Result<Box<Loaded>, Refusal>,
+    },
     /// Who may look into a place, and whether there's something in it that not everyone who may does see.
-    Checked { views: Vec<(usize, u64)>, got: Option<(Arc<Seen>, FxHashSet<i64>, bool)> },
+    Checked {
+        views: Vec<(usize, u64)>,
+        got: Option<(Arc<Seen>, FxHashSet<i64>, bool)>,
+    },
 }
 
 /// A view's answer, ready to send.
@@ -345,7 +364,8 @@ pub struct Hub {
     due: BinaryHeap<std::cmp::Reverse<(Instant, usize, u64)>>,
 }
 
-static SHARED: LazyLock<Query> = LazyLock::new(|| Query {
+static SHARED: LazyLock<Query> = LazyLock::new(|| {
+    Query {
     name: "shared".into(),
     sql: "select x.thing, x.place, p.pos, p.rank, p.actor, p.shares, p.quiet, p.plain, p.held, p.until, p.thing is not null as there, c.*
           from unnest($2::bigint[], $3::bigint[]) x(thing, place) left join placed p on p.thing = x.thing and p.place = x.place, lateral card($1, x.thing, x.place) c"
@@ -361,6 +381,7 @@ static SHARED: LazyLock<Query> = LazyLock::new(|| Query {
     when: vec![],
     sorted: true,
     pieces: "false",
+}
 });
 /// The same for one thing that not everyone who sees into its place may see, with who of `$4` may see that it's there,
 /// who may see it, and who may see what's in it. Nobody signed in is 0.
@@ -500,7 +521,6 @@ impl Hub {
             self.recent.pop_front();
         }
     }
-
 
     fn timers(&mut self) {
         let now = Instant::now();
@@ -847,7 +867,16 @@ impl Hub {
             let who = c.person.zip(c.key);
             let asked = self.views[view].asked.clone();
             let things = if kind == Live::People { asked.things(0).to_vec() } else { vec![] };
-            self.now(now::Cmd::Open { conn, n, who, out: c.out.clone(), place: asked.thing(0), be: asked.yes("be"), tell: kind == Live::People || asked.yes("tell"), people: things });
+            self.now(now::Cmd::Open {
+                conn,
+                n,
+                who,
+                out: c.out.clone(),
+                place: asked.thing(0),
+                be: asked.yes("be"),
+                tell: kind == Live::People || asked.yes("tell"),
+                people: things,
+            });
         }
         // What was passed on in the meantime that this hadn't seen.
         self.replay(&[view], missed);
@@ -1079,7 +1108,13 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
     let whole = shares && whole;
     let full = a.rows.len() as i64 >= asked.count();
     let tail = match kind {
-        Live::Tail => if q.name == "from" { !full } else { !asked.given("before") },
+        Live::Tail => {
+            if q.name == "from" {
+                !full
+            } else {
+                !asked.given("before")
+            }
+        }
         Live::Feed => !asked.given("before"),
         _ => false,
     };
@@ -1140,7 +1175,9 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
     let mut above = a.above;
     let apart: Vec<i64> = a.rows.iter().filter(|r| shares && refuses(r)).filter_map(|r| r.thing).collect();
     if !apart.is_empty() {
-        above.extend(sqlx::query_scalar::<_, i64>("select distinct u from unnest($1::bigint[]) t, unnest(above(t)) u").bind(apart).fetch_all(&world.reads).await?);
+        above.extend(
+            sqlx::query_scalar::<_, i64>("select distinct u from unnest($1::bigint[]) t, unnest(above(t)) u").bind(apart).fetch_all(&world.reads).await?,
+        );
     }
     let place = asked.thing(0).unwrap_or(0);
     let places = match kind {
@@ -1214,7 +1251,23 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
     }
     has.retain(|h| !gone.contains(&h.0.json()));
     let message = format!("{{\"view\":{n},\"rows\":[{}],\"gone\":{}}}", rows.join(","), Value::Array(gone));
-    Ok(Loaded { seen: Arc::new(a.seen), refusers: a.refusers, above: vec![], message: message.into(), rows: vec![], names: vec![], when: vec![], places: vec![], floor: 0, tail: false, has, had, whole: true, part: true, lost })
+    Ok(Loaded {
+        seen: Arc::new(a.seen),
+        refusers: a.refusers,
+        above: vec![],
+        message: message.into(),
+        rows: vec![],
+        names: vec![],
+        when: vec![],
+        places: vec![],
+        floor: 0,
+        tail: false,
+        has,
+        had,
+        whole: true,
+        part: true,
+        lost,
+    })
 }
 
 async fn who_may(world: &World, act: &str, on: i64, inside: bool, floor: i64, people: Vec<i64>) -> sqlx::Result<(Arc<Seen>, FxHashSet<i64>, bool)> {
@@ -1808,7 +1861,9 @@ impl Hub {
 
         if !plan.renamed.is_empty() {
             let as_: Vec<i64> = plan.renamed.iter().copied().collect();
-            let sql = format!("select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, array(select distinct k.person from known_as k where k.profile = any ($1)) as people");
+            let sql = format!(
+                "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, array(select distinct k.person from known_as k where k.profile = any ($1)) as people"
+            );
             let (seen, people) = after!(xids, {
                 let r = crate::db::sql(&sql).bind(&as_).fetch_one(db).await?;
                 (Seen::parse(r.get("snapshot"), r.get("lsn")), r.get::<Vec<i64>, _>("people"))
@@ -1915,7 +1970,8 @@ impl Hub {
         for who in &plan.people {
             for (_, place, named) in facts.people.iter().filter(|p| p.0 == *who) {
                 // Another name in a place concerns those who have the place open.
-                let mut views: FxHashSet<usize> = self.names.get(who).into_iter().flat_map(|v| v.iter()).filter(|v| place.is_none_or(|p| self.views[*v].places.contains(&p))).collect();
+                let mut views: FxHashSet<usize> =
+                    self.names.get(who).into_iter().flat_map(|v| v.iter()).filter(|v| place.is_none_or(|p| self.views[*v].places.contains(&p))).collect();
                 for p in self.authors.get(who).into_iter().flat_map(|p| p.keys()).filter(|p| place.is_none_or(|x| x == **p)) {
                     views.extend(self.places[p].viewers.iter().filter(|v| !v.1.counts).map(|v| *v.0));
                 }
@@ -1943,10 +1999,16 @@ impl Hub {
             }
         }
         for (thing, version, edit) in facts.edits {
-            let views: Vec<usize> = self.above.get(&thing).into_iter().flat_map(|v| v.iter()).filter(|v| {
-                let v = &self.views[*v];
-                v.live && v.asked.query.live == Live::Text && v.asked.thing(0) == Some(thing)
-            }).collect();
+            let views: Vec<usize> = self
+                .above
+                .get(&thing)
+                .into_iter()
+                .flat_map(|v| v.iter())
+                .filter(|v| {
+                    let v = &self.views[*v];
+                    v.live && v.asked.query.live == Live::Text && v.asked.thing(0) == Some(thing)
+                })
+                .collect();
             if let Some(key) = self.world.keys.cached(thing) {
                 self.each_once(views, &json!({"text": key, "version": version, "edit": edit.replace('\n', "")}).to_string().into());
             }
@@ -1990,7 +2052,8 @@ impl Hub {
                 Only::Arranged => ranked,
                 Only::Holds => holds,
             };
-            let there = a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && (!self.refused(v.conn, author) || a.spared.contains(&person));
+            let there =
+                a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && (!self.refused(v.conn, author) || a.spared.contains(&person));
             if !there {
                 if v.counts && a.row.is_none() || holders.contains(view) {
                     out.push(*view);

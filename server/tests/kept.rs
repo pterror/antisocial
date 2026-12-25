@@ -202,7 +202,14 @@ async fn a_file_is_sent_in_pieces_and_seen_by_those_who_may() {
     assert_eq!((&media["width"], &media["size"], &media["arrived"]), (&json!(20), &json!(bytes.len()), &json!(0)), "{m}");
 
     let send = async |from: usize, to: usize| {
-        let r = http.patch(at(&format!("/files/{hash}"))).bearer_auth(&ada.who.token).header("upload-offset", from).body(bytes[from..to].to_vec()).send().await.unwrap();
+        let r = http
+            .patch(at(&format!("/files/{hash}")))
+            .bearer_auth(&ada.who.token)
+            .header("upload-offset", from)
+            .body(bytes[from..to].to_vec())
+            .send()
+            .await
+            .unwrap();
         (r.status().as_u16(), r.headers()["upload-offset"].to_str().unwrap().parse::<usize>().unwrap())
     };
     assert_eq!(send(0, 100_000).await, (204, 100_000));
@@ -212,7 +219,10 @@ async fn a_file_is_sent_in_pieces_and_seen_by_those_who_may() {
 
     let get = |token: &str, thing: Uuid| http.get(at(&format!("/media/{thing}"))).bearer_auth(token);
     let r = get(&bo.who.token, picture).send().await.unwrap();
-    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap(), r.headers()["x-content-type-options"].to_str().unwrap()), (200, "image/png", "nosniff"));
+    assert_eq!(
+        (r.status().as_u16(), r.headers()["content-type"].to_str().unwrap(), r.headers()["x-content-type-options"].to_str().unwrap()),
+        (200, "image/png", "nosniff")
+    );
     assert_eq!(r.bytes().await.unwrap()[..], bytes[..]);
     let r = get(&bo.who.token, picture).header("range", "bytes=10-19").send().await.unwrap();
     assert_eq!(r.status(), 206);

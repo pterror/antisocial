@@ -95,7 +95,9 @@ async fn someone_appears_as_what_they_choose_to_be_in_a_place() {
 
     let fox = ada.make("create_profile", json!({"name": "the fox"})).await;
     ada.act("appear_as", json!({"profile": fox, "place": room})).await;
-    let is = |m: &Value, name: &str| m.get("view").is_none() && m["people"].as_array().is_some_and(|p| p.iter().any(|p| p["person"] == json!(ada_key(m)) && p["name"] == name));
+    let is = |m: &Value, name: &str| {
+        m.get("view").is_none() && m["people"].as_array().is_some_and(|p| p.iter().any(|p| p["person"] == json!(ada_key(m)) && p["name"] == name))
+    };
     fn ada_key(m: &Value) -> Uuid {
         key(&m["people"][0]["person"])
     }

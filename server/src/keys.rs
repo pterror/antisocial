@@ -53,11 +53,7 @@ impl Keys {
             }
         }
         if !asked.is_empty() {
-            for (id, key) in sqlx::query_as::<_, (i64, Uuid)>("select id, key from thing where id = any($1)")
-                .bind(&asked)
-                .fetch_all(&self.db)
-                .await?
-            {
+            for (id, key) in sqlx::query_as::<_, (i64, Uuid)>("select id, key from thing where id = any($1)").bind(&asked).fetch_all(&self.db).await? {
                 self.learn(id, key);
                 found.insert(id, key);
             }
@@ -69,11 +65,7 @@ impl Keys {
         let mut found: FxHashMap<Uuid, i64> = keys.iter().filter_map(|k| Some((*k, self.id.get(k)?))).collect();
         let asked: Vec<Uuid> = keys.iter().filter(|k| !found.contains_key(k)).copied().collect();
         if !asked.is_empty() {
-            for (id, key) in sqlx::query_as::<_, (i64, Uuid)>("select id, key from thing where key = any($1)")
-                .bind(&asked)
-                .fetch_all(&self.db)
-                .await?
-            {
+            for (id, key) in sqlx::query_as::<_, (i64, Uuid)>("select id, key from thing where key = any($1)").bind(&asked).fetch_all(&self.db).await? {
                 self.learn(id, key);
                 found.insert(key, id);
             }

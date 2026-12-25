@@ -66,7 +66,14 @@ async fn people_see_each_other_come_type_and_go() {
     let m = ada.find("the typing", |m| m["now"] == json!(room) && m.to_string().contains("typing")).await;
     assert!(m["says"].as_array().unwrap().iter().all(|s| s[0] == json!(bo.key()) && s[1] == json!(bo.connection)), "{m}");
     // The last of each is what counts, however many there were.
-    let cursors: Vec<Value> = ada.log.iter().filter(|m| m.get("now").is_some()).flat_map(|m| m["says"].as_array().unwrap().clone()).filter(|s| s[2] == "cursor").map(|s| s[3].clone()).collect();
+    let cursors: Vec<Value> = ada
+        .log
+        .iter()
+        .filter(|m| m.get("now").is_some())
+        .flat_map(|m| m["says"].as_array().unwrap().clone())
+        .filter(|s| s[2] == "cursor")
+        .map(|s| s[3].clone())
+        .collect();
     assert_eq!(cursors.last(), Some(&json!([49, 98])));
     assert!(!cy.log.iter().any(|m| m.get("now").is_some() || m.get("here").is_some()));
     let after: i64 = t.one("select sum(n_tup_ins + n_tup_upd + n_tup_del)::bigint from pg_stat_user_tables where relname not in ('connection', 'here', 'acting', 'done', 'setting')").await;
@@ -111,7 +118,11 @@ async fn people_see_each_other_come_type_and_go() {
 struct Nats(Child, String);
 impl Nats {
     fn start(port: u16) -> Nats {
-        let c = Command::new("nats-server").args(["-a", "127.0.0.1", "-p", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().expect("nats-server is in the dev shell");
+        let c = Command::new("nats-server")
+            .args(["-a", "127.0.0.1", "-p", &port.to_string()])
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("nats-server is in the dev shell");
         Nats(c, format!("nats://127.0.0.1:{port}"))
     }
 }

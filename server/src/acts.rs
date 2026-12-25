@@ -109,7 +109,8 @@ async fn prepare(world: &World, job: &mut Job) -> Result<(), Refusal> {
     let mut catalog = world.catalog.load_full();
     if !catalog.acts.contains_key(&job.act) {
         // The log may be about to say that it was added.
-        let there: bool = sqlx::query_scalar("select exists (select 1 from act where name = $1 and fn is not null)").bind(&job.act).fetch_one(&world.reads).await?;
+        let there: bool =
+            sqlx::query_scalar("select exists (select 1 from act where name = $1 and fn is not null)").bind(&job.act).fetch_one(&world.reads).await?;
         if !there {
             return Err(Refusal::No("AN404", "nobody knows how to do that".into()));
         }
@@ -189,8 +190,11 @@ pub async fn alone(world: &World, job: &Job) -> Result<Value, Refusal> {
             Err(e) => e,
         };
         // The same request may have been done at the same moment by another connection of theirs.
-        let done: Result<Option<Option<Value>>, _> =
-            sqlx::query_scalar("select answer from done where request = $1 and person = $2").bind(job.request).bind(job.person).fetch_optional(&world.reads).await;
+        let done: Result<Option<Option<Value>>, _> = sqlx::query_scalar("select answer from done where request = $1 and person = $2")
+            .bind(job.request)
+            .bind(job.person)
+            .fetch_optional(&world.reads)
+            .await;
         if let Ok(Some(v)) = done {
             return Ok(v.unwrap_or_default());
         }

@@ -78,15 +78,16 @@ async fn arrived(world: &World, h: &[u8]) -> Option<i64> {
 async fn append(State(world): State<Arc<World>>, Path(h): Path<String>, headers: HeaderMap, body: Body) -> Result<Response, Fault> {
     someone(&world, &headers).await?;
     let h = hash(&h)?;
-    let size: i64 = sqlx::query_scalar("select size from file where hash = $1")
-        .bind(&h[..])
-        .fetch_optional(&world.reads)
-        .await?
-        .ok_or(Fault(StatusCode::NOT_FOUND, "AN404", "say what the file is first".into()))?;
-    let from: i64 = headers
-        .get("upload-offset")
-        .and_then(|v| v.to_str().ok()?.parse().ok())
-        .ok_or(Fault(StatusCode::BAD_REQUEST, "AN400", "Upload-Offset says where this goes on from".into()))?;
+    let size: i64 = sqlx::query_scalar("select size from file where hash = $1").bind(&h[..]).fetch_optional(&world.reads).await?.ok_or(Fault(
+        StatusCode::NOT_FOUND,
+        "AN404",
+        "say what the file is first".into(),
+    ))?;
+    let from: i64 = headers.get("upload-offset").and_then(|v| v.to_str().ok()?.parse().ok()).ok_or(Fault(
+        StatusCode::BAD_REQUEST,
+        "AN400",
+        "Upload-Offset says where this goes on from".into(),
+    ))?;
     let (part, whole) = (path(&world, &h, false), path(&world, &h, true));
     let told = |n: i64, code: StatusCode| (code, [("upload-offset", n.to_string())]).into_response();
     if tokio::fs::try_exists(&whole).await? {

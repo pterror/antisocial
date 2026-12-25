@@ -99,7 +99,9 @@ const NOTHING: &str = "'{}'::bigint[]";
 
 /// With what a placement says besides that it's there: whether that's for everyone, and until when.
 fn placed(sql: &str, place: &str, also: &str) -> String {
-    format!("select x.*, {also}, p.plain, p.quiet, p.held, p.until from (select row_number() over () as o_, y.* from ({sql}\n) y) x join placed p on p.thing = x.thing and p.place = {place} order by x.o_")
+    format!(
+        "select x.*, {also}, p.plain, p.quiet, p.held, p.until from (select row_number() over () as o_, y.* from ({sql}\n) y) x join placed p on p.thing = x.thing and p.place = {place} order by x.o_"
+    )
 }
 
 fn query(name: &'static str, sql: impl Into<Cow<'static, str>>, args: &[(&'static str, Kind, bool)], live: Live) -> Query {
@@ -261,7 +263,17 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("made", db::MINE, &[("after", Thing, false), count], Live::Again)
             .items("null::bigint").things(&["places.place"]),
     ];
-    all.into_iter().map(|q| (match q.name { Cow::Borrowed(n) => n, _ => unreachable!() }, q)).collect()
+    all.into_iter()
+        .map(|q| {
+            (
+                match q.name {
+                    Cow::Borrowed(n) => n,
+                    _ => unreachable!(),
+                },
+                q,
+            )
+        })
+        .collect()
 });
 
 /// What's one person's alone: the table, whose column, and what tells its rows apart.
@@ -363,8 +375,12 @@ impl Asked {
             "who" => {
                 let fact = catalog.table(word("fact")?).filter(|t| t.mark).ok_or_else(nothing)?.clone();
                 let about = fact.about.clone().unwrap_or_default();
-                let mut q = self::query("who", db::WHO, &[("thing", Kind::Thing, true), ("fact", Kind::Text, true), ("count", Kind::Count, false)], Live::Again)
-                    .ids(&["person", "said"]).right("see", 0, false).above(ARG).unsorted();
+                let mut q =
+                    self::query("who", db::WHO, &[("thing", Kind::Thing, true), ("fact", Kind::Text, true), ("count", Kind::Count, false)], Live::Again)
+                        .ids(&["person", "said"])
+                        .right("see", 0, false)
+                        .above(ARG)
+                        .unsorted();
                 q.things = vec!["person".into()];
                 q.things.extend(fact.things.iter().map(|c| format!("said.{}", c.0).into()));
                 q.when = vec![(format!("{}.{about}", fact.name).into(), Side::Arg(0))];
@@ -374,8 +390,15 @@ impl Asked {
                 let fact = catalog.table(word("fact")?).filter(|t| t.plain_fact()).ok_or_else(nothing)?.clone();
                 wants.remove("fact");
                 let about = fact.about.clone().unwrap_or_default();
-                let mut q = self::query("facts", format!("select x.* from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
-                    &[("thing", Kind::Thing, true), ("count", Kind::Count, false)], Live::Again).right("see", 0, false).above(ARG).unsorted();
+                let mut q = self::query(
+                    "facts",
+                    format!("select x.* from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
+                    &[("thing", Kind::Thing, true), ("count", Kind::Count, false)],
+                    Live::Again,
+                )
+                .right("see", 0, false)
+                .above(ARG)
+                .unsorted();
                 q.ids = fact.key.iter().map(|c| c.clone().into()).collect();
                 q.things = fact.things.iter().map(|c| c.0.clone().into()).collect();
                 q.when = vec![(format!("{}.{about}", fact.name).into(), Side::Arg(0))];
@@ -414,9 +437,13 @@ impl Asked {
                     id => Val::Thing(id.flatten()),
                 },
                 // One that isn't there is left out, as one that may not be seen is.
-                Kind::Things => Val::Things(take!(|v: &Value| v.as_array()?.iter().map(thing).collect::<Option<Vec<_>>>()).unwrap_or_default().into_iter().flatten().collect()),
+                Kind::Things => Val::Things(
+                    take!(|v: &Value| v.as_array()?.iter().map(thing).collect::<Option<Vec<_>>>()).unwrap_or_default().into_iter().flatten().collect(),
+                ),
                 Kind::Text => Val::Text(take!(|v: &Value| v.as_str().map(str::to_owned))),
-                Kind::Texts => Val::Texts(take!(|v: &Value| v.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()).unwrap_or_default()),
+                Kind::Texts => {
+                    Val::Texts(take!(|v: &Value| v.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()).unwrap_or_default())
+                }
                 Kind::Int => Val::Int(take!(Value::as_i64)),
                 Kind::Int4 => Val::Int4(Some(take!(Value::as_i64).unwrap_or(0).clamp(0, max_rows) as i32)),
                 Kind::Count => Val::Int(Some(take!(Value::as_i64).unwrap_or(50).clamp(0, max_rows))),
@@ -490,11 +517,17 @@ async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, key
     .await?;
     let f = found.ok_or_else(nothing)?;
     let types: Vec<sqlx::postgres::types::Oid> = f.get("types");
-    let params: Vec<(String, u32)> = f.get::<Vec<String>, _>("names").into_iter().map(|n| n.trim_end_matches('_').to_owned()).zip(types.iter().map(|t| t.0)).collect();
+    let params: Vec<(String, u32)> =
+        f.get::<Vec<String>, _>("names").into_iter().map(|n| n.trim_end_matches('_').to_owned()).zip(types.iter().map(|t| t.0)).collect();
     let mut args = Value::Object(given.clone());
     to_ids(&mut args, &params, keys, true).await?;
     let returns = f.get::<Option<sqlx::postgres::types::Oid>, _>("returns").and_then(|o| catalog.tables.get(&o.0).cloned());
-    let mut q = query("function", format!("select r.r as theirs_ from read_as($1, '{}', $2, $4) r(r) where $3::bigint[] is not null", view.replace('\'', "''")), &[], Live::Again);
+    let mut q = query(
+        "function",
+        format!("select r.r as theirs_ from read_as($1, '{}', $2, $4) r(r) where $3::bigint[] is not null", view.replace('\'', "''")),
+        &[],
+        Live::Again,
+    );
     q.name = view.to_owned().into();
     if let Some(t) = &returns {
         q.ids = t.key.iter().map(|c| c.clone().into()).collect();
@@ -642,7 +675,9 @@ w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor
             actor = if q.things.iter().any(|t| t == "actor") { format!(" union all select q.actor, {} from q_ q", q.within) } else { String::new() },
         ).unwrap();
     }
-    write!(s, "up_(t) as (select unnest({}) union select p.place from up_ u join placed p on p.thing = u.t and p.shares)
+    write!(
+        s,
+        "up_(t) as (select unnest({}) union select p.place from up_ u join placed p on p.thing = u.t and p.shares)
 select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers, (select array_agg(u.t) from up_ u) as above,
   (select jsonb_agg(to_jsonb(q) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
         if q.above.is_empty() { NOTHING } else { q.above },
@@ -654,7 +689,8 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
             Some((act, arg, _)) if act != "see" => format!("can($1, 'see', ${})", arg + 2),
             _ => "false".into(),
         },
-    ).unwrap();
+    )
+    .unwrap();
     for (n, (_, side)) in q.when.iter().enumerate() {
         if let Side::Sql(sql) = side {
             write!(s, ", {sql} as f{n}").unwrap();

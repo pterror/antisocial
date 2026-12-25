@@ -62,7 +62,12 @@ struct Which {
 
 async fn sign_out(State(world): State<Arc<World>>, Query(which): Query<Which>, headers: HeaderMap) -> Result<Response, Fault> {
     if let Some(s) = session::find(&world, &headers).await? {
-        sqlx::query("delete from server.session where token = $1 or ($2 and account = $3)").bind(&s.token).bind(which.everywhere).bind(s.account).execute(&world.reads).await?;
+        sqlx::query("delete from server.session where token = $1 or ($2 and account = $3)")
+            .bind(&s.token)
+            .bind(which.everywhere)
+            .bind(s.account)
+            .execute(&world.reads)
+            .await?;
     }
     Ok((StatusCode::OK, [(header::SET_COOKIE, session::cookie(&world, "", 0))], Json(Value::Null)).into_response())
 }

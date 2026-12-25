@@ -170,7 +170,8 @@ async fn everybody_ends_up_with_what_is_so() {
                     // It would open it again.
                     None
                 } else {
-                    let now: std::collections::BTreeMap<String, Value> = now["rows"].as_array().unwrap().iter().map(|r| (r[0].as_str().unwrap().to_owned(), r[2].clone())).collect();
+                    let now: std::collections::BTreeMap<String, Value> =
+                        now["rows"].as_array().unwrap().iter().map(|r| (r[0].as_str().unwrap().to_owned(), r[2].clone())).collect();
                     let keys: std::collections::BTreeSet<_> = now.keys().chain(v.rows.keys()).collect();
                     let d: Vec<String> = keys
                         .into_iter()
@@ -185,7 +186,19 @@ async fn everybody_ends_up_with_what_is_so() {
                     let on = args.get("place").map(|p| p.as_str().unwrap().to_owned()).unwrap_or_else(|| me.c.key().to_string());
                     let d = if d.starts_with("sees") { format!("{on} {d}") } else { d };
                     let key = d.split_whitespace().next().unwrap().rsplit('/').next().unwrap().to_owned();
-                    let of: Vec<String> = me.c.log.iter().map(|m| m.to_string()).filter(|m| m.contains(&key) || m.contains("\"view\"")).map(|m| if m.contains("\"view\"") { format!("{} ... has it: {}", m.chars().take(120).collect::<String>(), m.contains(&format!("[\"{key}\""))) } else { m }).collect();
+                    let of: Vec<String> =
+                        me.c.log
+                            .iter()
+                            .map(|m| m.to_string())
+                            .filter(|m| m.contains(&key) || m.contains("\"view\""))
+                            .map(|m| {
+                                if m.contains("\"view\"") {
+                                    format!("{} ... has it: {}", m.chars().take(120).collect::<String>(), m.contains(&format!("[\"{key}\"")))
+                                } else {
+                                    m
+                                }
+                            })
+                            .collect();
                     let id: i64 = t.one(format!("select coalesce((select id from thing where key = '{key}'), 0)")).await;
                     let who = t.id(me.c.key()).await;
                     let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}))")).await;

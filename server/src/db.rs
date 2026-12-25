@@ -103,9 +103,7 @@ impl Seen {
 }
 
 pub fn parse_lsn(s: &str) -> u64 {
-    s.split_once('/').map_or(0, |(h, l)| {
-        u64::from_str_radix(h, 16).unwrap_or(0) << 32 | u64::from_str_radix(l, 16).unwrap_or(0)
-    })
+    s.split_once('/').map_or(0, |(h, l)| u64::from_str_radix(h, 16).unwrap_or(0) << 32 | u64::from_str_radix(l, 16).unwrap_or(0))
 }
 
 /// A query put together from this program's own parts and names Postgres gave it.

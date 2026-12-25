@@ -22,23 +22,56 @@ use uuid::Uuid;
 type Person = (i64, Uuid);
 
 pub enum Cmd {
-    Online { conn: usize, id: Uuid, who: Person },
-    Offline { conn: usize },
-    Doing { conn: usize, doing: String },
+    Online {
+        conn: usize,
+        id: Uuid,
+        who: Person,
+    },
+    Offline {
+        conn: usize,
+    },
+    Doing {
+        conn: usize,
+        doing: String,
+    },
     /// A view of who is in a place or which of some people are around, which the hub has found they may have.
-    Open { conn: usize, n: i64, who: Option<Person>, out: mpsc::Sender<Utf8Bytes>, place: Option<i64>, be: bool, tell: bool, people: Vec<i64> },
+    Open {
+        conn: usize,
+        n: i64,
+        who: Option<Person>,
+        out: mpsc::Sender<Utf8Bytes>,
+        place: Option<i64>,
+        be: bool,
+        tell: bool,
+        people: Vec<i64>,
+    },
     /// It's being looked at whether they still may.
-    Pause { conn: usize, n: i64 },
-    Close { conn: usize, n: i64 },
-    Say { conn: usize, place: i64, what: String, value: Box<RawValue> },
+    Pause {
+        conn: usize,
+        n: i64,
+    },
+    Close {
+        conn: usize,
+        n: i64,
+    },
+    Say {
+        conn: usize,
+        place: i64,
+        what: String,
+        value: Box<RawValue>,
+    },
     /// Whether someone may tell that these are here may have changed; or that anyone is.
     Rights(Option<Vec<i64>>),
     /// A server is gone, and those who were on it.
     Died(String),
     /// What's written down about who is here was lost.
     Rewrite,
-    Found { spots: Vec<(Spot, Vec<There>)> },
-    Verdicts { got: Option<Verdicts> },
+    Found {
+        spots: Vec<(Spot, Vec<There>)>,
+    },
+    Verdicts {
+        got: Option<Verdicts>,
+    },
 }
 
 /// Somewhere to be: a place, or simply around, which is about one person.
@@ -395,7 +428,8 @@ impl Now {
         if self.notice.len() < 1024 + 4 * self.here.len() {
             return;
         }
-        let around: FxHashSet<i64> = self.here.values().flat_map(|h| h.values()).chain(self.rooms.values().flat_map(|r| r.others.values())).map(|t| t.who.0).collect();
+        let around: FxHashSet<i64> =
+            self.here.values().flat_map(|h| h.values()).chain(self.rooms.values().flat_map(|r| r.others.values())).map(|t| t.who.0).collect();
         self.notice.retain(|z, _| around.contains(z));
         self.names.retain(|z, _| around.contains(z));
         self.particular.retain(|z| around.contains(z));
@@ -589,7 +623,11 @@ impl Now {
                         Some(false) => {}
                         None => {
                             known = false;
-                            if self.notice.contains_key(z) { each.insert((*z, w.person)) } else { simple.insert(*z) };
+                            if self.notice.contains_key(z) {
+                                each.insert((*z, w.person))
+                            } else {
+                                simple.insert(*z)
+                            };
                         }
                     }
                 }
@@ -878,7 +916,10 @@ async fn verdicts(world: &World, simple: Vec<i64>, each: Vec<(i64, i64)>) -> sql
         .fetch_all(&world.reads)
         .await?;
         let known: Vec<(i64, i64, Option<Value>)> =
-            sqlx::query_as("select person, place, server.called(person, place) from known_as where person = any ($1) and place <> 1").bind(&simple).fetch_all(&world.reads).await?;
+            sqlx::query_as("select person, place, server.called(person, place) from known_as where person = any ($1) and place <> 1")
+                .bind(&simple)
+                .fetch_all(&world.reads)
+                .await?;
         let picture = |v: &Option<Value>| v.as_ref().and_then(|v| v["picture"].as_i64());
         let keys = world.keys.keys(rows.iter().filter_map(|r| picture(&r.2)).chain(known.iter().filter_map(|k| picture(&k.2)))).await?;
         let called = |v: &Option<Value>| (v.as_ref().and_then(|v| v["name"].as_str()).map(str::to_owned), picture(v).and_then(|p| keys.get(&p).copied()));
@@ -890,7 +931,11 @@ async fn verdicts(world: &World, simple: Vec<i64>, each: Vec<(i64, i64)>) -> sql
     }
     if !each.is_empty() {
         let (whom, who): (Vec<i64>, Vec<i64>) = each.into_iter().unzip();
-        found.1 = sqlx::query_as("select z, v, can(nullif(v, 0), 'notice', z) from unnest($1::bigint[], $2::bigint[]) x(z, v)").bind(whom).bind(who).fetch_all(&world.reads).await?;
+        found.1 = sqlx::query_as("select z, v, can(nullif(v, 0), 'notice', z) from unnest($1::bigint[], $2::bigint[]) x(z, v)")
+            .bind(whom)
+            .bind(who)
+            .fetch_all(&world.reads)
+            .await?;
     }
     Ok(found)
 }
@@ -912,7 +957,10 @@ async fn writer(world: Arc<World>, mut writes: mpsc::UnboundedReceiver<Write>, h
             let (now, later) = rest.split_at(n);
             rest = later;
             // Once it's stopping, all it wrote is deleted at once.
-            if sort(first) < 4 && !world.stop.is_cancelled() && let Err(e) = write(&world, now).await {
+            if sort(first) < 4
+                && !world.stop.is_cancelled()
+                && let Err(e) = write(&world, now).await
+            {
                 tracing::warn!("writing down who is here: {e}");
             }
         }
