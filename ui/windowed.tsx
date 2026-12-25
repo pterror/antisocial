@@ -272,7 +272,23 @@ export function Windowed(props: WindowedProps) {
       resized.observe(scroller);
     }
     // Drawn from the newest down, what's being read stays where it is while others arrive above it or are measured; with the newest in view, what arrives is seen to.
-    else stops.push(keepInPlace({ visible: shown, scrollBy: (px) => { if (shown.get().start > 0) shown.scrollBy(px); }, layout, drawn: windowed, prefer: selected.get, hold: (k) => { steady.set(k); } }));
+    else {
+      // Near the page's end, the scroll that keeps it can stop short until the list has grown to its new height; that isn't the reader scrolling, so the item held stays the same and is put right once it has.
+      let ours = false;
+      stops.push(keepInPlace({
+        visible: { get: shown.get, watch: (listener) => shown.watch(() => { if (ours) ours = false; else listener(); }) },
+        scrollBy: (px) => {
+          if (shown.get().start <= 0) return;
+          const before = scroller.scrollTop;
+          shown.scrollBy(px);
+          ours = scroller.scrollTop !== before;
+        },
+        layout,
+        drawn: windowed,
+        prefer: selected.get,
+        hold: (k) => { steady.set(k); },
+      }));
+    }
     // The rows are drawn after what's placed them, so what they hold is known first.
     createEffect(on([held.ids, held.whole], ([ids]) => {
       keys.set(ids);

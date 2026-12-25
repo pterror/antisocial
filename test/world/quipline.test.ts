@@ -61,6 +61,27 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await done(priya, tomek, dae);
   });
 
+  test("what's being read stays where it is while others post, and a post of one's own doesn't take one to it", async () => {
+    const [priya, tomek] = await Promise.all([as(PRIYA), as(TOMEK)]);
+    await so(tomek, "posts().length > 5");
+    // Down in steps, as rows are measured on the way.
+    for (let i = 0; i < 4; i++) { await tomek.mouse.move(600, 500); await tomek.mouse.wheel({ deltaY: 300 }); await Bun.sleep(150); }
+    const at = `(() => { const x = window.read ??= all(".space-items article.item").filter((x) => x.getBoundingClientRect().top > 150).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]; return [x.isConnected, Math.round(x.getBoundingClientRect().top)]; })()`;
+    await Bun.sleep(300);
+    const before = (await tomek.evaluate(at)) as [boolean, number];
+    const count = `document.querySelector(".viewport").scrollHeight`;
+    const tall = (await tomek.evaluate(count)) as number;
+    await write(priya, "one more above");
+    await so(tomek, `${count} > ${String(tall)}`);
+    await Bun.sleep(300);
+    const [there, top] = (await tomek.evaluate(at)) as [boolean, number];
+    expect(there).toBe(true);
+    expect(Math.abs(top - before[1])).toBeLessThanOrEqual(1);
+    await write(tomek, "and one of mine");
+    await so(priya, has("and one of mine"));
+    await done(priya, tomek);
+  });
+
   test("replies nest under a post, live, and are counted", async () => {
     const [priya, tomek] = await Promise.all([as(PRIYA), as(TOMEK, `post/${here.demo.places.quiet ?? ""}`)]);
     await so(tomek, `all(".replies article.item").length === 2`);
@@ -172,7 +193,8 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     expect(await tomek.evaluate(has("written in a tunnel"))).toBe(false);
     await priya.setOfflineMode(false);
     await so(tomek, has("written in a tunnel"), 20_000);
-    await so(priya, has("meanwhile above ground"), 20_000);
+    // It's above what she went down to.
+    await so(priya, `(document.querySelector(".viewport").scrollTop = 0, ${has("meanwhile above ground")})`, 20_000);
     await reach(tomek, "ELEVEN frogs");
     await so(tomek, `post("ELEVEN frogs").querySelector(".repost-count").textContent === "1"`);
     await done(priya, tomek);
