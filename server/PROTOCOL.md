@@ -113,10 +113,12 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
    "mine": [{"what": "liked", "at": "…"}],
    "refers": [{"how": "reply", "to": "<key>"}, {"how": "mention", "to": "<key>"}],
    "parts": [{"thing": "<key>", "pos": …, "rank": null, "item": {…}}],
-   "sealed": {"<part>": {"epoch": …, "format": …, "cipher": "<base64>"}}}}
+   "sealed": {"<part>": {"epoch": …, "format": …, "cipher": "<base64>"}},
+   "copied": {"by": "<key>", "at": "…"}}}
 ```
 
 - `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that.
+- `copied` is there when it was copied and still says what it did: `author` and `made_at` are then those of the words, `by` is who copied it and whose it is now. Once its words change, `copied` is gone and `author` is whoever copied it.
 - What's empty isn't there: no `counts` means none.
 - What it points at (in `refers`, or an event's `place_in`) and they may not see is left out, or `null`. People are always named. Live, the item comes without it for everyone, and whoever may see it is told right after with `{"thing": key, "refers", "is"}`.
 - What's only pointed at from a place (`"shares": false`) and they may not see isn't in the place's rows, unless they put it there themselves.
@@ -138,7 +140,7 @@ These say what happened to a thing or a place, not in which view. **Apply each t
 | `{"in": place, "thing", "pos", …, "item", "people"?}` | It's now in this place, with this row; it may have been before. Put it in every view of the place: in `place` and `from` if `tail` is true or it's there already, in `arranged` if it has a `rank`, in `holds` if it's a place, and in a `feed` whose `places` has this one |
 | `{"out": place, "thing"}` | not there any more, or not for them |
 | `{"gone": thing}` | nowhere any more. Take out every row of it |
-| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `sealed`, `author` replace what's there. Of these, `parts` is only for where it's a row itself |
+| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `sealed`, `author`, `made_at`, `copied` replace what's there (`copied` is `null` when it isn't any more). Of these, `parts` is only for where it's a row itself |
 | `{"mine": thing, "marks": […]}` | what they have said about it themselves; replaces `mine` |
 | `{"people": […]}` | they're called something else now |
 | `{"new": place, "thing", "pos", "actor", "quiet", "refers"?}` | for `unread`: there's something new |
@@ -150,6 +152,37 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 ### Searching
 
 `words` are as people type them: `"in quotes"`, `-not`, `or`. The last word can be only the start of one, unless a space or a quote comes after it. `search_in` looks through everything in `places` at any depth: a community's channels and threads, a page's pages, comments. Where rows are asked for by words, each has `excerpt`: what it says around them, with U+0002 before and U+0003 after each word that was found. Of something longer than 500 characters `cut` is true, and `is.said.body` is only the excerpt.
+
+### Copying
+
+`copy` copies anything with what's in it: a message, a page, a channel, a whole community. Nothing in it changes for others, and only what the copier may see comes along. Members, bans, likes, what somebody owns, invitations and automations stay behind. The copy belongs to whoever made it, and what others wrote goes on saying who wrote it and when.
+
+`pick` is a list of what comes along. All of it does, but for what a pick with `"yes": false` takes out; **the last pick that fits decides**. In each, whatever is given has to fit:
+
+| | |
+| --- | --- |
+| `yes` | whether it comes; true if it isn't there |
+| `things` | these |
+| `in` | these and all that's in them |
+| `kinds` | is one of these kinds: `channel`, `role`, `emoji`, `label`, `said`, `media`, `kitchen.recipe` |
+| `by` | written by one of these |
+| `since`, `until` | written from then on, or before |
+| `facts` | then it's not about the things but about these rows of them: `may` (who may what), `pinned`, `detail`, `labeled`, `pictured`, `part` (its layout), `sheet`, `welcome`, `guideline`, `asks`, `starts_with`, `filter`, `includes` (who is in a role), `ranks_by`, `keeping`, `field`, `label_limit`, `forwarded`, `published`, `refers`, `placed` (what's only pointed at), `said`, and those of others |
+| `fits` | an object: only rows that have all of this, such as `{"style": "thread"}` with `"kinds": ["channel"]`, or `{"act": "see"}` with `"facts": ["may"]` |
+
+```
+[]                                                                    everything, with its history
+[{"yes": false}, {"kinds": ["community", "channel", "role", "label", "emoji"]}]        an empty preset
+[{"yes": false, "things": [channel]}, {"yes": false, "kinds": ["said"], "until": "2026-01-01T00:00:00Z"}]
+```
+
+Without `pick`, roles, rules about who may what, filters and `keeping` stay behind, as when one copies a page of one's own. What's in something that doesn't come doesn't come either.
+
+Rules that name a person never come along; those that point at something in the copy point at the copies. A copy beside the original goes on using the roles and labels of the place they're both in. What needs something that isn't coming stays behind too. With `"ask": true` nothing is copied; the view `copying` says what that would be, and the same `key` can be used to go through with it.
+
+A row of `copying` is `{key, what, place, at, found, made, lacks}`. `at` is `asking`, `asked`, `copying`, `stopping` or `done`, and `made` of `found` things are there. In `lacks`, each is `{fact, needs, opens, thing, n}`: `n` rows of `fact`, one of them about `thing`, need `needs`, which isn't coming (`null` if they may not see it, or if it's several). For `placed`, `thing` was asked for by name and is in `needs`. `opens` is true if the original kept people out of something and the copy wouldn't, since `may` isn't coming; say so before going on.
+
+A copy that isn't small is made a portion at a time, and the act is answered after the first. Others find it, and it's in its place or among `my_places`, only once all of it is there. Asking again with the same `key` is `AN409`. `stop_copying` with the `key` gives it up and removes what was made. If it couldn't be done, or couldn't be put where it should go, a notice says `not done: copy: …`; `about` is then the person.
 
 ### The views there are
 
@@ -181,6 +214,7 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `may` | `thing, acts` | which of these acts they may do with it, to show only those |
 | `have` | | things and amounts that are theirs |
 | `held` | `place` | waiting to be let in |
+| `copying` | `count?` | their own copies that are being made, only asked about, or done in the last day; see [Copying](#copying) |
 | `requests` | | who waits for an answer from them. To let somebody follow, `approve` with `"friend": false`; without that, one also asks them to be friends |
 | `stories` | | |
 | `deeds` | `place, before?, count?` | what was done by those who keep order, in its channels too: `place` is where, `other` what it was done with (a role given), and of what's gone `thing_name` and `whose` |
@@ -403,7 +437,7 @@ What differs from the pages' old server: `me` has no `custody` and no `session.i
 
 ## Acts there are now
 
-Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine` and `delete_me` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
+Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine`, `delete_me` and `copy` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
 
 ```
 add_block(place thing, text? text, type? text, checked? boolean, rank? text, key? uuid)
@@ -433,7 +467,7 @@ change_role(role thing, name? text, color? text, apart? boolean, mentionable? bo
 choose(poll thing, answers things)
 close_channel(channel thing, yes? boolean)
 converse(with things, key? uuid)
-copy(thing thing, place thing, name? text, rank? text, key? uuid)
+copy(thing thing, place? thing, name? text, rank? text, key? uuid, pick? json, ask? boolean)
 create_channel(place thing, name text, topic? text, only? thing, style? text, rank? text, key? uuid, seen? boolean)
 create_community(name text, about? text, open? boolean, channels? text[], key? uuid)
 create_event(place thing, name text, starts time, ends? time, text? text, place_name? text, place_in? thing, picture? thing, zone? text, repeats? text, last? time, key? uuid)
@@ -510,6 +544,7 @@ set_sheet(place thing, css? text, name? text)
 set_welcome(place thing, words? text, given? boolean, guidelines? text[], channels? things)
 share_epoch(place thing, epoch number, wrapped json)
 start_group(name text, people things, key? uuid, run_by? things)
+stop_copying(key uuid)
 start_thread(on thing, name text, text? text, idle? interval, style? text, key? uuid)
 take_edit(thing thing, version number, format text, edit bytea, body text)
 take_handle(name text, thing thing, within? thing)

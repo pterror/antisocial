@@ -104,6 +104,7 @@ struct Held {
     place: i64,
     pos: i64,
     author: Option<i64>,
+    owner: Option<i64>,
     /// Seen by whoever sees into its place.
     shared: bool,
     parts: Vec<i64>,
@@ -248,6 +249,7 @@ struct Place {
 struct TailRow {
     pos: i64,
     author: Option<i64>,
+    owner: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -1001,7 +1003,7 @@ impl Hub {
             let share = v.tail && got.rows.len() <= keep;
             for r in got.rows {
                 if share && r.shared {
-                    self.keep(r.place, r.thing, r.pos, r.author, &r.parts);
+                    self.keep(r.place, r.thing, r.pos, (r.author, r.owner), &r.parts);
                 } else {
                     for t in std::iter::once(r.thing).chain(r.parts) {
                         self.views[view].things.insert(t);
@@ -1199,11 +1201,11 @@ impl Hub {
     }
 
     /// Keeps a thing among its place's newest.
-    fn keep(&mut self, place: i64, thing: i64, pos: i64, author: Option<i64>, parts: &[i64]) {
+    fn keep(&mut self, place: i64, thing: i64, pos: i64, (author, owner): (Option<i64>, Option<i64>), parts: &[i64]) {
         let keep = self.world.config.keep;
         let Some(p) = self.places.get_mut(&place) else { return };
         for t in std::iter::once(&thing).chain(parts) {
-            if p.rows.insert(*t, TailRow { pos, author }).is_none() {
+            if p.rows.insert(*t, TailRow { pos, author, owner }).is_none() {
                 self.tail_of.entry(*t).or_default().push(place);
                 if let Some(a) = author {
                     *self.authors.entry(a).or_default().entry(place).or_default() += 1;
@@ -1372,7 +1374,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         }
     }
     // Whoever refuses them may still let them see what's in places that both are in, which is each thing's own question.
-    let refuses = |r: &AnswerRow| r.item.as_ref().and_then(|i| i.author).is_some_and(|w| a.refusers.contains(&w));
+    let refuses = |r: &AnswerRow| r.item.as_ref().and_then(|i| i.owner).is_some_and(|w| a.refusers.contains(&w));
     let mut above = a.above;
     let mut apart: Vec<i64> = a.rows.iter().filter(|r| shares && refuses(r)).filter_map(|r| r.thing).collect();
     // Who may see what something here points at can change without anything here changing.
@@ -1396,6 +1398,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
             place: if kind == Live::Feed { r.place? } else { place },
             pos: r.pos,
             author: item.and_then(|i| i.author),
+            owner: item.and_then(|i| i.owner),
             shared: r.plain && r.shares && !item.is_none_or(|i| i.ruled) && !refuses(r),
             parts: item.map(|i| i.parts.iter().map(|p| p.0).collect()).unwrap_or_default(),
         })
@@ -1505,13 +1508,13 @@ impl Hub {
         for place in self.tail_of.get(&thing).into_iter().flatten() {
             let p = &self.places[place];
             let row = &p.rows[&thing];
-            found.extend(p.viewers.iter().filter(|(_, v)| !v.counts && v.floor <= row.pos && !self.refused(v.conn, row.author)).map(|v| *v.0));
+            found.extend(p.viewers.iter().filter(|(_, v)| !v.counts && v.floor <= row.pos && !self.refused(v.conn, row.owner)).map(|v| *v.0));
         }
         found
     }
-    fn refused(&self, conn: usize, author: Option<i64>) -> bool {
+    fn refused(&self, conn: usize, owner: Option<i64>) -> bool {
         let r = &self.conns[conn].refusers;
-        !r.is_empty() && author.is_some_and(|a| r.contains(&a))
+        !r.is_empty() && owner.is_some_and(|a| r.contains(&a))
     }
 
     /// Sorts one row of the log by what it means here. Most rows mean nothing: nobody has what they're about open.
@@ -1570,6 +1573,11 @@ impl Hub {
                         plan.born.add(thing, To::of(w));
                     }
                 }
+            }
+            // Whose name is on it.
+            "copied" => {
+                let Some(thing) = r.thing("thing") else { return };
+                dirty(plan, thing, Aspects { author: true, ..Default::default() });
             }
             "may" => {
                 let (Some(thing), Some(who)) = (r.thing("thing"), r.thing("who")) else { return };
@@ -2007,7 +2015,12 @@ impl Hub {
             saw(&seen);
             let people = |a: &Answer, item: Option<&Item>, actor: Option<&Value>| -> Vec<Value> {
                 let who: Vec<i64> = item.and_then(|i| i.author).into_iter().collect();
-                a.people.iter().filter(|p| who.contains(&p.who) || actor.is_some_and(|x| p.json["person"] == *x)).map(|p| p.json.clone()).collect()
+                let copier = item.and_then(|i| i.value.get("copied")).map(|c| &c["by"]);
+                a.people
+                    .iter()
+                    .filter(|p| who.contains(&p.who) || copier.is_some_and(|x| p.json["person"] == *x) || actor.is_some_and(|x| p.json["person"] == *x))
+                    .map(|p| p.json.clone())
+                    .collect()
             };
             let mut choosy = vec![];
             let mut rows: FxHashMap<(i64, i64), AnswerRow> = FxHashMap::default();
@@ -2062,8 +2075,8 @@ impl Hub {
             }
             let mut refused = FxHashSet::default();
             for ((thing, place), a) in &facts.arrivals {
-                let author = a.row.as_ref().and_then(|r| r.item.as_ref()).and_then(|i| i.author);
-                let viewers = self.places[place].viewers.values().filter(|v| self.refused(v.conn, author));
+                let owner = a.row.as_ref().and_then(|r| r.item.as_ref()).and_then(|i| i.owner);
+                let viewers = self.places[place].viewers.values().filter(|v| self.refused(v.conn, owner));
                 refused.extend(viewers.filter_map(|v| Some((self.conns[v.conn].person?, *thing))));
             }
             if !refused.is_empty() {
@@ -2360,7 +2373,7 @@ impl Hub {
         let holders = self.holders(thing);
         let (Some(key), Some(place_key)) = (self.world.keys.cached(thing), self.world.keys.cached(place)) else { return self.look_again(holders) };
         let item = a.row.as_ref().and_then(|r| r.item.as_ref());
-        let author = item.and_then(|i| i.author);
+        let (author, owner) = (item.and_then(|i| i.author), item.and_then(|i| i.owner));
         let ranked = a.row.as_ref().is_some_and(|r| r.rest.get("rank").is_some_and(|r| !r.is_null()));
         let holds = item.is_some_and(|i| i.holds);
         let pieces = item.is_some_and(|i| i.value.contains_key("parts"));
@@ -2374,7 +2387,7 @@ impl Hub {
                 Only::Holds => holds,
             };
             let there =
-                a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && (!self.refused(v.conn, author) || a.spared.contains(&person));
+                a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && (!self.refused(v.conn, owner) || a.spared.contains(&person));
             if !there {
                 if v.counts && a.row.is_none() || holders.contains(view) {
                     out.push(*view);
@@ -2444,11 +2457,11 @@ impl Hub {
             let parts: Vec<i64> = r.item.as_ref().map(|i| i.parts.iter().map(|p| p.0).collect()).unwrap_or_default();
             let everyones = a.who.is_none();
             if everyones && full.iter().any(|v| self.views[*v].tail) {
-                self.keep(place, thing, r.pos, author, &parts);
+                self.keep(place, thing, r.pos, (author, owner), &parts);
             }
             let within = full.len();
             for (n, v) in full.into_iter().chain(outside).chain(bare).enumerate() {
-                let everyones = everyones && !self.refused(self.views[v].conn, author);
+                let everyones = everyones && !self.refused(self.views[v].conn, owner);
                 if everyones && self.views[v].tail {
                     continue;
                 }
@@ -2538,6 +2551,11 @@ impl Hub {
         }
         if aspects.author {
             m.insert("author".into(), item.value["author"].clone());
+            m.insert("made_at".into(), item.value["made_at"].clone());
+            m.insert("copied".into(), get("copied").unwrap_or(Value::Null));
+            if !people.is_empty() {
+                m.insert("people".into(), Value::Array(people.to_vec()));
+            }
         }
         // In something with rules of its own, who may see what's in it is each one's own question.
         if aspects.parts && item.ruled && !item.holds {

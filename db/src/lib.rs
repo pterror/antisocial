@@ -17,6 +17,7 @@ queries! {
     ARRANGED = "arranged",
     BACKLINKS = "backlinks",
     BANNED = "banned",
+    COPYING = "copying",
     DEEDS = "deeds",
     EMOJIS = "emojis",
     EPOCHS = "epochs",

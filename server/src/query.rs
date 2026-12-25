@@ -249,6 +249,8 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .ids(&["what", "person", "place"]).things(&["person", "place"])
             .when(&[("follow.place", Me), ("approved.who", Me), ("approved.person", Me), ("invited.person", Me),
                 ("asked.to", Sql("array(select m.of from member m where m.person = $1)"))]),
+        query("copying", db::COPYING, &[count], Live::Again)
+            .ids(&["key"]).things(&["what", "place", "lacks.needs", "lacks.thing"]).when(&[("copying.actor", Me)]),
         query("stories", db::STORIES, &[], Live::Again)
             .ids(&["person"]).things(&["person"])
             .above("array(select f.place from follow f where f.person = $1)")
@@ -673,7 +675,10 @@ impl RowId {
 pub struct Item {
     pub id: i64,
     pub key: Uuid,
+    /// Who wrote it.
     pub author: Option<i64>,
+    /// Whose it is, which is somebody else if they copied it: rights and refusals go by this.
+    pub owner: Option<i64>,
     /// It has rules of its own.
     pub ruled: bool,
     pub holds: bool,
@@ -749,7 +754,7 @@ p_ as materialized (select b.parent, b.part, b.pos, b.rank, c.* from i_, unnest(
   where not exists (select 1 from is_a a join kind k on k.id = a.kind and k.holds where a.thing = t.id)
     and (not exists (select 1 from may m where m.thing = t.id) or {pieces})),
 a_ as materialized (select array(select unnest(i_.a) from i_ union select p.part from p_ p where p.key is not null) as a),
-w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p) x(who, place) where x.who is not null),\n",
+w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p union all select c.actor, null::bigint from i_, copied c where c.thing = any (i_.a)) x(who, place) where x.who is not null),\n",
             w = q.within,
             pieces = q.pieces,
             actor = if q.things.iter().any(|t| t == "actor") { format!(" union all select q.actor, {} from q_ q", q.within) } else { String::new() },
@@ -781,6 +786,7 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
   (select jsonb_agg(to_jsonb(p) order by p.rank nulls last, p.pos) from p_ p) as parts,
   (select jsonb_agg(jsonb_build_array(r.thing, r.kind, r.row_)) from a_, rows_of(a_.a) r) as kinds,
   (select jsonb_agg(jsonb_build_array(f.thing, f.fact, f.row_)) from a_, facts_of(a_.a) f) as facts,
+  (select jsonb_agg(jsonb_build_array(c.thing, h.author, c.actor, c.at)) from a_, copied c join thing h on h.id = c.thing where c.thing = any (a_.a)) as copied,
   (select jsonb_agg(jsonb_build_array(r.thing, r.how, r.target) order by r.how, r.target) from a_, refers r where r.thing = any (a_.a)) as refers,
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
@@ -914,6 +920,12 @@ impl Asker<'_> {
                 let Some(media) = r[0].as_i64().and_then(|id| items.get_mut(&id)).and_then(|i| i.value["is"]["media"].as_object_mut()) else { continue };
                 if let Value::Object(file) = r[1].take() {
                     media.extend(file);
+                }
+            }
+            for r in list("copied")? {
+                if let Some(i) = r[0].as_i64().and_then(|id| items.get_mut(&id)) {
+                    i.owner = r[1].as_i64();
+                    i.value.insert("copied".into(), json!({"by": r[2], "at": r[3]}));
                 }
             }
             for id in ids("ruled")? {
@@ -1067,7 +1079,18 @@ impl Asker<'_> {
         if !r["mine"].is_null() {
             value.insert("mine".into(), r["mine"].clone());
         }
-        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![], apart: vec![], fuller: vec![] }
+        Item {
+            id,
+            key,
+            author: r["author"].as_i64(),
+            owner: r["author"].as_i64(),
+            ruled: false,
+            holds: false,
+            value,
+            parts: vec![],
+            apart: vec![],
+            fuller: vec![],
+        }
     }
 
     /// Takes out of items what they point at that the asker may not see.
@@ -1130,6 +1153,9 @@ impl Asker<'_> {
     /// Everything in an item that is a thing.
     fn each_thing(&self, item: &mut Map<String, Value>, f: &mut dyn FnMut(&mut Value)) {
         if let Some(v) = item.get_mut("author") {
+            f(v);
+        }
+        if let Some(v) = item.get_mut("copied").and_then(|c| c.get_mut("by")) {
             f(v);
         }
         self.each_pointer(item, f);

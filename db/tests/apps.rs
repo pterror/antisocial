@@ -805,6 +805,7 @@ async fn pages_are_blocks_and_are_copied(db: PgPool) {
             json!({"thing": page, "place": a, "name": "notes again"}),
         )
         .await;
+    w.finish_copying().await;
     let rows = w.ask(PLACE, vec![Id(b), Id(copy), NoId, Count(9)]).await;
     assert_eq!((rows.len(), &rows[0]["body"]), (1, &json!("oat milk")));
     let new = rows[0]["thing"].as_i64().unwrap();
