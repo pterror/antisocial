@@ -41,6 +41,7 @@ queries! {
     MINE = "mine",
     MY_PLACES = "my_places",
     NOTICES = "notices",
+    PAGES = "pages",
     PERSON = "person",
     PINS = "pins",
     PLACE = "place",
