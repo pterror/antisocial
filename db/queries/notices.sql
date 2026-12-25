@@ -14,13 +14,16 @@ called as (
     cross join lateral (select r.thing from refers r where r.target = m.of and r.how = 'mention' order by r.thing desc limit $3) r
     join thing t on t.id = r.thing
   where m.person = $1 and t.made_at < coalesce($2, 'infinity'::timestamptz) and t.author is distinct from $1 and can($1, 'see', r.thing)
+    and wants($1, 'call', t.author, m.of, r.thing)
   order by t.made_at desc limit $3),
 near as (
   select to_timestamp(p.pos / 1000000.0), 'in'::text, p.actor, h.place, p.thing from hears h
     cross join lateral (select * from contents($1, h.place) c where c.pos < coalesce((extract(epoch from $2::timestamptz) * 1000000)::bigint, 9223372036854775807)
       and c.actor is distinct from $1 and not c.quiet
         and not exists (select 1 from told where told.item = c.thing) and not exists (select 1 from called where called.thing = c.thing) order by c.pos desc limit $3) p
-  where h.person = $1 and h.why = 'in' and h.yes)
+  where h.person = $1 and h.why = 'in' and h.yes and (h.until is null or h.until > now())
+    and (not h.followed or exists (select 1 from follow f where f.person = $1 and f.place = p.actor))
+    and not exists (select 1 from mute m where m.person = $1 and m.who in (h.place, p.actor) and (m.until is null or m.until > now())))
 select x.*, a.name as by_name, i.name, s.body
 from (select * from told union all select * from called union all select * from near order by 1 desc limit $3) x(at, why, actor, about, item)
   left join named a on a.thing = x.actor

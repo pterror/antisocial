@@ -101,7 +101,7 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
         .await[0];
     assert_eq!(
         card["counts"],
-        json!({"liked": 1, "reaction 🌿": 1, "refers reply": 1, "kitchen.cooked": [1, 4]})
+        json!({"liked": 1, "reaction 🌿": 1, "refers reply": 1, "kitchen.cooked": [1, 4], "repost": 1})
     );
     let mine: Vec<&str> = card["mine"]
         .as_array()
