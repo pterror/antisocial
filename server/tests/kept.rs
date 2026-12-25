@@ -282,12 +282,17 @@ async fn a_long_text_costs_what_its_edits_are_long() {
     gone.take(&json!(first));
 
     // Written down again and again, but not at each edit.
-    let wal = async || t.one::<i64>("select (pg_current_wal_insert_lsn() - '0/0')::int8").await;
+    // What this server's connections wrote, since others use this Postgres too. They say how much about once a second.
+    let wal = async || {
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        t.one::<i64>("select sum(w.wal_bytes)::int8 from pg_stat_activity a, pg_stat_get_backend_wal(a.pid) w where a.datname = current_database()").await
+    };
     let before = wal().await;
     for n in 0..100 {
         ada.act("merge", json!({"thing": text, "edit": pen.write(0, &format!("{n} "))})).await;
     }
     let spent = wal().await - before;
+    assert!(spent > 100 * 30, "{spent}");
     assert!(spent < 100 * 220_000 / 4, "{spent} bytes in the log for a hundred edits of a few");
     let settled = async || {
         for _ in 0..200 {

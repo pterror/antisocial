@@ -1992,8 +1992,13 @@ impl Hub {
         // Those to whom it's new get what points at it after it, as it is now.
         let turned: Vec<i64> = plan.turned.0.keys().chain(plan.ruled.0.keys()).filter(|t| !plan.born.to_all(**t)).copied().collect();
         if !turned.is_empty() {
-            let from: Vec<(i64, i64)> =
-                sqlx::query_as("select distinct r.thing, r.target from refers r where r.target = any ($1)").bind(&turned).fetch_all(db).await?;
+            // And so is the thing itself where it points at others: seeing them went by both being in the same places.
+            let from: Vec<(i64, i64)> = sqlx::query_as(
+                "select r.thing, r.target from refers r where r.target = any ($1) union select r.thing, r.thing from refers r where r.thing = any ($1)",
+            )
+            .bind(&turned)
+            .fetch_all(db)
+            .await?;
             for (thing, to) in from.into_iter().filter(|f| self.watched(f.0)) {
                 let news = |v: &usize| (plan.turned.has(to, *v) || plan.ruled.has(to, *v)) && !plan.born.has(to, *v);
                 let some: Vec<usize> = self.all_holders(thing).into_iter().filter(news).collect();

@@ -447,3 +447,29 @@ async fn a_server_that_crashed_starts_while_others_have_transactions_open() {
     }
     t.run("select pg_drop_replication_slot(slot_name) from pg_replication_slots where database = current_database()").await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_put_elsewhere_points_at_what_may_be_seen_there() {
+    let t = Test::new("again_put").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let mut cy = t.person(&s, "cy").await;
+    let (place, room) = ada.community(&t, true).await;
+    for p in [&mut bo, &mut cy] {
+        p.act("join_in", json!({"place": place})).await;
+    }
+    let first = ada.say(room, "first").await;
+    let answer = bo.make("say", json!({"place": room, "text": "answer", "reply_to": first})).await;
+    ada.act("block", json!({"who": cy.key(), "shared": true})).await;
+    let (n, m) = cy.open("place", json!({"place": room})).await;
+    assert_eq!(ids(&m), [answer]);
+    let refers = |m: &Value| m["rows"].as_array().is_some_and(|r| r.iter().any(|r| r[2]["thing"] == json!(answer) && r[2]["item"].get("refers").is_some()));
+    assert!(refers(&m), "{m}");
+
+    // Now it's also where the other isn't.
+    bo.act("put", json!({"thing": answer, "place": bo.key()})).await;
+    let m = cy.find("it as it is there", |m| m["view"] == n).await;
+    assert!(ids(&m) == [answer] && !refers(&m), "{m}");
+    s.stop().await;
+}
