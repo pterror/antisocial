@@ -11,6 +11,8 @@ export const searchBoxOptions = options({
   label: opt.text("Search"),
   /** Suggest people while typing. */
   suggest: opt.bool(false),
+  /** A line under the field, or none. */
+  note: opt.textOrNone(),
 });
 
 export type SearchBoxOptions = ReturnType<typeof searchBoxOptions.decode>;
@@ -96,6 +98,7 @@ function SearchBox(props: { o: SearchBoxOptions; n: SearchBoxNeeds }) {
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
         />
       </form>
+      <Show when={o.note}>{(note) => <p class="search-box-note">{note()}</p>}</Show>
       <Show when={suggestions().length > 0}>
         <ul class="search-box-suggestions" aria-label="Suggestions">
           <For each={suggestions()}>
