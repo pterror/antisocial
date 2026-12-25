@@ -1,5 +1,5 @@
 /**
- * The real browser's history, kept as a record of the shell's tabs (DECISIONS-PROVISIONAL Round 16).
+ * The real browser's history, kept as a record of the shell's tabs.
  *
  * The rule:
  * - Every real entry the shell makes stands for one tab's position in its own history,
