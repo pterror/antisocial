@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack, t
 import modules from "ui:modules";
 import type { Client, Key, Row } from "../client/index.ts";
 import type { Commands } from "../public/commands.ts";
-import { Closed, Ready, Skeleton } from "../public/common.tsx";
+import { Closed, Empty, Ready, Skeleton } from "../public/common.tsx";
 import type { IconElementFn, IconFn } from "../public/icons/icons.tsx";
 import { editorKeys } from "../public/keys.ts";
 import { LayoutEditor } from "../public/layout/editor.tsx";
@@ -54,11 +54,19 @@ interface Drawing {
 }
 
 export function Page(props: PageProps) {
-  const spaceId = createMemo(() => (props.plan.space === "me" ? props.client.person : props.plan.space));
+  /** Null where the setting that would hold it has none. */
+  const spaceId = createMemo((): Key | null => {
+    const { space } = props.plan;
+    if (typeof space === "string") return space === "me" ? props.client.person : space;
+    const held = props.settings.of(space.setting).get();
+    return typeof held === "string" ? held : null;
+  });
+  const own = () => props.plan.space === "me" || typeof props.plan.space !== "string";
   const space = createThing(props.client, spaceId);
   const first = createMemo(() => {
     const { first, shown } = props.plan;
-    return shown !== null || first === undefined ? null : first(spaceId(), { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
+    const space = spaceId();
+    return shown !== null || first === undefined || space === null ? null : first(space, { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
   });
   /** Undefined while it isn't known yet. */
   const shownId = createMemo((): Key | null | undefined => props.plan.shown ?? (first() === null ? null : first()?.()));
@@ -77,12 +85,13 @@ export function Page(props: PageProps) {
   const drawn = createSettled(next);
   return (
     <Switch fallback={<Skeleton />}>
+      <Match when={spaceId() === null && props.settings.ready()}>
+        <Show when={props.signIn} fallback={<div class="unreachable"><Empty>This persona has nothing here yet.</Empty></div>}>{(signIn) => <SignIn signIn={signIn()} />}</Show>
+      </Match>
       <Match when={next() === null && settled(space.live) && space.thing()?.item === undefined}>
         <Ready load={loadedOf(space.live, () => null)}>{() => (
           // What's a visitor's own is there once they're somebody.
-          <Show when={props.plan.space === "me" ? props.signIn : null} fallback={<Closed what="space" />}>
-            {(signIn) => <div class="unreachable"><p>Sign in to see this page.</p><button type="button" class="primary" onClick={() => { signIn()(); }}>Sign in</button></div>}
-          </Show>
+          <Show when={own() ? props.signIn : null} fallback={<Closed what="space" />}>{(signIn) => <SignIn signIn={signIn()} />}</Show>
         )}</Ready>
       </Match>
       <Match when={drawn()?.space.thing} keyed>
@@ -90,6 +99,10 @@ export function Page(props: PageProps) {
       </Match>
     </Switch>
   );
+}
+
+function SignIn(props: { signIn: () => void }) {
+  return <div class="unreachable"><p>Sign in to see this page.</p><button type="button" class="primary" onClick={() => { props.signIn(); }}>Sign in</button></div>;
 }
 
 function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | null }) {

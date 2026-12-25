@@ -29,8 +29,8 @@ export interface Plan {
   /** The name its arrangement is kept under, and stylesheets know it by. */
   preset: string;
   composition: Composition;
-  /** The space, by its key, or `me` for the viewer themselves. */
-  space: string;
+  /** The space, by its key, `me` for the viewer themselves, or the one that a setting of theirs holds. */
+  space: string | { setting: string };
   /** What of it: a place in it, or the first that `first` finds; null shows none. */
   shown: Key | null;
   /** Chooses what's shown where the address says only the space, from the views' answers. Null while they're not in. */
