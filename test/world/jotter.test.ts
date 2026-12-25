@@ -1,0 +1,339 @@
+/**
+ * Jotter in a real browser, by several people at once, over the real server and the demo world.
+ * Needs what `server.ts` needs, and `BROWSER_PATH`, a Chromium; skipped without.
+ */
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import puppeteer, { type Browser, type KeyInput, type Page } from "puppeteer-core";
+import { makeDemo, type Demo } from "../../ui/demo.ts";
+import { servePages } from "../../ui/serve.ts";
+import { canRun, startServer, type Server } from "./server.ts";
+
+setDefaultTimeout(30_000);
+const HERE = `
+  window.space = () => document.querySelector(".space-host")?.shadowRoot;
+  window.all = (at) => [...(space()?.querySelectorAll(at) ?? [])];
+  window.text = (at) => all(at).map((x) => x.textContent.trim());
+  // Each line as its block's type, "x" where it's done, and its words, without what's only drawn there.
+  window.lines = () => all(".document-body .cm-line").map((l) => { const c = l.cloneNode(true); c.querySelectorAll(".block-marker, .cm-placeholder").forEach((m) => m.remove()); return [l.dataset.block + (l.dataset.checked === undefined ? "" : " x"), c.textContent].join(": "); });
+  window.title = () => space()?.querySelector(".page-title")?.value;
+  window.link = (name) => all(".tree-link").find((a) => a.textContent.trim() === name);
+  window.press = (at, says) => { const e = all(at).find((x) => says === undefined || x.textContent.trim() === says); if (e === undefined) throw new Error("nothing at " + at); e.click(); };
+  // Puts the cursor in the line that starts with this, so many letters from its start, or at its end.
+  window.cursor = (start, at) => {
+    const line = all(".document-body .cm-line").find((l) => l.textContent.includes(start));
+    const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let left = at ?? Infinity; let node = null;
+    for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) { if (n.parentElement.closest(".block-marker") !== null) continue; node = n; if (left <= n.length) break; left -= n.length; }
+    space().querySelector(".document-body .cm-content").focus();
+    document.getSelection().collapse(node ?? line, node === null ? 0 : Math.min(left, node.length));
+  };
+`;
+
+describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () => {
+  let server: Server;
+  let pages: Awaited<ReturnType<typeof servePages>>;
+  let demo: Demo;
+  let browser: Browser;
+  let base = "";
+  const problems: string[] = [];
+
+  /** A browser of somebody's own, signed in as them, on a page; null is a visitor's. */
+  const as = async (who: number | null, place = ""): Promise<Page> => {
+    const page = await (await browser.createBrowserContext()).newPage();
+    await page.setViewport({ width: 1400, height: 850 });
+    page.on("pageerror", (e) => { problems.push(String(e)); });
+    await page.evaluateOnNewDocument(HERE);
+    if (who !== null) {
+      await page.goto(`${base}/build`);
+      await page.evaluate((account) => fetch("/sign-in/dev", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account }) }).then(() => undefined), demo.accounts[who]?.account);
+    }
+    await page.goto(`${base}/https/jotter.notes/${demo.places[place] ?? place}`);
+    return page;
+  };
+  /** Waits until what's written here is so in the page. */
+  const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
+    await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
+      throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate("[title(), lines(), text('.problem')]"))}`, { cause: e });
+    });
+  };
+  const lines = (page: Page): Promise<string[]> => page.evaluate("lines()") as Promise<string[]>;
+  const are = (page: Page, ...want: string[]) => so(page, `JSON.stringify(lines()) === ${JSON.stringify(JSON.stringify(want))}`);
+  const keys = async (page: Page, ...pressed: KeyInput[]) => { for (const k of pressed) await page.keyboard.press(k); };
+  const cursor = (page: Page, start: string, at?: number) => page.evaluate(`cursor(${JSON.stringify(start)}, ${String(at)})`);
+  /** Makes a page and writes on it from its start; gives where it is. */
+  const fresh = async (page: Page, name: string): Promise<string> => {
+    await so(page, `all(".tree-new").length === 1 && all(".tree-link").length > 0`);
+    await page.evaluate(`press(".tree-new")`);
+    await so(page, `title() === "Untitled" && lines().length === 1`);
+    await page.evaluate(`space().querySelector(".page-title").select()`);
+    await page.keyboard.type(name);
+    await keys(page, "Enter");
+    await so(page, `link(${JSON.stringify(name)}) !== undefined`);
+    return new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  };
+  const saved = (page: Page) => so(page, `window.world.waiting === 0`);
+  const done = (...p: Page[]) => Promise.all(p.map((x) => x.browserContext().close()));
+
+  beforeAll(async () => {
+    server = await startServer({ args: ["--signed-out"] });
+    pages = await servePages({ port: 0, world: server.url });
+    base = `http://127.0.0.1:${String(pages.port)}`;
+    demo = await makeDemo(server.url);
+    browser = await puppeteer.launch({ executablePath: process.env.BROWSER_PATH, headless: true, args: ["--no-sandbox"] });
+  }, 90_000);
+  afterAll(async () => {
+    await browser.close();
+    await pages.stop();
+    await server.close();
+    expect(problems).toEqual([]);
+  });
+
+  test("a page is drawn as its blocks, with its tags and links, and those that link to it", async () => {
+    const priya = await as(0, "readingPage");
+    await are(priya, "heading-2: papers", "to-do x: that local-first paper tomek sent", "to-do: the CRDT survey dae keeps quoting", "heading-2: books", "numbered: The Frog Book", "numbered: Small Networks", "quote: read slower than you think");
+    await so(priya, `JSON.stringify([title(), text(".block-marker"), text(".tag"), text(".links-out .link")]) === ${JSON.stringify(JSON.stringify(["to read", ["1.", "2."], ["todo"], ["the antisocial network"]]))}`);
+    await priya.evaluate(`press(".links-out .link")`);
+    await so(priya, `title() === "the antisocial network" && text(".backlink-title").length === 2`);
+    await so(priya, `text(".backlink-excerpt").sort().join() === "papers,tree frogs: suction feet. dae was right"`);
+    await priya.goBack();
+    await so(priya, `title() === "to read"`);
+    await priya.evaluate(`link("2026-12-25") ?? press(".tree-link", all(".tree-link").find((a) => /^\\d{4}-/.test(a.textContent)).textContent)`);
+    await priya.evaluate(`all(".tree-link").find((a) => /^\\d{4}-/.test(a.textContent)).click()`);
+    await so(priya, `text(".page-day").join() === "Daily note"`);
+    await done(priya);
+  });
+
+  test("the graph shows every page and leads to each; a database is a table", async () => {
+    const priya = await as(0);
+    await so(priya, `all(".graph-node").length === 10 && all(".graph-edge").length === 4`);
+    const node = await priya.evaluateHandle(`all(".graph-node").find((a) => a.textContent.includes("ideas pile")).querySelector("circle")`);
+    await (node as unknown as { click: () => Promise<void> }).click();
+    await so(priya, `title() === "ideas pile"`);
+    await priya.evaluate(`link("books 📚").click()`);
+    await so(priya, `all(".table").length === 1`);
+    expect(await priya.evaluate(`all(".table tr").map((r) => [...r.children].map((c) => c.textContent))`)).toEqual([["title", "author", "status"], ["The Frog Book", "M. Okonkwo", "reading"], ["Ponds of Northern Europe", "H. Lindqvist", "done"], ["Small Networks", "R. Abara", "want to read"]]);
+    await done(priya);
+  });
+
+  test("writing: shortcuts, Enter and Backspace in each type, checking, undo", async () => {
+    const priya = await as(0);
+    await fresh(priya, "how to write");
+    await priya.keyboard.type("# Frogs");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("small and green");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("[] count them");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("draw them");
+    await priya.keyboard.down("Control");
+    await keys(priya, "Enter");
+    await priya.keyboard.up("Control");
+    await keys(priya, "Enter", "Enter");
+    await priya.keyboard.type("```one");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("two");
+    const all = ["heading-1: Frogs", "text: small and green", "to-do: count them", "to-do x: draw them", "code: one", "code: two"];
+    await are(priya, ...all);
+    await saved(priya);
+    await priya.reload();
+    await are(priya, ...all);
+    await cursor(priya, "count them", 0);
+    await keys(priya, "Backspace");
+    await are(priya, ...all.with(2, "text: count them"));
+    await keys(priya, "Backspace");
+    await are(priya, "heading-1: Frogs", "text: small and greencount them", ...all.slice(3));
+    await priya.keyboard.down("Control");
+    await keys(priya, "z", "z");
+    await priya.keyboard.up("Control");
+    await are(priya, ...all);
+    await priya.evaluate(`all(".block-check")[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))`);
+    await are(priya, ...all.with(2, "to-do x: count them"));
+    await done(priya);
+  });
+
+  test("marks pair within a block, and never with one in the next", async () => {
+    const priya = await as(0);
+    await fresh(priya, "marks");
+    await priya.keyboard.type("*alone");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("also* and *slanted* here");
+    await so(priya, `lines().length === 2 && all(".document-body em, .document-body [class*=emphasis]").length > 0`);
+    expect(await priya.evaluate(`all(".document-body em, .document-body [class*=emphasis]").map((e) => e.textContent.replaceAll("*", "")).join("|")`)).toBe("slanted");
+    await done(priya);
+  });
+
+  test("the menus: \"/\" turns a block and makes a page, \"[[\" links, and a block's own menu", async () => {
+    const priya = await as(0);
+    await fresh(priya, "menus");
+    await priya.keyboard.type("/quo");
+    await so(priya, `text(".cm-tooltip-autocomplete li").join().includes("Quote")`);
+    await Bun.sleep(100);
+    await keys(priya, "Enter");
+    await priya.keyboard.type("so it goes");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("see [[ide");
+    await so(priya, `text(".cm-tooltip-autocomplete li").join().includes("ideas pile")`);
+    await Bun.sleep(100);
+    await keys(priya, "Enter");
+    await so(priya, `text(".links-out .link").join() === "ideas pile"`);
+    expect((await lines(priya))[0]).toBe("quote: so it goes");
+    // The handle beside the first block.
+    const over = async (start: string) => {
+      const at = (await priya.evaluate(`(() => { const r = all(".document-body .cm-line").find((l) => l.textContent.includes(${JSON.stringify(start)})).getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`)) as [number, number];
+      // A pointer goes on moving; one move alone can be before what's under it is known.
+      for (let i = 0; i < 20 && !(await priya.evaluate(`space().querySelector(".block-handle").dataset.state === "shown"`)); i++) {
+        await priya.mouse.move(at[0] + i, at[1]);
+        await Bun.sleep(30);
+      }
+      await so(priya, `space().querySelector(".block-handle").dataset.state === "shown"`);
+    };
+    await over("so it goes");
+    await priya.evaluate(`press(".block-handle-grip")`);
+    await so(priya, `space().querySelector(".block-menu").dataset.state === "open"`);
+    await priya.evaluate(`press(".block-menu [data-menu=duplicate]")`);
+    await so(priya, `lines().filter((l) => l === "quote: so it goes").length === 2`);
+    await over("so it goes");
+    await priya.evaluate(`press(".block-handle-grip")`);
+    await priya.evaluate(`press("[data-menu=move-to]")`);
+    await so(priya, `all(".block-menu [data-page]").length > 0`);
+    await priya.evaluate(`all(".block-menu [data-page]").find((b) => b.textContent.includes("ideas pile")).click()`);
+    await so(priya, `lines().filter((l) => l === "quote: so it goes").length === 1`);
+    // Dragged under the other.
+    await over("so it goes");
+    const grip = (await priya.evaluate(`(() => { const r = space().querySelector(".block-handle-grip").getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()`)) as [number, number];
+    await priya.mouse.move(...grip);
+    await priya.mouse.down();
+    await priya.mouse.move(grip[0], grip[1] + 20, { steps: 4 });
+    await priya.mouse.move(grip[0], grip[1] + 80, { steps: 6 });
+    await Bun.sleep(100);
+    await priya.mouse.up();
+    await so(priya, `lines().at(-1) === "quote: so it goes"`);
+    await priya.evaluate(`press(".links-out .link")`);
+    await are(priya, "text: stories that fade instead of vanishing?", "quote: so it goes");
+    await priya.goBack();
+    await so(priya, `title() === "menus"`);
+    await cursor(priya, "so it goes");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("/page");
+    await so(priya, `text(".cm-tooltip-autocomplete li").join().startsWith("Page")`);
+    await Bun.sleep(100);
+    await keys(priya, "Enter");
+    await so(priya, `title() === "Untitled" && text(".tree-node .tree-node .tree-link").includes("Untitled")`);
+    await priya.goBack();
+    await so(priya, `title() === "menus" && lines().at(-1).includes("Untitled")`);
+    await done(priya);
+  });
+
+  test("a copy of a page has its blocks, tags and the pages in it", async () => {
+    const priya = await as(0, "networkPage");
+    await so(priya, `title() === "the antisocial network"`);
+    const was = priya.url();
+    await priya.evaluate(`press(".page-actions-open")`);
+    await priya.evaluate(`press("[data-menu=duplicate]", "Duplicate")`);
+    await so(priya, `location.href !== ${JSON.stringify(was)} && title() === "the antisocial network"`);
+    await are(priya, "text: every app is a view over the same things", "text: a post is one op, born in its place", "text: find out where it doesn't fit");
+    await so(priya, `text(".links-out .link").join() === "ideas pile"`);
+    // Its link is to the copy of the page in it.
+    await priya.evaluate(`press(".links-out .link")`);
+    await so(priya, `title() === "ideas pile" && text(".tag").join() === "todo" && !location.href.endsWith(${JSON.stringify(demo.places.ideasPage)})`);
+    await done(priya);
+  });
+
+  test("search finds pages by title and by what's written on them, also just now", async () => {
+    const priya = await as(0);
+    await fresh(priya, "gulls");
+    await priya.keyboard.type("they steal quiches by the lighthouse");
+    await saved(priya);
+    const search = async (words: string) => {
+      await priya.evaluate(`(() => { const i = space().querySelector(".note-search-input"); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    };
+    await search("quiches lighthouse");
+    await so(priya, `text(".note-search-count").join() === "1 page" && text(".note-search-line").join() === "they steal quiches by the lighthouse"`);
+    await search("frog");
+    await so(priya, `text(".note-search-title").includes("frogs (research)")`);
+    await search("nothingatall");
+    await so(priya, `text(".note-search-count").join() === "No matches"`);
+    await done(priya);
+  });
+
+  test("two write in one paragraph at once, and split it, and both end with the same", async () => {
+    const [priya, tomek] = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
+    const start = ["text: tree frogs: suction feet. dae was right"];
+    await Promise.all([are(priya, ...start), are(tomek, ...start)]);
+    await cursor(priya, "tree frogs", 10);
+    await cursor(tomek, "tree frogs");
+    await Promise.all([priya.keyboard.type(" (the small ones)", { delay: 15 }), tomek.keyboard.type(", as ever, about feet", { delay: 15 })]);
+    const both = ["text: tree frogs (the small ones): suction feet. dae was right, as ever, about feet"];
+    await Promise.all([are(priya, ...both), are(tomek, ...both)]);
+    await cursor(tomek, "tree frogs", 28);
+    await Promise.all([
+      (async () => { await keys(tomek, "Enter"); await tomek.keyboard.type("so: ", { delay: 15 }); })(),
+      priya.keyboard.type(" of them", { delay: 15 }),
+    ]);
+    const after = (l: string[]) => l.join("|").includes("so: ") && l.join("|").includes(" of them") && l.length === 2;
+    await so(priya, `(${after.toString()})(lines())`);
+    await so(tomek, `(${after.toString()})(lines())`);
+    await Promise.all([saved(priya), saved(tomek)]);
+    await Bun.sleep(300);
+    expect(await lines(tomek)).toEqual(await lines(priya));
+    await done(priya, tomek);
+  });
+
+  test("written offline, meanwhile written in by somebody else, and all of it there when they're back", async () => {
+    const [priya, tomek] = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
+    await Promise.all([so(priya, `lines().length > 0`), so(tomek, `lines().length > 0`)]);
+    await priya.setOfflineMode(true);
+    await so(priya, `document.querySelector("[data-offline]") !== null`);
+    const first = (await lines(priya))[0]?.slice(6, 16) ?? "";
+    await cursor(priya, first, 0);
+    await priya.keyboard.type("OFFLINE ");
+    await cursor(priya, first);
+    await keys(priya, "Enter");
+    await priya.keyboard.type("[] a new to-do");
+    // A page made with no connection, and written on.
+    await fresh(priya, "made on a train");
+    await priya.keyboard.type("- hills");
+    await cursor(tomek, first, 0);
+    await tomek.keyboard.type("MEANWHILE ");
+    await priya.evaluate(`link("frogs (research)").click()`);
+    await so(priya, `title() === "frogs (research)" && lines().includes("to-do: a new to-do")`);
+    expect((await lines(tomek)).join()).not.toContain("OFFLINE");
+    await priya.setOfflineMode(false);
+    const back = `(() => { const l = lines(); return l[0].includes("OFFLINE") && l[0].includes("MEANWHILE") && l[1] === "to-do: a new to-do"; })()`;
+    await so(tomek, back);
+    await so(priya, back);
+    await saved(priya);
+    expect(await lines(tomek)).toEqual(await lines(priya));
+    await priya.reload();
+    await so(priya, `link("made on a train") !== undefined`);
+    await priya.evaluate(`link("made on a train").click()`);
+    await are(priya, "bulleted: hills");
+    await done(priya, tomek);
+  });
+
+  test("what's written offline is kept over a reload", async () => {
+    const priya = await as(0);
+    await fresh(priya, "kept");
+    await priya.keyboard.type("before. ");
+    await saved(priya);
+    await server.kill();
+    await so(priya, `document.querySelector("[data-offline]") !== null`);
+    await priya.keyboard.type("while it was gone");
+    await Bun.sleep(1500);
+    await priya.reload();
+    await are(priya, "text: before. while it was gone");
+    await server.start();
+    await priya.evaluate(`window.dispatchEvent(new Event("online"))`);
+    await saved(priya);
+    await priya.reload();
+    await are(priya, "text: before. while it was gone");
+    await done(priya);
+  }, 60_000);
+
+  test("a visitor is asked to sign in, and one without a notebook is told", async () => {
+    const [nobody, dae] = await Promise.all([as(null), as(2)]);
+    await so(nobody, `document.body.innerText.includes("Sign in to see this page.")`);
+    await so(dae, `document.body.innerText.includes("This persona has nothing here yet.")`);
+    await done(nobody, dae);
+  });
+});

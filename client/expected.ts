@@ -244,6 +244,15 @@ export const EXPECTED: Record<string, Expect> = {
     },
   }],
 
+  /** What they wrote in a text is among its edits until the server has given it a version. */
+  merge: (args, a) => (typeof args.edit !== "string" ? [] : [{ view: "text", where: (v) => v.thing === args.thing, edit: (rows) => { rows.set(a.request, { edit: args.edit ?? "" }); } }]),
+  refer_to: (args) => {
+    const [how, to] = [str(args.how) ?? "link", key(args.target)];
+    return [{ thing: key(args.thing), alter: (item) => {
+      const has = item.refers?.some((r) => r.how === how && r.to === to) === true;
+      return has === yes(args) ? item : { ...item, refers: has ? (item.refers ?? []).filter((r) => r.how !== how || r.to !== to) : [...(item.refers ?? []), { how, to }] };
+    } }];
+  },
   read_to: (args) => [{
     view: "unread",
     edit: (rows) => {

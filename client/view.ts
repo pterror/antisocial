@@ -248,6 +248,11 @@ export class View {
     }
     if ("alter" in m) return this.each(e, m.thing, m.alter, touched);
     if ("in" in m) {
+      // A thing they are only making is known by where they put it; the server says no more of it yet.
+      if (this.name === "thing" && !this.answered && !e.rows.has(m.thing) && Array.isArray(this.args.things) && this.args.things.includes(m.thing)) {
+        insert(e, m.thing, Object.fromEntries(Object.entries(m).filter(([k]) => k !== "in")), undefined);
+        return true;
+      }
       const id = this.rowId(m.in, m.thing);
       if (id === null) return false;
       const { in: place, ...rest } = m as { in: Key; people?: unknown } & Row;

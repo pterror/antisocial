@@ -107,7 +107,7 @@ See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave op
 
 ## Over the new server
 
-The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline and Rummage are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
+The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline, Rummage and Jotter are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
 
 ```sh
 # the server: server/README.md. --dev-sign-in needs a build with debug assertions; for a fast one:
@@ -116,6 +116,7 @@ nix develop -c bun run ui/demo.ts --world http://127.0.0.1:8790 --out demo.json 
 nix develop -c bun run world --world http://127.0.0.1:8790 --demo demo.json       # the pages: http://127.0.0.1:8080 (--port), built again when a file changes; --minify for a fixed small build
 nix develop -c bun test test/world                                                # against a server and database of its own: needs DATABASE_URL, and BROWSER_PATH for those in a browser
 nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json           # times Roomful in a browser; --old URL for the app on the old server. scripts/bench-posts.ts: Quipline, the same way
+nix develop -c bun run scripts/bench-notes.ts --new URL --demo demo.json          # the same for Jotter
 ```
 
 - `client/`: everything about the server and nothing about pages, for any program. `Client` holds the connection, open views as rows by key, acts (shown at once by `expected.ts`, settled by the answer, queued in `store.ts` over a reload), who's here, typing, files and shared text (`text.ts`, Yjs).
@@ -123,6 +124,7 @@ nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json         
 - `ui/sites/<name>/index.tsx`: a site: its host, and the composition each of its addresses shows. `demo.ts` beside it is its part of the demo world.
 - `ui/modules/<name>.tsx`: a module, with its options and what it needs. It doesn't know the client's views or the app.
 - `ui/wiring/<name>.tsx`: what the app hands that module. The default export is the module by that name.
+- `ui/blocks/`: a page of typed blocks as one shared text (`blocks.ts`), the editor over it, and how a notebook's pages are kept in the world (`pages.ts`).
 - `ui/parts/`: what several wirings share. What one module offers others (asking first, a menu's entry, a page of settings) it lends: the name is added to `Loans` where it's declared, and taken with `of.lent`.
 
 The lists of modules and sites are the directories themselves (`ui/plugin.ts`), so adding one is adding files, and changes no other.

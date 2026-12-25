@@ -870,7 +870,7 @@ export function Browser(props: { client: Client; people: People; settings: Setti
     // Links inside a space are in its shadow root; the event reaches here retargeted to the frame.
     const inner = e.composedPath()[0];
     const a = inner instanceof Element ? inner.closest("a[href]") : null;
-    if (!(a instanceof HTMLAnchorElement)) return;
+    if (a === null) return;
     const to = a.getAttribute("href") ?? "";
     // Addresses outside this world are left to the real browser.
     if (siteOf(to) === null && !to.startsWith("about:")) return;
