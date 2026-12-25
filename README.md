@@ -107,7 +107,7 @@ See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave op
 
 ## Over the new server
 
-The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline, Rummage and Jotter are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
+The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline, Rummage, Jotter and Photoloop are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
 
 ```sh
 # the server: server/README.md. --dev-sign-in needs a build with debug assertions; for a fast one:
@@ -115,7 +115,7 @@ nix develop -c cargo build --release --config 'profile.release.package.world-ser
 nix develop -c bun run ui/demo.ts --world http://127.0.0.1:8790 --out demo.json   # the demo world, once, by acts of the people in it
 nix develop -c bun run world --world http://127.0.0.1:8790 --demo demo.json       # the pages: http://127.0.0.1:8080 (--port), built again when a file changes; --minify for a fixed small build
 nix develop -c bun test test/world                                                # against a server and database of its own: needs DATABASE_URL, and BROWSER_PATH for those in a browser
-nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json           # times Roomful in a browser; --old URL for the app on the old server. scripts/bench-posts.ts: Quipline, the same way
+nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json           # times Roomful in a browser; --old URL for the app on the old server. scripts/bench-posts.ts: Quipline, and scripts/bench-photos.ts: Photoloop, the same way
 nix develop -c bun run scripts/bench-notes.ts --new URL --demo demo.json          # the same for Jotter
 ```
 
