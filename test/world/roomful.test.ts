@@ -1,47 +1,20 @@
 /**
  * Roomful in a real browser, by several people at once, over the real server and the demo world.
- * Needs what `server.ts` needs, and `BROWSER_PATH`, a Chromium; skipped without.
+ * Needs what `people.ts` needs; skipped without.
  */
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { makeDemo, type Demo } from "../../ui/demo.ts";
-import { servePages } from "../../ui/serve.ts";
-import { canRun, startServer, type Server } from "./server.ts";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Page } from "puppeteer-core";
+import { canBrowse, done, so, together } from "./people.ts";
 
 setDefaultTimeout(30_000);
 const HERE = `
-  window.space = () => document.querySelector(".space-host")?.shadowRoot;
-  window.words = () => [...(space()?.querySelectorAll(".items-scroll article.item .text") ?? [])].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((x) => x.textContent.trim());
-  window.channel = (name) => [...space().querySelectorAll(".channels a")].find((a) => a.textContent.includes(name));
+  window.words = () => all(".items-scroll article.item .text").sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((x) => x.textContent.trim());
+  window.channel = (name) => all(".channels a").find((a) => a.textContent.includes(name));
 `;
 
-describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", () => {
-  let server: Server;
-  let pages: Awaited<ReturnType<typeof servePages>>;
-  let demo: Demo;
-  let browser: Browser;
-  let base = "";
-  const problems: string[] = [];
-
-  /** A browser of somebody's own, signed in as them; null is a visitor's. */
-  const as = async (who: number | null, path: string): Promise<Page> => {
-    const page = await (await browser.createBrowserContext()).newPage();
-    await page.setViewport({ width: 1400, height: 850 });
-    page.on("pageerror", (e) => { problems.push(String(e)); });
-    await page.evaluateOnNewDocument(HERE);
-    if (who !== null) {
-      await page.goto(`${base}/build`);
-      await page.evaluate((account) => fetch("/sign-in/dev", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account }) }).then(() => undefined), demo.accounts[who]?.account);
-    }
-    await page.goto(`${base}/https/roomful.chat/channels/${path}`);
-    return page;
-  };
-  /** Waits until what's written here is so in the page. */
-  const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
-    await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
-      throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate("words()"))}`, { cause: e });
-    });
-  };
+describe.skipIf(!canBrowse)("Roomful", () => {
+  const here = together(HERE);
+  const as = (who: number | null, path: string): Promise<Page> => here.as(who, `roomful.chat/channels/${path}`);
   const has = (text: string) => `words().includes(${JSON.stringify(text)})`;
   const write = async (page: Page, text: string) => {
     await so(page, `space()?.querySelector(".composer .cm-content") != null`);
@@ -55,23 +28,8 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", ()
     await Bun.sleep(600);
     await page.evaluate(`(() => { const s = space().querySelector(".items-scroll"); s.scrollTop = s.scrollHeight; })()`);
   };
-  const at = (place: string): string => demo.places[place] ?? "";
+  const at = (place: string): string => here.demo.places[place] ?? "";
   const general = () => `${at("pond")}/${at("general")}`;
-  const done = (...p: Page[]) => Promise.all(p.map((x) => x.browserContext().close()));
-
-  beforeAll(async () => {
-    server = await startServer({ args: ["--signed-out"] });
-    pages = await servePages({ port: 0, world: server.url });
-    base = `http://127.0.0.1:${String(pages.port)}`;
-    demo = await makeDemo(server.url);
-    browser = await puppeteer.launch({ executablePath: process.env.BROWSER_PATH, headless: true, args: ["--no-sandbox"] });
-  }, 90_000);
-  afterAll(async () => {
-    await browser.close();
-    await pages.stop();
-    await server.close();
-    expect(problems).toEqual([]);
-  });
 
   test("what one writes the other reads, and a reaction comes back", async () => {
     const [priya, tomek] = await Promise.all([as(0, general()), as(1, general())]);
@@ -140,14 +98,14 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", ()
   test("the server going away loses nothing that was written meanwhile, a reload included", async () => {
     const [priya, tomek] = await Promise.all([as(0, general()), as(1, general())]);
     await Promise.all([toEnd(priya), toEnd(tomek)]);
-    await server.kill();
+    await here.server.kill();
     await write(priya, "is anybody there");
     await so(priya, has("is anybody there"));
     await Bun.sleep(300);
     await priya.reload();
     await toEnd(priya);
     await so(priya, has("is anybody there"));
-    await server.start();
+    await here.server.start();
     await so(tomek, has("is anybody there"), 25_000);
     await done(priya, tomek);
   });
@@ -156,12 +114,12 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", ()
     const [priya, tomek] = await Promise.all([as(0, general()), as(1, general())]);
     await Promise.all([toEnd(priya), toEnd(tomek)]);
     await priya.evaluate(`new Promise((yes, no) => { const r = indexedDB.deleteDatabase("world"); r.onsuccess = yes; r.onerror = no; }).then(() => undefined)`);
-    await server.kill();
+    await here.server.kill();
     await write(priya, "after the clearing");
     await so(priya, has("after the clearing"));
     await Bun.sleep(300);
     await priya.reload();
-    await server.start();
+    await here.server.start();
     await so(tomek, has("after the clearing"), 25_000);
     await done(priya, tomek);
   });
