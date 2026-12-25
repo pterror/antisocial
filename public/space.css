@@ -1192,18 +1192,19 @@ button.edited:hover { text-decoration: underline; }
 .gallery-open:hover .gallery-counts, .gallery-open:focus-visible .gallery-counts { opacity: 1; }
 .gallery-count { display: inline-flex; align-items: center; gap: 6px; }
 .gallery-empty { padding: 48px 16px; text-align: center; }
-.post-modal { inline-size: min(1100px, 94%); max-inline-size: 94%; max-block-size: 92vh; padding: 0; overflow: hidden; }
-.post-modal-body > .item { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto auto auto 1fr; grid-template-areas: "photo head" "photo body" "photo comments" "photo foot"; max-block-size: 92vh; padding: 0; }
+/* Its buttons are placed in the stage, which stays in view however far the page under it is scrolled: what is fixed here is fixed to the page. */
+.post-modal { inline-size: min(1100px, 94%); max-inline-size: 94%; max-block-size: 92vh; padding: 0; overflow: hidden; position: static; }
+.post-modal-body > .item { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "photo head" "photo body" "photo comments" "photo foot"; max-block-size: 92vh; padding: 0; }
 .post-modal-body > .item > .item-photo { grid-area: photo; background: #000; display: grid; place-items: center; }
 .post-modal-body > .item > .item-photo .media-image { max-block-size: 92vh; inline-size: 100%; object-fit: contain; border-radius: 0; }
 .post-modal-body > .item > .item-head { grid-area: head; padding: 14px 16px; border-block-end: 1px solid var(--line); }
 .post-modal-body > .item > .item-body { grid-area: body; padding: 12px 16px 0; }
 .post-modal-body > .item > .item-comments { grid-area: comments; overflow-y: auto; padding: 0 16px; }
 .post-modal-body > .item > .item-foot { grid-area: foot; align-self: end; padding: 8px 16px; border-block-start: 1px solid var(--line); }
-.post-modal-step { position: fixed; inset-block-start: 50%; display: grid; place-items: center; inline-size: 32px; block-size: 32px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / .3); cursor: pointer; }
+.post-modal-step { position: absolute; inset-block-start: 50%; display: grid; place-items: center; inline-size: 32px; block-size: 32px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / .3); cursor: pointer; }
 .post-modal-step[data-step="previous"] { inset-inline-start: 24px; }
 .post-modal-step[data-step="next"] { inset-inline-end: 24px; }
-.post-modal-close { position: fixed; inset-block-start: 16px; inset-inline-end: 16px; color: #fff; }
+.post-modal-close { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; color: #fff; }
 
 /* A photo site's profile header: the picture beside the names, counts and bio, tabs under. */
 :where(.space[data-composition="photo-profile"]) > .space-main { padding: 30px 20px 0; }
