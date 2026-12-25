@@ -3,7 +3,7 @@
  * Needs what `server.ts` needs, and `BROWSER_PATH`, a Chromium; skipped without.
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import puppeteer, { type Browser, type KeyInput, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type BrowserContext, type KeyInput, type Page } from "puppeteer-core";
 import { makeDemo, type Demo } from "../../ui/demo.ts";
 import { servePages } from "../../ui/serve.ts";
 import { canRun, startServer, type Server } from "./server.ts";
@@ -37,9 +37,21 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
   let base = "";
   const problems: string[] = [];
 
+  /**
+   * A browser of somebody's own. An answer to a page that has closed can be taken for the answer to
+   * this, as puppeteer 23 numbers what it asks of each page and of the browser alike.
+   */
+  const own = async (): Promise<BrowserContext> => {
+    try {
+      return await browser.createBrowserContext();
+    } catch (e) {
+      if (!String(e).includes("Session with given id not found")) throw e;
+      return own();
+    }
+  };
   /** A browser of somebody's own, signed in as them, on a page; null is a visitor's. */
   const as = async (who: number | null, place = ""): Promise<Page> => {
-    const page = await (await browser.createBrowserContext()).newPage();
+    const page = await (await own()).newPage();
     await page.setViewport({ width: 1400, height: 850 });
     page.on("pageerror", (e) => { problems.push(String(e)); });
     // A part of the editor that failed is only said here, and from then on what's typed stays on the screen.
@@ -127,7 +139,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
   });
 
   test("a page left while its store was still opening doesn't keep the next from storing", async () => {
-    const page = await (await browser.createBrowserContext()).newPage();
+    const page = await (await own()).newPage();
     await page.evaluateOnNewDocument(HERE);
     // On the first page, the browser gets to opening the database only as that page is left.
     await page.evaluateOnNewDocument(`if (location.pathname.includes("quipline")) {
