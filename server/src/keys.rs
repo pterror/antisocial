@@ -1,5 +1,5 @@
-//! Things are numbers in this database and keys everywhere else. Neither ever changes, so what's known of
-//! them can be kept without being told of anything.
+//! Things are numbers in this database and keys everywhere else. Neither changes for as long as a thing is there, so
+//! what's known of them can be kept until the log says that it's gone.
 
 use quick_cache::sync::Cache;
 use rustc_hash::FxHashMap;
@@ -25,6 +25,12 @@ impl Keys {
         if self.key.get(&id).is_none() {
             self.key.insert(id, key);
             self.id.insert(key, id);
+        }
+    }
+
+    pub fn forget(&self, id: i64) {
+        if let Some((_, key)) = self.key.remove(&id) {
+            self.id.remove(&key);
         }
     }
 

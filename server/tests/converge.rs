@@ -47,10 +47,14 @@ impl Someone {
             let old = old.filter(|_| have);
             // Only what a view's own answers said has a version, and a patch makes it not known.
             let versions = old.as_ref().map(|o| json!(o.versions)).unwrap_or(Value::Null);
-            let (n, first) = self.c.open_with(view, args, versions).await;
+            let n = self.c.begin_open(view, args, versions).await;
             let only: Option<fn(&serde_json::Map<String, Value>) -> bool> = (view == "holds").then_some(holds);
-            self.m.open(n, on, only, old, &first);
+            self.m.open(n, on, only, old);
             self.open.push(n);
+        }
+        while self.open.iter().any(|n| !self.m.views[n].ready) {
+            let m = self.c.find("an answer", |_| true).await;
+            self.m.take(&m);
         }
     }
     fn take(&mut self) {
@@ -119,7 +123,7 @@ async fn everybody_ends_up_with_what_is_so() {
                     83..85 => ("no_rule", json!({"thing": any, "act": "see", "stand": "anyone"})),
                     85..87 => ("allow", json!({"thing": on, "act": "see", "stand": "self", "who": whom, "yes": yes})),
                     87..88 => ("no_rule", json!({"thing": on, "act": "see", "stand": "self", "who": whom})),
-                    88..90 => ("block", json!({"who": whom, "yes": yes})),
+                    88..90 => ("block", json!({"who": whom, "yes": yes, "shared": rng.random_bool(0.5)})),
                     90..92 => ("send_away", json!({"place": place, "person": whom, "ban": yes})),
                     92..95 => ("join_in", json!({"place": place})),
                     95..96 => ("follow", json!({"place": whom, "yes": yes})),
@@ -182,7 +186,7 @@ async fn everybody_ends_up_with_what_is_so() {
                     let d = if d.starts_with("sees") { format!("{on} {d}") } else { d };
                     let key = d.split_whitespace().next().unwrap().rsplit('/').next().unwrap().to_owned();
                     let of: Vec<String> = me.c.log.iter().map(|m| m.to_string()).filter(|m| m.contains(&key) || m.contains("\"view\"")).map(|m| if m.contains("\"view\"") { format!("{} ... has it: {}", m.chars().take(120).collect::<String>(), m.contains(&format!("[\"{key}\""))) } else { m }).collect();
-                    let id = t.id(key.parse().unwrap()).await;
+                    let id: i64 = t.one(format!("select coalesce((select id from thing where key = '{key}'), 0)")).await;
                     let who = t.id(me.c.key()).await;
                     let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}))")).await;
                     wrong.push(format!("{} {view} {args}\n  {d}\n  {why}\n    {}", me.c.who.name, of.join("\n    ")));

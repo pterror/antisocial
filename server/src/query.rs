@@ -196,14 +196,16 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("my_places", db::MY_PLACES, &[], Live::Again)
             .ids(&["place"]).things(&["place", "people.person"])
             .when(&[("member.person", Me), ("named.thing", Row("place")), ("member.of", Row("place"))]),
-        query("members", format!("select m.person, m.name, m.since, m.role, m.rank, m.color from ({}\n) m", db::MEMBERS),
+        query("members", format!("select m.person, m.name, m.profile, m.since, m.role, m.rank, m.color from ({}\n) m", db::MEMBERS),
                 &[("place", Thing, true), ("after", Text, false), ("after_person", Thing, false), count], Live::Again)
-            .ids(&["person"]).things(&["person", "role"]).right("members", 0, false).above(ARG)
-            .when(&[("member.of", Arg(0)), ("known_as.place", Arg(0)), ("named.thing", Row("person")), ("member.person", Row("person"))]),
+            .ids(&["person"]).things(&["person", "role", "profile"]).right("members", 0, false).above(ARG)
+            .when(&[("member.of", Arg(0)), ("known_as.place", Arg(0)), ("known_as.person", Row("person")), ("named.thing", Row("person")), ("named.thing", Row("profile")),
+                ("member.person", Row("person"))]),
         query("person", db::PERSON, &[("person", Thing, true), ("place", Thing, false)], Live::Again)
-            .ids(&["id"]).things(&["id", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
+            .ids(&["id"]).things(&["id", "profile", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
             .when(&[("named.thing", Arg(0)), ("said.thing", Arg(0)), ("handle.thing", Arg(0)), ("pictured.thing", Arg(0)), ("detail.thing", Arg(0)),
-                ("known_as.person", Arg(0)), ("follow.place", Arg(0)), ("follow.person", Arg(0)), ("approved.person", Arg(0)), ("approved.who", Arg(0))]),
+                ("known_as.person", Arg(0)), ("follow.place", Arg(0)), ("follow.person", Arg(0)), ("approved.person", Arg(0)), ("approved.who", Arg(0)),
+                ("named.thing", Row("profile")), ("said.thing", Row("profile")), ("pictured.thing", Row("profile"))]),
         query("replies", db::REPLIES, &[("thing", Thing, true), ("each", Int4, true), ("deep", Int4, true)], Live::Again)
             .items("null::bigint").things(&["parent"]).right("see", 0, false).above(ALL_AND_ARG)
             .when(&[("refers.target", Arg(0)), ("refers.target", Row("thing"))]),
@@ -240,6 +242,11 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .when(&[("follow.person", Me), ("viewed.person", Me), ("placed.place", Sql("array(select f.place from follow f where f.person = $1)"))]),
         query("deeds", db::DEEDS, &[("place", Thing, true), ("before", Int, false), count], Live::Again)
             .ids(&["id"]).things(&["who"]).right("moderate", 0, false).above(ARG).when(&[("deed.place", Arg(0))]),
+        query("filters", db::FILTERS, &[("place", Thing, true)], Live::Again)
+            .ids(&["id"]).things(&["actor"]).right("rule", 0, false).above(ARG).when(&[("filter.place", Arg(0))]),
+        query("whenevers", db::WHENEVERS, &[("place", Thing, false)], Live::Again)
+            .ids(&["id"]).things(&["person", "place"]).above("array_remove(array[$2::bigint], null)")
+            .when(&[("whenever.person", Me), ("whenever.place", Arg(0))]),
         query("versions", db::VERSIONS, &[("thing", Thing, true)], Live::Again)
             .ids(&["at", "what", "op"]).things(&["actor", "was.thing"]).right("see", 0, false).above(ARG).when(&[("history.thing", Arg(0))]),
 
@@ -319,6 +326,8 @@ pub enum Val {
     Yes(bool),
     /// The arguments of somebody's function.
     Json(Value),
+    /// How many rows somebody's function may give.
+    Rows(i32),
 }
 
 /// One view as somebody asked for it.
@@ -374,7 +383,7 @@ impl Asked {
             }
             _ => match QUERIES.get(view) {
                 Some(q) => q.clone(),
-                None => return function(view, given, catalog, keys).await,
+                None => return function(view, given, catalog, keys, max_rows).await,
             },
         };
         let mut found = vec![];
@@ -469,37 +478,23 @@ fn dotted(name: &str) -> String {
     }
 }
 
-/// Something a maker wrote for reading by: a function in their schema that they let the server call.
-async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, keys: &Keys) -> Result<Asked, Refusal> {
-    let Some((schema, name)) = view.split_once('.') else { return Err(nothing()) };
+/// Something a maker wrote to be asked by name (`add_read`).
+async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, keys: &Keys, max_rows: i64) -> Result<Asked, Refusal> {
     let found = sqlx::query(
-        "select coalesce(f.proargnames[1:f.pronargs], '{}') as names, array(select t from unnest(f.proargtypes) with ordinality x(t, n) order by n) as types, array(select format_type(t, null) from unnest(f.proargtypes) with ordinality x(t, n) order by n) as wants,
-           c.oid as returns
-         from pg_proc f join pg_namespace n on n.oid = f.pronamespace join maker_role m on m.schema = n.nspname and m.role = f.proowner
-           join pg_type t on t.oid = f.prorettype left join pg_class c on c.oid = t.typrelid
-         where n.nspname = $1 and f.proname = $2 and f.prosecdef and f.provolatile <> 'v' and has_function_privilege(f.oid, 'execute')",
+        "select coalesce(f.proargnames[1:f.pronargs], '{}') as names, array(select t from unnest(f.proargtypes) with ordinality x(t, n) order by n) as types, c.oid as returns, m.schema::text as schema
+         from reading q join pg_proc f on f.oid = q.fn join pg_type t on t.oid = f.prorettype left join pg_class c on c.oid = t.typrelid left join maker_role m on m.role = f.proowner
+         where q.name = $1",
     )
-    .bind(schema)
-    .bind(name)
-    .fetch_all(keys.pool())
+    .bind(view)
+    .fetch_optional(keys.pool())
     .await?;
-    let [f] = &found[..] else { return Err(nothing()) };
-    let names: Vec<String> = f.get("names");
+    let f = found.ok_or_else(nothing)?;
     let types: Vec<sqlx::postgres::types::Oid> = f.get("types");
-    let wants: Vec<String> = f.get("wants");
+    let params: Vec<(String, u32)> = f.get::<Vec<String>, _>("names").into_iter().map(|n| n.trim_end_matches('_').to_owned()).zip(types.iter().map(|t| t.0)).collect();
     let mut args = Value::Object(given.clone());
-    let mut params: Vec<(String, u32)> = names.iter().cloned().zip(types.iter().map(|t| t.0)).collect();
-    params.iter_mut().for_each(|p| p.0 = p.0.trim_end_matches('_').to_owned());
     to_ids(&mut args, &params, keys, true).await?;
-    let (mut call, mut cols) = (vec![], vec![]);
-    for (k, _) in given {
-        let n = params.iter().position(|p| p.0 == *k).ok_or_else(|| bad(format!("{view} has no \"{k}\"")))?;
-        call.push(format!("{} => r.{}", quoted(&names[n]), quoted(k)));
-        cols.push(format!("{} {}", quoted(k), wants[n]));
-    }
-    let from = if cols.is_empty() { String::new() } else { format!("jsonb_to_record($2) as r({}), ", cols.join(", ")) };
     let returns = f.get::<Option<sqlx::postgres::types::Oid>, _>("returns").and_then(|o| catalog.tables.get(&o.0).cloned());
-    let mut q = query("function", format!("select x.* from {from}lateral {}({}) x where $2::jsonb is not null", dotted(view), call.join(", ")), &[], Live::Again);
+    let mut q = query("function", format!("select r.r as theirs_ from read_as($1, '{}', $2, $4) r(r) where $3::bigint[] is not null", view.replace('\'', "''")), &[], Live::Again);
     q.name = view.to_owned().into();
     if let Some(t) = &returns {
         q.ids = t.key.iter().map(|c| c.clone().into()).collect();
@@ -508,10 +503,13 @@ async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, key
         q.ids = vec![];
     }
     // What it reads can't be known. Its maker's own tables are the likeliest.
-    q.when = catalog.tables.values().filter(|t| t.name.starts_with(&format!("{schema}."))).map(|t| (t.name.clone().into(), Side::Me)).collect();
+    if let Some(schema) = f.get::<Option<String>, _>("schema") {
+        q.when = catalog.tables.values().filter(|t| t.name.starts_with(&format!("{schema}."))).map(|t| (t.name.clone().into(), Side::Me)).collect();
+    }
+    // It may say something else once their rights to what it was asked about change.
     let above: Vec<i64> = params.iter().filter(|p| p.1 == crate::catalog::INT8).filter_map(|p| args.get(&p.0)?.as_i64()).collect();
-    q.above = NOTHING;
-    Ok(Asked { query: q.into(), vals: vec![Val::Json(args), Val::Things(above)], theirs: true })
+    q.above = "$3::bigint[]";
+    Ok(Asked { query: q.into(), vals: vec![Val::Json(args), Val::Things(above), Val::Rows(max_rows.clamp(0, i32::MAX as i64) as i32)], theirs: true })
 }
 
 /// Puts this database's numbers for the keys in an act's arguments: everywhere, or only in lists, which
@@ -622,7 +620,7 @@ pub struct Answer {
     pub people: Vec<Named>,
 }
 
-const CARD: [&str; 10] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine"];
+const CARD: [&str; 11] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine", "profile"];
 
 /// The statement for a query: the query, and from the same snapshot everything else about its answer.
 pub fn statement(q: &Query, lsn: &str, parts: usize) -> String {
@@ -670,14 +668,15 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
   (select array_agg(distinct m.thing) from a_, may m where m.thing = any (a_.a)) as ruled,
-  (select jsonb_agg(jsonb_build_array(w.who, w.place, n.name, v.picture, k.person is not null, k.name, k.picture)) from w_ w left join named n on n.thing = w.who
-    left join pictured v on v.thing = w.who and v.use = 'avatar' left join known_as k on k.person = w.who and k.place = w.place) as people");
+  (select jsonb_agg(jsonb_build_array(w.who, w.place, server.called(w.who, null), case when exists (select 1 from known_as k where k.person = w.who and k.place = w.place and k.place <> 1) then server.called(w.who, w.place) end)) from w_ w) as people");
     }
     s
 }
 
 pub struct Asker<'a> {
     pub db: &'a PgPool,
+    /// For what isn't ours, which can take its time.
+    pub makers: &'a PgPool,
     pub keys: &'a Keys,
     pub catalog: &'a Catalog,
     pub lsn: &'a str,
@@ -701,11 +700,9 @@ impl Asker<'_> {
                 Val::Time(v) => args.add(v),
                 Val::Yes(v) => args.add(v),
                 Val::Json(v) => args.add(v),
+                Val::Rows(v) => args.add(v),
             }
             .map_err(sqlx::Error::Encode)?;
-            if asked.theirs {
-                break;
-            }
         }
         let once = matches!(&*q.name, "search" | "search_in") || asked.theirs;
         // How common the words are decides how a search is best run, so it's planned for them each time.
@@ -714,14 +711,11 @@ impl Asker<'_> {
             let row = query.fetch_one(self.db).await?;
             return self.answer(q, row, me).await;
         }
-        let mut t = self.db.begin().await?;
-        sqlx::query("select act_as($1, '{see}')").bind(me).execute(&mut *t).await?;
-        sqlx::query("set transaction read only").execute(&mut *t).await?;
-        let row = query.fetch_one(&mut *t).await?;
-        t.commit().await?;
-        let mut a = self.answer(q, row, me).await?;
-        a.above.extend(asked.things(1));
-        Ok(a)
+        // Nothing of it is to stay, not even word that it sent.
+        let mut t = self.makers.begin().await?;
+        let row = query.fetch_one(&mut *t).await;
+        t.rollback().await?;
+        self.answer(q, row.map_err(crate::acts::refusal)?, me).await
     }
 
     pub async fn answer(&self, q: &Query, row: PgRow, me: Option<i64>) -> Result<Answer, Refusal> {
@@ -799,11 +793,21 @@ impl Asker<'_> {
                 self.each_thing(&mut i.value, &mut |v| wanted.extend(v.as_i64()));
             }
             for p in &people {
-                wanted.extend([&p[0], &p[1], &p[3], &p[6]].iter().filter_map(|v| v.as_i64()));
+                wanted.extend([&p[0], &p[1], &p[2]["picture"], &p[2]["profile"], &p[3]["picture"], &p[3]["profile"]].iter().filter_map(|v| v.as_i64()));
             }
             wanted.extend(parts.iter().filter_map(|p| p["part"].as_i64()));
         }
-        let mut rows: Vec<Map<String, Value>> = rows.into_iter().filter_map(|r| if let Value::Object(o) = r { Some(o) } else { None }).collect();
+        let mut rows: Vec<Map<String, Value>> = rows
+            .into_iter()
+            .filter_map(|r| match r {
+                Value::Object(mut o) => match o.remove("theirs_") {
+                    None => Some(o),
+                    Some(Value::Object(o)) => Some(o),
+                    Some(v) => Some(Map::from_iter([("value".to_owned(), v)])),
+                },
+                _ => None,
+            })
+            .collect();
         for r in &mut rows {
             at_paths(r, &q.things, &mut |v| wanted.extend(v.as_i64()));
         }
@@ -836,10 +840,10 @@ impl Asker<'_> {
             let Some(who) = p[0].as_i64() else { continue };
             let key = |v: &Value| v.as_i64().and_then(|id| keys.get(&id));
             if general.insert(who) {
-                a.people.push(Named { who, json: json!({"person": key(&p[0]), "name": p[2], "picture": key(&p[3])}) });
+                a.people.push(Named { who, json: called(key(&p[0]), None, &p[2], &key) });
             }
-            if p[4] == true {
-                a.people.push(Named { who, json: json!({"person": key(&p[0]), "place": key(&p[1]), "name": p[5], "picture": key(&p[6])}) });
+            if p[3].is_object() {
+                a.people.push(Named { who, json: called(key(&p[0]), key(&p[1]), &p[3], &key) });
             }
         }
         let columns: Vec<&'static str> = q.when.iter().filter_map(|w| if let Side::Row(c) = w.1 { Some(c) } else { None }).collect();
@@ -956,6 +960,18 @@ impl Asker<'_> {
             }
         }
     }
+}
+
+/// How clients get what the server's function `called` says of someone.
+pub fn called<'a>(person: Option<&Uuid>, place: Option<&Uuid>, v: &Value, key: &dyn Fn(&Value) -> Option<&'a Uuid>) -> Value {
+    let mut m = json!({"person": person, "name": v["name"], "picture": key(&v["picture"])});
+    if let Some(p) = place {
+        m["place"] = json!(p);
+    }
+    if let Some(p) = key(&v["profile"]) {
+        m["profile"] = json!(p);
+    }
+    m
 }
 
 /// Every value at these places in a row.

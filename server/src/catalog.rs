@@ -23,6 +23,7 @@ const UNDECLARED: &[(&str, &[&str])] = &[
     ("connection", &["person"]),
     ("here", &["place", "person"]),
     ("rank_due", &["thing"]),
+    ("filter", &["actor"]),
 ];
 
 #[derive(Debug, Default)]
@@ -53,6 +54,8 @@ pub struct Act {
     pub args: Vec<(String, u32)>,
     /// Whether what it answers with, if a number, is a thing.
     pub answers: Answers,
+    /// Somebody's own code, which can take as long as they're let.
+    pub theirs: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Answers {
@@ -140,7 +143,7 @@ impl Catalog {
             "select p.polrelid, a.attname::text from pg_policy p
                join pg_depend d on d.classid = 'pg_policy'::regclass and d.objid = p.oid and d.refclassid = 'pg_class'::regclass and d.refobjid = p.polrelid
                join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid
-             where p.polname = 'see' and pg_get_expr(p.polqual, p.polrelid) like '%may_i(''see''%'",
+             where p.polname = 'see' and pg_get_expr(p.polqual, p.polrelid) ~ 'may_(read|i)[(]'",
         )
         .fetch_all(&mut *t)
         .await?
@@ -211,7 +214,7 @@ impl Catalog {
             } else {
                 Answers::Maybe
             };
-            acts.insert(name, Act { args, answers });
+            acts.insert(name, Act { args, answers, theirs: !r.get::<bool, _>("ours") });
         }
         let imply = "select act from implies where also = $1";
         let sees = sqlx::query_scalar(imply).bind("see").fetch_all(&mut *t).await?;

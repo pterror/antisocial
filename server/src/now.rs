@@ -866,24 +866,25 @@ pub type Verdicts = (Vec<(i64, Option<bool>, Names)>, Vec<(i64, i64, bool)>);
 async fn verdicts(world: &World, simple: Vec<i64>, each: Vec<(i64, i64)>) -> sqlx::Result<Verdicts> {
     let mut found = Verdicts::default();
     if !simple.is_empty() {
-        let rows: Vec<(i64, Option<bool>, Option<String>, Option<i64>)> = sqlx::query_as(
+        let rows: Vec<(i64, Option<bool>, Option<Value>)> = sqlx::query_as(
             "select z, case when exists (select 1 from refuses f where f.person = z and f.act in (select i.act from implies i where i.also = 'notice')) or exists (
                  with recursive up(t) as (select z union select p.place from up join placed p on p.thing = up.t and p.shares)
                  select 1 from (select t from up union select 1::bigint) u join may m on m.thing = u.t join implies i on i.act = m.act and i.also = 'notice'
                  where not (m.stand = 'anyone' or m.stand = 'self' and m.who = z or m.stand = 'author' and (select h.author from thing h where h.id = z) is null))
-               then null else can(null, 'notice', z) end, n.name, v.picture
-             from unnest($1::bigint[]) z left join named n on n.thing = z left join pictured v on v.thing = z and v.use = 'avatar'",
+               then null else can(null, 'notice', z) end, server.called(z, null)
+             from unnest($1::bigint[]) z",
         )
         .bind(&simple)
         .fetch_all(&world.reads)
         .await?;
-        let known: Vec<(i64, i64, Option<String>, Option<i64>)> =
-            sqlx::query_as("select person, place, name, picture from known_as where person = any ($1)").bind(&simple).fetch_all(&world.reads).await?;
-        let keys = world.keys.keys(rows.iter().filter_map(|r| r.3).chain(known.iter().filter_map(|k| k.3))).await?;
-        let key = |p: Option<i64>| p.and_then(|p| keys.get(&p).copied());
-        let mut names: FxHashMap<i64, Names> = rows.iter().map(|r| (r.0, Names { general: (r.2.clone(), key(r.3)), places: Default::default() })).collect();
-        for (person, place, name, picture) in known {
-            names.entry(person).or_default().places.insert(place, (name, key(picture)));
+        let known: Vec<(i64, i64, Option<Value>)> =
+            sqlx::query_as("select person, place, server.called(person, place) from known_as where person = any ($1) and place <> 1").bind(&simple).fetch_all(&world.reads).await?;
+        let picture = |v: &Option<Value>| v.as_ref().and_then(|v| v["picture"].as_i64());
+        let keys = world.keys.keys(rows.iter().filter_map(|r| picture(&r.2)).chain(known.iter().filter_map(|k| picture(&k.2)))).await?;
+        let called = |v: &Option<Value>| (v.as_ref().and_then(|v| v["name"].as_str()).map(str::to_owned), picture(v).and_then(|p| keys.get(&p).copied()));
+        let mut names: FxHashMap<i64, Names> = rows.iter().map(|r| (r.0, Names { general: called(&r.2), places: Default::default() })).collect();
+        for (person, place, v) in known {
+            names.entry(person).or_default().places.insert(place, called(&v));
         }
         found.0 = rows.into_iter().map(|r| (r.0, r.1, names.remove(&r.0).unwrap_or_default())).collect();
     }

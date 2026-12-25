@@ -51,6 +51,8 @@ impl Test {
         c.listen = "127.0.0.1:0".parse().unwrap();
         c.files = self.files.clone();
         c.dev_sign_in = true;
+        // Many tests share a Postgres.
+        (c.act_connections, c.read_connections, c.maker_connections, c.later_connections) = (4, 6, 2, 1);
         c
     }
     pub async fn serve(&self) -> Running {
@@ -216,10 +218,13 @@ impl Client {
         (c, channel)
     }
 
-    pub async fn open_with(&mut self, view: &str, args: Value, have: Value) -> (i64, Value) {
+    pub async fn begin_open(&mut self, view: &str, args: Value, have: Value) -> i64 {
         self.n += 1;
-        let n = self.n;
-        self.send(json!({"open": n, "view": view, "args": args, "have": have})).await;
+        self.send(json!({"open": self.n, "view": view, "args": args, "have": have})).await;
+        self.n
+    }
+    pub async fn open_with(&mut self, view: &str, args: Value, have: Value) -> (i64, Value) {
+        let n = self.begin_open(view, args, have).await;
         (n, self.find(view, |m| m["view"] == n).await)
     }
     pub async fn open(&mut self, view: &str, args: Value) -> (i64, Value) {

@@ -55,6 +55,7 @@ pub struct Row {
 pub const TEXTS: &[(&str, &[&str])] = &[
     ("may", &["act", "stand"]),
     ("placed", &["shares", "quiet"]),
+    ("thing", &["key"]),
     ("said_edit", &["version"]),
     ("implies", &["also"]),
     ("file", &["hash"]),

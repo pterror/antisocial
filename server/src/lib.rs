@@ -37,6 +37,8 @@ pub struct World {
     pub about: db::About,
     pub acts_db: sqlx::PgPool,
     pub reads: sqlx::PgPool,
+    /// For the code that others added: however long it takes, it takes from nobody else.
+    pub makers_db: sqlx::PgPool,
     /// The hub's own, so that it never waits behind what people ask for.
     pub hub_db: sqlx::PgPool,
     pub keys: keys::Keys,
@@ -65,7 +67,7 @@ impl Running {
             tracing::warn!("clearing who was here: {e}");
         }
         now::died(&self.world, &self.world.server).await;
-        for db in [&self.world.acts_db, &self.world.reads, &self.world.hub_db] {
+        for db in [&self.world.acts_db, &self.world.reads, &self.world.makers_db, &self.world.hub_db] {
             db.close().await;
         }
     }
@@ -103,6 +105,7 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     let world = Arc::new(World {
         server,
         about,
+        makers_db: db::pool(options.clone(), config.maker_connections, None),
         acts_db: db::pool(options, config.act_connections, Some(config.act_time)),
         keys: keys::Keys::new(reads.clone(), config.known),
         reads,
@@ -123,10 +126,15 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(now::Now::new(world.clone(), now_cmds, heard, hub_to.clone()).run());
     let hub = tasks.spawn(hub::Hub::new(world.clone(), hub_to, wal).run(hub_cmds)).id();
-    tasks.spawn(clock::later(world.clone()));
+    for _ in 0..world.config.later_connections {
+        tasks.spawn(clock::later(world.clone()));
+    }
     tasks.spawn(clock::rank(world.clone()));
     tasks.spawn(clock::until(world.clone(), until));
     tasks.spawn(clock::sweep(world.clone()));
+    tasks.spawn(clock::forget(world.clone()));
+    tasks.spawn(clock::mind(world.clone(), "mind_makers", world.config.mind_every));
+    tasks.spawn(clock::mind(world.clone(), "measure_makers", world.config.measure_every));
 
     use axum::serve::ListenerExt;
     let app = live::router(world.clone());

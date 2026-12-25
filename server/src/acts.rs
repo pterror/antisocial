@@ -42,8 +42,12 @@ pub struct Acts {
     lines: Mutex<FxHashMap<Uuid, VecDeque<Job>>>,
 }
 
-/// The line an act waits in: that of the place it goes to, or of whoever does it.
-pub fn line(person: Uuid, act: &str, args: &Value) -> Uuid {
+/// The line an act waits in: that of the place it goes to, or of whoever does it. One that runs somebody's own code can
+/// take long, so nobody else waits behind it.
+pub fn line(world: &World, person: Uuid, act: &str, args: &Value, request: Uuid) -> Uuid {
+    if world.catalog.load().acts.get(act).is_some_and(|a| a.theirs) {
+        return request;
+    }
     let on = if act == "merge" { "thing" } else { "place" };
     args.get(on).and_then(crate::query::uuid).unwrap_or(person)
 }
@@ -176,7 +180,8 @@ async fn together(world: &World, jobs: &[Job], got: &mut [Option<Result<Value, R
 pub async fn alone(world: &World, job: &Job) -> Result<Value, Refusal> {
     let mut tries = 0;
     loop {
-        let e = match world.acts_db.acquire().await {
+        let theirs = world.catalog.load().acts.get(&job.act).is_some_and(|a| a.theirs);
+        let e = match if theirs { &world.makers_db } else { &world.acts_db }.acquire().await {
             Ok(mut db) => match perform(&mut db, job).await {
                 Ok(v) => return Ok(v),
                 Err(e) => e,
@@ -192,7 +197,8 @@ pub async fn alone(world: &World, job: &Job) -> Result<Value, Refusal> {
         let again = match &e {
             // Deadlock, serialization, a lock not given.
             sqlx::Error::Database(d) => matches!(d.code().as_deref(), Some("40P01" | "40001" | "55P03")),
-            sqlx::Error::Io(_) | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed => true,
+            // Somebody's code that didn't stop when told to takes its connection with it, and would do so again.
+            sqlx::Error::Io(_) | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed => !theirs,
             _ => false,
         };
         tries += 1;

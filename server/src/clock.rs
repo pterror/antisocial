@@ -33,12 +33,16 @@ fn seconds(s: f64) -> Duration {
     Duration::from_secs_f64(s.clamp(0.0, 86400.0))
 }
 
-/// Does what's due when it is. Several servers may wake for the same: the database gives each act to one.
+/// Does what's due when it is. Several of these, of one server or more, may wake for the same: the database gives each
+/// act to one, and one that takes long doesn't hold up the rest.
 pub async fn later(world: Arc<World>) {
+    let db = crate::db::pool((*world.reads.connect_options()).clone(), 1, None);
     loop {
         let next = async {
-            sqlx::query("select run_later(10)").execute(&world.acts_db).await?;
-            sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later").fetch_one(&world.reads).await
+            // What one did can be what others wait for. A few at a time, as all of a call is one transaction.
+            while sqlx::query_scalar::<_, i32>("select run_later(10)").fetch_one(&db).await? > 0 {}
+            // What's due and still there is being done by another.
+            sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later where at > now()").fetch_one(&world.reads).await
         };
         let wait = match next.await {
             Ok(None) => Duration::from_secs(86400),
@@ -53,9 +57,10 @@ pub async fn later(world: Arc<World>) {
 }
 
 pub async fn rank(world: Arc<World>) {
+    let db = crate::db::pool((*world.reads.connect_options()).clone(), 1, None);
     loop {
         let more = async {
-            sqlx::query("select rank_again(1000)").execute(&world.acts_db).await?;
+            sqlx::query("select rank_again(1000)").execute(&db).await?;
             sqlx::query_scalar::<_, bool>("select exists (select 1 from rank_due)").fetch_one(&world.reads).await
         };
         match more.await {
@@ -64,6 +69,35 @@ pub async fn rank(world: Arc<World>) {
             Err(e) => tracing::warn!("ranking: {e}"),
         }
         sleep(world.config.rank_every).await;
+    }
+}
+
+/// Holds the code that others added to its limits: how long it runs, or how much room it takes. On a connection of its
+/// own, so that nothing can keep it waiting. How often this is done is how far past a limit it can get.
+pub async fn mind(world: Arc<World>, what: &'static str, every: Duration) {
+    let db = crate::db::pool((*world.reads.connect_options()).clone(), 1, None);
+    let sql = format!("select {what}()");
+    let mut each = tokio::time::interval(every);
+    each.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        each.tick().await;
+        match crate::db::sql(&sql).fetch_one(&db).await {
+            Ok(r) if r.get::<i32, _>(0) > 0 => tracing::info!("{what}: {}", r.get::<i32, _>(0)),
+            Ok(_) => {}
+            Err(e) => tracing::error!("{what}: {e}"),
+        }
+    }
+}
+
+/// Deletes what a place says is kept only for so long.
+pub async fn forget(world: Arc<World>) {
+    loop {
+        match sqlx::query_scalar::<_, bool>("select forget_old()").fetch_one(&world.reads).await {
+            Ok(false) => continue,
+            Ok(true) => {}
+            Err(e) => tracing::warn!("forgetting what's old: {e}"),
+        }
+        sleep(world.config.forget_every).await;
     }
 }
 

@@ -15,6 +15,8 @@ pub struct View {
     /// Of rows that are still as an answer gave them.
     pub versions: BTreeMap<String, Value>,
     pub refused: bool,
+    /// Answered since it was opened. Whatever comes before that is of a moment before the answer's.
+    pub ready: bool,
     /// For a view of only some of a place.
     pub only: Option<fn(&serde_json::Map<String, Value>) -> bool>,
 }
@@ -24,7 +26,7 @@ impl View {
     fn id(&self, place: &Value, thing: &Value) -> Option<(String, bool)> {
         let thing = thing.as_str().unwrap();
         // A refused view is closed, whatever still comes for others.
-        if self.refused {
+        if self.refused || !self.ready {
             return None;
         }
         if let Some(ps) = &self.places {
@@ -36,19 +38,20 @@ impl View {
 
 impl Model {
     /// `old` is what was kept of it from before, whose versions it was opened with.
-    pub fn open(&mut self, n: i64, place: Option<Uuid>, only: Option<fn(&serde_json::Map<String, Value>) -> bool>, old: Option<View>, first: &Value) {
-        let old = old.unwrap_or(View { place, places: None, rows: Default::default(), versions: Default::default(), refused: false, only });
+    pub fn open(&mut self, n: i64, place: Option<Uuid>, only: Option<fn(&serde_json::Map<String, Value>) -> bool>, old: Option<View>) {
+        let old = old.unwrap_or(View { place, places: None, rows: Default::default(), versions: Default::default(), refused: false, ready: false, only });
         // What has no version wasn't said to be had, so if it's still there it comes again.
         let rows = old.rows.into_iter().filter(|r| old.versions.contains_key(&r.0)).collect();
-        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, only });
-        self.take(first);
+        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, ready: false, only });
     }
 
     pub fn take(&mut self, m: &Value) {
         if let Some(n) = m.get("view").and_then(Value::as_i64) {
             let Some(v) = self.views.get_mut(&n) else { return };
+            v.ready = true;
             if m.get("refused").is_some() {
                 v.rows.clear();
+                v.versions.clear();
                 v.refused = true;
                 return;
             }
@@ -86,11 +89,13 @@ impl Model {
             for v in self.views.values_mut() {
                 if let Some((id, _)) = v.id(p, &m["thing"]) {
                     v.rows.remove(&id);
+                    v.versions.remove(&id);
                 }
             }
         } else if let Some(t) = m.get("gone") {
-            for v in self.views.values_mut() {
+            for v in self.views.values_mut().filter(|v| v.ready) {
                 v.rows.retain(|_, r| r["thing"] != *t);
+                v.versions.retain(|id, _| v.rows.contains_key(id));
             }
         } else if let Some(t) = m.get("mine") {
             self.each(t, &mut |i, _| put(i, "mine", &m["marks"]));
@@ -119,7 +124,7 @@ impl Model {
 
     /// Wherever a thing is shown: as a row, or in one.
     fn each(&mut self, thing: &Value, f: &mut dyn FnMut(&mut Value, bool)) {
-        for v in self.views.values_mut() {
+        for v in self.views.values_mut().filter(|v| v.ready) {
             for (id, row) in v.rows.iter_mut().filter(|r| r.1.get("item").is_some()) {
                 if row["thing"] == *thing {
                     f(&mut row["item"], false);

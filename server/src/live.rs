@@ -372,7 +372,7 @@ impl Live {
     fn begin(&mut self) {
         let Some((_, me)) = self.person else { return };
         while let Some(a) = self.acts.front() {
-            let line = acts::line(me, &a.act, &a.args);
+            let line = acts::line(&self.world, me, &a.act, &a.args, a.request);
             if self.begun > 0 && line != self.line {
                 return;
             }

@@ -34,7 +34,13 @@ pub struct Config {
     /// Database connections for what people open
     #[arg(long, env = "READ_CONNECTIONS", default_value_t = 16)]
     pub read_connections: u32,
-    /// How long one act may take in the database, in milliseconds
+    /// Database connections for code that others added, both what it does and what it's asked
+    #[arg(long, env = "MAKER_CONNECTIONS", default_value_t = 8)]
+    pub maker_connections: u32,
+    /// Database connections for what's done at its time, or because something else happened
+    #[arg(long, env = "LATER_CONNECTIONS", default_value_t = 4)]
+    pub later_connections: u32,
+    /// How long one act may take in the database, in milliseconds. Code that others added has limits of its own, in the table `bound`
     #[arg(long, env = "ACT_MS", default_value = "10000", value_parser = ms)]
     pub act_time: Duration,
 
@@ -87,6 +93,15 @@ pub struct Config {
     /// How often to look for servers that died without saying so, in milliseconds
     #[arg(long, env = "SWEEP_MS", default_value = "5000", value_parser = ms)]
     pub sweep_every: Duration,
+    /// How often to stop code that others added and that has run for too long, in milliseconds
+    #[arg(long, env = "MIND_MS", default_value = "1000", value_parser = ms)]
+    pub mind_every: Duration,
+    /// How often to measure how much room others' tables take, in milliseconds
+    #[arg(long, env = "MEASURE_MS", default_value = "60000", value_parser = ms)]
+    pub measure_every: Duration,
+    /// How often to delete what places say is kept only for a while, in milliseconds
+    #[arg(long, env = "FORGET_MS", default_value = "600000", value_parser = ms)]
+    pub forget_every: Duration,
     /// Things whose keys are kept in memory
     #[arg(long, env = "KNOWN", default_value_t = 1_000_000)]
     pub known: usize,
