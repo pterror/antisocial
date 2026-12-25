@@ -2552,7 +2552,7 @@ impl Hub {
         if aspects.author {
             m.insert("author".into(), item.value["author"].clone());
             m.insert("made_at".into(), item.value["made_at"].clone());
-            m.insert("copied".into(), get("copied").unwrap_or(Value::Null));
+            m.insert("copied".into(), get("copied").unwrap_or_else(|| json!({})));
             if !people.is_empty() {
                 m.insert("people".into(), Value::Array(people.to_vec()));
             }

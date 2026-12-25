@@ -50,7 +50,7 @@ async fn a_community_is_copied() {
     assert_eq!(bo.try_act("change", json!({"thing": first, "text": "?"})).await["code"], "AN403");
     ada.act("change", json!({"thing": first, "text": "ada was here"})).await;
     let m = bo.find("whose it is", |m| m["thing"] == json!(first) && m.get("author").is_some()).await;
-    assert_eq!((&m["author"], &m["copied"]), (&json!(ada.key()), &Value::Null), "{m}");
+    assert_eq!((&m["author"], &m["copied"]), (&json!(ada.key()), &json!({})), "{m}");
     s.stop().await;
 }
 

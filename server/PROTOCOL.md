@@ -140,7 +140,7 @@ These say what happened to a thing or a place, not in which view. **Apply each t
 | `{"in": place, "thing", "pos", …, "item", "people"?}` | It's now in this place, with this row; it may have been before. Put it in every view of the place: in `place` and `from` if `tail` is true or it's there already, in `arranged` if it has a `rank`, in `holds` if it's a place, and in a `feed` whose `places` has this one |
 | `{"out": place, "thing"}` | not there any more, or not for them |
 | `{"gone": thing}` | nowhere any more. Take out every row of it |
-| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `sealed`, `author`, `made_at`, `copied` replace what's there (`copied` is `null` when it isn't any more). Of these, `parts` is only for where it's a row itself |
+| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `sealed`, `author`, `made_at`, `copied` replace what's there; one that is empty isn't there any more. Of these, `parts` is only for where it's a row itself |
 | `{"mine": thing, "marks": […]}` | what they have said about it themselves; replaces `mine` |
 | `{"people": […]}` | they're called something else now |
 | `{"new": place, "thing", "pos", "actor", "quiet", "refers"?}` | for `unread`: there's something new |
