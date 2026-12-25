@@ -7,7 +7,7 @@
 import { Annotation, EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, type Extension, type SelectionRange, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin } from "@codemirror/view";
 import * as Y from "yjs";
-import { blockAt, cut, drawnAt, move, pageIn, placeIn, readPage, remove, setShown, splitAt, splitBefore, stand, standsFor, textOf, write, type Page, type Shown } from "./blocks.ts";
+import { blockAt, cut, drawnAt, move, pageIn, placeIn, readPage, remove, rewritten, setShown, splitAt, splitBefore, stand, standsFor, textOf, write, type Page, type Shown } from "./blocks.ts";
 
 /** A block where it is in the editor's text: its words are from `from` to `to`. */
 export interface Segment extends Shown {
@@ -75,7 +75,7 @@ export const sameBlocks = (a: EditorState, b: EditorState): boolean => a.field(f
 
 // --- From the page into the editor ---
 
-type Delta = readonly { insert?: unknown; delete?: number; retain?: number }[];
+type Delta = readonly { insert?: unknown; delete?: number; retain?: number; attributes?: object }[];
 /** Letters that stayed, `len` of them: where they were in the page's text and where they are. */
 interface Stayed {
   readonly was: number;
@@ -250,6 +250,22 @@ function mostInOrder(pieces: readonly Piece[]): void {
     const p = old[i];
     if (p !== undefined) p.stays = true;
   }
+}
+
+/** Somebody else's typing in one place, which is most of what comes: what it does to the page and the editor. Undefined where it's anything else. */
+function typedElsewhere(was: Page, delta: Delta): { page: Page; changes: Edit[] } | undefined {
+  let at = 0;
+  let gone = 0;
+  let words = "";
+  for (const [i, op] of delta.entries()) {
+    if (op.retain !== undefined && i === 0 && op.attributes === undefined) at = op.retain;
+    else if (op.delete !== undefined && gone === 0) gone = op.delete;
+    else if (typeof op.insert === "string" && words === "") words = op.insert;
+    else return undefined;
+  }
+  if (gone === 0 && words === "") return undefined;
+  const now = rewritten(was, at, gone, words);
+  return now === undefined ? undefined : { page: now.page, changes: [{ from: now.from, to: now.from + gone, insert: words }] };
 }
 
 // --- From the editor into the page ---
@@ -467,21 +483,24 @@ export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } 
     const goesOn = !joins && changes.length === 1 && only !== undefined && typing?.adds === adds && only.from <= typing.to && only.to >= typing.from;
     if (!goesOn) past.stopCapturing();
     quiet = true;
+    let after: Page | undefined;
     try {
       own(tr.startState, joins, () => {
         // From the last, so that those before are still where they were.
         for (const c of changes.toReversed()) {
-          if (c.to > c.from) {
-            cut(doc, page(), c.from, c.to);
-            known = undefined;
+          for (const [gone, insert] of [[c.to - c.from, ""], [0, c.insert]] as const) {
+            if (gone === 0 && insert === "") continue;
+            const now = page();
+            const b = now.blocks[blockAt(now, c.from)];
+            if (b === undefined) continue;
+            const { at: place } = placeIn(b, c.from - b.from);
+            if (gone > 0) cut(doc, now, c.from, c.to);
+            else write(doc, place, insert);
+            after = known = rewritten(now, place, gone, insert)?.page;
           }
-          if (c.insert === "") continue;
-          const now = page();
-          const b = now.blocks[blockAt(now, c.from)];
-          if (b !== undefined) write(doc, placeIn(b, c.from - b.from).at, c.insert);
-          known = undefined;
         }
       });
+      known = after;
     } finally {
       quiet = false;
       kept = ALL;
@@ -492,12 +511,23 @@ export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } 
 
   const sync = ViewPlugin.define((view) => {
     let was: Page | undefined;
-    const heard = (e: Y.YTextEvent) => { kept = stayed(kept, e.delta); };
+    let delta: Delta = [];
+    const heard = (e: Y.YTextEvent) => {
+      ({ delta } = e);
+      kept = stayed(kept, delta);
+    };
     const starts = () => { was = page(); };
     const ends = (t: Y.Transaction) => {
       if (t.changed.size === 0) return;
       known = undefined;
       if (quiet || was === undefined) return;
+      const words = t.changed.size === 1 && [...t.changed.keys()].some((type) => Object.is(type, body)) ? typedElsewhere(was, delta) : undefined;
+      if (words !== undefined) {
+        known = words.page;
+        kept = ALL;
+        view.dispatch({ changes: words.changes, effects: laid.of(laidOut(known)), annotations: there.of(true) });
+        return;
+      }
       follow(view, was);
     };
     body.observe(heard);

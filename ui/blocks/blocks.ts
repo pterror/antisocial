@@ -187,6 +187,62 @@ export function readPage(doc: Y.Doc): Page {
   return { blocks, parts, slots, within, length: at };
 }
 
+/**
+ * The page after `gone` letters at a place in the text were taken out and others put there, and where
+ * that is among what's drawn. This is what `readPage` would give, without reading it all, for words
+ * within one block; undefined where it's more than that.
+ */
+export function rewritten(page: Page, at: number, gone: number, words: string): { page: Page; from: number } | undefined {
+  if (words.includes("\n")) return undefined;
+  let low = 0;
+  let high = page.parts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if ((page.parts[mid]?.at ?? 0) < at) low = mid;
+    else high = mid - 1;
+  }
+  const part = page.parts[low];
+  if (part === undefined) return undefined;
+  const by = words.length - gone;
+  const shifted = (r: Run): Run => ({ at: r.at + by, text: r.text });
+  let before = 0;
+  let n = 0;
+  for (let r = part.runs[n]; r !== undefined && r.at + r.text.length < at; r = part.runs[++n]) before += r.text.length;
+  const run = part.runs[n];
+  let runs: Run[];
+  if (run !== undefined && run.at <= at && at + gone <= run.at + run.text.length) {
+    const into = at - run.at;
+    before += into;
+    const text = run.text.slice(0, into) + words + run.text.slice(into + gone);
+    runs = [...part.runs.slice(0, n), ...(text === "" ? [] : [{ at: run.at, text }]), ...part.runs.slice(n + 1).map(shifted)];
+  } else if (gone === 0 && at === part.at + 1) {
+    runs = [...(words === "" ? [] : [{ at, text: words }]), ...part.runs.map(shifted)];
+  } else return undefined;
+  const parts = by === 0 ? page.parts.slice() : page.parts.map((p) => (p.nth <= low ? p : { ...p, at: p.at + by, runs: p.runs.map(shifted) }));
+  parts[low] = { ...part, runs, size: part.size + by };
+  let { slots, within } = page;
+  if (slots.size > 0 && by !== 0) {
+    const moved = new Map([...slots].map(([id, s]) => [id, s.at < at + gone ? s : { ...s, at: s.at + by }]));
+    slots = moved;
+    within = new Map([...within].map(([i, all]) => [i, all.map((s) => moved.get(s.id) ?? s)]));
+  }
+  let from = 0;
+  let start = 0;
+  const blocks = page.blocks.map((b) => {
+    const size = b.to - b.from;
+    const i = b.parts.findIndex((p) => p.nth === low);
+    if (i >= 0) start = b.from + b.parts.slice(0, i).reduce((sum, p) => sum + p.size, 0);
+    // Neither it nor where it stands is another.
+    const same = i < 0 && from === b.from && b.parts.every((p) => p.nth < low);
+    const [head, ...rest] = b.parts;
+    const now = (p: Part): Part => parts[p.nth] ?? p;
+    const out = same ? b : { ...b, parts: [now(head), ...rest.map(now)] as const, from, to: from + size + (i < 0 ? 0 : by) };
+    from = out.to + 1;
+    return out;
+  });
+  return { page: { blocks, parts, slots, within, length: page.length + by }, from: start + before };
+}
+
 /** Which block a place among what's drawn is in. */
 export function blockAt(page: Page, pos: number): number {
   let low = 0;

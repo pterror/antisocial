@@ -4,7 +4,7 @@ import "./draw.ts";
 import { EditorState } from "@codemirror/state";
 import type { EditorView as View } from "@codemirror/view";
 import * as Y from "yjs";
-import { addBlocks, blocksIn, readPage, type Block } from "../../ui/blocks/blocks.ts";
+import { addBlocks, blocksIn, readPage, rewritten, type Block } from "../../ui/blocks/blocks.ts";
 
 const { EditorView } = await import("@codemirror/view");
 const { blocksEditor, insertAfter, moveBlock, removeBlock, redo, segmentAt, segmentsOf, split, turn, undo } = await import("../../ui/blocks/editor.ts");
@@ -280,6 +280,37 @@ const anything = (r: () => number, w: Writer, letters: (n: number) => string, ba
 
 test("whatever three do at once, all see the same, and nothing is lost that nobody took out", () => {
   for (let seed = FROM; seed <= SEEDS; seed++) together(seed, (r, w, letters) => { anything(r, w, letters); }, () => undefined);
+}, 120_000);
+
+test("words put in or taken out make of the page what reading it again would", () => {
+  let quick = 0;
+  for (let seed = FROM; seed <= SEEDS; seed++) {
+    together(seed, (r, w, letters) => { anything(r, w, letters); }, ([w]) => {
+      if (w === undefined) return;
+      const r = random(seed);
+      const body = w.doc.getText("body");
+      for (let i = 0; i < 12; i++) {
+        const before = readPage(w.doc);
+        const at = Math.floor(r() * (body.length + 1));
+        const gone = Math.min(body.length - at, Math.floor(r() * 4));
+        const words = ["", "x", "yz"][Math.floor(r() * 3)] ?? "";
+        const said = rewritten(before, at, gone, words);
+        const plain = body.toDelta() as { insert: unknown }[];
+        body.applyDelta([...(at > 0 ? [{ retain: at }] : []), ...(gone > 0 ? [{ delete: gone }] : []), ...(words === "" ? [] : [{ insert: words, attributes: {} }])]);
+        if (said === undefined) continue;
+        quick++;
+        const now = readPage(w.doc);
+        try {
+          expect(said.page).toEqual(now);
+          const text = (p: typeof now) => p.blocks.map((b) => b.parts.map((p) => p.runs.map((x) => x.text).join("")).join("")).join("\n");
+          expect(text(now)).toBe(text(before).slice(0, said.from) + words + text(before).slice(said.from + gone));
+        } catch (e) {
+          throw new Error(`${String(at)} -${String(gone)} +${words} in ${JSON.stringify(plain)}`, { cause: e });
+        }
+      }
+    });
+  }
+  expect(quick).toBeGreaterThan(SEEDS);
 }, 120_000);
 
 test("who takes back all they did has the page they began with, and again what they made of it", () => {
