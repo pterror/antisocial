@@ -25,6 +25,8 @@ export interface Measured {
 export interface Declared {
   file: File;
   about: Omit<Measured, "poster">;
+  /** A frame of a video, to stand for it until it plays. */
+  poster?: Blob;
   /** What it shows, for those who can't see it. */
   alt: string;
 }
@@ -43,6 +45,7 @@ interface Chosen {
   thumb: string | null;
   /** Measured once chosen, or given by whatever made it. */
   about: Omit<Measured, "poster">;
+  poster?: Blob;
   /** Whether what it is has been measured (or needn't be), so it can be sent with all that's declared about it. */
   measured: boolean;
 }
@@ -108,7 +111,7 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     for (const c of added) {
       void probe(c.file).then((p) => {
         const { poster } = p;
-        setChosen(chosen().map((x) => (x.key === c.key ? { ...x, about: { ...declaredOf(p), ...x.about }, thumb: x.thumb ?? (poster === undefined ? null : URL.createObjectURL(poster)), measured: true } : x)));
+        setChosen(chosen().map((x) => (x.key === c.key ? { ...x, about: { ...declaredOf(p), ...x.about }, thumb: x.thumb ?? (poster === undefined ? null : URL.createObjectURL(poster)), ...(poster === undefined ? {} : { poster }), measured: true } : x)));
       });
     }
   };
@@ -134,7 +137,7 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     take: async () => {
       const now = chosen();
       if (now.length === 0) return { ok: true, things: [] };
-      const made = await Promise.all(now.map((c) => n.make({ file: c.file, about: c.about, alt: c.alt })));
+      const made = await Promise.all(now.map((c) => n.make({ file: c.file, about: c.about, alt: c.alt, ...(c.poster === undefined ? {} : { poster: c.poster }) })));
       const things: Key[] = [];
       const on: Sending[] = [];
       for (const [i, m] of made.entries()) {
