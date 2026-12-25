@@ -126,6 +126,49 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     expect(problems).toEqual([]);
   });
 
+  test("a page left while its store was still opening doesn't keep the next from storing", async () => {
+    const page = await (await browser.createBrowserContext()).newPage();
+    await page.evaluateOnNewDocument(HERE);
+    // On the first page, the browser gets to opening the database only as that page is left.
+    await page.evaluateOnNewDocument(`if (location.pathname.includes("quipline")) {
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (name, version) {
+        if (name !== "world") return open.call(this, name, version);
+        const asked = window.asked = {};
+        addEventListener("pagehide", () => { Object.assign(open.call(this, name, version), asked); });
+        return asked;
+      };
+    }`);
+    await page.goto(`${base}/build`);
+    await page.evaluate((account) => fetch("/sign-in/dev", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account }) }).then(() => undefined), demo.accounts[0]?.account);
+    await page.goto(`${base}/https/quipline.social/`);
+    await so(page, `window.asked?.onsuccess !== undefined`);
+    await page.goto(`${base}/https/jotter.notes/${String(demo.places.frogsPage)}`);
+    await so(page, `link("books 📚") !== undefined`);
+    await page.evaluate(`new Promise((yes, no) => {
+      const until = performance.now() + 8000;
+      const look = () => {
+        const r = indexedDB.open("world", 1);
+        r.onsuccess = () => {
+          const all = r.result.transaction("views").objectStore("views").getAllKeys();
+          all.onsuccess = () => {
+            r.result.close();
+            if (["text", "holds", "pages"].every((v) => all.result.some((k) => k.split(" ")[1] === v))) yes();
+            else if (performance.now() > until) no(new Error("only stored: " + all.result.join()));
+            else setTimeout(look, 100);
+          };
+        };
+      };
+      setTimeout(() => no(new Error("the store never opened")), 10000);
+      look();
+    })`);
+    // They're there again with nothing from the server.
+    await holding(page, "() => true");
+    await page.goto(`${base}/https/jotter.notes/${String(demo.places.frogsPage)}`);
+    await so(page, `lines().length > 0 && link("books 📚") !== undefined`);
+    await done(page);
+  });
+
   test("a page is drawn as its blocks, with its tags and links, and those that link to it", async () => {
     const priya = await as(0, "readingPage");
     await are(priya, "heading-2: papers", "to-do x: that local-first paper tomek sent", "to-do: the CRDT survey dae keeps quoting", "heading-2: books", "numbered: The Frog Book", "numbered: Small Networks", "quote: read slower than you think");
