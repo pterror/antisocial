@@ -8,7 +8,7 @@ muted as materialized (select array(select m.who from mute m where m.person = $1
 newest as materialized (
   select s.place, n.pos from source s, lateral (
     select case when p.plain and p.shares and p.actor <> all ((select who from muted)::bigint[]) and not exists (select 1 from may m where m.thing = p.thing)
-        and ((select refusers($1)) is null or (select t.author from thing t where t.id = p.thing) <> all ((select refusers($1))::bigint[]))
+        and ((select refusers($1)) is null or not exists (select 1 from thing t where t.id = p.thing and (t.author = any ((select refusers($1))::bigint[]) or wrote(t.id) = any ((select refusers($1))::bigint[]))))
       then p.pos else (
         select x.pos from shown($1, s.place) x where (x.pos, x.thing) < (coalesce($2, 9223372036854775807), coalesce($3, 9223372036854775807))
           and (x.actor <> all ((select who from muted)::bigint[])) is not false

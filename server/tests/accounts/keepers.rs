@@ -250,3 +250,82 @@ async fn admins_see_and_end_any_invite() {
     n.owner.ok("node/invite/revoke", json!({"id": theirs["id"]})).await;
     assert_eq!(member.post("invite/about", json!({"token": made["token"]})).await.1["live"], false);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_is_run_by_acts_too() {
+    let n = Node::new("acc_acts", |_| ()).await;
+    let (admin, _) = n.join("admin").await;
+    let (member, k) = n.join("member").await;
+    let mut owner = n.owner.live(&n.s).await;
+    let mut admins = admin.live(&n.s).await;
+    let mut members = member.live(&n.s).await;
+    let (a, m, o) = (n.account("admin").await, n.account("member").await, n.account("owner").await);
+
+    let code = |v: Value| v["code"].as_str().unwrap_or("done").to_owned();
+    for (act, args) in [
+        ("make_admin", json!({"account": m})),
+        ("suspend", json!({"account": a})),
+        ("change_server", json!({"change": {"set": "signups", "value": "open"}})),
+        ("remove_account", json!({"account": a})),
+        ("hand_over", json!({"account": m})),
+    ] {
+        assert_eq!(code(members.try_act(act, args).await), "AN403", "{act}");
+    }
+    owner.act("make_admin", json!({"account": a})).await;
+    assert_eq!(n.account("admin").await, a);
+    // They can do it by the connection they had already.
+    admins.act("change_server", json!({"change": {"set": "signups", "value": "open"}})).await;
+    assert_eq!(n.owner.me().await["signups"], "open");
+    assert_eq!(code(admins.try_act("suspend", json!({"account": o})).await), "AN403");
+    assert_eq!(code(admins.try_act("change_server", json!({"change": {"add": "client", "value": {}}})).await), "AN400");
+    // What a program was given without a say over the server hasn't any here either.
+    let program = Browser::program(&n.s, &admin.ok("tokens/make", json!({})).await["token"]);
+    let mut by_program = Who { key: admin.being().await, token: program.bearer.clone().unwrap(), name: "program".into() }.connect(&n.s).await;
+    assert_eq!(code(by_program.try_act("suspend", json!({"account": m})).await), "AN403");
+    // Nor can anybody have it done for them later.
+    let later = json!({"at": "2020-01-01", "act": "make_admin", "args": {"account": m}});
+    assert_ne!(code(owner.try_act("do_later", later).await), "done");
+
+    admins.act("suspend", json!({"account": m, "why": "spam"})).await;
+    assert!(members.closed().await && !member.signed_in().await);
+    assert_eq!(k.enter(&member, json!({})).await, (403, said("this account is suspended: spam")));
+    let all = n.owner.ok("node/members", json!({})).await["members"].clone();
+    assert_eq!(all[2]["suspended"], json!({"until": null, "why": "spam"}));
+    admins.act("suspend", json!({"account": m, "yes": false})).await;
+    assert_eq!(k.enter(&member, json!({})).await.0, 200);
+    // For a time that's over.
+    n.owner.ok("node/suspend", json!({"account": m, "until": 1000})).await;
+    assert!(!member.signed_in().await);
+    assert_eq!(k.enter(&member, json!({})).await.0, 200);
+    admins.act("end_sessions", json!({"account": m})).await;
+    assert!(!member.signed_in().await);
+
+    // Sent again, it's answered as it was.
+    let request = json!({"act": "remove_account", "args": {"account": m}, "request": Uuid::now_v7()});
+    for _ in 0..2 {
+        admins.send(request.clone()).await;
+        let done = admins.find("that it's done", |v| v["done"] == request["request"]).await;
+        assert_eq!(done["answer"], json!({"revoked": [], "refused": []}));
+    }
+    owner.act("hand_over", json!({"account": a})).await;
+    let all = n.owner.ok("node/members", json!({})).await["members"].clone();
+    assert_eq!((&all[0]["role"], &all[1]["role"], all.as_array().unwrap().len()), (&json!("admin"), &json!("owner"), 2));
+    assert_eq!(code(owner.try_act("make_admin", json!({"account": a, "yes": false})).await), "AN403");
+
+    let log = admin.ok("node/log", json!({})).await["log"].clone();
+    let did: Vec<_> = log.as_array().unwrap().iter().rev().map(|d| (d["did"].as_str().unwrap(), d["byName"].as_str().unwrap(), d["account"].clone())).collect();
+    let (admin_, member_) = (json!("admin"), json!("member"));
+    let expected = [
+        ("made an admin", "owner", admin_.clone()),
+        ("changed the server", "admin", Value::Null),
+        ("suspended an account", "admin", member_.clone()),
+        ("let an account back", "admin", member_.clone()),
+        ("suspended an account", "owner", member_.clone()),
+        ("signed an account out", "admin", member_.clone()),
+        ("removed an account", "admin", member_),
+        ("handed the server over", "owner", admin_),
+    ];
+    assert_eq!(did, expected);
+    assert_eq!(log[6]["why"], "set signups open");
+    n.s.stop().await;
+}

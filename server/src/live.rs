@@ -190,6 +190,7 @@ struct Live {
     socket: WebSocket,
     conn: usize,
     person: Option<(i64, Uuid)>,
+    token: Option<Arc<[u8]>>,
     /// Acts not begun, in the order they came.
     acts: VecDeque<Job>,
     /// The line those that are begun wait in, and how many there are. Others wait until it's done, so that nothing
@@ -222,7 +223,17 @@ impl Live {
             world.now.send(now::Cmd::Online { conn, id, who })?;
         }
         let (done, dones) = mpsc::unbounded_channel();
-        let mut live = Live { world: world.clone(), socket, conn, person: me, acts: VecDeque::new(), line: Uuid::nil(), begun: 0, done };
+        let mut live = Live {
+            world: world.clone(),
+            socket,
+            conn,
+            person: me,
+            token: found.as_ref().map(|f| f.0.token[..].into()),
+            acts: VecDeque::new(),
+            line: Uuid::nil(),
+            begun: 0,
+            done,
+        };
         // The hub lets them go if the session ends from here on. It may have ended just before.
         let ended = match who(&world, &headers, person).await {
             Ok(again) if again.is_some() == found.is_some() => live.live(id, found.map(|f| f.0.left), waiting, dones, &kill).await,
@@ -363,7 +374,7 @@ impl Live {
                 return Ok(Some(json!({"refused": request, "code": "AN403", "why": "nobody is signed in"})));
             };
             let args = if said.args.is_null() { json!({}) } else { said.args };
-            self.acts.push_back(Job { person, act, args, request, done: self.done.clone() });
+            self.acts.push_back(Job { person, act, args, request, token: self.token.clone(), done: self.done.clone() });
             self.begin();
         } else if let Some(place) = said.now {
             let (Some(what), Some(value)) = (said.what, said.value) else { return wrong("\"now\" needs \"what\" and \"value\"") };

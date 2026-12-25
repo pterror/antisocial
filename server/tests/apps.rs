@@ -156,3 +156,32 @@ async fn whoever_went_is_gone_also_when_what_they_gave_stays() {
     let (_, m) = ada.open("thing", json!({"things": [b]})).await;
     assert_eq!(m["rows"], json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hidden_poll_says_nothing_until_one_has_voted() {
+    let t = Test::new("hidden_poll").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let mut cy = t.person(&s, "cy").await;
+    let ends = t.one::<String>("select (now() + interval '4 seconds')::text").await;
+    let args = json!({"place": ada.key(), "question": "which?", "options": ["tea", "milk"], "hidden": true, "ends": ends});
+    let poll = ada.make("open_poll", args).await;
+    let (n, m) = cy.open("poll", json!({"poll": poll})).await;
+    let tea = m["rows"][0][2]["answer"].clone();
+    assert!(m["rows"][0][2]["chosen"].is_null() && m["rows"][0][2]["hidden"] == true, "{m}");
+    cy.open("place", json!({"place": ada.key()})).await;
+    cy.open("place", json!({"place": poll})).await;
+    let (b, _) = bo.open("poll", json!({"poll": poll})).await;
+    cy.settle().await;
+    let heard = cy.log.len();
+    bo.act("choose", json!({"poll": poll, "answers": [tea]})).await;
+    bo.find("how it stands", |m| m["view"] == b && m["rows"][0][2]["chosen"] == 1).await;
+    cy.settle().await;
+    let told: Vec<_> = cy.log[heard..].iter().filter(|m| m.get("done").is_none() && m.get("shown").is_none()).collect();
+    assert!(told.is_empty(), "{told:?}");
+    // Once it's over, they're told without asking.
+    let m = cy.find("the result", |m| m["view"] == n && m["rows"][0][2]["over"] == true).await;
+    assert_eq!(m["rows"][0][2]["chosen"], 1, "{m}");
+    s.stop().await;
+}

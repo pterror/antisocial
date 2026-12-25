@@ -82,6 +82,8 @@ pub struct Loaded {
     refusers: Vec<i64>,
     above: Vec<i64>,
     message: Utf8Bytes,
+    /// It says nothing that the client doesn't have.
+    same: bool,
     rows: Vec<Held>,
     names: Vec<i64>,
     when: Vec<(Column, i64)>,
@@ -1045,7 +1047,8 @@ impl Hub {
         self.views[view].live = true;
         self.views[view].answered += 1;
         let last = Some((xxhash_rust::xxh3::xxh3_64(got.message.as_bytes()), self.conns[conn].told));
-        if !shares || self.views[view].last != last {
+        // Somebody whom nothing is new to isn't told that there was something for others, such as a vote that's kept from them.
+        if if shares { self.views[view].last != last } else { !got.same || self.views[view].answered == 1 } {
             self.send(conn, got.message);
         }
         self.views[view].last = last;
@@ -1345,6 +1348,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         }
     }
     m.push(']');
+    let bare = m.len();
     if !whole && !old.is_empty() {
         let now: FxHashSet<&RowId> = a.rows.iter().map(|r| &r.id).collect();
         let gone: Vec<Value> = has.iter().filter(|h| !now.contains(&h.0)).map(|h| h.0.json()).collect();
@@ -1355,6 +1359,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
             write!(m, ",\"order\":{}", Value::Array(a.rows.iter().map(|r| r.id.json()).collect())).unwrap();
         }
     }
+    let same = !whole && first && m.len() == bare;
     if !a.people.is_empty() {
         write!(m, ",\"people\":{}", Value::Array(a.people.iter().map(|p| p.json.clone()).collect())).unwrap();
     }
@@ -1374,7 +1379,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         }
     }
     // Whoever refuses them may still let them see what's in places that both are in, which is each thing's own question.
-    let refuses = |r: &AnswerRow| r.item.as_ref().and_then(|i| i.owner).is_some_and(|w| a.refusers.contains(&w));
+    let refuses = |r: &AnswerRow| r.item.as_ref().is_some_and(|i| [i.owner, i.author].into_iter().flatten().any(|w| a.refusers.contains(&w)));
     let mut above = a.above;
     let mut apart: Vec<i64> = a.rows.iter().filter(|r| shares && refuses(r)).filter_map(|r| r.thing).collect();
     // Who may see what something here points at can change without anything here changing.
@@ -1420,6 +1425,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         refusers: a.refusers,
         above,
         message: m.into(),
+        same,
         names,
         when,
         places,
@@ -1456,12 +1462,14 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
         }
     }
     has.retain(|h| !gone.contains(&h.0.json()));
+    let same = gone.is_empty() && a.rows.iter().all(|r| had.iter().any(|h| h.0 == r.id && h.1 == r.version));
     let message = format!("{{\"view\":{n},\"rows\":[{}],\"gone\":{}}}", rows.join(","), Value::Array(gone));
     Ok(Loaded {
         seen: Arc::new(a.seen),
         refusers: a.refusers,
         above: vec![],
         message: message.into(),
+        same,
         rows: vec![],
         names: vec![],
         when: vec![],
@@ -1508,13 +1516,14 @@ impl Hub {
         for place in self.tail_of.get(&thing).into_iter().flatten() {
             let p = &self.places[place];
             let row = &p.rows[&thing];
-            found.extend(p.viewers.iter().filter(|(_, v)| !v.counts && v.floor <= row.pos && !self.refused(v.conn, row.owner)).map(|v| *v.0));
+            found.extend(p.viewers.iter().filter(|(_, v)| !v.counts && v.floor <= row.pos && !self.refused(v.conn, [row.owner, row.author])).map(|v| *v.0));
         }
         found
     }
-    fn refused(&self, conn: usize, owner: Option<i64>) -> bool {
+    /// Whether somebody whose it is, or who wrote it, refuses them.
+    fn refused(&self, conn: usize, by: [Option<i64>; 2]) -> bool {
         let r = &self.conns[conn].refusers;
-        !r.is_empty() && owner.is_some_and(|a| r.contains(&a))
+        !r.is_empty() && by.into_iter().flatten().any(|a| r.contains(&a))
     }
 
     /// Sorts one row of the log by what it means here. Most rows mean nothing: nobody has what they're about open.
@@ -1578,6 +1587,11 @@ impl Hub {
             "copied" => {
                 let Some(thing) = r.thing("thing") else { return };
                 dirty(plan, thing, Aspects { author: true, ..Default::default() });
+                // Those whom the author refuses may see it now, or not any more.
+                if let Some(a) = r.thing("author") {
+                    let refused = self.persons.iter().filter(|(_, c)| c.iter().any(|c| self.conns[c].refusers.contains(&a)));
+                    plan.persons.extend(refused.map(|(p, _)| (xid, *p)));
+                }
             }
             "may" => {
                 let (Some(thing), Some(who)) = (r.thing("thing"), r.thing("who")) else { return };
@@ -2080,8 +2094,8 @@ impl Hub {
             }
             let mut refused = FxHashSet::default();
             for ((thing, place), a) in &facts.arrivals {
-                let owner = a.row.as_ref().and_then(|r| r.item.as_ref()).and_then(|i| i.owner);
-                let viewers = self.places[place].viewers.values().filter(|v| self.refused(v.conn, owner));
+                let by = a.row.as_ref().and_then(|r| r.item.as_ref()).map_or([None; 2], |i| [i.owner, i.author]);
+                let viewers = self.places[place].viewers.values().filter(|v| self.refused(v.conn, by));
                 refused.extend(viewers.filter_map(|v| Some((self.conns[v.conn].person?, *thing))));
             }
             if !refused.is_empty() {
@@ -2391,8 +2405,10 @@ impl Hub {
                 Only::Arranged => ranked,
                 Only::Holds => holds,
             };
-            let there =
-                a.row.is_some() && is && a.who.as_ref().is_none_or(|w| w[0].contains(&person)) && (!self.refused(v.conn, owner) || a.spared.contains(&person));
+            let there = a.row.is_some()
+                && is
+                && a.who.as_ref().is_none_or(|w| w[0].contains(&person))
+                && (!self.refused(v.conn, [owner, author]) || a.spared.contains(&person));
             if !there {
                 if v.counts && a.row.is_none() || holders.contains(view) {
                     out.push(*view);
@@ -2466,7 +2482,7 @@ impl Hub {
             }
             let within = full.len();
             for (n, v) in full.into_iter().chain(outside).chain(bare).enumerate() {
-                let everyones = everyones && !self.refused(self.views[v].conn, owner);
+                let everyones = everyones && !self.refused(self.views[v].conn, [owner, author]);
                 if everyones && self.views[v].tail {
                     continue;
                 }

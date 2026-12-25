@@ -22,8 +22,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::{Instant, sleep_until};
+use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, GetString, OffsetKind, Options, ReadTxn, Text, TextRef, Transact, Update};
+use yrs::{Any, Doc, GetString, OffsetKind, Options, Out, ReadTxn, Text, TextRef, Transact, Update};
 
 pub struct Texts {
     merged: Cache<i64, Arc<Mutex<Merged>>>,
@@ -64,7 +65,7 @@ impl Merged {
     fn body(&self) -> String {
         self.text.get_string(&self.doc.transact())
     }
-    /// Changes only what's between the parts both have at their ends.
+    /// Changes only what's between the parts both have at their ends, and nothing that isn't words.
     fn become_(&self, to: &str) {
         let from = self.body();
         if from == to {
@@ -83,12 +84,28 @@ impl Merged {
         while !a.is_char_boundary(a.len() - end) || !b.is_char_boundary(b.len() - end) {
             end -= 1;
         }
+        let gone = start..start + a.len() - end;
+        // Where the words stand. What's put between them (an embed) is one long, and no part of what a text says.
+        let (mut at, mut words) = (0, 0);
+        let mut stand: Vec<(usize, usize, usize)> = vec![];
+        for d in self.text.diff(&self.doc.transact(), YChange::identity) {
+            if let Out::Any(Any::String(s)) = &d.insert {
+                stand.push((words, at, s.len()));
+                (at, words) = (at + s.len(), words + s.len());
+            } else {
+                at += 1;
+            }
+        }
+        let place = stand.iter().find(|w| w.0 + w.2 >= start).map_or(at, |w| w.1 + start - w.0);
         let mut t = self.doc.transact_mut();
-        if a.len() > end {
-            self.text.remove_range(&mut t, start as u32, (a.len() - end) as u32);
+        for (words, at, long) in stand.into_iter().rev() {
+            let (from, to) = (gone.start.max(words), gone.end.min(words + long));
+            if from < to {
+                self.text.remove_range(&mut t, (at + from - words) as u32, (to - from) as u32);
+            }
         }
         if b.len() > end {
-            self.text.insert(&mut t, start as u32, &b[..b.len() - end]);
+            self.text.insert(&mut t, place as u32, &b[..b.len() - end]);
         }
     }
 }
@@ -212,7 +229,7 @@ async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Optio
     let body = now.attended.then(|| m.body());
     let args = json!({"thing": thing, "version": last + 1, "format": "yjs", "edit": hex, "body": body});
     let (done, _) = tokio::sync::mpsc::unbounded_channel();
-    let take = Job { person: job.person, act: "take_edit".into(), args, request: job.request, done };
+    let take = Job { person: job.person, act: "take_edit".into(), args, request: job.request, token: None, done };
     let did = crate::acts::alone(world, &take).await?;
     m.version = last + 1;
     m.since += new.len();
@@ -287,4 +304,12 @@ fn text_changes_only_where_it_differs() {
     m.become_("ü");
     m.become_("ö");
     assert_eq!(m.body(), "ö");
+    m.become_("one two three");
+    for at in [0, 4, 9, 16] {
+        m.text.insert_embed(&mut m.doc.transact_mut(), at, true);
+    }
+    for words in ["one 2 three", "one 2 threes", "a one 2 threes", "a threes", "", "again"] {
+        m.become_(words);
+        assert_eq!((m.body().as_str(), m.text.len(&m.doc.transact()) as usize), (words, words.len() + 4));
+    }
 }

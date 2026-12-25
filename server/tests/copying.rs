@@ -81,3 +81,32 @@ async fn whoever_copies_is_refused_and_not_whoever_wrote() {
     assert!(!cy.log.iter().any(|m| m.to_string().contains(&other.to_string()) || m.to_string().contains("changed")));
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_wrote_it_refuses_too() {
+    let t = Test::new("copying_wrote").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let mut cy = t.person(&s, "cy").await;
+    let mut dee = t.person(&s, "dee").await;
+    let (place, room) = dee.community(&t, true).await;
+    for p in [&mut bo, &mut cy] {
+        p.act("join_in", json!({"place": place})).await;
+    }
+    ada.act("block", json!({"who": cy.key()})).await;
+    let post = ada.say(ada.key(), "from ada").await;
+    dee.open("place", json!({"place": room})).await;
+    let (n, _) = cy.open("place", json!({"place": room})).await;
+    let copy = bo.make("copy", json!({"thing": post, "place": room})).await;
+    dee.find("the copy", |m| m["thing"] == json!(copy)).await;
+    cy.settle().await;
+    assert!(!cy.log.iter().any(|m| m.to_string().contains(&copy.to_string())));
+    let (_, m) = cy.open("place", json!({"place": room, "count": 20})).await;
+    assert!(!m.to_string().contains("from ada"), "{m}");
+    // Once it says something else, that's between bo and them.
+    bo.act("change", json!({"thing": copy, "text": "from bo"})).await;
+    let m = cy.find("bo's words", |m| m["view"] == n && m.to_string().contains("from bo")).await;
+    assert_eq!(m["rows"][0][2]["item"]["author"], json!(bo.key()), "{m}");
+    s.stop().await;
+}

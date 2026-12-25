@@ -21,6 +21,8 @@ pub struct Job {
     pub act: String,
     pub args: Value,
     pub request: Uuid,
+    /// The session it came by, as `Session::token`, for acts on accounts and the server.
+    pub token: Option<Arc<[u8]>>,
     pub done: mpsc::UnboundedSender<Done>,
 }
 
@@ -85,9 +87,10 @@ async fn work(world: Arc<World>, line: Uuid) {
         };
         let mut group = vec![];
         for mut job in some {
-            if job.act == "merge" {
+            let keepers_ = crate::accounts::keepers::ACTS.contains(&&*job.act);
+            if job.act == "merge" || keepers_ {
                 all(&world, std::mem::take(&mut group)).await;
-                let got = crate::text::merge(&world, &job).await;
+                let got = if keepers_ { crate::accounts::keepers::act(&world, &job).await } else { crate::text::merge(&world, &job).await };
                 finish(&world, vec![(job, got)]).await;
                 continue;
             }

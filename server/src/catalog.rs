@@ -128,6 +128,7 @@ impl Catalog {
         for name in ["may", "placed", "refuses", "mute"] {
             tables.entry(names[name]).and_modify(|t| t.until = Some("until".into()));
         }
+        tables.entry(names["poll"]).and_modify(|t| t.until = Some("ends".into()));
         for (name, oid, who, person, until) in sqlx::query_as::<_, (String, sqlx::postgres::types::Oid, String, String, Option<String>)>(
             "select name, tbl::oid, who_col::text, person_col::text, until_col::text from standing",
         )

@@ -3,8 +3,10 @@
 mod common;
 use base64::Engine;
 use common::*;
+use yrs::types::Attrs;
+use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+use yrs::{Any, Assoc, Doc, GetString, IndexedSequence, Map, Out, ReadTxn, StateVector, Text, Transact, TransactionMut, Update};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_new_is_told() {
@@ -101,8 +103,11 @@ impl Pen {
     }
     fn write(&self, at: u32, words: &str) -> String {
         let text = self.doc.get_or_insert_text("body");
+        self.change(|t| text.insert(t, at, words))
+    }
+    fn change(&self, how: impl FnOnce(&mut TransactionMut)) -> String {
         let before: StateVector = self.doc.transact().state_vector();
-        text.insert(&mut self.doc.transact_mut(), at, words);
+        how(&mut self.doc.transact_mut());
         base64::prelude::BASE64_STANDARD.encode(self.doc.transact().encode_diff_v1(&before))
     }
 }
@@ -355,5 +360,137 @@ async fn pages_are_listed_and_searched_at_any_depth() {
     assert!(r["item"]["is"]["said"]["body"].as_str().unwrap().len() < 400, "{r}");
     ada.act("remove", json!({"thing": pages[1]})).await;
     ada.find("what's left", |m| m["view"] == n && m["gone"].as_array().is_some_and(|g| g.len() == 3)).await;
+    s.stop().await;
+}
+
+/// Where line breaks are and what's said of them later, as the notes site keeps it: by the ids that Yjs gave them.
+fn breaks(pen: &Pen) -> Vec<(String, Value)> {
+    let (text, later) = (pen.doc.get_or_insert_text("body"), pen.doc.get_or_insert_map("blocks"));
+    let t = pen.doc.transact();
+    let mut at = 0;
+    let mut all = vec![];
+    for d in text.diff(&t, YChange::identity) {
+        let Out::Any(Any::String(s)) = &d.insert else {
+            at += 1;
+            continue;
+        };
+        for (i, c) in s.char_indices().filter(|(_, c)| *c == '\n') {
+            let id = *text.sticky_index(&t, at + (i + c.len_utf8() - 1) as u32, Assoc::After).unwrap().id().unwrap();
+            let said = later.get(&t, &format!("{}:{} type", id.client, id.clock)).map_or(Value::Null, |v| json!(v.to_string(&t)));
+            let marks = d.attributes.iter().flat_map(|a| a.iter()).map(|(k, v)| (k.to_string(), json!(v.to_string()))).collect::<serde_json::Map<_, _>>();
+            all.push((format!("{}:{}", id.client, id.clock), json!([said, marks])));
+        }
+        at += s.len() as u32;
+    }
+    all
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_rests_on_ids_in_a_text_outlasts_its_history() {
+    let t = Test::new("text_ids").await;
+    let mut config = t.config();
+    config.text_every = std::time::Duration::from_millis(100);
+    config.text_rate = 1e9;
+    let s = world_server::start(config).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let page = ada.say(ada.key(), "").await;
+    let id = t.id(page).await;
+    let mark = |k: &str, v: &str| Attrs::from([(k.into(), v.into())]);
+
+    let pen = Pen { doc: Doc::new() };
+    let (text, later) = (pen.doc.get_or_insert_text("body"), pen.doc.get_or_insert_map("blocks"));
+    // A title, a list whose second item is moved to a slot after the first, and an open thread's mark.
+    let first = pen.change(|t| {
+        text.insert(t, 0, "title");
+        for (n, line) in ["one", "two", "three"].iter().enumerate() {
+            let end = text.len(t);
+            text.insert_with_attributes(t, end, "\n", mark("type", ["list", "list", "todo"][n]));
+            text.insert_with_attributes(t, end + 1, line, Attrs::new());
+        }
+        text.insert_embed(t, 9, Any::from_json(r#"{"slot": "s1"}"#).unwrap());
+        text.format(t, 0, 5, mark("thread", "abc"));
+    });
+    let ids = breaks(&pen);
+    assert_eq!(ids.len(), 3);
+    let said = pen.change(|t| {
+        later.insert(t, format!("{} type", ids[1].0), "quote");
+        later.insert(t, format!("{} at", ids[1].0), "s1");
+    });
+    for e in [first, said] {
+        ada.act("merge", json!({"thing": page, "edit": e})).await;
+    }
+    // Bo leaves with this.
+    let bo = Pen { doc: Doc::new() };
+    let all = async |ada: &mut Client| {
+        let (_, m) = ada.open("text", json!({"thing": page})).await;
+        let p = Pen { doc: Doc::new() };
+        m["rows"].as_array().unwrap().iter().for_each(|r| p.take(&r[2]["edit"]));
+        (p, m["rows"].as_array().unwrap().len())
+    };
+    let b = all(&mut ada).await.0.doc.transact().encode_diff_v1(&StateVector::default());
+    bo.take(&json!(base64::prelude::BASE64_STANDARD.encode(b)));
+    assert_eq!(breaks(&bo), breaks(&pen));
+    let thread = text.sticky_index(&pen.doc.transact(), 2, Assoc::After).unwrap();
+
+    // Much is written and taken out again, a break among it, until one edit stands for all.
+    for n in 0..40 {
+        let e = pen.change(|t| {
+            text.insert(t, 0, &format!("{n} is a long way "));
+            if n % 3 > 0 {
+                text.remove_range(t, 2, 9);
+            }
+        });
+        ada.act("merge", json!({"thing": page, "edit": e})).await;
+        if n % 10 == 9 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
+    let three = text.get_string(&pen.doc.transact()).find("\nthree").unwrap() as u32 + 1;
+    let e = pen.change(|t| text.remove_range(t, three, 1));
+    ada.act("merge", json!({"thing": page, "edit": e})).await;
+    for _ in 0..200 {
+        if !t.one::<bool>(format!("select exists (select 1 from text_due where thing = {id})")).await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let (new, n) = all(&mut ada).await;
+    assert!(n < 12, "{n} edits are kept of over forty");
+    assert_eq!(breaks(&new), breaks(&pen));
+    assert_eq!(breaks(&new)[..], [ids[0].clone(), (ids[1].0.clone(), json!(["quote", {"type": "list"}]))]);
+    let where_ = |p: &Pen| thread.get_offset(&p.doc.transact()).unwrap().index;
+    assert_eq!((where_(&new), &new.text()[where_(&new) as usize..][..3]), (where_(&pen), "tle"));
+
+    // Bo, who saw none of that, writes at a place, says something of a break, and of the one that's gone by now.
+    let (btext, blater) = (bo.doc.get_or_insert_text("body"), bo.doc.get_or_insert_map("blocks"));
+    let late = bo.change(|t| {
+        let at = btext.get_string(t).find("two").unwrap() as u32 + 1;
+        btext.insert(t, at, "late ");
+        blater.insert(t, format!("{} type", ids[0].0), "code");
+        blater.insert(t, format!("{} type", ids[2].0), "code");
+        btext.format(t, 0, 5, mark("bold", "yes"));
+    });
+    ada.act("merge", json!({"thing": page, "edit": late})).await;
+    let (new, _) = all(&mut ada).await;
+    pen.take(&json!(late));
+    assert_eq!((new.text(), breaks(&new)), (pen.text(), breaks(&pen)));
+    assert_eq!(breaks(&new)[0].1[0], "code");
+    assert!(new.text().contains("one\nlate two") && new.text().contains("title"), "{}", new.text());
+    // And what he has himself is the same once he has theirs.
+    let has = bo.doc.transact().state_vector();
+    let rest = new.doc.transact().encode_diff_v1(&has);
+    bo.take(&json!(base64::prelude::BASE64_STANDARD.encode(rest)));
+    assert_eq!((bo.text(), breaks(&bo)), (new.text(), breaks(&new)));
+
+    // An act that only knows of words leaves alone what isn't words, and the ids of what it doesn't change.
+    ada.act("change", json!({"thing": page, "text": new.text().replace("late two", "late 2")})).await;
+    ada.act("merge", json!({"thing": page})).await;
+    let (now, _) = all(&mut ada).await;
+    assert!(now.text().ends_with("one\nlate 2three"), "{}", now.text());
+    assert_eq!(breaks(&now), breaks(&new));
+    let slots = |p: &Pen| {
+        p.doc.get_or_insert_text("body").diff(&p.doc.transact(), YChange::identity).iter().filter(|d| !matches!(d.insert, Out::Any(Any::String(_)))).count()
+    };
+    assert_eq!((slots(&new), slots(&now)), (1, 1));
     s.stop().await;
 }

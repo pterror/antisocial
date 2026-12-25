@@ -58,7 +58,7 @@ Acts and their arguments are rows in the table `act`, and more can be added whil
 
 ### Offline, and sending again
 
-- Give every act its `request` when the person does it, and write the act down before sending it. Take it off the queue at `done` or `refused`, unless it's `AN503`.
+- Give every act its `request` when the person does it, and write the act down before sending it. Take it off the queue at `refused`, unless it's `AN503`. At `done` it only means that the server has it: what it did is still on its way to the views, so a client that's closed in between would have neither the act nor what came of it. Take it off once `shown` has come for it (it says that every open view that shows the act has had it), or an answer to a view opened after `done`, and **what the views then say is written down on the device too**, in the same transaction or before.
 - After connecting again, send everything that's still in the queue, in order, with the same requests. What was done already is answered as it was the first time, and isn't done again; what was refused is tried again. This holds for `request_days`; the client shouldn't send anything older without asking the person.
 - Acts of one connection are begun in the order they're sent, and one that may be about something waits for the one before. So a queue can make a channel, say something in it and reply to that, all under keys the client made itself (`key`). There's no need to wait for answers between them.
 - If one is refused, those after it are still tried. One that was about something that never came to be is refused with `AN404`.
@@ -208,7 +208,7 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 | `replies` | `thing, each, deep` | a tree: the best `each` under each, `deep` deep |
 | `ranked` | `place, ranking, after?, after_thing?, count?, since?` | by a ranking the place keeps |
 | `backlinks` | `thing, before?, count?` | what refers to it |
-| `poll` | `poll` | |
+| `poll` | `poll` | a row for each answer, with how many chose it. `hidden`: `chosen` is null until one has voted, or the poll is over |
 | `events` | `places, from, count?` | |
 | `layout` | `place` | |
 | `may` | `thing, acts` | which of these acts they may do with it, to show only those |
@@ -221,7 +221,7 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 | `filters` | `place` | |
 | `whenevers` | `place?` | "when this happens, do that" |
 | `versions` | `thing` | what it was before |
-| `who` | `thing, fact, count?` | who said this about it: `liked`, `reaction`, `kitchen.cooked` |
+| `who` | `thing, fact, count?` | who said this about it: `liked`, `reaction`, `kitchen.cooked`; `chose` about one answer of a poll. Nobody is told that of a secret poll, and of a hidden one only those who voted |
 | `facts` | `thing, fact, count?` | rows of a fact that isn't anybody's |
 | `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `known_detail`, `ignored`, `later`, `part_mine`, `amount` |
 | `made` | `after?, count?` | everything they made, for taking it with them |
@@ -404,6 +404,21 @@ For the owner and the admins they name, except where it says otherwise.
 | `node/members` | | `{"members": [{"id", "names", "role": "owner"\|"admin"\|"member", "joined", "you"}]}` |
 | `node/remove` | `account` | removes it, and takes its people out of the places that invites brought them into: `{"revoked": [{"role", "scope", "name"}], "refused": [the same with "reason"]}`. An admin only by the owner |
 | `node/admin` | `account`, `admin` | only by the owner |
+| `node/hand-over` | `account` | only by the owner, signed in no longer than 10 minutes ago. The owner becomes an admin and that account the owner |
+| `node/suspend` | `account`, `yes?` (true), `until?`, `why?` | ends what's signed in to it, and nobody signs in to it until then, or until `"yes": false`. `why` is told to whoever tries. Its people and what they said stay |
+| `node/end-sessions` | `account` | ends what's signed in to it |
+| `node/log` | `before?` (an `id`), `count?` (100) | what was done to the server, newest first: `{"log": [{"id", "at", "by": key, "byName", "did", "account": the names of whom it was done to, "why"}]}` |
+
+In `node/members`, one that's suspended has `"suspended": {"until", "why"}`; otherwise that's null.
+
+All of this but the lists, the tests and adding a client can be done over the connection too, as acts: once, however often they're sent, and as far as the session has the account's say over the server. Accounts are given by the `id` that `node/members` has.
+
+```
+change_server(change)                      a change as below; adding a client is refused
+make_admin(account, yes?)   hand_over(account)   suspend(account, yes?, until?, why?)   end_sessions(account)
+remove_account(account, why?)              answers {"revoked", "refused"}
+revoke_server_invite(invite)
+```
 
 `settings` is
 
@@ -511,7 +526,7 @@ my_part(part number, hidden? boolean, within? number, rank? text, options? json)
 no_filter(id number)
 no_rule(thing thing, act text, stand text, who? thing, reach? text)
 no_when(id number)
-open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things, dated? time)
+open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things, dated? time, hidden? boolean)
 oversee(place thing, yes boolean)
 pause_invites(place thing, yes? boolean, until? time)
 pin(place thing, thing thing, yes? boolean, rank? text)
@@ -543,6 +558,7 @@ set_picture(thing thing, use text, picture? thing)
 set_sheet(place thing, css? text, name? text)
 set_welcome(place thing, words? text, given? boolean, guidelines? text[], channels? things)
 share_epoch(place thing, epoch number, wrapped json)
+share_profile(people? things, yes? boolean)
 start_group(name text, people things, key? uuid, run_by? things)
 stop_copying(key uuid)
 start_thread(on thing, name text, text? text, idle? interval, style? text, key? uuid)
