@@ -163,7 +163,7 @@ export async function makeDemo(world: string): Promise<Demo> {
   await say(dae, walk, 5 * HOUR - 10, "saturday works!!");
   await say(priya, walk, 4 * HOUR - 30, "sat yes. i'll bring the thermos");
   const herons = await thread(dae, general, "heron drawing club");
-  await say(dae, herons, 3 * HOUR - 20, "one heron a day until they look like herons. who's in");
+  await say(dae, herons, 3 * HOUR - 14, "one heron a day until they look like herons. who's in");
   await say(tomek, herons, 3 * HOUR - 15, "in. mine will be frogs though");
 
   // The forum: each post is a thread with its first message inside, and labels from those it offers.
@@ -177,7 +177,7 @@ export async function makeDemo(world: string): Promise<Demo> {
   };
   const eleven = await post(tomek, 2 * DAY, "eleven frogs behind the retail park", "counted at dusk. two of them were sitting on a crisp packet like it was a lily pad", ["sighting"], svgFile(picture(140, "drop"), "frogs.svg"));
   await say(priya, eleven, 2 * DAY - 40, "ELEVEN. framing this");
-  await say(dae, eleven, 2 * DAY - 30, "the crisp packet ones are my favourite already");
+  await say(dae, eleven, 2 * DAY - 50, "the crisp packet ones are my favourite already");
   const leaf = await post(dae, 9 * HOUR, "heron or leaf? be honest", "i've stared at it so long i can't tell anymore", ["art", "question"], svgFile(picture(200, "leaf"), "leaf.svg"));
   await say(tomek, leaf, 8 * HOUR, "leaf. a very confident leaf");
   await post(priya, 30 * HOUR, "best waterproof notebook?", "mine turned to porridge at the reservoir. recommendations please", ["gear", "question"], null);
@@ -214,11 +214,11 @@ export async function makeDemo(world: string): Promise<Demo> {
   await say(tomek, group, 26 * HOUR - 2, "so... this group chat");
   await say(priya, group, 26 * HOUR - 3, "no listen. it has GAMES");
   const dm = (await act(priya, "converse", { with: [tomek.key], key: newKey() })).thing;
-  await say(priya, dm, 2 * DAY - 30, "did you see dae's heron");
-  await say(tomek, dm, 2 * DAY - 26, "the leaf one? it's honestly good");
+  await say(priya, dm, 2 * DAY - 20, "did you see dae's heron");
+  await say(tomek, dm, 2 * DAY - 24, "the leaf one? it's honestly good");
   await say(priya, dm, 2 * DAY - 25, "don't tell her i said it's my favourite one");
   await say(tomek, dm, 2 * DAY - 25, "🤐");
-  await aloud(tomek, dm, 2 * DAY - 24, voice([[0.4, 170], [0.3, 150], [0.55, 190], [0.3, 140], [0.45, 175]]));
+  await aloud(tomek, dm, 2 * DAY - 26, voice([[0.4, 170], [0.3, 150], [0.55, 190], [0.3, 140], [0.45, 175]]));
 
   for (const p of [priya, wren, tomek, dae, gloria]) await p.client.close();
   return {

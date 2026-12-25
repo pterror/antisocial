@@ -4,7 +4,7 @@
  */
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import { EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
-import type { Extension } from "@codemirror/state";
+import { Compartment, type Extension } from "@codemirror/state";
 import { grammarLanguage, keyHints, lookDecorations, suggestions, textEditor, toolbar, toolbarKeys } from "@pterror/interact-editor";
 import type { Suggest } from "@pterror/interact-editor/suggestions";
 import type { Tool } from "@pterror/interact-editor/tool-buttons";
@@ -101,14 +101,17 @@ const held = typeof window === "undefined" ? undefined : modifierHeld({ modifier
 /** What the editor's text is written in: markdown for everything people say, CSS for stylesheets. */
 export type Language = "markdown" | "css";
 
-/** What every editor of people's text is made of: the grammar and its Look, overtype and paste for markdown, history, the keys, and its accessible name. */
-export const extensions = (label: string, placeholder: string, language: Language): Extension[] => [
+/** What an editor is called, to assistive technology and in words while it's empty. */
+const naming = (label: string, placeholder: string): Extension => [EditorView.contentAttributes.of({ "aria-label": label }), placeholderText(placeholder)];
+
+/** What every editor of people's text is made of: the grammar and its Look, overtype and paste for markdown, history, the keys, and what it's called, in `named` where that can change. */
+export const extensions = (label: string, placeholder: string, language: Language, named = new Compartment()): Extension[] => [
   ...(language === "markdown" ? [grammarLanguage(grammar), lookDecorations(look), overtype(), markdownPaste()] : [grammarLanguage(cssGrammar), lookDecorations(cssLook)]),
   history(),
   keymap.of([...defaultKeymap, ...historyKeymap]),
   EditorView.lineWrapping,
-  EditorView.contentAttributes.of({ class: language === "markdown" ? TEXT_CLASS : "css-source", "aria-label": label, "aria-multiline": "true", spellcheck: "false" }),
-  placeholderText(placeholder),
+  EditorView.contentAttributes.of({ class: language === "markdown" ? TEXT_CLASS : "css-source", "aria-multiline": "true", spellcheck: "false" }),
+  named.of(naming(label, placeholder)),
 ];
 
 /**
@@ -121,6 +124,8 @@ export function Editor(props: EditorProps) {
   // `sent` holds the texts given to `onChange` that no `value` has echoed yet, oldest first: a value can come from before the latest keystroke, which is not a change from outside.
   const draft: { text: string; includes: string | undefined; listeners: Set<() => void>; sent: string[] } = { text: props.value, includes: undefined, listeners: new Set(), sent: [] };
   let made: ReturnType<typeof textEditor> | null = null;
+
+  const named = new Compartment();
 
   onMount(() => {
     const d = draft;
@@ -145,7 +150,7 @@ export function Editor(props: EditorProps) {
         for (const l of d.listeners) l();
         props.onChange(text);
       },
-      extensions: [...extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown"), ...(props.suggest === undefined || props.suggest.length === 0 ? [] : [suggestions(props.suggest)])],
+      extensions: [...extensions(props.label, props.placeholder ?? props.label, props.language ?? "markdown", named), ...(props.suggest === undefined || props.suggest.length === 0 ? [] : [suggestions(props.suggest)])],
     });
     made = editor;
     props.onView?.(editor.view);
@@ -210,6 +215,15 @@ export function Editor(props: EditorProps) {
       props.onView?.(null);
     });
   });
+
+  // A name can come after the editor does: that of whoever a conversation is with.
+  createEffect(
+    on(
+      () => [props.label, props.placeholder ?? props.label] as const,
+      ([label, placeholder]) => { made?.view.dispatch({ effects: named.reconfigure(naming(label, placeholder)) }); },
+      { defer: true },
+    ),
+  );
 
   createEffect(
     on(
