@@ -80,32 +80,45 @@ const VIEWS = 300;
 
 /** In the browser's IndexedDB, shared by its tabs. */
 export async function browserStore(name = "world"): Promise<Store> {
-  const open = indexedDB.open(name, 1);
-  open.onupgradeneeded = () => {
-    open.result.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
-    open.result.createObjectStore("views").createIndex("at", "at");
+  let opened: Promise<IDBDatabase> | null = null;
+  /** Opens it again if it was closed: by the browser, when what it keeps is cleared, or for another tab. */
+  const database = (): Promise<IDBDatabase> => {
+    if (opened !== null) return opened;
+    const open = indexedDB.open(name, 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
+      open.result.createObjectStore("views").createIndex("at", "at");
+    };
+    const mine = asked(open).then((db) => {
+      const closed = () => { if (opened === mine) opened = null; };
+      db.onclose = closed;
+      // Another tab may bring a newer shape of it; holding on would keep that tab waiting.
+      db.onversionchange = () => { db.close(); closed(); };
+      return db;
+    });
+    opened = mine;
+    mine.catch(() => { if (opened === mine) opened = null; });
+    return mine;
   };
-  const db = await asked(open);
-  // Another tab may bring a newer shape of it; holding on would keep that tab waiting.
-  db.onversionchange = () => { db.close(); };
-  const write = (store: string, fn: (s: IDBObjectStore) => void): Promise<void> => {
-    const t = db.transaction(store, "readwrite", { durability: "relaxed" });
+  await database();
+  const read = async <T>(store: string, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => asked(fn((await database()).transaction(store).objectStore(store)));
+  const write = async (store: string, fn: (s: IDBObjectStore) => void): Promise<void> => {
+    const t = (await database()).transaction(store, "readwrite", { durability: "relaxed" });
     fn(t.objectStore(store));
     return finished(t);
   };
   const prune = async () => {
-    const at = db.transaction("views").objectStore("views").index("at");
-    const extra = (await asked(at.count())) - VIEWS;
+    const extra = (await read("views", (s) => s.count())) - VIEWS;
     if (extra <= 0) return;
-    const keys = await asked(at.getAllKeys(null, extra));
+    const keys = await read("views", (s) => s.index("at").getAllKeys(null, extra));
     await write("views", (s) => { for (const k of keys) s.delete(k); });
   };
   void prune().catch(() => undefined);
   return {
-    acts: async (person) => ((await asked(db.transaction("acts").objectStore("acts").index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
+    acts: async (person) => ((await read("acts", (s) => s.index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
     putAct: (q) => write("acts", (s) => { s.put(q); }),
     dropAct: (request) => write("acts", (s) => { s.delete(request); }),
-    view: (key) => asked(db.transaction("views").objectStore("views").get(key) as IDBRequest<KeptView | undefined>),
+    view: (key) => read("views", (s) => s.get(key) as IDBRequest<KeptView | undefined>),
     putViews: (list) => write("views", (s) => {
       for (const [k, v] of list) {
         if (v === null) s.delete(k);
@@ -114,7 +127,7 @@ export async function browserStore(name = "world"): Promise<Store> {
     }),
     forget: async (person) => {
       await write("views", (s) => { s.delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
-      const mine = await asked(db.transaction("acts").objectStore("acts").index("person").getAllKeys(person));
+      const mine = await read("acts", (s) => s.index("person").getAllKeys(person));
       await write("acts", (s) => { for (const k of mine) s.delete(k); });
     },
   };

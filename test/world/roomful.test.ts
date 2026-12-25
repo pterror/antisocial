@@ -152,6 +152,20 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", ()
     await done(priya, tomek);
   });
 
+  test("what's written is kept over a reload also after the browser cleared what it kept", async () => {
+    const [priya, tomek] = await Promise.all([as(0, general()), as(1, general())]);
+    await Promise.all([toEnd(priya), toEnd(tomek)]);
+    await priya.evaluate(`new Promise((yes, no) => { const r = indexedDB.deleteDatabase("world"); r.onsuccess = yes; r.onerror = no; }).then(() => undefined)`);
+    await server.kill();
+    await write(priya, "after the clearing");
+    await so(priya, has("after the clearing"));
+    await Bun.sleep(300);
+    await priya.reload();
+    await server.start();
+    await so(tomek, has("after the clearing"), 25_000);
+    await done(priya, tomek);
+  });
+
   test("two people talk where nobody else sees", async () => {
     const [priya, tomek] = await Promise.all([as(0, `@me/${at("dm")}`), as(1, `@me/${at("dm")}`)]);
     await Promise.all([toEnd(priya), toEnd(tomek)]);
