@@ -5,9 +5,10 @@
  * opening the item over the page. More are asked for as the grid's end comes near. A tab the options
  * name tiles only the items whose first picture is of its types, or those the person is tagged in.
  */
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import type { Json, Key, Row } from "../../client/index.ts";
 import { ClosedHere } from "../../public/common.tsx";
+import { whenPlaced } from "../../public/placed.ts";
 import { opt, options } from "../../public/space/options.ts";
 import { count, words } from "../item.ts";
 
@@ -113,8 +114,10 @@ function Grid(props: { o: GalleryOptions; n: GalleryNeeds; tab: GalleryTab | und
   const watch = (end: Element) => {
     if (typeof IntersectionObserver === "undefined") return;
     const seen = new IntersectionObserver((entries) => { setNear(entries.at(-1)?.isIntersecting === true); }, { rootMargin: `${String(NEAR)}px` });
-    seen.observe(end);
-    onCleanup(() => { seen.disconnect(); });
+    whenPlaced(end, () => {
+      seen.observe(end);
+      return () => { seen.disconnect(); };
+    });
   };
   createEffect(() => {
     from.through();

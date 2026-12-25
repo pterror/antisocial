@@ -11,7 +11,8 @@ import type { Tool } from "@pterror/interact-editor/tool-buttons";
 import { hasStyle, inLink, inList, inQuote, link, list, markdownPaste, overtype, quote, toggleStyle } from "@pterror/interact-markdown";
 import type { Style } from "@pterror/interact-markdown/format";
 import { modifierHeld } from "@pterror/interact-keybinds";
-import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onMount } from "solid-js";
+import { whenPlaced } from "../placed.ts";
 import { cssGrammar, cssLook } from "./css.ts";
 import { grammar, look, TEXT_CLASS } from "./markdown.ts";
 
@@ -132,7 +133,7 @@ export function Editor(props: EditorProps) {
 
   const named = new Compartment();
 
-  onMount(() => {
+  const make = (): (() => void) => {
     const d = draft;
     const editor = textEditor({
       parent: host,
@@ -160,16 +161,9 @@ export function Editor(props: EditorProps) {
     made = editor;
     props.onView?.(editor.view);
     const view = editor.view;
-    // CodeMirror takes the document as its root when it's made before its place in a page is (a list's row), and in a shadow root it then can't tell it has the focus, nor style itself.
-    const rooted = () => {
-      const root = host.getRootNode();
-      if ((root instanceof Document || root instanceof ShadowRoot) && root !== view.root) view.setRoot(root);
-    };
-    queueMicrotask(() => { if (made === editor) rooted(); });
     const formatTools = toolsWith(props.commands.icon);
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
-      rooted();
       const { provide } = props.commands;
       const tools = (props.language ?? "markdown") === "markdown" ? formatTools.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
       unprovide.forEach((u) => {
@@ -213,8 +207,8 @@ export function Editor(props: EditorProps) {
         }),
       );
     }
-    if (props.autofocus === true) view.focus();
-    onCleanup(() => {
+    if (props.autofocus === true || (props.focusKey ?? 0) > 0) view.focus();
+    return () => {
       view.dom.removeEventListener("focusin", onFocus);
       view.dom.removeEventListener("focusout", onBlur);
       unprovide.forEach((u) => {
@@ -226,8 +220,10 @@ export function Editor(props: EditorProps) {
       editor.stop();
       made = null;
       props.onView?.(null);
-    });
-  });
+    };
+  };
+
+  onMount(() => { whenPlaced(host, make); });
 
   // A name can come after the editor does: that of whoever a conversation is with.
   createEffect(

@@ -4,8 +4,9 @@
  * muted on its own while at least half of it is in view, with a button for the sound and the time
  * left over it. Nothing plays on its own for a person who asked for less motion.
  */
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createSignal, onMount, Show, type JSX } from "solid-js";
 import type { Key } from "../../client/index.ts";
+import { whenPlaced } from "../../public/placed.ts";
 import { opt, options } from "../../public/space/options.ts";
 
 export const videoOptions = options({
@@ -75,8 +76,10 @@ function Player(props: { o: VideoOptions; n: VideoNeeds; a: () => VideoFile; src
       },
       { threshold: [0, IN_VIEW] },
     );
-    seen.observe(el);
-    onCleanup(() => { seen.disconnect(); });
+    whenPlaced(el, () => {
+      seen.observe(el);
+      return () => { seen.disconnect(); };
+    });
   });
   const toggle = () => {
     if (el.paused) el.play().catch(() => undefined);
