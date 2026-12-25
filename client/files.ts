@@ -1,7 +1,12 @@
 /** Giving the server a file: only what it doesn't have yet, and on from where it was when a piece is lost. */
 import type { Json, Key } from "./protocol.ts";
+import { Sha256 } from "./sha256.ts";
 
 const PIECE = 4 * 1024 * 1024;
+/** Up to here a file is read whole for its hash, which is quicker. The browser reads no more than about 2 GB at once. */
+const AT_ONCE = 64 * 1024 * 1024;
+/** How much is hashed without a pause, for the page to go on being used: some 30 ms on a slow machine. */
+const STRETCH = 1024 * 1024;
 const TRIES = 5;
 
 const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -16,17 +21,22 @@ export class NotSent extends Error {
 /** `fetch`, to the server and as whoever is signed in. */
 export type AskFile = (path: string, init: RequestInit) => Promise<Response>;
 
-
 const refusal = async (r: Response): Promise<NotSent> => {
   const b = (await r.json().catch(() => null)) as { refused?: { why?: string } } | null;
   return new NotSent(b?.refused?.why ?? `The server answered ${String(r.status)}.`, r.status >= 400 && r.status < 500 && ![401, 408, 429].includes(r.status));
 };
 
+async function inPieces(file: Blob): Promise<string> {
+  const h = new Sha256();
+  for (let at = 0; at < file.size; at += STRETCH) h.add(new Uint8Array(await file.slice(at, at + STRETCH).arrayBuffer()));
+  return h.hex();
+}
+
 const hashes = new WeakMap<Blob, Promise<string>>();
 /** What a file is named by: its bytes. Worked out once for each, so asking early makes it quick later. */
 export function hashOf(file: Blob): Promise<string> {
   let hash = hashes.get(file);
-  if (hash === undefined) hashes.set(file, (hash = file.arrayBuffer().then((b) => crypto.subtle.digest("SHA-256", b)).then(hex)));
+  if (hash === undefined) hashes.set(file, (hash = file.size > AT_ONCE ? inPieces(file) : file.arrayBuffer().then((b) => crypto.subtle.digest("SHA-256", b)).then(hex)));
   return hash;
 }
 

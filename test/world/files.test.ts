@@ -1,10 +1,10 @@
 /** Files sent while there's no connection, or none for long enough: shown at once, kept, sent once and in order, and given back. */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mediaArgs, mediaPath } from "../../client/files.ts";
+import { hashOf, mediaArgs, mediaPath } from "../../client/files.ts";
 import { memoryStore, newKey, type Client, type Json, type Key, type Row } from "../../client/index.ts";
 import { TooBig, type Store } from "../../client/store.ts";
 import { filesOf } from "../../ui/modules/attachments.tsx";
-import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
+import { CLEANUP_MS, canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,7 +26,7 @@ describe.skipIf(!canRun)("files that wait", () => {
     await a.close();
     await b.close();
   });
-  afterAll(async () => { await server.close(); });
+  afterAll(async () => { await server.close(); }, CLEANUP_MS);
 
   const place = async (name: string): Promise<Key> => {
     const a = ana.client();
@@ -258,6 +258,112 @@ describe.skipIf(!canRun)("files that wait", () => {
     expect(r.ok && r.rows).toEqual([]);
     await b.close();
     await c.close();
+  });
+
+  test("a post that's removed while its picture is on its way takes that along, there and here, also over a reload", async () => {
+    const at = await place("in the middle");
+    const store = memoryStore();
+    let pieces = 0;
+    const stuck: typeof ana.ask = (path, init) => (init?.method === "PATCH" && ++pieces > 1 ? new Promise(() => undefined) : ana.ask(path, init));
+    const wire = ana.wire();
+    const c = ana.client({ store, socket: wire.socket, ask: stuck });
+    const v = c.open("place", { place: at });
+    const { key, things: [thing = ""] } = await post(c, at, "wrong picture", [bytes(8_600_000, 13)]);
+    await until(() => pieces === 2 && c.waiting === 0 && (v.rows.get(key) as Row | undefined)?.waiting === undefined, "it's posted, with half a picture");
+    expect(c.isUnsent(key)).toBe(false);
+    wire.set(true);
+    await until(() => c.status !== "live", "it's cut off");
+    c.act("remove", { thing: key });
+    expect([v.ids, c.file(thing), mediaPath(thing)]).toEqual([[], undefined, `/media/${thing}`]);
+    await c.close();
+    expect(await store.files(ana.person)).toEqual([]);
+
+    const asked: string[] = [];
+    const next = ana.client({ store, ask: (path, init) => { asked.push(path); return ana.ask(path, init); } });
+    const refusals: string[] = [];
+    next.onRefused((r) => { refusals.push(r.why); });
+    const w = next.open("place", { place: at });
+    await until(() => next.waiting === 0 && w.current && next.status === "live", "it's removed");
+    expect([w.ids, asked, refusals]).toEqual([[], [], []]);
+    expect((await ana.ask(`/media/${thing}`)).status).toBe(404);
+    const left = await next.once("thing", { things: [thing] });
+    expect(left.ok && left.rows.filter((r) => (r as unknown as Row).item !== undefined)).toEqual([]);
+    await emptied(store);
+    await next.close();
+  });
+
+  test("one whose answer was lost with the connection can be taken back while it's away, and is gone there with its picture", async () => {
+    const at = await place("no answer");
+    const store = await seen(at);
+    let deaf = false;
+    const wire = ana.wire();
+    const c = ana.client({
+      store,
+      socket: () => {
+        const s = wire.socket();
+        return new Proxy(s, { get: (t, k) => { const x = Reflect.get(t, k) as unknown; return typeof x === "function" ? (x as () => unknown).bind(t) : x; }, set: (t, k, fn) => Reflect.set(t, k, k === "onmessage" ? (e: MessageEvent) => { if (!deaf) (fn as (e: MessageEvent) => void)(e); } : fn) });
+      },
+    });
+    const v = c.open("place", { place: at });
+    await until(() => v.current, "it's open");
+    const thing = newKey();
+    c.act("add_media", mediaArgs(await c.holdFile(bytes(70, 14)), thing, {}));
+    await until(() => c.file(thing)?.whole === true && c.waiting === 0, "the picture is there");
+    deaf = true;
+    const key = newKey();
+    c.act("say", { place: at, text: "did it get there", key, with: [thing] });
+    const b = ben.client();
+    const theirs = b.open("place", { place: at });
+    await until(() => theirs.ids.length === 1, "it did");
+    expect(c.isUnsent(key)).toBe(false);
+    wire.set(true);
+    await until(() => c.status !== "live", "it's cut off");
+    expect(c.isUnsent(key)).toBe(true);
+    c.discard(key);
+    expect(v.ids).toEqual([]);
+    deaf = false;
+    wire.set(false);
+    c.wake();
+    await until(() => theirs.ids.length === 0 && c.waiting === 0, "it's removed");
+    expect((await ana.ask(`/media/${thing}`)).status).toBe(404);
+    await Promise.all([b.close(), c.close()]);
+  });
+
+  test("what's said on one's own page doesn't wait for a picture of oneself, and of two such pictures the later stays", async () => {
+    let free: () => void = () => undefined;
+    const slow = new Promise<void>((yes) => { free = yes; });
+    const first = bytes(5_000_000, 15);
+    const hash = await hashOf(first);
+    const c = ana.client({ ask: async (path, init) => { if (init.method === "PATCH" && path.includes(hash)) await slow; return ana.ask(path, init); } });
+    await until(() => c.status === "live", "it's connected");
+    const picture = async (b: Blob) => {
+      const thing = newKey();
+      c.act("add_media", mediaArgs(await c.holdFile(b), thing, {}));
+      return { thing, set: c.act("set_picture", { thing: ana.person, use: "avatar", picture: thing }, { whole: [thing] }) };
+    };
+    const one = await picture(first);
+    const two = await picture(bytes(30, 16));
+    expect((await c.act("say", { place: ana.person, text: "still me" }).done).ok).toBe(true);
+    await until(() => c.file(two.thing)?.whole === true, "the second is there");
+    expect(c.waiting).toBe(2);
+    free();
+    expect([(await one.set.done).ok, (await two.set.done).ok]).toEqual([true, true]);
+    const b = ben.client();
+    const r = await b.once("person", { person: ana.person });
+    expect(r.ok && r.rows[0]?.pictures).toEqual([{ use: "avatar", picture: two.thing }]);
+    await Promise.all([b.close(), c.close()]);
+  });
+
+  test("a large file is named by the same hash, worked out in pieces", async () => {
+    for (const n of [0, 55, 56, 64, 119, 1_048_576, 2_097_152 + 77]) {
+      const all = new Uint8Array(n);
+      for (let i = 0; i < n; i += 65_536) crypto.getRandomValues(all.subarray(i, i + 65_536));
+      // It says that it's large, and can't be read at once.
+      const file = Object.defineProperties(new Blob([all]), { arrayBuffer: { value: () => Promise.reject(new Error("too large")) }, slice: { value: (from: number, to: number) => new Blob([all.subarray(from, to)]) } });
+      let read = 0;
+      Object.defineProperty(file, "size", { get: () => (read++ === 0 ? 3_000_000_000 : n) });
+      expect(await hashOf(file)).toBe(new Bun.CryptoHasher("sha256").update(all).digest("hex"));
+    }
   });
 
   /** A store that has no room for bytes, and says why. */

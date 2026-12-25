@@ -106,6 +106,12 @@ interface Held {
   dirty: boolean;
   /** How many views had been written there when it was. */
   writtenAt: number;
+  /** While it's refused: when it's asked for again, in case they may by then. */
+  retry: ReturnType<typeof setTimeout> | undefined;
+  /** How long after the last time that is, in ms; 0 where it wasn't refused. */
+  every: number;
+  /** When it was last asked for, in ms. */
+  askedAt: number;
 }
 
 export interface Said {
@@ -115,7 +121,7 @@ export interface Said {
 }
 
 /** Views whose rows are kept in the store, to be there at once next time. Those that are only true for a moment aren't. */
-const KEEP = new Set(["place", "from", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "ranked", "labels", "events", "may", "pages"]);
+const KEEP = new Set(["place", "from", "holds", "arranged", "lists", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "ranked", "labels", "events", "may", "pages"]);
 /** Only the newest of a list is kept; of `pages` everything, since a notebook is there offline as a whole. */
 const keeps = (name: string, args: View["args"]): boolean => KEEP.has(name) && args.before === undefined && (args.after === undefined || name === "pages");
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
@@ -125,6 +131,10 @@ const MEET = 200;
 /** How many closed views' rows stay in memory. */
 const CLOSED = 60;
 const SAVE_MS = 1_000;
+/** How long after a view was refused it's asked for again: the first time, at most, and at least though something says that they may see it now, in ms. */
+const REFUSED_FIRST_MS = 2_000;
+const REFUSED_LONGEST_MS = 60_000;
+const REFUSED_SOONEST_MS = 500;
 /** After how many others were written to the store one that's open is written again. The store lets those go that were written longest ago, and a list of places seldom changes. */
 const REWRITE = 100;
 /** How often what's so for a while is said again, and how long what others said holds without that, in ms. */
@@ -253,8 +263,8 @@ export class Client {
     this.stopHearing = this.store.onTold((t) => {
       if (t.person !== this.person) return;
       if (t.undone) {
-        const gone = this.pending.filter((p) => t.requests.includes(p.request) && !p.sent && !p.settling);
-        if (gone.length > 0) this.unsend(gone);
+        const gone = this.pending.filter((p) => t.requests.includes(p.request) && !this.onItsWay(p));
+        if (gone.length > 0) this.unsend(gone, false);
       }
       const over = this.turnedDown.filter((q) => t.requests.includes(q.request));
       if (over.length === 0) return;
@@ -326,6 +336,7 @@ export class Client {
     clearTimeout(this.meeting);
     clearTimeout(this.restoring);
     clearTimeout(this.looking);
+    for (const h of this.held.values()) clearTimeout(h.retry);
     this.stopHearing();
     for (const t of this.telling.values()) clearInterval(t);
     this.connection.close();
@@ -368,8 +379,15 @@ export class Client {
       if (h === undefined) return;
       const a = m as unknown as Answer;
       if (a.people !== undefined) this.learn(a.people);
+      const opening = !h.view.answered;
       h.view.answer(a);
       this.touch(h);
+      if (a.refused !== undefined) this.askLater(h);
+      else {
+        clearTimeout(h.retry);
+        h.every = 0;
+        if (!opening) this.mayNow(h.view.name === "mine" ? null : [h.view.args, m]);
+      }
       this.settleDone();
       return;
     }
@@ -406,6 +424,7 @@ export class Client {
       return;
     }
     const change = m as unknown as Change;
+    this.mayNow([m]);
     // Whoever gets the thing itself isn't told besides that there's something new.
     if ("in" in change) this.count({ new: change.in, thing: change.thing, pos: change.pos, actor: change.actor ?? null, quiet: change.quiet === true, refers: change.item?.refers });
     for (const h of this.held.values()) {
@@ -497,7 +516,7 @@ export class Client {
       this.held.set(key, h);
       return h;
     }
-    h = { n: this.next++, key, view: new View(name, args), refs: 0, asked: false, read: null, watchers: new Set(), trimmed: new Set(), closing: undefined, stored: Promise.resolve(), dirty: false, writtenAt: this.writes };
+    h = { n: this.next++, key, view: new View(name, args), refs: 0, asked: false, read: null, watchers: new Set(), trimmed: new Set(), closing: undefined, stored: Promise.resolve(), dirty: false, writtenAt: this.writes, retry: undefined, every: 0, askedAt: 0 };
     const made = h;
     this.held.set(key, h);
     this.numbers.set(h.n, h);
@@ -535,12 +554,42 @@ export class Client {
     }
     const { name, args } = h.view;
     h.asked = true;
+    h.askedAt = Date.now();
     if (name === "text") {
       this.connection.send({ open: h.n, view: name, args: { ...args, after: h.view.complete } });
       return;
     }
     const have = h.view.have();
     this.connection.send({ open: h.n, view: name, args, ...(Object.keys(have).length === 0 ? {} : { have }) });
+  }
+
+  /**
+   * A view that was refused is asked for again now and then while it's open, since the server lets go
+   * of it and says nothing when they may see it after all: at once where there's a sign of that
+   * (`mayNow`), otherwise ever more seldom.
+   */
+  private askLater(h: Held): void {
+    clearTimeout(h.retry);
+    if (h.refs === 0) return;
+    h.every = Math.min(REFUSED_LONGEST_MS, h.every === 0 ? REFUSED_FIRST_MS : h.every * 2);
+    h.retry = setTimeout(() => { this.askRefused(h); }, h.every);
+  }
+  private askRefused(h: Held): void {
+    h.retry = undefined;
+    if (h.refs === 0 || h.view.state !== "refused" || this.connection.status !== "live") return;
+    h.asked = false;
+    this.ask(h);
+  }
+  /** What they may see could be more now: by something that's said of what a refused view is about, or, with null, by what's their own, as the groups they're in. */
+  private mayNow(said: readonly (Json | Args)[] | null): void {
+    for (const h of this.held.values()) {
+      // Without a timer it's being asked for already.
+      if (h.refs === 0 || h.view.state !== "refused" || h.retry === undefined) continue;
+      if (said !== null && !said.some((s) => mentions(s, new Set(about(h.view.args))))) continue;
+      clearTimeout(h.retry);
+      h.every = 0;
+      h.retry = setTimeout(() => { this.askRefused(h); }, Math.max(0, h.askedAt + REFUSED_SOONEST_MS - Date.now()));
+    }
   }
 
   /** Whether a view is of something that an act of theirs is still to make. */
@@ -552,6 +601,9 @@ export class Client {
   private shut(h: Held): void {
     h.closing = undefined;
     if (h.refs > 0) return;
+    clearTimeout(h.retry);
+    h.retry = undefined;
+    h.every = 0;
     if (h.asked) this.connection.send({ close: h.n });
     h.asked = false;
     h.view.old();
@@ -710,11 +762,17 @@ export class Client {
    * `add_media`, `holdFile` comes first.
    */
   act(act: string, args: Args = {}, o: ActOptions = {}): Act {
-    if (act === "remove" && typeof args.thing === "string" && this.unsent(args.thing) !== undefined) {
-      this.discard(args.thing);
+    if (act !== "remove" || typeof args.thing !== "string") return this.begin(act, args, false, o).send();
+    const { thing } = args;
+    if (this.unsent(thing) !== undefined) {
+      this.discard(thing);
       return { request: "", done: Promise.resolve({ ok: true, thing: null, answer: null }) };
     }
-    return this.begin(act, args, false, o).send();
+    const went = this.item(thing)?.parts?.map((p) => p.thing) ?? [];
+    const removing = this.begin(act, args, false, o).send();
+    // Its files that are still on their way have nowhere to go any more.
+    this.release(went, (q) => q.args.key === thing, true);
+    return removing;
   }
 
   /** Takes in a file that's to be sent, and says what `add_media` is to call it by. It's sent once a thing is made of it. */
@@ -735,7 +793,7 @@ export class Client {
   }
   /** Gives up on a file. What was made of it stays, without it. */
   dropFile(hash: string): void {
-    this.files.drop(hash);
+    this.files.drop(hash, this.files.madeOf(hash));
     this.expectAgain();
     this.flush();
   }
@@ -746,7 +804,11 @@ export class Client {
   }
   /** The act that's to make a thing, if it isn't on its way yet. */
   private unsent(thing: Key): Pending | undefined {
-    return this.pending.find((p) => p.args.key === thing && MAKES.has(p.act) && !p.sent && !p.settling && !p.draft);
+    return this.pending.find((p) => p.args.key === thing && MAKES.has(p.act) && !this.onItsWay(p) && !p.draft);
+  }
+  /** Whether the server has it or may any moment. One whose answer was lost with the connection is sent again. */
+  private onItsWay(p: Pending): boolean {
+    return p.settling || (p.sent && this.connection.status === "live");
   }
 
   /**
@@ -764,40 +826,44 @@ export class Client {
     const lost: Pending[] = [];
     const of = new Set([thing]);
     for (const q of this.pending) {
-      if (q === p || q.sent || q.settling || !mentions(q.args, of)) continue;
+      if (q === p || this.onItsWay(q) || !mentions(q.args, of)) continue;
       (q.note === undefined || canonical(q.note) === canonical(p.note) ? gone : lost).push(q);
     }
-    this.unsend(gone);
-    this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: true });
     void this.store.save([], gone.map((q) => q.request)).catch(() => undefined);
+    this.unsend(gone, true);
+    this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: true });
     for (const q of lost) this.refuse(q, { code: "AN404", why: "What it was about was taken back." });
     // The connection may have been lost before the server could say that it's done.
     if (p.tried) this.begin("remove", { thing }, false, { unsure: true }).send();
   }
 
-  /** Takes acts off the queue, and the files that were only for them. */
-  private unsend(acts: readonly Pending[]): void {
+  /** Takes acts off the queue, and the files that were only for them. `removing`: also what the server made of those. */
+  private unsend(acts: readonly Pending[], removing: boolean): void {
     this.pending = this.pending.filter((p) => !acts.includes(p));
-    this.release(acts);
+    this.release(acts.flatMap((q) => about(q.args)), (q) => acts.some((a) => a.request === q.request), removing);
     for (const p of acts) p.settle({ ok: false, code: "AN404", why: "It was taken back." });
     this.waits.tell();
     this.expectAgain();
     this.flush();
   }
 
-  /** Lets go of files that went with acts which are given up, and of what was to be made of them. */
-  private release(acts: readonly Queued[]): void {
-    const things = new Set(acts.flatMap((q) => [...about(q.args), ...about(q.args).flatMap((k) => str(this.files.item(k)?.is?.media?.poster) ?? [])]));
-    const others = [...this.pending, ...this.turnedDown].filter((q) => !acts.includes(q) && q.act !== "add_media");
+  /**
+   * Lets go of files whose things went with something that's given up, and of what was to be made of
+   * them, unless acts other than those of `over` need them. `removing`: the server lets go of the things too.
+   */
+  private release(went: readonly Key[], over: (q: Queued) => boolean, removing: boolean): void {
+    const things = new Set(went.flatMap((k) => [k, ...(str(this.files.item(k)?.is?.media?.poster) === null ? [] : [key(this.files.item(k)?.is?.media?.poster)])]));
+    const others = [...this.pending, ...this.turnedDown].filter((q) => !over(q) && q.act !== "add_media");
     const unwanted = [...things].filter((k) => this.files.of(k) !== undefined && !others.some((q) => mentions(q.args, new Set([k]))));
-    const makes = this.pending.filter((p) => p.act === "add_media" && !p.sent && !p.settling && unwanted.includes(key(p.args.key)));
+    const makes = this.pending.filter((p) => p.act === "add_media" && !this.onItsWay(p) && unwanted.includes(key(p.args.key)));
     this.pending = this.pending.filter((p) => !makes.includes(p));
+    this.files.unmake(unwanted);
     if (makes.length > 0) {
       const requests = makes.map((p) => p.request);
-      this.store.tell({ person: this.person, requests, undone: true });
       void this.store.save([], requests).catch(() => undefined);
+      this.store.tell({ person: this.person, requests, undone: true });
     }
-    this.files.unmake(unwanted);
+    if (removing) for (const thing of unwanted) if (!makes.some((p) => p.args.key === thing && !p.tried)) this.begin("remove", { thing }, false, { unsure: true }).send();
   }
 
   private tidy(): void {
@@ -909,10 +975,10 @@ export class Client {
     if (gone.length === 0) return;
     this.turnedDown = this.turnedDown.filter((q) => !gone.includes(q));
     this.told(gone);
-    this.release(gone);
+    void this.store.save([], gone.map((q) => q.request)).catch(() => undefined);
+    this.release(gone.flatMap((q) => about(q.args)), (q) => gone.includes(q), false);
     this.tidy();
     this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: false });
-    void this.store.save([], gone.map((q) => q.request)).catch(() => undefined);
     this.losses.tell();
   }
   /** Does acts that were refused again, in the order they were done. */
@@ -955,9 +1021,26 @@ export class Client {
   private pump(): void {
     if (this.connection.status !== "live" || !this.begun) return;
     const oldest = Date.now() - (this.hello?.request_days ?? Infinity) * 86_400_000;
-    /** What acts are about that wait for a file while others go on. */
+    /** What's not there yet, or not in its order, while an act waits for a file; and what the same act mustn't be done to before it. */
     const held = new Set<string>();
-    const wait = (p: Pending) => { for (const k of about(p.args)) held.add(k); };
+    const same = new Map<string, Set<Key>>();
+    const wait = (p: Pending) => {
+      if (p.act === "say" || p.act === "add_media") {
+        // What's said after it in the same place comes after it.
+        for (const k of about(p.args)) held.add(k);
+        return;
+      }
+      if (typeof p.args.key === "string") held.add(p.args.key);
+      if (p.act === "put") {
+        held.add(key(p.args.thing));
+        return;
+      }
+      // A picture for a page is no reason for what's said there to wait, but a later picture for it is to be the one that stays.
+      const to = same.get(p.act) ?? new Set();
+      for (const k of about(p.args)) if (p.whole?.includes(k) !== true) to.add(k);
+      same.set(p.act, to);
+    };
+    const waits = (p: Pending) => (held.size > 0 && mentions(p.args, held)) || about(p.args).some((k) => same.get(p.act)?.has(k) === true);
     for (const p of [...this.pending]) {
       // One that was refused may have taken others along.
       if (p.sent || p.settling || p.draft || !this.pending.includes(p)) continue;
@@ -965,7 +1048,7 @@ export class Client {
         this.refuse(p, { code: "AN410", why: "This was waiting to be sent for too long, and may not be what you want any more." });
         continue;
       }
-      if (held.size > 0 && mentions(p.args, held)) {
+      if (waits(p)) {
         wait(p);
         continue;
       }

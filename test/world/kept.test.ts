@@ -33,7 +33,7 @@ function slow(ms: () => number): () => Store & { end: () => void } {
     save: (v, d) => turn(() => on.save(v, d)),
     files: (p) => turn(() => on.files(p)),
     putFile: (f) => turn(() => on.putFile(f)),
-    dropFile: (p, h) => turn(() => on.dropFile(p, h)),
+    dropFile: (p, h, over) => turn(() => on.dropFile(p, h, over)),
     holdFile: (p, h) => on.holdFile(p, h),
     isHeldElsewhere: (p, h) => on.isHeldElsewhere(p, h),
     tell: (t) => { on.tell(t); },
@@ -129,6 +129,39 @@ describe.skipIf(!canRun)("what's kept here", () => {
     const all = await Promise.allSettled(Array.from({ length: seeds }, (_, i) => one(i + 1)));
     const wrong = all.flatMap((x) => (x.status === "rejected" ? [String(x.reason)] : []));
     expect(wrong).toEqual([]);
+  });
+
+  test("a text stays stored as it stood while any of what was refused in it is still to be told, also when some of it is let go in another tab", async () => {
+    const store = memoryStore();
+    const wire = ana.wire();
+    const c = ana.client({ store, socket: wire.socket });
+    const [thing, note] = [newKey(), { page: room, name: "a page" }];
+    await c.act("say", { place: room, text: "as it stood", key: thing }).done;
+    const text = c.open("text", { thing });
+    await until(() => text.state === "ready" && text.current && c.waiting === 0, "it's read");
+    await c.save();
+    const key = `${ana.person} text ${JSON.stringify({ thing })}`;
+    expect(await store.view(key)).toBeDefined();
+    wire.set(true);
+    await until(() => c.status !== "live", "it's cut off");
+    for (const edit of ["AAA=", "AAA="]) c.act("merge", { thing, edit }, { note });
+    expect((await a.act("remove", { thing }).done).ok).toBe(true);
+    wire.set(false);
+    c.wake();
+    await until(() => c.refused.length === 2 && text.state === "refused", "it's refused");
+    const other = ana.client({ store });
+    await until(() => other.refused.length === 2, "it's known in another tab");
+    const [one, two] = c.refused.map((q) => q.request);
+    other.letGo([one ?? ""]);
+    expect(c.refused.map((q) => q.request)).toEqual([two ?? ""]);
+    await c.save();
+    expect(await store.view(key)).toBeDefined();
+    other.letGo([two ?? ""]);
+    expect([c.refused, other.refused]).toEqual([[], []]);
+    await c.save();
+    expect([await store.view(key), await store.acts(ana.person)]).toEqual([undefined, []]);
+    await other.close();
+    await c.close();
   });
 
   test("what's open all along is written down again as others are, so that the store doesn't let it go for being old", async () => {

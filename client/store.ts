@@ -69,7 +69,8 @@ export interface Store {
   files(person: Key): Promise<KeptFile[]>;
   /** Writes a file down; throws `TooBig` or a `QuotaExceededError` if it can't keep it. */
   putFile(f: KeptFile): Promise<void>;
-  dropFile(person: Key, hash: string): Promise<void>;
+  /** Forgets a file, unless an act that's stored needs it, which another tab may have done. What's about the things in `over` doesn't count: those are given up. */
+  dropFile(person: Key, hash: string, over?: readonly Key[]): Promise<void>;
   /** Says that this program has the bytes of a file that couldn't be kept, until what it gives is called, or it ends. */
   holdFile(person: Key, hash: string): () => void;
   isHeldElsewhere(person: Key, hash: string): Promise<boolean>;
@@ -79,6 +80,11 @@ export interface Store {
   /** Forgets everything of one person. */
   forget(person: Key): Promise<void>;
 }
+
+const needs = (acts: readonly Queued[], f: KeptFile, over: readonly Key[]): boolean => {
+  const all = JSON.stringify(acts.filter((a) => a.person === f.person && !(a.act === "add_media" && over.some((k) => k === a.args.key))).map((a) => a.args));
+  return [f.hash, ...f.made.map(([thing]) => thing).filter((k) => !over.includes(k))].some((k) => all.includes(k));
+};
 
 /** Keeps nothing past the program's end. */
 export function memoryStore(): Store {
@@ -107,8 +113,9 @@ export function memoryStore(): Store {
       files.set(`${f.person} ${f.hash}`, f);
       return Promise.resolve();
     },
-    dropFile: (person, hash) => {
-      files.delete(`${person} ${hash}`);
+    dropFile: (person, hash, over = []) => {
+      const f = files.get(`${person} ${hash}`);
+      if (f !== undefined && !needs([...acts.values()], f, over)) files.delete(`${person} ${hash}`);
       return Promise.resolve();
     },
     holdFile: () => () => undefined,
@@ -274,7 +281,15 @@ export function browserStore(name = "world"): Store {
         await put();
       }
     },
-    dropFile: (person, hash) => write("files", (s) => { s("files").delete([person, hash]); }),
+    dropFile: async (person, hash, over = []) => {
+      const t = (await database()).transaction(["acts", "files"], "readwrite");
+      const done = finished(t);
+      const files = t.objectStore("files");
+      const file = files.get([person, hash]) as IDBRequest<KeptFile | undefined>;
+      const acts = t.objectStore("acts").index("person").getAll(person) as IDBRequest<Queued[]>;
+      acts.onsuccess = () => { if (file.result !== undefined && !needs(acts.result, file.result, over)) files.delete([person, hash]); };
+      return done;
+    },
     holdFile: (person, hash) => {
       const l = lock(person, hash);
       let release: () => void = () => undefined;

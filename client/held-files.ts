@@ -302,6 +302,10 @@ export class HeldFiles {
     this.sending++;
   }
 
+  madeOf(hash: string): Key[] {
+    return [...(this.all.get(hash)?.made.keys() ?? [])];
+  }
+
   /** What's made of these goes with something that's not to be sent after all. */
   unmake(things: readonly Key[]): void {
     for (const f of this.all.values()) {
@@ -311,7 +315,7 @@ export class HeldFiles {
         showFromHere(t, null);
         any = true;
       }
-      if (any && f.made.size === 0) this.drop(f.hash);
+      if (any && f.made.size === 0) this.drop(f.hash, things);
     }
   }
 
@@ -328,12 +332,13 @@ export class HeldFiles {
     }
   }
 
-  drop(hash: string): void {
+  /** `over`: things that are given up, so nothing needs it for them. */
+  drop(hash: string, over: readonly Key[] = []): void {
     const f = this.all.get(hash);
     if (f === undefined) return;
     this.all.delete(hash);
     this.end(f);
-    void this.o.store.dropFile(this.o.person, hash).catch(() => undefined);
+    void this.o.store.dropFile(this.o.person, hash, over).catch(() => undefined);
     this.o.changed();
   }
 

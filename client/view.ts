@@ -191,6 +191,8 @@ export class View {
       e.rows.clear();
       e.ids.length = 0;
       this.versions.clear();
+      // Should they see it again, all of it is to come.
+      this.complete = 0;
       return;
     }
     const first = this.state !== "ready";
