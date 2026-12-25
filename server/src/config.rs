@@ -20,6 +20,36 @@ pub struct Config {
     /// Whether people reach this over HTTPS, so that cookies are never sent without it
     #[arg(long, env = "HTTPS")]
     pub https: bool,
+    /// Where the pages people see are, built: index.html and what it asks for. Without it, something else serves them
+    #[arg(long, env = "PAGES")]
+    pub pages: Option<PathBuf>,
+
+    /// Whether to fetch what links lead to, to show it with them. That's the only thing this asks other sites for because of what people write
+    #[arg(long, env = "PREVIEWS", default_value_t = true, action = clap::ArgAction::Set)]
+    pub previews: bool,
+    /// How much of a page is read for its preview, in bytes
+    #[arg(long, env = "PREVIEW_PAGE", default_value_t = 512 << 10)]
+    pub preview_page: usize,
+    /// The largest picture a preview shows, in bytes
+    #[arg(long, env = "PREVIEW_PICTURE", default_value_t = 4 << 20)]
+    pub preview_picture: usize,
+    /// How long a site may take, all redirects included, in milliseconds
+    #[arg(long, env = "PREVIEW_MS", default_value = "5000", value_parser = ms)]
+    pub preview_time: Duration,
+    /// How many are fetched at once
+    #[arg(long, env = "PREVIEW_AT_ONCE", default_value_t = 32)]
+    pub preview_at_once: usize,
+    /// How long a preview is shown before the site is asked again, in milliseconds
+    #[arg(long, env = "PREVIEW_FRESH_MS", default_value = "3600000", value_parser = ms)]
+    pub preview_fresh: Duration,
+    /// Previews and their pictures kept in memory, in bytes
+    #[arg(long, env = "PREVIEW_KEEP", default_value_t = 64 << 20)]
+    pub preview_keep: u64,
+    /// Addresses on this machine that previews are fetched from all the same, for tests. Exists only in debug builds
+    #[cfg(debug_assertions)]
+    #[arg(skip)]
+    pub preview_anyway: Vec<SocketAddr>,
+
     /// Whether what's open to anyone can be read without signing in
     #[arg(long, env = "SIGNED_OUT")]
     pub signed_out: bool,
@@ -130,6 +160,14 @@ impl Config {
             config: Config,
         }
         <Only as clap::Parser>::parse_from(["", "--database-url", database_url]).config
+    }
+    #[cfg(debug_assertions)]
+    pub fn preview_anyway(&self) -> &[SocketAddr] {
+        &self.preview_anyway
+    }
+    #[cfg(not(debug_assertions))]
+    pub fn preview_anyway(&self) -> &[SocketAddr] {
+        &[]
     }
     #[cfg(debug_assertions)]
     pub fn dev_sign_in(&self) -> bool {

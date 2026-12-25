@@ -119,7 +119,7 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
 - What's empty isn't there: no `counts` means none.
 - What it points at (in `refers`, or an event's `place_in`) and they may not see is left out, or `null`. People are always named. Live, the item comes without it for everyone, and whoever may see it is told right after with `{"thing": key, "refers", "is"}`.
 - What's only pointed at from a place (`"shares": false`) and they may not see isn't in the place's rows, unless they put it there themselves.
-- `mine` also has `{"what": "kept", "place"}` for each place from which they point at it: their own page (a repost), a list of theirs. When it's taken out of a list on another screen, that shows once the thing is read again.
+- `mine` also has `{"what": "kept", "place"}` for each place from which they point at it: their own page (a repost), a list of theirs.
 - Without `item`, they may know that something is there and not what it is. `shares: false` says it's only pointed to, as in a repost: it's shown by its own rules.
 - `parts` are what was said along with it (pictures, a quoted card), up to a number; `item` in them has no `parts` of its own.
 - `held` and `until` are there when something waits to be let in or is there only for a while.
@@ -162,8 +162,8 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `people` | `people` | which of these are around; see below |
 | `text` | `thing, after?` | edits of a text written together; see below |
 | `thing` | `things` | these, as items |
-| `notices` | `before?, count?` | what concerns them |
-| `my_places` | | the communities, groups and conversations they're in |
+| `notices` | `before?, count?` | what concerns them; `place` is where it was, `within` what that is in |
+| `my_places` | | the communities, groups and conversations they're in, with their `style` and `pictures` |
 | `members` | `place, after?, after_person?, count?` | |
 | `person` | `person, place?` | the page above someone's posts |
 | `replies` | `thing, each, deep` | a tree: the best `each` under each, `deep` deep |
@@ -177,7 +177,7 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `held` | `place` | waiting to be let in |
 | `requests` | | who waits for an answer from them |
 | `stories` | | |
-| `deeds` | `place, before?, count?` | what was done by those who keep order |
+| `deeds` | `place, before?, count?` | what was done by those who keep order, in its channels too: `place` is where, `other` what it was done with (a role given), and of what's gone `thing_name` and `whose` |
 | `filters` | `place` | |
 | `whenevers` | `place?` | "when this happens, do that" |
 | `versions` | `thing` | what it was before |
@@ -186,16 +186,18 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `known_detail`, `ignored`, `later`, `part_mine`, `amount` |
 | `made` | `after?, count?` | everything they made, for taking it with them |
 | `trends` | `place, since, count?` | as of when it's asked |
-| `search` | `words, by?, kind?, before?, count?` | the same |
-| `search_in` | `words, places, by?, before?, count?` | the same |
+| `search` | `words?, by?, kind?, before?, count?, has?, mentions?, since?, until?` | the same. `has` is a list, and all of it has to be there: `link`, `file`, `image`, `video`, `sound`, `poll`, `event`, or any other kind |
+| `search_in` | `places, words?, by?, before?, count?, has?, mentions?, since?, until?` | the same; `place` and `pos` say where it was found, to open `from` there. The dates are when it was put there |
 | `find` | `start, count?` | names being typed; the same |
 | `pins` | `place` | pinned things, as items |
-| `threads` | `place, closed?, count?` | side conversations in a place or about something said in it; without `closed: false`, the closed ones too |
+| `threads` | `place, closed?, count?` | side conversations in a place or about something said in it; without `closed: false`, the closed ones too. `under` is the place, `on` what it's about, `said` how much was said, `newest` the last of it |
 | `labels` | `place` | the labels it offers |
 | `labeled` | `place, label, before?, count?` | what has one |
 | `emojis` | `places` | their own emoji; the picture is `GET /media/<emoji>` |
 | `roles` | `place` | |
+| `roles_of` | `place, person` | someone's roles there, from the top |
 | `invites` | `place` | |
+| `invite` | `code` | where an invitation leads, for whoever has the code: one row, or none. Its pictures are `GET /media/<picture>?invite=<code>` |
 | `banned` | `place` | who is kept out, or quiet for a while |
 | `welcome` | `place` | one row: what it says to newcomers and asks them |
 | `lists` | `person, thing?` | the lists someone keeps; `has` says whether the thing is on it |
@@ -253,6 +255,14 @@ To catch up, open `text` with `after`, the last version there is without a gap. 
 
 `GET /media/<thing>` gives the bytes to whoever may see the thing, or something it's the picture of (`set_picture`), also in ranges.
 
+## What links lead to
+
+`GET /preview?url=<address>` fetches a page and answers `{"url", "title", "description", "site", "picture"}`; if `picture` is true, `GET /preview/picture?url=<the same address>` gives it. So a reader's browser never contacts the site. It's for whoever is signed in, and only gets what's on the public internet, on the usual ports. `422` says why there's nothing to show. A server started with `--previews false` has none.
+
+## The pages
+
+Started with `--pages <directory>`, the server also gives out the pages people see: `index.html`, built, for `/`, for every path that is an address (`/https/…`, `/about:…`; `public/real-paths.ts` says which) and for `/account` and what's under it, and any other file by its path. A name with a hash in it, like `app.1x5h2k9.js`, is kept by browsers for good, and everything else is asked for again each time. A file with `.br` or `.gz` after its name is sent in place of the one without. The account's pages come with `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer`.
+
 ## Acts there are now
 
 Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine` and `delete_me` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
@@ -276,7 +286,7 @@ buy(offer thing, times? number)
 call_here(thing thing)
 cancel_event(event thing, yes? boolean)
 cancel_later(id number)
-change(thing thing, text text)
+change(thing thing, text text, mentions? things, tell? boolean)
 change_block(block thing, type? text, checked? boolean)
 change_event(event thing, starts time, ends? time, place_name? text, place_in? thing, zone? text, repeats? text, last? time)
 change_label(label thing, name text, emoji? text, background? text, color? text)
@@ -307,7 +317,7 @@ forward(thing thing, place thing, named? boolean, key? uuid)
 give_it(unit thing, to thing, n? number, why? text)
 give_role(role thing, person thing, yes? boolean, until? time)
 go_private(yes? boolean)
-hear(place thing, why text, yes? boolean, until? time, followed? boolean)
+hear(place thing, why text, yes? boolean, until? time, followed? boolean)   why "in" of a community is all of its channels, and of oneself all of one's conversations
 ignore(who thing, yes? boolean)
 include(group thing, who thing, stand? text, yes? boolean)
 issue_it(unit thing, to thing, n number)

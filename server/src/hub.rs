@@ -236,6 +236,7 @@ struct TailRow {
 
 #[derive(Clone)]
 struct Work {
+    seq: u64,
     xid: u32,
     row: Row,
     only: Option<Arc<FxHashSet<usize>>>,
@@ -502,7 +503,7 @@ impl Hub {
             for d in self.ahead.drain(..) {
                 self.did = d.end;
                 self.seq += 1;
-                self.pending.extend(d.rows.iter().map(|r| Work { xid: d.xid, row: r.clone(), only: None }));
+                self.pending.extend(d.rows.iter().map(|r| Work { seq: self.seq, xid: d.xid, row: r.clone(), only: None }));
                 self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: d.xid, rows: d.rows, came: None });
             }
             if !self.pending.is_empty() || !self.late.is_empty() {
@@ -648,7 +649,7 @@ impl Hub {
             Cmd::Acted { conn, request, lsn } => self.acted.push(std::cmp::Reverse((lsn, conn, request))),
             Cmd::Rows(rows) => {
                 self.seq += 1;
-                self.pending.extend(rows.iter().map(|row| Work { xid: 0, row: row.clone(), only: None }));
+                self.pending.extend(rows.iter().map(|row| Work { seq: self.seq, xid: 0, row: row.clone(), only: None }));
                 self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: 0, rows, came: None });
             }
             Cmd::Loaded { view, gen_, asks, theirs, got } => {
@@ -918,7 +919,7 @@ impl Hub {
         let mut unsure = false;
         for r in self.recent.iter().filter(|r| missed(r)) {
             for row in &r.rows {
-                self.sort(&Work { xid: r.xid, row: row.clone(), only: only.clone() }, &mut plan);
+                self.sort(&Work { seq: r.seq, xid: r.xid, row: row.clone(), only: only.clone() }, &mut plan);
             }
             // Others come and go all the time, and what they may do is nothing to this one. Whoever wasn't connected
             // wasn't looked at.
@@ -970,7 +971,7 @@ impl Hub {
         let mut only = None;
         for r in self.recent.iter().filter(|r| which(r)) {
             let only = only.get_or_insert_with(|| Arc::new(views.iter().copied().collect::<FxHashSet<usize>>()));
-            self.pending.extend(r.rows.iter().map(|row| Work { xid: r.xid, row: row.clone(), only: Some(only.clone()) }));
+            self.pending.extend(r.rows.iter().map(|row| Work { seq: r.seq, xid: r.xid, row: row.clone(), only: Some(only.clone()) }));
         }
     }
 
@@ -986,8 +987,9 @@ impl Hub {
 
     /// Their rights may have changed: sets these aside, and works out what they may see now. Where it's one question
     /// for everybody who has a place open, it's asked for all of them at once.
-    /// `from`: the last of what had been passed on before what is being passed on now, which these don't get any more.
-    fn check(&mut self, views: Vec<(u32, usize, bool)>, from: u64) {
+    /// `from`: the last of what had been passed on before what is being passed on now, which these don't get any more;
+    /// `since`: the same for those that are being made up to.
+    fn check(&mut self, views: Vec<(u32, usize, bool)>, from: u64, since: &FxHashMap<usize, u64>) {
         let mut together: FxHashMap<(&'static str, i64, bool), (i64, Vec<usize>)> = FxHashMap::default();
         let mut anew: FxHashSet<usize> = views.iter().filter(|v| v.2).map(|v| v.1).collect();
         for (xid, view, anew_) in views {
@@ -1002,7 +1004,7 @@ impl Hub {
                 (Some((act, arg, inside)), Live::Tail | Live::In | Live::Here) if !v.ruled && v.loading.is_none() && !anew.remove(&view) => {
                     let on = v.asked.thing(arg).unwrap_or(0);
                     let floor = if v.tail { v.floor } else { 0 };
-                    self.start_loading_since(view, from);
+                    self.start_loading_since(view, since.get(&view).copied().unwrap_or(from));
                     self.views[view].asks += 1;
                     let e = together.entry((act, on, inside)).or_insert((i64::MAX, vec![]));
                     e.0 = e.0.min(floor);
@@ -1061,12 +1063,16 @@ impl Hub {
             for (since, views) in back {
                 // What a place's newest are to everyone may have changed without these being told, who then can't be
                 // told by what's kept about it.
-                let apart = |r: &Row| &*r.table.name == "may" || r.op != Op::New && matches!(&*r.table.name, "placed" | "thing");
-                if self.recent.iter().any(|r| r.seq > since && r.rows.iter().any(apart)) {
-                    for v in views {
-                        self.views[v].live = false;
-                        self.load(v);
-                    }
+                // A rule on the place itself, or on what it's in, changes nothing about what's in there.
+                let rows = || self.recent.iter().filter(|r| r.seq > since).flat_map(|r| &r.rows);
+                let apart = rows().any(|r| r.op != Op::New && matches!(&*r.table.name, "placed" | "thing"));
+                let ruled: FxHashSet<i64> = rows().filter(|r| &*r.table.name == "may").filter_map(|r| r.thing("thing")).collect();
+                let (views, anew): (Vec<usize>, Vec<usize>) = views.into_iter().partition(|v| !apart && ruled.iter().all(|t| self.views[*v].above.contains(t)));
+                for v in anew {
+                    self.views[v].live = false;
+                    self.load(v);
+                }
+                if views.is_empty() {
                     continue;
                 }
                 for v in &views {
@@ -1423,7 +1429,7 @@ impl Hub {
                     dirty(plan, place, Aspects { parts: true, ..Default::default() });
                 }
                 // Who points at it from where is theirs to know.
-                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && self.watched(thing)) {
+                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && (self.watched(thing) || plan.born.contains(&thing))) {
                     plan.mine.insert((p, thing));
                 }
                 // Something that only points here opens nothing.
@@ -1592,8 +1598,19 @@ impl Hub {
         let from = std::mem::replace(&mut self.came, self.seq);
         let mut plan = Plan::default();
         let mut restrict: Option<FxHashSet<usize>> = Some(Default::default());
+        // What's made up for to some may be missed again, if they're set aside again.
+        let mut since: FxHashMap<usize, u64> = FxHashMap::default();
+        let mut last = 0;
         for w in &work {
             self.sort(w, &mut plan);
+            // They come together, the first of them first.
+            if let Some(o) = w.only.as_ref().filter(|o| Arc::as_ptr(o) as usize != last) {
+                for v in o.iter() {
+                    let s = since.entry(*v).or_insert(from);
+                    *s = (*s).min(w.seq - 1);
+                }
+                last = Arc::as_ptr(o) as usize;
+            }
             match (&mut restrict, &w.only) {
                 (Some(r), Some(o)) => r.extend(o.iter()),
                 _ => restrict = None,
@@ -1670,7 +1687,7 @@ impl Hub {
         let mut later = Plan::default();
         for d in &self.ahead {
             for row in &d.rows {
-                self.sort(&Work { xid: d.xid, row: row.clone(), only: None }, &mut later);
+                self.sort(&Work { seq: 0, xid: d.xid, row: row.clone(), only: None }, &mut later);
             }
         }
         if !later.stands.is_empty() {
@@ -1687,7 +1704,7 @@ impl Hub {
             concerned.retain(|v| r.contains(&v.1));
         }
         concerned.extend(self.concerned(&later));
-        self.check(concerned, from);
+        self.check(concerned, from, &since);
         plan.notice.extend(later.notice);
         if !plan.notice.is_empty() || !plan.persons.is_empty() || plan.everyone.is_some() {
             let mut people: Vec<i64> = plan.notice.drain().collect();

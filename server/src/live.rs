@@ -4,7 +4,7 @@ use crate::World;
 use crate::acts::{self, Done, Job};
 use crate::query::{Asked, Refusal, RowId};
 use crate::session::{self, Session};
-use crate::{files, hub, now, signin};
+use crate::{files, hub, now, pages, preview, signin};
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -61,6 +61,8 @@ pub fn router(world: Arc<World>) -> Router {
         .route("/me", get(me))
         .route("/people", post(new_person))
         .merge(files::router())
+        .merge(preview::router())
+        .fallback(pages::serve)
         .merge(signin::router(&world))
         .with_state(world)
 }

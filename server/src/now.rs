@@ -525,13 +525,15 @@ impl Now {
     fn watch(&mut self, spot: Spot, conn: usize, person: i64, out: mpsc::Sender<Utf8Bytes>, tell: bool) {
         let alone = self.world.bus.alone();
         let new = !self.rooms.contains_key(&spot);
-        let r = self.rooms.entry(spot).or_insert_with(|| Room { ready: alone, ..Default::default() });
+        // A place is asked about in any case, for what it's in.
+        let known = alone && matches!(spot, Spot::Person(_));
+        let r = self.rooms.entry(spot).or_insert_with(|| Room { ready: known, ..Default::default() });
         let w = r.watchers.entry(conn).or_insert(Watcher { person, out, views: 0, tell, told: false });
         w.views += 1;
         w.tell |= tell;
         w.told = false;
         self.opening.insert(spot);
-        if new && !alone {
+        if new && !known {
             self.find(vec![spot]);
         }
     }
@@ -883,15 +885,17 @@ async fn find(world: &World, spots: &[Spot]) -> sqlx::Result<Vec<(Spot, Vec<i64>
         Spot::Place(p) => places.push(*p),
         Spot::Person(p) => people.push(*p),
     });
+    // Without a way to hear from others, any there are would never leave.
     let rows: Vec<(bool, i64, Uuid, String, i64, Uuid, String, i64)> = sqlx::query_as(
         "select true, h.place, c.id, c.server, h.person, t.key, c.doing, (extract(epoch from h.since) * 1000000)::bigint
-           from here h join connection c on c.id = h.connection join thing t on t.id = h.person where h.place = any ($1) and c.server <> $3
+           from here h join connection c on c.id = h.connection join thing t on t.id = h.person where h.place = any ($1) and c.server <> $3 and not $4
          union all select false, c.person, c.id, c.server, c.person, t.key, c.doing, (extract(epoch from c.since) * 1000000)::bigint
-           from connection c join thing t on t.id = c.person where c.person = any ($2) and c.server <> $3",
+           from connection c join thing t on t.id = c.person where c.person = any ($2) and c.server <> $3 and not $4",
     )
     .bind(&places)
     .bind(people)
     .bind(&*world.server)
+    .bind(world.bus.alone())
     .fetch_all(&world.reads)
     .await?;
     let mut up: FxHashMap<i64, Vec<i64>> =

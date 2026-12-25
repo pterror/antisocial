@@ -32,6 +32,7 @@ The login needs `replication` of its own, and every connection does `set role wo
 | `now.rs`, `bus.rs` | presence, typing, cursors; NATS between processes |
 | `clock.rs` | what happens because time passes |
 | `text.rs`, `files.rs` | merges text written together; keeps bytes by hash |
+| `preview.rs`, `pages.rs` | what links lead to, fetched without reaching into this network; the pages people see |
 | `signin.rs`, `session.rs` | ways to sign in plug in here; sessions |
 
 **A change goes out once it's in the log.** An act is only a call to `perform_as`. What it did is heard from Postgres's log like everything else, so what's changed by a trigger, by `run_later`, by another server or in `psql` reaches people the same way, and so do kinds and facts that didn't exist when the server started. The log says which things a row is about; what clients get is read from the tables, once for everyone who gets it, however many they are.

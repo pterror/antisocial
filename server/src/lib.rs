@@ -13,6 +13,8 @@ pub mod hub;
 pub mod keys;
 pub mod live;
 pub mod now;
+pub mod pages;
+pub mod preview;
 pub mod query;
 pub mod session;
 pub mod signin;
@@ -27,7 +29,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// One database and everything this process keeps for it. Nothing is outside of one, so a process can have several.
 pub struct World {
@@ -51,6 +53,7 @@ pub struct World {
     pub hub: mpsc::Sender<hub::Cmd>,
     pub clock: clock::Clock,
     pub stop: CancellationToken,
+    pub previews: Option<preview::Previews>,
 }
 
 pub struct Running {
@@ -109,6 +112,7 @@ pub async fn start(config: Config) -> Result<Running, Error> {
         makers_db: db::pool(options.clone(), config.maker_connections, None),
         acts_db: db::pool(options, config.act_connections, Some(config.act_time)),
         keys: keys::Keys::new(reads.clone(), config.known),
+        previews: if config.previews { Some(preview::Previews::new(&config)?) } else { None },
 
         reads,
         hub_db,
