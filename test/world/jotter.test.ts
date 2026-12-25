@@ -75,7 +75,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
   const done = (...p: Page[]) => Promise.all(p.map((x) => x.browserContext().close()));
 
   beforeAll(async () => {
-    server = await startServer({ args: ["--signed-out"] });
+    server = await startServer();
     pages = await servePages({ port: 0, world: server.url });
     base = `http://127.0.0.1:${String(pages.port)}`;
     demo = await makeDemo(server.url);

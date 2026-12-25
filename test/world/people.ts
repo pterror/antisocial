@@ -36,7 +36,7 @@ export function together(more = ""): Here {
   let browser: Browser;
   const problems: string[] = [];
   beforeAll(async () => {
-    server = await startServer({ args: ["--signed-out"] });
+    server = await startServer();
     pages = await servePages({ port: 0, world: server.url });
     demo = await makeDemo(server.url);
     browser = await puppeteer.launch({ executablePath: process.env.BROWSER_PATH, headless: true, args: ["--no-sandbox"] });
