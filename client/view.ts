@@ -150,6 +150,11 @@ export class View {
     this.state = "ready";
   }
 
+  /** What the store had of a text, where that's only known after it was refused. */
+  lateRead(kept: KeptView): void {
+    if (this.name === "text" && this.lastRead.length === 0) this.lastRead = kept.rows.map(([, , row]) => row);
+  }
+
   /** What's held is of a time before, until it's answered again. */
   old(): void {
     this.answered = false;

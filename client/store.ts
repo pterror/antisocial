@@ -85,16 +85,37 @@ const isFull = (e: unknown): boolean => e instanceof DOMException && e.name === 
 /** How many views are kept, the last written ones. */
 const VIEWS = 300;
 
+/** How often a page whose database doesn't open tells those before it, in ms. */
+const TELL_MS = 250;
+
+/**
+ * Lets the database open where a page before this one was still opening it when it was left. The
+ * browser freezes such a page to come back to it, and everybody else waits for the database as long
+ * as it's frozen (Chromium 157). It drops a frozen page that's sent a message, so each listens while
+ * it's opening and tells those before it. Gives what to call once it's open.
+ */
+function freeing(name: string): () => void {
+  const channel = new BroadcastChannel(`opening ${name}`);
+  channel.onmessage = () => undefined;
+  const tell = () => { channel.postMessage(null); };
+  tell();
+  const telling = setInterval(tell, TELL_MS);
+  return () => {
+    clearInterval(telling);
+    channel.close();
+  };
+}
+
 /**
  * In the browser's IndexedDB, shared by its tabs. It's there at once, and whatever is asked of it
- * waits for the database to open. That can take as long as another page keeps it: one that the
- * browser froze while it was opening it does so for as long as it's frozen (Chromium 157).
+ * waits for the database to open.
  */
 export function browserStore(name = "world"): Store {
   let opened: Promise<IDBDatabase> | null = null;
   /** Opens it again if it was closed: by the browser, when what it keeps is cleared, or for another tab. */
   const database = (): Promise<IDBDatabase> => {
     if (opened !== null) return opened;
+    const free = freeing(name);
     const open = indexedDB.open(name, 1);
     open.onupgradeneeded = () => {
       open.result.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
@@ -108,7 +129,7 @@ export function browserStore(name = "world"): Store {
       return db;
     });
     opened = mine;
-    mine.catch(() => { if (opened === mine) opened = null; });
+    mine.catch(() => { if (opened === mine) opened = null; }).finally(free);
     return mine;
   };
   const read = async <T>(store: string, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => asked(fn((await database()).transaction(store).objectStore(store)));
