@@ -125,7 +125,16 @@ struct Conn {
     told: u64,
     loading: usize,
     /// Acts of theirs that everything they have open will show once it's loaded.
-    waiting: Vec<Uuid>,
+    waiting: Vec<Waiting>,
+}
+
+/// An act that a connection isn't told is shown yet.
+struct Waiting {
+    request: Uuid,
+    /// How far had been passed on when it was.
+    seq: u64,
+    /// What was being worked out then: each view, and which of its `answered` will have it.
+    views: Vec<(usize, u64, u64)>,
 }
 
 struct View {
@@ -161,6 +170,10 @@ struct View {
     again: Again,
     ran: Instant,
     scheduled: bool,
+    /// How many times it has been worked out what's in it.
+    answered: u64,
+    /// The first of what is about to be passed on to it that it had missed, in `recent`.
+    missed: Option<u64>,
     /// It has been answered before.
     known: bool,
     /// What it was last answered with, and how much their connection had been told by then: a client takes what it's
@@ -518,6 +531,7 @@ impl Hub {
             }
             for conn in std::mem::take(&mut self.unsettled) {
                 if self.conns.contains(conn) {
+                    self.made_up_for(conn);
                     self.settled(conn);
                 }
             }
@@ -640,6 +654,8 @@ impl Hub {
                     again: Again::No,
                     ran: Instant::now(),
                     scheduled: false,
+                    answered: 0,
+                    missed: None,
                     known: false,
                     last: None,
                     asks: 0,
@@ -740,16 +756,45 @@ impl Hub {
         // What a view missed while it was worked out may still be about to be sent.
         if !self.pending.is_empty() || !self.late.is_empty() {
             self.unsettled.insert(conn);
-        } else if self.conns[conn].loading == 0 {
-            for request in std::mem::take(&mut self.conns[conn].waiting) {
-                self.send(conn, json!({"shown": request}).to_string().into());
-            }
+        } else {
+            let mut waiting = std::mem::take(&mut self.conns[conn].waiting);
+            waiting.retain_mut(|w| {
+                w.views.retain(|(v, gen_, need)| {
+                    let same = self.views.get(*v).filter(|v| v.gen_ == *gen_);
+                    same.is_some_and(|v| v.answered < *need && (v.loading.is_some() || v.again != Again::No))
+                });
+                let done = w.views.is_empty();
+                if done {
+                    self.send(conn, json!({"shown": w.request}).to_string().into());
+                }
+                !done
+            });
+            self.conns[conn].waiting = waiting;
         }
     }
     fn shown(&mut self, conn: usize, request: Uuid) {
-        if let Some(c) = self.conns.get_mut(conn) {
-            c.waiting.push(request);
-            self.settled(conn);
+        let Some(c) = self.conns.get(conn) else { return };
+        let views = c.views.values().filter_map(|v| self.needs(*v)).collect();
+        let seq = self.seq;
+        self.conns[conn].waiting.push(Waiting { request, seq, views });
+        self.settled(conn);
+    }
+    /// The answer that a view will have everything in that was passed on until now. None if it has it.
+    fn needs(&self, view: usize) -> Option<(usize, u64, u64)> {
+        let v = &self.views[view];
+        let more = u64::from(v.loading.is_some()) + u64::from(v.again != Again::No);
+        (more > 0).then_some((view, v.gen_, v.answered + more))
+    }
+    /// What these views had missed has been passed on. Where that means reading one again, the acts among it wait for that.
+    fn made_up_for(&mut self, conn: usize) {
+        let views: Vec<usize> = self.conns[conn].views.values().copied().collect();
+        for view in views {
+            let Some(from) = self.views[view].missed.take() else { continue };
+            let Some(need) = self.needs(view) else { continue };
+            for w in self.conns[conn].waiting.iter_mut().filter(|w| w.seq >= from) {
+                w.views.retain(|v| v.0 != view);
+                w.views.push(need);
+            }
         }
     }
 
@@ -951,6 +996,7 @@ impl Hub {
             return self.load(view);
         }
         self.views[view].live = true;
+        self.views[view].answered += 1;
         let last = Some((xxhash_rust::xxh3::xxh3_64(got.message.as_bytes()), self.conns[conn].told));
         if !shares || self.views[view].last != last {
             self.send(conn, got.message);
@@ -980,6 +1026,11 @@ impl Hub {
 
     fn replay(&mut self, views: &[usize], which: impl Fn(&Recent) -> bool) {
         let mut only = None;
+        if let Some(first) = self.recent.iter().find(|r| which(r)) {
+            for v in views {
+                self.views[*v].missed.get_or_insert(first.seq);
+            }
+        }
         for r in self.recent.iter().filter(|r| which(r)) {
             let only = only.get_or_insert_with(|| Arc::new(views.iter().copied().collect::<FxHashSet<usize>>()));
             self.pending.extend(r.rows.iter().map(|row| Work { seq: r.seq, xid: r.xid, row: row.clone(), only: Some(only.clone()) }));
@@ -1061,6 +1112,7 @@ impl Hub {
             self.stop_loading(v);
             let w = &mut self.views[v];
             w.live = true;
+            w.answered += 1;
             back.entry(since).or_default().push(v);
             if w.asked.query.live == Live::Here {
                 let (n, c, place) = (w.n, &self.conns[conn], w.asked.thing(0));

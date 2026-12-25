@@ -321,3 +321,22 @@ async fn shown_comes_after_what_a_view_missed_while_it_was_opened() {
     assert!(view < came && came < at("shown", &|m| m["shown"] == json!(request)));
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shown_comes_after_lists_that_are_read_again() {
+    let t = Test::new("again_lists").await;
+    let mut config = t.config();
+    config.again_every = std::time::Duration::from_millis(700);
+    let s = world_server::start(config).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let (place, _) = ada.community(&t, true).await;
+    let (roles, _) = ada.open("roles", json!({"place": place})).await;
+    for n in 0..4 {
+        let request = ada.ask("create_role", json!({"place": place, "name": format!("role {n}"), "rank": n + 1})).await;
+        let role = key(&ada.answer(request).await["thing"]);
+        ada.find("shown", |m| m["shown"] == json!(request)).await;
+        let there = |m: &Value| m["view"] == roles && m["rows"].as_array().is_some_and(|r| r.iter().any(|r| r[0] == json!(role)));
+        assert!(ada.log.iter().any(there), "role {n} was said to be shown before it was");
+    }
+    s.stop().await;
+}
