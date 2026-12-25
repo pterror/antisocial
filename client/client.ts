@@ -237,8 +237,9 @@ export class Client {
       return;
     }
     if ("shown" in m) {
-      this.pending = this.pending.filter((p) => p.request !== m.shown);
-      this.expectAgain();
+      // The views it was shown in are those that were answered; one that's still to be, as of what it made, may not have it yet.
+      for (const p of this.pending) if (p.request === m.shown) [p.settling, p.sent] = [true, false];
+      this.settleDone();
       this.flush();
       return;
     }
@@ -609,7 +610,7 @@ export class Client {
     this.refusals.tell({ ...r, act: p.act, args: p.args });
   }
 
-  /** Acts that were done before the connection was lost say no more that they're shown: they are once everything open is answered. */
+  /** Acts that are done and shown, or were done before the connection was lost, which say no more that they're shown: they are once everything open is answered. */
   private settleDone(): void {
     if (!this.pending.some((p) => p.settling && !p.sent)) return;
     for (const h of this.held.values()) if (h.refs > 0 && !h.view.answered) return;
