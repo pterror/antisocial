@@ -2,7 +2,7 @@
 import { batch, createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import modules from "ui:modules";
-import { browserStore, Client, memoryStore, type Key, type Socket, type Status, type Store } from "../client/index.ts";
+import { browserStore, Client, memoryStore, NOBODY, type Key, type Socket, type Status, type Store } from "../client/index.ts";
 import { me, signOut, type Account, type Ask } from "../client/session.ts";
 import { commandSet } from "../public/commands.ts";
 import { Skeleton } from "../public/common.tsx";
@@ -71,6 +71,8 @@ function App(props: { store: Store }) {
     }
   };
   void load();
+  /** Somebody who isn't signed in chose to, or came to the page for it. */
+  const [signing, setSigning] = createSignal(location.pathname === "/");
   const person = createMemo(() => {
     const people = account()?.people ?? [];
     return (people.find((p) => p.person === as()) ?? people[0])?.person ?? null;
@@ -78,8 +80,11 @@ function App(props: { store: Store }) {
   return (
     <>
       <Switch fallback={<Skeleton />}>
-        <Match when={account() === null}>
+        <Match when={account() === null && signing()}>
           <SignIn ask={ask} signedIn={() => void load()} />
+        </Match>
+        <Match when={account() === null}>
+          <Person person={NOBODY} account={{ account: "", people: [] }} store={memoryStore()} switchTo={setAs} over={() => { setSigning(true); }} />
         </Match>
         <Match when={account()?.people.length === 0}>
           <FirstPerson ask={ask} made={() => void load()} />
@@ -94,11 +99,16 @@ function App(props: { store: Store }) {
 }
 
 function Person(props: { person: Key; account: Account; store: Store; switchTo: (id: Key) => void; over: () => void }) {
+  const visiting = props.person === NOBODY;
   const client = new Client({
-    person: props.person,
+    ...(visiting ? {} : { person: props.person }),
     store: props.store,
-    socket: () => new WebSocket(`${location.origin.replace(/^http/, "ws")}/live?as=${props.person}`) as Socket,
-    signedIn: async () => (await me(ask))?.people.some((p) => p.person === props.person) === true,
+    socket: () => new WebSocket(`${location.origin.replace(/^http/, "ws")}/live${visiting ? "" : `?as=${props.person}`}`) as Socket,
+    signedIn: async () => {
+      const a = await me(ask);
+      // Asked of a visitor whose connection was refused, which a server may do to all of them.
+      return visiting ? false : a?.people.some((p) => p.person === props.person) === true;
+    },
   });
   client.introduce(props.account.people.map((p) => ({ person: p.person, name: p.name, picture: p.picture })));
   const people = createPeople(client);
@@ -143,7 +153,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
   const [state, setState] = createSignal<BrowserState>(arrive(kept === null ? null : keptBrowser(kept.browser), realHistory(window).current(), addressOf(new URL(location.href)), browserAt, browserWith));
   createEffect(() => {
     write(sessionStorage, KEPT, { as: props.person, browser: state() } satisfies Kept);
-    write(localStorage, LAST, props.person);
+    if (!visiting) write(localStorage, LAST, props.person);
   });
   createEffect(() => { if (settings.ready()) batch(() => { setTheme(settings.theme()); applyMotion(settings.motion()); }); });
   Object.assign(window, { world: client });
@@ -157,6 +167,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
         state={state()}
         setState={setState}
         here={{ people: () => props.account.people.map((p) => ({ id: p.person, name: p.name, picture: p.picture })), switchTo: props.switchTo }}
+        signIn={visiting ? props.over : null}
         signOut={() => void client.forget().then(() => signOut(ask)).then(props.over, () => { announce("You can't sign out without a connection."); })}
       />
       <KeyOverlays commands={commands} />

@@ -56,4 +56,4 @@ export async function declare(file: Blob, ask: (path: string, init: RequestInit)
 export const mediaPath = (thing: Key): string => `/media/${thing}`;
 
 /** What `add_media` is told of a file. */
-export const mediaArgs = (hash: string, key: Key, more: { width?: number; height?: number; seconds?: number }): Record<string, Json> => ({ file: hash, key, ...more });
+export const mediaArgs = (hash: string, key: Key, more: { name?: string; alt?: string; width?: number; height?: number; seconds?: number; waveform?: number[]; poster?: Key }): Record<string, Json> => ({ file: hash, key, ...more });

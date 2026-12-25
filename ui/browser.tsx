@@ -331,7 +331,7 @@ function AddressBar(props: { url: string; icon: IconFn; state: BrowserState; go:
   );
 }
 
-function ProfileButton(props: { shell: PageShell; settings: Settings; icon: IconFn; openKeys: () => void; editTheme: () => void; signOut: () => void; vertical: boolean; onVertical: (v: boolean) => void }) {
+function ProfileButton(props: { shell: PageShell; settings: Settings; icon: IconFn; openKeys: () => void; editTheme: () => void; signIn: (() => void) | null; signOut: () => void; vertical: boolean; onVertical: (v: boolean) => void }) {
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
   const me = () => props.shell.people.who(props.shell.client.person);
   return (
@@ -341,6 +341,8 @@ function ProfileButton(props: { shell: PageShell; settings: Settings; icon: Icon
       </button>
       <div ref={menu.panel} class="browser-menu" popover="manual" role="dialog" aria-label="Profiles and settings" tabIndex={-1} data-menu-panel="profile">
         <Show when={menu.open()}>
+          <Show when={props.signIn}>{(signIn) => <button class="menu-row" data-menu="sign-in" onClick={() => { menu.set(false); signIn()(); }}>Sign in</button>}</Show>
+          <Show when={props.signIn === null}>
           <div class="menu-label">Profiles</div>
           <For each={props.shell.here.people()}>
             {(b) => (
@@ -352,6 +354,7 @@ function ProfileButton(props: { shell: PageShell; settings: Settings; icon: Icon
           <button class="menu-row" data-menu="sign-out" onClick={() => { menu.set(false); props.signOut(); }}>
             Sign out
           </button>
+          </Show>
           <div class="menu-label">Settings</div>
           <label class="menu-row">
             <input type="checkbox" checked={props.vertical} onChange={(e) => { props.onVertical(e.currentTarget.checked); menu.set(false); }} /> Vertical tabs
@@ -626,7 +629,7 @@ function imagesIn(root: Element): string[] {
   return [...out];
 }
 
-export function Browser(props: { client: Client; people: People; settings: Settings; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; here: { people: () => readonly { id: Key; name: string; picture: Key | null }[]; switchTo: (id: Key) => void }; signOut: () => void }) {
+export function Browser(props: { client: Client; people: People; settings: Settings; commands: Commands; state: BrowserState; setState: (s: BrowserState) => void; here: { people: () => readonly { id: Key; name: string; picture: Key | null }[]; switchTo: (id: Key) => void }; signIn: (() => void) | null; signOut: () => void }) {
   const [vertical, setVertical] = createSignal((() => {
     try {
       return localStorage.getItem("tabs") === "vertical";
@@ -893,7 +896,7 @@ export function Browser(props: { client: Client; people: People; settings: Setti
           </Show>
         }
       />
-      <ProfileButton shell={shell} settings={props.settings} icon={icons()} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} signOut={props.signOut} vertical={vertical()} onVertical={(v) => {
+      <ProfileButton shell={shell} settings={props.settings} icon={icons()} openKeys={() => { props.commands.run("settings.keys"); }} editTheme={() => { setEditingTheme(true); }} signIn={props.signIn} signOut={props.signOut} vertical={vertical()} onVertical={(v) => {
         setVertical(v);
         try {
           localStorage.setItem("tabs", v ? "vertical" : "horizontal");

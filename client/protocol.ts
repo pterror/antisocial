@@ -5,6 +5,8 @@ export type Json = string | number | boolean | null | Json[] | { [key: string]: 
 export type Key = string;
 /** The key of the world itself, what's said about everything is about (`db/migrations/0001_things.sql`). */
 export const WORLD: Key = "00000000-0000-0000-0000-000000000001";
+/** Who a client is that nobody signed in to: it reads what anyone may see, and does nothing. */
+export const NOBODY: Key = "00000000-0000-0000-0000-000000000000";
 export type Args = Readonly<Record<string, Json | undefined>>;
 
 /** What someone has said about a thing themselves; the fact's other columns come with it (`emoji`, `value`). */

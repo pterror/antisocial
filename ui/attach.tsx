@@ -16,6 +16,8 @@ export interface Measured {
   width?: number;
   height?: number;
   duration?: number;
+  /** How loud it is along the way, each from 0 to 1. */
+  waveform?: number[];
   poster?: Blob;
 }
 

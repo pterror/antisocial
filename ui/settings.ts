@@ -33,7 +33,8 @@ export function createSettings(client: Client): Settings {
     set: (value) => answered(client.act("set_mine", { key, value, about })),
   });
   return {
-    ready: view.ready,
+    // A visitor has none.
+    ready: () => view.ready() || view.refused() !== null,
     of,
     flags: createMemo(() => Object.fromEntries(view.rows().flatMap((r) => (r.about === WORLD && typeof r.value === "string" && r.key !== "theme" ? [[r.key, r.value]] : [])))),
     theme: () => { const v = of("theme").get(); return typeof v === "string" ? v : ""; },

@@ -5,12 +5,13 @@
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
 import { EXPECTED, peopleIn, type Expect } from "./expected.ts";
-import { NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
+import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
 import { memoryStore, type KeptView, type Queued, type Store } from "./store.ts";
 import { View, type Expected, type Fields, type State } from "./view.ts";
 
 export interface ClientOptions {
-  person: Key;
+  /** Left out for a visitor, whose `socket` then connects without `as`. */
+  person?: Key;
   socket: () => Socket;
   signedIn?: () => Promise<boolean>;
   store?: Store;
@@ -144,7 +145,7 @@ export class Client {
   private skew = 0;
 
   constructor(o: ClientOptions) {
-    this.person = o.person;
+    this.person = o.person ?? NOBODY;
     this.store = o.store ?? memoryStore();
     // What was still waiting comes before anything done now.
     this.writing = this.store.acts(this.person).then((left) => {
@@ -503,6 +504,11 @@ export class Client {
    * however often that takes. A new thing's `key` is made here if the arguments have none.
    */
   act(act: string, args: Args = {}): Act {
+    if (this.person === NOBODY) {
+      const r = { code: "AN403", why: "Sign in to do that." };
+      this.refusals.tell({ ...r, act, args });
+      return { request: "", done: Promise.resolve({ ok: false, ...r }) };
+    }
     const n = (this.lastN = Math.max(this.lastN + 1, Date.now()));
     const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)), at: Date.now(), n };
     let settle: (o: Outcome) => void = () => undefined;
