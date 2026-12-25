@@ -1,16 +1,16 @@
 /**
  * What there is to compose with is what's in the directories: each file in `wiring/` is a module by
- * that name, each directory in `sites/` a site. `ui:modules` and `ui:sites` are their lists, so
+ * that name, each directory in `sites/` with an `index.tsx` a site. `ui:modules` and `ui:sites` are their lists, so
  * adding one is adding a file and changes no other.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BunPlugin } from "bun";
 
 const names = (dir: string): string[] => readdirSync(join(import.meta.dir, dir)).filter((f) => !f.startsWith(".")).map((f) => f.replace(/\.tsx?$/, "")).sort();
 
 const listing = (dir: string, file: (name: string) => string): string => {
-  const all = names(dir);
+  const all = names(dir).filter((n) => existsSync(join(import.meta.dir, dir, file(n))));
   return `${all.map((n, i) => `import m${String(i)} from ${JSON.stringify(join(import.meta.dir, dir, file(n)))};`).join("\n")}\nexport default { ${all.map((n, i) => `${JSON.stringify(n)}: m${String(i)}`).join(", ")} };\n`;
 };
 
