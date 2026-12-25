@@ -238,3 +238,48 @@ async fn what_makes_no_sense_is_answered_and_breaks_nothing() {
     ada.say(room, "still fine").await;
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_happens_while_the_log_is_lost_is_made_up_for() {
+    let t = Test::new("lost_log").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    bo.open("place", json!({"place": room})).await;
+    // The slot goes with the connection, and with it whatever wasn't read.
+    let ended: i64 = t.one("select count(pg_terminate_backend(active_pid)) from pg_replication_slots where database = current_database() and active").await;
+    assert_eq!(ended, 1);
+    let has = |said: Uuid| move |m: &Value| m["thing"] == json!(said) || m.get("rows").is_some() && ids(m).contains(&said);
+    let said = ada.say(room, "meanwhile").await;
+    bo.find("what was said", has(said)).await;
+    let said = ada.say(room, "after").await;
+    bo.find("what's said now", has(said)).await;
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_starts_again_is_the_same_to_whoever_comes_back() {
+    let t = Test::new("restart").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    for n in 0..20 {
+        ada.say(room, &format!("number {n}")).await;
+    }
+    let (_, m) = ada.open("place", json!({"place": room})).await;
+    let request = ada.ask("say", json!({"place": room, "text": "just before"})).await;
+    let done = ada.answer(request).await;
+    s.stop().await;
+    assert!(ada.closed().await);
+
+    // The same session, the same versions, and the same request.
+    let s = t.serve().await;
+    let mut ada = ada.who.connect(&s).await;
+    ada.send(json!({"act": "say", "args": {"place": room, "text": "just before"}, "request": request})).await;
+    assert_eq!(ada.answer(request).await["thing"], done["thing"]);
+    let (_, m) = ada.open_with("place", json!({"place": room}), versions(&m)).await;
+    assert_eq!(ids(&m), [key(&done["thing"])], "{m}");
+    s.stop().await;
+}

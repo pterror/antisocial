@@ -1383,7 +1383,8 @@ impl Hub {
                 }
                 plan.notice.extend(r.thing("person"));
             }
-            "includes" => plan.everyone = Some(xid),
+            // Others are in this group now, or not any more.
+            "includes" => plan.stands.extend(r.thing("of").map(|of| (xid, "member".into(), of, None))),
             "implies" => {
                 if matches!(r.text("also"), Some("see" | "notice")) {
                     plan.everyone = Some(xid);
@@ -1575,7 +1576,6 @@ impl Hub {
                 Ok(more) => {
                     later.persons.extend(more.persons);
                     later.rules.extend(more.rules);
-                    later.everyone = later.everyone.or(more.everyone);
                 }
                 Err(_) => later.everyone = Some(0),
             }
@@ -1636,7 +1636,6 @@ struct Facts {
 struct Relevant {
     persons: Vec<(u32, i64)>,
     rules: Vec<(u32, i64, bool)>,
-    everyone: Option<u32>,
 }
 
 /// Asks until the answer has seen every one of these transactions, which is nearly always the first time: the log can
@@ -1659,10 +1658,12 @@ impl Hub {
     async fn relevant(&self, stands: &[(u32, String, i64, Option<i64>)]) -> sqlx::Result<Relevant> {
         let (names, whos): (Vec<&str>, Vec<i64>) = stands.iter().map(|s| (&*s.1, s.2)).unzip();
         let mut found = Relevant::default();
-        for (n, things, included) in sqlx::query_as::<_, (i64, Option<Vec<i64>>, bool)>(
-            "select s.n, (select array_agg(distinct m.thing) from may m where m.who = s.who and m.stand = s.stand),
-               exists (select 1 from includes i where i.who = s.who and i.stand = s.stand)
-             from unnest($1::text[], $2::bigint[]) with ordinality s(stand, who, n)",
+        // Who stands so may be in a group by that, and in others by being in that one.
+        for (n, things) in sqlx::query_as::<_, (i64, Vec<i64>)>(
+            "with recursive g(n, stand, who) as (
+               select s.n, s.stand, s.who from unnest($1::text[], $2::bigint[]) with ordinality s(stand, who, n)
+               union select g.n, 'member', i.of from g join includes i on i.who = g.who and i.stand = g.stand)
+             select g.n, array_agg(distinct m.thing) from g join may m on m.who = g.who and m.stand = g.stand group by g.n",
         )
         .bind(names)
         .bind(whos)
@@ -1670,16 +1671,10 @@ impl Hub {
         .await?
         {
             let (xid, _, _, person) = &stands[n as usize - 1];
-            match (person, things) {
-                (_, None) if !included => {}
-                (Some(p), _) => found.persons.push((*xid, *p)),
+            match person {
+                Some(p) => found.persons.push((*xid, *p)),
                 // Whose it was isn't in the log, so it may have been anybody's.
-                (None, things) => {
-                    found.rules.extend(things.into_iter().flatten().map(|t| (*xid, t, true)));
-                    if included {
-                        found.everyone = Some(*xid);
-                    }
-                }
+                None => found.rules.extend(things.into_iter().map(|t| (*xid, t, true))),
             }
         }
         Ok(found)
@@ -1691,7 +1686,20 @@ impl Hub {
         let mut facts = Facts::default();
         let mut saw = |s: &Seen| *upto = (*upto).max(s.lsn);
 
-        if !plan.stands.is_empty() || !plan.ruled.is_empty() || !plan.files.is_empty() || !plan.persons.is_empty() {
+        if !plan.stands.is_empty() {
+            let sql = format!("select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn");
+            let (seen, ()) = after!(xids, {
+                let r = crate::db::sql(&sql).fetch_one(db).await?;
+                (Seen::parse(r.get("snapshot"), r.get("lsn")), ())
+            });
+            saw(&seen);
+            let more = self.relevant(&plan.stands).await?;
+            plan.persons.extend(more.persons);
+            // For those it's allowed to now, it's as if it had just come.
+            plan.ruled.extend(more.rules.iter().map(|r| r.1));
+            plan.rules.extend(more.rules);
+        }
+        if !plan.ruled.is_empty() || !plan.files.is_empty() || !plan.persons.is_empty() {
             let ruled: Vec<i64> = plan.ruled.iter().copied().collect();
             let sql = format!(
                 "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
@@ -1718,12 +1726,6 @@ impl Hub {
                 if self.watched(m) {
                     plan.dirty.entry(m).or_insert_with(|| (Aspects::default(), To::All)).0.kinds.push("media".into());
                 }
-            }
-            if !plan.stands.is_empty() {
-                let more = self.relevant(&plan.stands).await?;
-                plan.persons.extend(more.persons);
-                plan.rules.extend(more.rules);
-                plan.everyone = plan.everyone.or(more.everyone);
             }
         }
 

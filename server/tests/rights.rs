@@ -222,3 +222,39 @@ async fn a_session_that_ends_takes_the_connection_along() {
     assert_eq!(r.status(), 404);
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_made_of_others_goes_by_who_is_in_those() {
+    let t = Test::new("groups").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, _) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let mut roles = vec![];
+    for name in ["cooks", "staff", "friends of the staff"] {
+        roles.push(ada.make("create_role", json!({"place": place, "name": name, "rank": 5})).await);
+    }
+    let kitchen = ada.make("create_channel", json!({"place": place, "name": "kitchen", "only": roles[2]})).await;
+    // No act makes these yet.
+    let includes = async |of: Uuid, who: Uuid| {
+        t.run(format!("insert into includes values ({}, 'member', {})", t.id(of).await, t.id(who).await)).await;
+    };
+    includes(roles[2], roles[1]).await;
+    let (n, m) = bo.open("holds", json!({"place": place})).await;
+    assert!(!ids(&m).contains(&kitchen));
+    let shows = |m: &Value| m["in"] == json!(place) && m["thing"] == json!(kitchen) || m["view"] == n && ids(m).contains(&kitchen);
+    let hides = |m: &Value| m["out"] == json!(place) && m["thing"] == json!(kitchen) || m["view"] == n && !ids(m).contains(&kitchen);
+
+    ada.act("give_role", json!({"role": roles[0], "person": bo.key()})).await;
+    assert!(bo.settle().await.iter().all(|m| !shows(m)));
+    includes(roles[1], roles[0]).await;
+    bo.find("the kitchen", shows).await;
+    ada.act("give_role", json!({"role": roles[0], "person": bo.key(), "yes": false})).await;
+    bo.find("that it's not for them", hides).await;
+    ada.act("give_role", json!({"role": roles[0], "person": bo.key()})).await;
+    bo.find("the kitchen again", shows).await;
+    t.run(format!("delete from includes where who = {}", t.id(roles[1]).await)).await;
+    bo.find("that it's not for them", hides).await;
+    s.stop().await;
+}
