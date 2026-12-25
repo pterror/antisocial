@@ -67,10 +67,18 @@ export function together(more = ""): Here {
   };
 }
 
+/**
+ * What asks a page whether something is so, for `waitForFunction`: a throw is "not yet", as what's
+ * looked into may not be drawn. By itself a throw would end the asking and leave an error in the page.
+ */
+export const soYet = (test: string): string => `(async () => { try { const is = await (${test}); window.threw = null; return is; } catch (e) { window.threw = String(e); return false; } })()`;
+/** What the last `soYet` threw, for saying why it never became so. */
+export const threw = async (page: Page): Promise<string> => { const e = await page.evaluate("window.threw ?? null").catch(() => null); return typeof e === "string" ? ` (${e})` : ""; };
+
 /** Waits until what's written here is so in the page. */
 export const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
-  await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
-    throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate(`all("article.item .text").map((x) => x.textContent.trim())`))}`, { cause: e });
+  await page.waitForFunction(soYet(test), { timeout }).catch(async (e: unknown) => {
+    throw new Error(`never so: ${test}${await threw(page)}\n${JSON.stringify(await page.evaluate(`all("article.item .text").map((x) => x.textContent.trim())`))}`, { cause: e });
   });
 };
 

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import puppeteer, { type Browser, type BrowserContext, type KeyInput, type Page } from "puppeteer-core";
 import { makeDemo, type Demo } from "../../ui/demo.ts";
 import { servePages } from "../../ui/serve.ts";
+import { soYet, threw } from "./people.ts";
 import { CLEANUP_MS, canRun, startServer, type Server } from "./server.ts";
 
 setDefaultTimeout(30_000);
@@ -102,8 +103,8 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
   }`);
   /** Waits until what's written here is so in the page. */
   const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
-    await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
-      throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate("[title(), lines(), text('.problem'), document.querySelector('.unsent')?.textContent, document.querySelector('.toast')?.textContent, world.waiting]"))}`, { cause: e });
+    await page.waitForFunction(soYet(test), { timeout }).catch(async (e: unknown) => {
+      throw new Error(`never so: ${test}${await threw(page)}\n${JSON.stringify(await page.evaluate("[title(), lines(), text('.problem'), document.querySelector('.unsent')?.textContent, document.querySelector('.toast')?.textContent, world.waiting]"))}`, { cause: e });
     });
   };
   const lines = (page: Page): Promise<string[]> => page.evaluate("lines()") as Promise<string[]>;
