@@ -21,6 +21,8 @@ export interface Deed {
   /** What it was done to, and what that's called now: empty for what's gone, and what has no name. */
   thing: Key | null;
   name: string;
+  /** Whether it was removed by whoever had made it. */
+  own: boolean;
   /** Whether it was done to the space itself, to something in it, or in one of its channels. */
   on: "space" | "thing" | "channel";
   /** The channel it was done in. */
@@ -42,6 +44,8 @@ export interface Rule {
   /** The deeds it's about. */
   did: string[];
   on?: Deed["on"];
+  /** Only what was done to somebody else's. */
+  others?: boolean;
   /** Only where it was done with something called this: a role by its name. */
   other?: string;
   text: string;
@@ -56,7 +60,7 @@ function rules(v: Json | undefined): Rule[] {
     if (typeof r !== "object" || r === null || Array.isArray(r) || typeof r.action !== "string" || !Array.isArray(r.did) || typeof r.text !== "string") throw new Bad(`rule ${String(i)} needs an action, the deeds it words and its text`);
     const on = ON.find((o) => o === r.on);
     if (r.on !== undefined && on === undefined) throw new Bad(`rule ${String(i)} is on one of ${ON.join(", ")}`);
-    return { action: r.action, label: typeof r.label === "string" ? r.label : r.action, did: r.did.filter((d): d is string => typeof d === "string"), text: r.text, ...(on === undefined ? {} : { on }), ...(typeof r.other === "string" ? { other: r.other } : {}), ...(typeof r.detail === "string" ? { detail: r.detail } : {}) };
+    return { action: r.action, label: typeof r.label === "string" ? r.label : r.action, did: r.did.filter((d): d is string => typeof d === "string"), text: r.text, ...(on === undefined ? {} : { on }), ...(r.others === true ? { others: true } : {}), ...(typeof r.other === "string" ? { other: r.other } : {}), ...(typeof r.detail === "string" ? { detail: r.detail } : {}) };
   });
 }
 
@@ -88,9 +92,9 @@ export function entriesOf(all: readonly Rule[], deeds: readonly Deed[], merge: n
   const out: Entry[] = [];
   const last = new Map<string, number>();
   for (const deed of deeds) {
-    const rule = all.find((r) => r.did.includes(deed.did) && (r.on === undefined || r.on === deed.on) && (r.other === undefined || r.other === deed.other));
+    const rule = all.find((r) => r.did.includes(deed.did) && (r.on === undefined || r.on === deed.on) && (r.other === undefined || r.other === deed.other) && !(r.others === true && deed.own));
     if (rule === undefined) continue;
-    const same = JSON.stringify([rule.action, rule.detail, deed.by.id, deed.thing, deed.channel]);
+    const same = JSON.stringify([rule.action, rule.detail, deed.by.id, deed.thing ?? deed.id, deed.channel]);
     const before = last.get(same);
     last.set(same, deed.at);
     if (before === undefined || before - deed.at > merge) out.push({ rule, deed });

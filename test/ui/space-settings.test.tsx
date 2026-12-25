@@ -95,12 +95,18 @@ const RULES: Rule[] = [
   { action: "role", label: "Create Role", did: ["made a role"], text: "{by} created the role {thing}" },
   { action: "pin", label: "Pin", did: ["pinned"], on: "channel", text: "{by} pinned a message in #{channel}" },
 ];
-const deed = (id: string, more: Partial<Deed> = {}): Deed => ({ id, at: Number(id) * 1000, by: who("priya"), did: "renamed", thing: "pond", name: "pond", on: "space", channel: "", why: "", other: "", ...more });
+const deed = (id: string, more: Partial<Deed> = {}): Deed => ({ id, at: Number(id) * 1000, by: who("priya"), did: "renamed", thing: "pond", name: "pond", own: false, on: "space", channel: "", why: "", other: "", ...more });
 
 test("a deed is worded by the first rule that fits it, those none fits are left out, and a run of one is one", () => {
   const deeds = [deed("9"), deed("8"), deed("7", { on: "thing", thing: "general" }), deed("2"), deed("1", { did: "removed" })];
   expect(entriesOf(RULES, deeds, 5000).map((e) => e.deed.id)).toEqual(["9", "2"]);
   expect(wordsOf("{by} made {thing}", deed("1", { name: "" })).map((w) => w.text).join("")).toBe("priya made (deleted)");
+});
+
+test("what's gone is told apart by the deed, and a rule about others' things leaves out one's own", () => {
+  const removed = RULES.concat({ action: "remove", label: "Remove", did: ["removed"], others: true, text: "{by} removed {thing}" });
+  const gone = (id: string, own: boolean) => deed(id, { did: "removed", thing: null, name: "", own });
+  expect(entriesOf(removed, [gone("9", false), gone("8", false), gone("7", true)], 5000).map((e) => e.deed.id)).toEqual(["9", "8"]);
 });
 
 test("the audit log is filtered by who and by what", async () => {
