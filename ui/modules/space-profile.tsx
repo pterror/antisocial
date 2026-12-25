@@ -38,6 +38,8 @@ export interface SpaceProfileNeeds {
   rename: (name: string) => Promise<Answered>;
   picture: { save: PictureProps["save"]; remove: () => Promise<Answered> };
   flair: { now: () => Flair | null; set: (to: Partial<Flair>) => Promise<Answered> };
+  /** Whether the viewer is in the space, so has a profile there. */
+  member: () => boolean;
   isOpen: () => boolean;
   open: () => void;
   close: () => void;
@@ -48,7 +50,7 @@ export function spaceProfile(o: SpaceProfileOptions, n: SpaceProfileNeeds) {
   return {
     draw: () => (
       <>
-        <Show when={o.button}>
+        <Show when={n.member() ? o.button : null}>
           {(label) => (
             <button type="button" class="space-profile-open" onClick={() => { n.open(); }}>
               {label()}

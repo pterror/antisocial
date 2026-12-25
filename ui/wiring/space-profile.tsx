@@ -36,7 +36,9 @@ export default module({
       const { name = null, picture = null, about = null } = here() ?? {};
       return app.act("be_known_as", { place: app.space.thing, name, picture, about, ...to });
     };
+    const mine = myCommunities(app, of);
     return spaceProfile(o, {
+      member: () => mine().some((p) => p.place === app.space.thing),
       space: () => called(app.space.item),
       me: () => whoIn(app)(app.me),
       here: () => ({ name: here()?.name ?? "", pictured: here()?.picture != null }),
