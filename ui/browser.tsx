@@ -867,6 +867,8 @@ export function Browser(props: { client: Client; people: People; settings: Setti
 
   /** Links inside a page: same site navigates the tab, another site opens a new tab, middle- or Ctrl-click opens one in the background. */
   const onPageClick = (e: MouseEvent) => {
+    // Whatever was pressed did something else instead: opened the item over the page.
+    if (e.defaultPrevented) return;
     // Links inside a space are in its shadow root; the event reaches here retargeted to the frame.
     const inner = e.composedPath()[0];
     const a = inner instanceof Element ? inner.closest("a[href]") : null;
