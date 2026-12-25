@@ -42,18 +42,16 @@ async fn a_change_reaches_those_who_have_it_open_as_what_it_is() {
     bo.find("mine", |m| m["mine"] == json!(first) && m["marks"][0]["what"] == "liked").await;
     assert!(!ada.settle().await.iter().any(|m| m.get("mine").is_some()), "nobody is told whose like it is this way");
 
-    // No act lets people change their own name: `rename` needs `write`, which nobody has over a person.
-    t.run(format!("update named set name = 'ada l' where thing = {}", t.id(ada.key()).await)).await;
-    let m = bo.find("the name", |m| m.get("people").is_some() && m.get("view").is_none()).await;
-    assert_eq!(m["people"][0]["name"], "ada l");
+    ada.act("rename", json!({"thing": ada.key(), "name": "ada l"})).await;
+    bo.find("the name", |m| m.get("view").is_none() && m["people"][0]["name"] == "ada l").await;
 
     ada.act("remove", json!({"thing": second})).await;
     bo.find("that it's gone", |m| m["gone"] == json!(second) || m["out"] == json!(room)).await;
 
     // Those who don't have it open hear nothing.
     let mut cy = t.person(&s, "cy").await;
-    ada.say(room, "still here").await;
-    bo.find("the message", |m| m["in"] == json!(room)).await;
+    let third = ada.say(room, "still here").await;
+    bo.find("the message", |m| m["in"] == json!(room) && m["thing"] == json!(third)).await;
     assert_eq!(cy.settle().await, Vec::<Value>::new());
 
     // No number of this database's gets out.
@@ -105,10 +103,6 @@ async fn someone_appears_as_what_they_choose_to_be_in_a_place() {
     assert_eq!((&entry["person"], &entry["place"], &entry["profile"]), (&json!(ada.key()), &json!(room), &json!(fox)));
     ada.act("rename", json!({"thing": fox, "name": "the red fox"})).await;
     bo.find("the fox's new name", |m| is(m, "the red fox")).await;
-
-    // Their own name is theirs to change.
-    ada.act("rename", json!({"thing": ada.key(), "name": "ada l."})).await;
-    bo.find("their new name", |m| is(m, "ada l.")).await;
 
     // Only there.
     let (_, m) = bo.open("place", json!({"place": elsewhere})).await;

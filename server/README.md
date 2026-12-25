@@ -46,3 +46,40 @@ cargo run -- serve --database-url "postgres://world_login@localhost/world?host=$
 
 **Several processes** can share a database if they're given the same NATS. Each follows the log by itself and tells the people it has; presence and what passes by goes between them only for places that both have somebody in. A process that dies is noticed by the lock it held, and what it said about who is where is cleared. Nothing about a world is outside of the struct `World`, so one process can have several databases, but nothing yet decides which one a thing is in.
 
+## Measurements
+
+With `examples/load.rs`, on a Ryzen 9 9900X (12 cores, 24 threads), 60 GB of memory, NVMe with btrfs, Linux 7.3.5, PostgreSQL 18.7 with its default settings, migrations to 0016. The people, Postgres and the server were all on that one machine, which was busy with other programs (load average 14 to 34), and there was no network in between. One run each. Confirming a write takes this disk 4 to 7 ms, which is most of an act's time.
+
+Everyone is in a room of 50, and has four things open: the room, who is there, what's new, and their places. Milliseconds from sending an act until another has what it did:
+
+| connected | acts a second | messages out a second | median | 90 % | 99 % | processor, of one core |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000 | 100 | 5,200 | 5.1 | 5.8 | 8.6 | 10 % |
+| 1,000 | 1,000 | 51,900 | 7.8 | 14 | 160 | 67 % |
+| 1,000 | 2,000 | 103,400 | 33 | 56 | 83 | 88 % |
+| 20,000 | 100 | 5,200 | 5.3 | 7.9 | 130 | 11 % |
+| 20,000 | 1,000 | 51,900 | 7.8 | 11 | 19 | 75 % |
+| 20,000 | 2,000 | 99,700 | 12 | 243 | 456 | 121 % |
+| 60,000 | 100 | 5,200 | 4.6 | 5.4 | 9.7 | 13 % |
+| 60,000 | 1,000 | 52,000 | 6.7 | 473 | 1,015 | 71 % |
+
+The server adds about 1 ms to the act itself at the median, and up to 4 ms at 2,000 a second. The slow ones were slow in Postgres: whoever acted waited just as long.
+
+| connected | memory each, nothing open | with the four open | everyone opening them at once |
+| --- | --- | --- | --- |
+| 1,000 | 70 KB | 150 KB | 1.4 s |
+| 20,000 | 32 KB | 73 KB | 38 s |
+| 60,000 | 30 KB | 71 KB, 4.3 GB in all | 92 s |
+
+60,000 is the most that was tried, not the most it holds. Opening is as fast as Postgres reads: about 2,000 to 2,900 views a second.
+
+- One thing said to 10,000 people who have the same room open: the median has it after 19 ms, the last after 27.
+- That room closed to all 10,000: the last is told after 131 ms.
+- As many acts as it can, 200 people without a pause: 1,300 to 2,300 a second in different runs. In an earlier run 48 `--act-connections` instead of 16 made it 2,300 instead of 1,450.
+
+## What it doesn't do
+
+- Limit how fast one person acts, beyond how many acts may wait.
+- Delete the bytes of files that nothing points at any more.
+- Say which database something is in. `AN307` is in the schema and nothing here uses it.
+- Start while a transaction of somebody's is still open: Postgres only gives out its log once those that were there have ended. It gives up after 30 s.
