@@ -244,6 +244,19 @@ describe.skipIf(!canRun)("the client", () => {
     await other.close();
   });
 
+  test("a row changed on the way stays when its view is answered again without it", async () => {
+    const event = newKey();
+    await ok(a, "create_event", { place: room, name: "walk", starts: "2030-01-01T10:00:00Z", key: event });
+    const v = a.open("events", { places: [room], from: "2029-01-01T00:00:00Z" });
+    await until(() => v.ids.length === 1, "the event");
+    await ok(b, "rsvp", { event, answer: "yes" });
+    await until(() => JSON.stringify([...v.rows.values()]).includes("going yes"), "the answer");
+    await ok(a, "say", { place: general, with: [event], key: newKey() });
+    await Bun.sleep(300);
+    expect(v.ids.length).toBe(1);
+    v.close();
+  });
+
   test("who is here, typing, and leaving", async () => {
     const ha = a.open("here", { place: general });
     const c = ben.client();

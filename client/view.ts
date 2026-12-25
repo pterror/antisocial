@@ -170,6 +170,8 @@ export class View {
   }
 
   answer(a: Answer): void {
+    /** Whether this is what opening it was answered with, told what was held then. */
+    const opened = !this.answered;
     this.answered = true;
     const e = this.base;
     if (a.refused !== undefined) {
@@ -202,7 +204,7 @@ export class View {
       const stay = new Set(rows.map((r) => r[0]));
       for (const id of [...e.rows.keys()]) if (!stay.has(id)) e.rows.delete(id);
       e.ids = e.ids.filter((id) => stay.has(id));
-    } else {
+    } else if (opened) {
       // A row held without a version wasn't said to be held, so unless it came again it's gone.
       const came = new Set(rows.map((r) => r[0]));
       for (const id of [...e.ids]) if (!this.versions.has(id) && !came.has(id)) remove(e, id);
@@ -299,11 +301,12 @@ export class View {
     let any = false;
     for (const id of e.ids) {
       const row = asRow(e.rows.get(id) ?? {});
-      if (row.item === undefined) continue;
+      // Null for what the viewer may not see.
+      if (row.item == null) continue;
       let item: Item = row.item;
       if (row.thing === thing) item = fn(item, false);
-      if (item.parts?.some((p) => p.thing === thing && p.item !== undefined) === true) {
-        item = { ...item, parts: item.parts.map((p) => (p.thing === thing && p.item !== undefined ? { ...p, item: fn(p.item, true) } : p)) };
+      if (item.parts?.some((p) => p.thing === thing && p.item != null) === true) {
+        item = { ...item, parts: item.parts.map((p) => (p.thing === thing && p.item != null ? { ...p, item: fn(p.item, true) } : p)) };
       }
       if (item === row.item) continue;
       e.rows.set(id, asFields({ ...row, item }));

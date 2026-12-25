@@ -629,10 +629,10 @@ export class Client {
   item(thing: Key): Item | undefined {
     for (const h of this.held.values()) {
       const direct = h.view.rows.get(thing) as unknown as Row | undefined;
-      if (direct?.item !== undefined) return direct.item;
+      if (direct?.item != null) return direct.item;
     }
     for (const h of this.held.values()) {
-      for (const r of h.view.rows.values()) for (const p of (r as unknown as Row).item?.parts ?? []) if (p.thing === thing && p.item !== undefined) return p.item;
+      for (const r of h.view.rows.values()) for (const p of (r as unknown as Row).item?.parts ?? []) if (p.thing === thing && p.item != null) return p.item;
     }
     return undefined;
   }
