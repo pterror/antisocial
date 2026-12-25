@@ -161,7 +161,8 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await page.evaluate(`new Promise((yes, no) => {
       const until = performance.now() + 8000;
       const look = () => {
-        const r = indexedDB.open("world", 1);
+        const r = indexedDB.open("world", 2);
+        r.onerror = () => no(r.error);
         r.onsuccess = () => {
           const all = r.result.transaction("views").objectStore("views").getAllKeys();
           all.onsuccess = () => {

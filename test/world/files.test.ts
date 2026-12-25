@@ -109,6 +109,26 @@ describe.skipIf(!canRun)("files that wait", () => {
     await b.close();
   });
 
+  test("a file is forgotten once it's sent, also where it's looked at before what sent it is gone from the store", async () => {
+    const at = await place("forgotten");
+    const on = memoryStore();
+    let asked = 0;
+    // How long a busy disk takes to say what's stored.
+    const store: Store = { ...on, save: async (v, d) => { await Bun.sleep(300); return on.save(v, d); }, dropFile: (...a) => { asked++; return on.dropFile(...a); } };
+    const c = ana.client({ store });
+    const { things: [thing = ""] } = await post(c, at, "sent", [bytes(80, 17)]);
+    await until(() => c.waiting === 0 && c.file(thing)?.whole === true, "it's sent");
+    // Anything that happens to a file has all of them looked at.
+    for (let i = 0; i < 20; i++) {
+      c.sendFile(c.file(thing)?.hash ?? "");
+      await Bun.sleep(50);
+    }
+    await emptied(on);
+    expect(await on.files(ana.person)).toEqual([]);
+    expect(asked).toBe(1);
+    await c.close();
+  });
+
   test("bytes that were on their way when the page was closed go on from where they were", async () => {
     const at = await place("halfway");
     const store = memoryStore();

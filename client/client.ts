@@ -234,6 +234,8 @@ export class Client {
   private saving: ReturnType<typeof setTimeout> | undefined;
   /** How many views were written to the store so far. */
   private writes = 0;
+  /** What the acts were about that are done and still in the store, by their requests. */
+  private readonly leaving = new Map<string, Args>();
   /** Texts whose stored rows are still to tell what was refused of what they wrote in them, so they aren't forgotten yet. */
   private readonly untold = new Set<Key>();
   private flushing = false;
@@ -350,6 +352,7 @@ export class Client {
     for (const h of this.held.values()) h.dirty = false;
     this.pending = [];
     this.over = [];
+    this.leaving.clear();
     this.turnedDown = [];
     this.files.forget();
     await this.store.forget(this.person);
@@ -650,6 +653,7 @@ export class Client {
   /** An act's done and what it changed is in the views, so it goes from the store when they're next written there. */
   private finish(done: readonly Pending[]): void {
     this.over.push(...done.map((p) => p.request));
+    for (const p of done) this.leaving.set(p.request, p.args);
     this.saving ??= setTimeout(() => { void this.save(); }, SAVE_MS);
   }
 
@@ -691,6 +695,7 @@ export class Client {
     this.writes += out.length;
     if (out.length === 0 && over.length === 0) return;
     await this.store.save(out, over).then(() => {
+      for (const r of over) this.leaving.delete(r);
       if (over.length > 0) this.store.tell({ person: this.person, requests: over, undone: false });
       this.tidy();
     }, (e: unknown) => {
@@ -869,7 +874,8 @@ export class Client {
   }
 
   private tidy(): void {
-    this.files.tidy((of) => this.pending.some((p) => mentions(p.args, of)) || this.turnedDown.some((q) => mentions(q.args, of)));
+    // The store keeps a file for as long as it has an act that's about it, so those that are done count until they're gone from there.
+    this.files.tidy((of) => [...this.leaving.values()].some((args) => mentions(args, of)) || this.pending.some((p) => mentions(p.args, of)) || this.turnedDown.some((q) => mentions(q.args, of)));
   }
 
   /** The same for one that goes on for a moment, as writing does: each change is written down at once. */
