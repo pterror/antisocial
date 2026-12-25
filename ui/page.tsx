@@ -57,21 +57,23 @@ interface Drawing {
 const VISITOR: Row = { thing: NOBODY, pos: 0, item: { author: null, made_at: "", is: { named: { name: "" } } } };
 
 export function Page(props: PageProps) {
-  /** Null where the setting that would hold it has none. */
-  const spaceId = createMemo((): Key | null => {
+  const mine = createView<{ place: Key; kinds: readonly string[] }>(props.client, () => (typeof props.plan.space !== "string" && "first" in props.plan.space ? { view: "my_places" } : null));
+  /** Null where there's none: the setting that would hold it hasn't, or they're in none. Undefined while it isn't known yet. */
+  const spaceId = createMemo((): Key | null | undefined => {
     const { space } = props.plan;
     if (typeof space === "string") return space === "me" ? props.client.person : space;
+    if ("first" in space) return mine.rows().find((p) => p.kinds.includes(space.first))?.place ?? (mine.current() || mine.refused() !== null ? null : undefined);
     const held = props.settings.of(space.setting).get();
     return typeof held === "string" ? held : null;
   });
   const own = () => props.plan.space === "me" || typeof props.plan.space !== "string";
   const visiting = () => props.plan.visitors === true && spaceId() === NOBODY;
-  const asked = createThing(props.client, () => (visiting() ? null : spaceId()));
+  const asked = createThing(props.client, () => (visiting() ? null : (spaceId() ?? null)));
   const space = { live: asked.live, thing: () => (visiting() ? VISITOR : asked.thing()) };
   const first = createMemo(() => {
     const { first, shown } = props.plan;
     const space = spaceId();
-    return shown !== null || first === undefined || space === null ? null : first(space, { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
+    return shown !== null || first === undefined || space == null ? null : first(space, { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
   });
   /** Undefined while it isn't known yet. */
   const shownId = createMemo((): Key | null | undefined => props.plan.shown ?? (first() === null ? null : first()?.()));
@@ -114,6 +116,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
   const now = () => props.latest() ?? props.drawing;
   const plan = () => now().plan;
   const space = () => now().space;
+  const links = createMemo(() => { const { links } = plan(); return typeof links === "function" ? links(space().thing) : links; });
   const shown = () => now().shown;
   const nameOf = (r: Row | null): string => {
     if (r === null) return "";
@@ -156,7 +159,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
             composition={composition()}
             focus={plan().focus}
             at={plan().at ?? null}
-            links={plan().links}
+            links={links()}
             setting={props.settings.of}
             flags={props.settings.flags()}
             here={props.here}
