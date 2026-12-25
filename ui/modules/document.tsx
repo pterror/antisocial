@@ -23,7 +23,7 @@ import { turnBlock } from "../../public/text/block-types.ts";
 import { extensions, toolsWith, type EditorCommands, type Suggest } from "../../public/text/editor.tsx";
 import { grammar } from "../../public/text/markdown.ts";
 import { PLAIN, TEXT, type Block, type Shown } from "../blocks/blocks.ts";
-import { blocksEditor, hearCursor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turned } from "../blocks/editor.ts";
+import { blocksEditor, hearCursor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turn } from "../blocks/editor.ts";
 
 /**
  * A type a block can have, as parts: what typed at a block's start turns it into this type, the
@@ -271,7 +271,7 @@ const lifted = StateField.define<string | undefined>({
 
 const toggle = (view: EditorView, key: string) => {
   const s = segmentOf(view.state, key);
-  if (s !== undefined && !view.state.readOnly) view.dispatch({ effects: turned(s, { type: s.type, checked: !s.checked }), userEvent: "input.check" });
+  if (s !== undefined && !view.state.readOnly) turn(view, key, { type: s.type, checked: !s.checked }, { userEvent: "input.check" });
 };
 
 /** Each block's lines marked with its type, and a to-do's checkbox, a list item's marker and an empty typed block's placeholder. Only those on the screen, as a page can have thousands. */
@@ -341,7 +341,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   const next = (was: Shown): Shown => ({ type: typeOf(was.type)?.next ?? was.type, checked: false });
   const into = (type: string): Shown => ({ type, checked: false });
   /** A block become a divider is done, so writing goes on in one after it. */
-  const goOn = (v: EditorView, type: string) => { if (type === "divider") v.dispatch(split(v.state, next)); };
+  const goOn = (v: EditorView, type: string) => { if (type === "divider") split(v, next); };
 
   /** Typing a type's shortcut at a block's start turns the block into that type, without the shortcut. */
   const shortcuts = EditorView.inputHandler.of((v, from, to, typed) => {
@@ -352,7 +352,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
     const now = v.state.sliceDoc(s.from, from) + typed;
     const target = o.types.find((t) => t.shortcuts.includes(now));
     if (target === undefined) return false;
-    v.dispatch({ changes: { from: s.from, to: from }, effects: turned(s, into(target.type)), selection: { anchor: s.from }, userEvent: "input.type" });
+    turn(v, s.key, into(target.type), { without: { from: s.from, to: from }, userEvent: "input.type" });
     goOn(v, target.type);
     return true;
   });
@@ -367,8 +367,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           const s = segmentAt(v.state, range.head);
           const t = typeOf(s.type);
           if (t?.lines === true) v.dispatch(v.state.replaceSelection("\n"), { userEvent: "input", scrollIntoView: true });
-          else if (t?.ends === true && range.empty && s.from === s.to) v.dispatch({ effects: turned(s, PLAIN), userEvent: "input" });
-          else v.dispatch(split(v.state, next));
+          else if (t?.ends === true && range.empty && s.from === s.to) turn(v, s.key, PLAIN);
+          else split(v, next);
           return true;
         },
       },
@@ -378,7 +378,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           const range = v.state.selection.main;
           const s = segmentAt(v.state, range.head);
           if (v.state.readOnly || !range.empty || range.head !== s.from || s.type === TEXT) return false;
-          v.dispatch({ effects: turned(s, PLAIN), userEvent: "delete" });
+          turn(v, s.key, PLAIN, { userEvent: "delete" });
           return true;
         },
       },
@@ -387,7 +387,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
 
   /** "Turn into" from what offers types (the "/" menu): the block at `from`, without what was typed from `from` to `to`. */
   const turning = turnBlock.of((v, from, to, type) => {
-    v.dispatch({ changes: { from, to }, effects: turned(segmentAt(v.state, from), into(type)), userEvent: "input.type" });
+    turn(v, segmentAt(v.state, from).key, into(type), { without: { from, to }, userEvent: "input.type" });
     goOn(v, type);
     return true;
   });
@@ -508,7 +508,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
       const s = segmentOf(v.state, key);
       if (s === undefined) return;
       v.focus();
-      v.dispatch({ effects: turned(s, into(to.type)), selection: { anchor: s.to }, userEvent: "input" });
+      turn(v, key, into(to.type), { at: "end" });
       goOn(v, to.type);
     },
     move: async (key: string, target: string) => {

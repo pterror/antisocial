@@ -350,6 +350,62 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     }, 60_000);
   }
 
+  test("a block moved while another writes in it, moves it too, or is offline, is there once with all that was written", async () => {
+    const [priya, tomek] = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
+    await Promise.all([so(priya, `lines().length > 0`), so(tomek, `lines().length > 0`)]);
+    await cursor(priya, ((await lines(priya)).at(-1) ?? "").replace(/^[^:]*: /, ""));
+    for (const line of ["alder", "birch", "cedar", "dogwood"]) {
+      await keys(priya, "Enter");
+      await priya.keyboard.type(line);
+    }
+    const four = (page: Page) => page.evaluate(`lines().map((l) => l.replace(/^[^:]*: /, "")).slice(-4)`) as Promise<string[]>;
+    const end = (page: Page, ...want: string[]) => so(page, `JSON.stringify(lines().map((l) => l.replace(/^[^:]*: /, "")).slice(-4)) === ${JSON.stringify(JSON.stringify(want))}`);
+    await end(tomek, "alder", "birch", "cedar", "dogwood");
+    const middle = async (page: Page, word: string) => (await page.evaluate(`(() => { const r = all(".document-body .cm-line").findLast((l) => l.textContent.startsWith(${JSON.stringify(word)})).getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`)) as [number, number];
+    /** Drags the block under another. */
+    const drag = async (page: Page, word: string, under: string) => {
+      const [x, y] = await middle(page, word);
+      for (let i = 0; i < 20; i++) await page.mouse.move(x + i, y);
+      await so(page, `(() => { const h = space().querySelector(".block-handle"); const r = h.getBoundingClientRect(); return h.dataset.state === "shown" && Math.abs(r.top + r.height / 2 - ${String(y)}) < 14; })()`);
+      const grip = (await page.evaluate(`(() => { const r = space().querySelector(".block-handle-grip").getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()`)) as [number, number];
+      await page.mouse.move(...grip);
+      await page.mouse.down();
+      const [, to] = await middle(page, under);
+      await page.mouse.move(grip[0], grip[1] + 10, { steps: 4 });
+      await page.mouse.move(grip[0], to + 8, { steps: 6 });
+      await Bun.sleep(100);
+      await page.mouse.up();
+    };
+    // While he goes on writing in it.
+    await cursor(tomek, "birch");
+    const writes = tomek.keyboard.type(" by the pond, where the frogs are", { delay: 25 });
+    await drag(priya, "birch", "dogwood");
+    await writes;
+    for (const p of [priya, tomek]) await end(p, "alder", "cedar", "dogwood", "birch by the pond, where the frogs are");
+    // She offline, both moving one, and he writing in it.
+    await priya.setOfflineMode(true);
+    await so(priya, `document.querySelector("[data-offline]") !== null`);
+    await drag(priya, "alder", "cedar");
+    await end(priya, "cedar", "alder", "dogwood", "birch by the pond, where the frogs are");
+    await cursor(priya, "alder");
+    await priya.keyboard.type(" offline");
+    await drag(tomek, "alder", "dogwood");
+    await cursor(tomek, "alder", 0);
+    await tomek.keyboard.type("old ");
+    await end(tomek, "cedar", "dogwood", "old alder", "birch by the pond, where the frogs are");
+    await priya.setOfflineMode(false);
+    for (const p of [priya, tomek]) await so(p, `lines().filter((l) => l.endsWith("old alder offline")).length === 1 && lines().filter((l) => l.includes("alder")).length === 1`);
+    await saved(priya);
+    expect(await lines(priya)).toEqual(await lines(tomek));
+    // It's found as it's written, and is the same after a reload.
+    const was = await four(priya);
+    await priya.reload();
+    await end(priya, ...was);
+    await priya.evaluate(`(() => { const i = space().querySelector(".note-search-input"); i.value = "alder offline"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await so(priya, `text(".note-search-line").join().includes("old alder offline")`);
+    await done(priya, tomek);
+  });
+
   for (const [whose, i] of [["one's own", 0], ["another's", 1]] as const) {
     test(`a click into a page just opened, ${whose}, is where one writes, however late the server answers`, async () => {
       const both = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
