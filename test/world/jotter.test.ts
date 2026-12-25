@@ -350,6 +350,59 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     }, 60_000);
   }
 
+  for (const [whose, i] of [["one's own", 0], ["another's", 1]] as const) {
+    test(`a click into a page just opened, ${whose}, is where one writes, however late the server answers`, async () => {
+      const both = await Promise.all([as(0, "frogsPage"), as(1, "frogsPage")]);
+      const [page, other] = i === 0 ? both : [both[1], both[0]];
+      for (const p of both) await so(p, `lines().length > 0`);
+      const at = page.url();
+      await cursor(other, ((await lines(other)).at(-1) ?? "").replace(/^[^:]*: /, ""));
+      await keys(other, "Enter");
+      await other.keyboard.type(`count them ${String(i)}`);
+      await saved(other);
+      let all = await lines(other);
+      for (const p of both) await are(p, ...all);
+      // From now on, what the server says waits until it's let through.
+      await page.evaluateOnNewDocument(`{
+        const held = []; let holds = true;
+        window.release = () => { holds = false; for (const f of held.splice(0)) f(); };
+        window.WebSocket = class extends WebSocket {
+          constructor(...a) {
+            super(...a);
+            this.addEventListener("message", (e) => { if (holds) { e.stopImmediatePropagation(); held.push(() => this.dispatchEvent(new MessageEvent("message", { data: e.data }))); } });
+          }
+        };
+        // A tap or a screen reader puts the cursor somewhere, and the browser tells of it a moment later.
+        window.untold = false;
+        window.addEventListener("selectionchange", (e) => { if (untold && e.isTrusted) e.stopImmediatePropagation(); }, true);
+      }`);
+      for (const [n, when] of ["before the key", "between two keys", "after them", "before the browser tells where"].entries()) {
+        // What's shown is written down within a second.
+        await Bun.sleep(1200);
+        await page.goto("about:blank");
+        await cursor(other, (all[0] ?? "").replace(/^[^:]*: /, ""), 0);
+        await other.keyboard.type(`MEANWHILE ${String(n)} `);
+        await saved(other);
+        await page.goto(at);
+        await are(page, ...all);
+        const [x, y] = (await page.evaluate(`(() => { const line = all(".document-body .cm-line").at(-1); const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT); let t = walk.nextNode(); while (!t.textContent.includes("them")) t = walk.nextNode(); const r = document.createRange(); r.setStart(t, t.textContent.lastIndexOf(" them")); r.setEnd(t, t.textContent.lastIndexOf(" them") + 1); const b = r.getBoundingClientRect(); return [b.left, b.top + b.height / 2]; })()`)) as [number, number];
+        if (when === "before the browser tells where") {
+          await page.evaluate(`untold = true; const l = lines().at(-1).replace(/^[^:]*: /, ""); cursor(l, l.lastIndexOf(" them")); release()`);
+          await so(page, `lines()[0].includes("MEANWHILE ${String(n)}")`);
+        } else await page.mouse.click(x, y);
+        if (when === "before the key") await page.evaluate("release()");
+        await page.keyboard.type(" a");
+        if (when === "between two keys") await page.evaluate("release()");
+        await page.keyboard.type("nd");
+        if (when === "after them") await page.evaluate("release()");
+        all = all.with(0, (all[0] ?? "").replace(": ", `: MEANWHILE ${String(n)} `)).with(-1, (all.at(-1) ?? "").replace(" them", " and them"));
+        for (const p of both) await are(p, ...all);
+        await saved(page);
+      }
+      await done(...both);
+    });
+  }
+
   test("a visitor is asked to sign in, and one without a notebook is told", async () => {
     const [nobody, dae] = await Promise.all([as(null), as(2)]);
     await so(nobody, `document.body.innerText.includes("Sign in to see this page.")`);

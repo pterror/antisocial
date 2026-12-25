@@ -86,7 +86,7 @@ export interface Said {
 }
 
 /** Views whose rows are kept in the store, to be there at once next time. Those that are only true for a moment aren't. */
-const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text"]);
+const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "may"]);
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
 const LINGER_MS = 5_000;
 /** How many people are asked about at once. */

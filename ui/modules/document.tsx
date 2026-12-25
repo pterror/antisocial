@@ -23,7 +23,7 @@ import { turnBlock } from "../../public/text/block-types.ts";
 import { extensions, toolsWith, type EditorCommands, type Suggest } from "../../public/text/editor.tsx";
 import { grammar } from "../../public/text/markdown.ts";
 import { PLAIN, TEXT, type Block, type Shown } from "../blocks/blocks.ts";
-import { blocksEditor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turned } from "../blocks/editor.ts";
+import { blocksEditor, hearCursor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turned } from "../blocks/editor.ts";
 
 /**
  * A type a block can have, as parts: what typed at a block's start turns it into this type, the
@@ -120,6 +120,8 @@ export interface Writing {
   /** Why the words can't be read, or the last of what was written couldn't be taken. */
   readonly refusal: { why: string } | null;
   onRefusal: (fn: () => void) => () => void;
+  /** Tells right before what others wrote is put in. */
+  onComing: (fn: () => void) => () => void;
   close: () => void;
 }
 
@@ -401,6 +403,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   };
 
   const writable = new Compartment();
+  /** Whether the text was clicked on while it couldn't be written in. */
+  let clicked = false;
   const permitted = (yes: boolean) => [EditorState.readOnly.of(!yes), EditorView.editable.of(yes)];
 
   onMount(() => {
@@ -432,6 +436,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           if (holding !== undefined && segmentOf(u.state, holding) === undefined) hold(undefined);
           for (const l of blocksHeard) l();
         }),
+        EditorView.domEventObservers({ mousedown: (_, view) => { clicked = view.state.readOnly; } }),
         EditorView.domEventHandlers({
           focusin: () => {
             stopProviding();
@@ -457,6 +462,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
       ],
     });
     setView(v);
+    onCleanup(writing.onComing(() => { hearCursor(v); }));
     onCleanup(() => {
       stopProviding();
       setView(null);
@@ -464,7 +470,16 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
     });
   });
 
-  createEffect(on(() => page().writable, (yes) => { view()?.dispatch({ effects: writable.reconfigure(permitted(yes)) }); }, { defer: true }));
+  const mayWrite = createMemo(() => page().writable);
+  createEffect(on(mayWrite, (yes) => {
+    const v = view();
+    if (v === null) return;
+    hearCursor(v);
+    v.dispatch({ effects: writable.reconfigure(permitted(yes)) });
+    // Clicked into before it was known that they may write, which gives no focus.
+    if (yes && clicked && v.root.activeElement === null) v.focus();
+    clicked = false;
+  }, { defer: true }));
   createEffect(on(focusing, () => {
     const v = view();
     if (v === null) return;

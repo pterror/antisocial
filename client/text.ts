@@ -21,6 +21,8 @@ export interface Together {
   /** Why the words can't be read, or the last of what they wrote couldn't be taken; null once it could. */
   readonly refusal: Refusal | null;
   onRefusal(fn: (r: Refusal | null) => void): () => void;
+  /** Tells right before what others wrote is put in, when the text can still be written in. */
+  onComing(fn: () => void): () => void;
   /** Sends what's gathered now: for a page that's closing. */
   flush(): void;
   close(): void;
@@ -51,6 +53,7 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
   let plain = false;
   let refusal: Refusal | null = null;
   const refused = new Set<(r: Refusal | null) => void>();
+  const expecting = new Set<() => void>();
   const refuse = (r: Refusal | null) => {
     if (r === refusal) return;
     refusal = r;
@@ -86,6 +89,7 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     });
     const given = edits.some((e) => !e.own);
     if (edits.length > 0) {
+      for (const fn of expecting) fn();
       for (const e of edits) if (!e.own) for (const [who, to] of Y.parseUpdateMeta(e.edit).to) theirs.set(who, Math.max(to, theirs.get(who) ?? 0));
       doc.transact(() => {
         if (plain && given) {
@@ -147,6 +151,10 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     onRefusal: (fn) => {
       refused.add(fn);
       return () => { refused.delete(fn); };
+    },
+    onComing: (fn) => {
+      expecting.add(fn);
+      return () => { expecting.delete(fn); };
     },
     flush: send,
     close: () => {

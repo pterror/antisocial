@@ -320,6 +320,16 @@ function taken(delta: readonly { insert?: unknown; delete?: number; retain?: num
   return { changes, effects, annotations: [elsewhere.of(true), Transaction.addToHistory.of(false)] };
 }
 
+/**
+ * Has the editor hear now where the cursor was put, which the browser tells it a moment later where
+ * that wasn't by a mouse or a key it handles (a tap, a screen reader). Any change in between that
+ * isn't the writer's would put the cursor back where the editor had it. To be called before such a
+ * change, and not while the page's text is being changed.
+ */
+export const hearCursor = (view: EditorView): void => { view.dom.ownerDocument.dispatchEvent(new Event("selectionchange")); };
+/** The editor changes itself 10 ms after it's gone into, too. */
+const hearsOnFocus = EditorView.domEventObservers({ focus: (_, view) => { setTimeout(() => { hearCursor(view); }, 0); } });
+
 /** The page's text, and the extension that keeps an editor starting with it and the page the same. */
 export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } {
   const body = bodyOf(doc);
@@ -347,6 +357,7 @@ export function blocksEditor(doc: Y.Doc): { doc: string; extension: Extension } 
     extension: [
       field.init(() => ({ marks: breaksIn(doc).map((b) => ({ key: newKey(), ...b })), gone: [], turn: 0 })),
       sync,
+      hearsOnFocus,
       // What's a line break in the page is one in the editor, and nothing else is.
       EditorState.lineSeparator.of("\n"),
       EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?/g, "\n")),
