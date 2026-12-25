@@ -485,13 +485,35 @@ async fn words_are_found_by_whoever_may_see_them(db: PgPool) {
         let found = if places.is_empty() {
             w.ask(
                 SEARCH,
-                vec![Id(who), Text(words), NoId, NoId, NoId, Count(10)],
+                vec![
+                    Id(who),
+                    Text(words),
+                    NoId,
+                    NoId,
+                    NoId,
+                    Count(10),
+                    Texts(vec![]),
+                    NoId,
+                    NoTime,
+                    NoTime,
+                ],
             )
             .await
         } else {
             w.ask(
                 SEARCH_IN,
-                vec![Id(who), Text(words), Ids(places), NoId, NoId, Count(10)],
+                vec![
+                    Id(who),
+                    Text(words),
+                    Ids(places),
+                    NoId,
+                    NoId,
+                    Count(10),
+                    Texts(vec![]),
+                    NoId,
+                    NoTime,
+                    NoTime,
+                ],
             )
             .await
         };
@@ -529,6 +551,10 @@ async fn words_are_found_by_whoever_may_see_them(db: PgPool) {
                 NoId,
                 NoId,
                 Count(5),
+                Texts(vec![]),
+                NoId,
+                NoTime,
+                NoTime,
             ],
         )
         .await;
@@ -643,11 +669,12 @@ async fn taking_out_removing_and_erasing_are_three_things(db: PgPool) {
             .len(),
         1
     );
+    // Those who keep order in the server see it there too, and where it was.
     assert!(
         w.ask(DEEDS, vec![Id(priya), Id(server), NoId, Count(5)])
             .await
             .iter()
-            .all(|d| d["did"] != "took out")
+            .any(|d| d["did"] == "took out" && d["place"] == general)
     );
     assert_eq!(
         w.ask(DEEDS, vec![Id(priya), Id(general), NoId, Count(5)])

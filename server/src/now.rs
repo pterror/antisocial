@@ -67,7 +67,7 @@ pub enum Cmd {
     /// What's written down about who is here was lost.
     Rewrite,
     Found {
-        spots: Vec<(Spot, Vec<There>)>,
+        spots: Vec<(Spot, Vec<i64>, Vec<There>)>,
     },
     Verdicts {
         got: Option<Verdicts>,
@@ -150,6 +150,8 @@ struct Room {
     watchers: FxHashMap<usize, Watcher>,
     /// Who is there from other servers. This one's own are in `here`.
     others: FxHashMap<Uuid, There>,
+    /// It and what it's in, the nearest first: someone's name in a community is theirs in its channels.
+    up: Vec<i64>,
     ready: bool,
     /// Who left while it was still being found out who's there.
     went: FxHashSet<Uuid>,
@@ -387,8 +389,9 @@ impl Now {
                 people.into_iter().chain(places).for_each(|(s, t)| drop(self.write.send(Write::Came(s, t, true))));
             }
             Cmd::Found { spots } => {
-                for (spot, found) in spots {
+                for (spot, up, found) in spots {
                     let Some(r) = self.rooms.get_mut(&spot) else { continue };
+                    r.up = up;
                     let went = std::mem::take(&mut r.went);
                     let before: Vec<(i64, Uuid)> = r.others.values().map(|t| t.who).collect();
                     // What was heard is newer than what was read.
@@ -589,7 +592,8 @@ impl Now {
     }
     fn json(&self, spot: Spot, one: &One) -> Value {
         let names = self.names.get(&one.last.who.0);
-        let here = if let Spot::Place(p) = spot { names.and_then(|n| n.places.get(&p)) } else { None };
+        let up = self.rooms.get(&spot).map(|r| &*r.up).unwrap_or_default();
+        let here = names.and_then(|n| up.iter().find_map(|p| n.places.get(p)));
         let name = here.and_then(|h| h.0.as_ref()).or(names.and_then(|n| n.general.0.as_ref()));
         let picture = here.and_then(|h| h.1).or(names.and_then(|n| n.general.1));
         json!({"person": one.last.who.1, "name": name, "picture": picture, "doing": one.last.doing, "since": one.since})
@@ -873,7 +877,7 @@ pub fn stood(world: &World, hub: &mpsc::Sender<hub::Cmd>, place: i64, person: i6
     tokio::spawn(async move { hub.send(hub::Cmd::Rows(vec![row])).await });
 }
 
-async fn find(world: &World, spots: &[Spot]) -> sqlx::Result<Vec<(Spot, Vec<There>)>> {
+async fn find(world: &World, spots: &[Spot]) -> sqlx::Result<Vec<(Spot, Vec<i64>, Vec<There>)>> {
     let (mut places, mut people) = (vec![], vec![]);
     spots.iter().for_each(|s| match s {
         Spot::Place(p) => places.push(*p),
@@ -885,18 +889,21 @@ async fn find(world: &World, spots: &[Spot]) -> sqlx::Result<Vec<(Spot, Vec<Ther
          union all select false, c.person, c.id, c.server, c.person, t.key, c.doing, (extract(epoch from c.since) * 1000000)::bigint
            from connection c join thing t on t.id = c.person where c.person = any ($2) and c.server <> $3",
     )
-    .bind(places)
+    .bind(&places)
     .bind(people)
     .bind(&*world.server)
     .fetch_all(&world.reads)
     .await?;
+    let mut up: FxHashMap<i64, Vec<i64>> =
+        sqlx::query_as("select p, above(p) from unnest($1::bigint[]) p").bind(places).fetch_all(&world.reads).await?.into_iter().collect();
     let mut found: FxHashMap<Spot, Vec<There>> = spots.iter().map(|s| (*s, vec![])).collect();
     for (place, on, conn, server, person, key, doing, since) in rows {
         world.keys.learn(person, key);
         let spot = if place { Spot::Place(on) } else { Spot::Person(on) };
         found.entry(spot).or_default().push(There { conn, server: server.into(), who: (person, key), doing: doing.into(), since });
     }
-    Ok(found.into_iter().collect())
+    let mut up = |s| if let Spot::Place(p) = s { up.remove(&p).unwrap_or_default() } else { vec![] };
+    Ok(found.into_iter().map(|(s, t)| (s, up(s), t)).collect())
 }
 
 pub type Verdicts = (Vec<(i64, Option<bool>, Names)>, Vec<(i64, i64, bool)>);
