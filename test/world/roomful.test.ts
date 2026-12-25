@@ -164,6 +164,22 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Roomful", ()
     await done(priya, tomek, dae);
   });
 
+  test("what an announcement channel publishes comes to the channels that follow it", async () => {
+    const [priya, tomek] = await Promise.all([as(0, `${at("pond")}/${at("news")}`), as(1, `${at("club")}/${at("pondNews")}`)]);
+    await Promise.all([toEnd(priya), toEnd(tomek)]);
+    await so(tomek, has("saturday: reservoir walk, 10am from the car park. bring a thermos ☕"));
+    await write(priya, "the newts are in");
+    await so(priya, has("the newts are in"));
+    const item = `[...space().querySelectorAll("article.item")].find((x) => x.textContent.includes("the newts are in"))`;
+    await so(priya, `${item}.querySelector(".publish-button") !== null`);
+    await priya.evaluate(`${item}.querySelector(".publish-button").click()`);
+    await so(priya, `space().querySelector(".confirm-yes") !== null`);
+    await priya.evaluate(`space().querySelector(".confirm-yes").click()`);
+    await so(priya, `${item}.querySelector(".publish-done") !== null`);
+    await so(tomek, has("the newts are in"));
+    await done(priya, tomek);
+  });
+
   test("a visitor reads what anyone may, and is asked in where they'd act", async () => {
     const priya = await as(0, general());
     await toEnd(priya);

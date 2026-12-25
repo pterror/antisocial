@@ -151,7 +151,8 @@ export async function makeDemo(world: string): Promise<Demo> {
   };
   await aloud(tomek, general, 2 * HOUR - 20, voice([[0.3, 150], [0.45, 180], [0.25, 140], [0.6, 200], [0.35, 160], [0.5, 130], [0.3, 170]]));
   await say(priya, news, 30 * HOUR, "the pond is officially open for the season 🐸 be kind to the frogs");
-  await say(priya, news, 60, "saturday: reservoir walk, 10am from the car park. bring a thermos ☕");
+  const walkNews = await say(priya, news, 60, "saturday: reservoir walk, 10am from the car park. bring a thermos ☕");
+  await say(priya, news, 30, "(drafting next week's notes here, not published yet)");
 
   // Threads: from a message, and from nothing.
   const thread = (p: Person, on: Key, name: string) => make(p, "start_thread", { on, name });
@@ -199,9 +200,13 @@ export async function makeDemo(world: string): Promise<Demo> {
   // Dae's own server.
   const club = await make(dae, "create_community", { name: "dae's drawing club ✏️", channels: [] });
   const clubGeneral = await make(dae, "create_channel", { place: club, name: "general", topic: "show your work", rank: "a" });
-  await make(dae, "create_channel", { place: club, name: "pond-news", topic: "what the pond people are up to", rank: "b" });
+  const pondNews = await make(dae, "create_channel", { place: club, name: "pond-news", topic: "what the pond people are up to", rank: "b" });
   await act(tomek, "use_invite", { code: (await act(dae, "make_invite", { place: club, code: newKey(), uses: 1 })).answer });
   await say(dae, clubGeneral, 20 * HOUR, "drawing club is open. herons welcome, leaves also welcome");
+
+  // It follows the pond's announcements, and Priya publishes one.
+  await act(dae, "when_then", { place: news, what: "published", act: "forward", args: { thing: "$thing", place: pondNews } });
+  await act(priya, "publish", { thing: walkNews });
 
   // Conversations.
   const group = await make(priya, "start_group", { name: "group chat (do not leave)", people: [tomek.key, dae.key] });
@@ -219,7 +224,7 @@ export async function makeDemo(world: string): Promise<Demo> {
   return {
     accounts: [["priya ✿ & wren 🕯️", accounts.priya], ["tomek", accounts.tomek], ["dae ✏️", accounts.dae], ["Gloria Mendes", accounts.gloria]].map(([name, a]) => ({ name: name as string, account: (a as Account).account })),
     people: { priya: priya.key, wren: wren.key, tomek: tomek.key, dae: dae.key, gloria: gloria.key },
-    places: { pond, general, games, music, pets, log, news, club, clubGeneral, group, dm, walk },
+    places: { pond, general, games, music, pets, log, news, club, clubGeneral, pondNews, group, dm, walk },
   };
 }
 
