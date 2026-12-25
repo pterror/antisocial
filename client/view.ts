@@ -31,7 +31,9 @@ const newest: Order = (a, b) => b.pos - a.pos || text(b.thing, a.thing);
 const oldest: Order = (a, b) => a.pos - b.pos || text(a.thing, b.thing);
 const byRank: Order = (a, b) => (a.rank ?? null) === (b.rank ?? null) ? oldest(a, b) : a.rank == null ? 1 : b.rank == null ? -1 : text(a.rank, b.rank);
 /** Views of things in places keep themselves in order; the others are in the order the server says. */
-const ORDER: Readonly<Record<string, Order>> = { place: newest, feed: newest, from: oldest, arranged: byRank, holds: byRank };
+const ORDER: Readonly<Record<string, Order>> = { place: newest, feed: newest, from: oldest, arranged: byRank, holds: byRank, feed_of: newest };
+/** Whether a thing is a place, as far as is known of it. */
+const isPlace = (row: Row): boolean => Object.keys(row.item?.is ?? {}).some((k) => HOLDS.has(k));
 /** Views of a person's presence, whose rows don't come with the answer. */
 const LIVE = new Set(["here", "people"]);
 
@@ -96,12 +98,16 @@ export class View {
   refusal: Refusal | null = null;
   /** For `place` and `from`: whether it's at the end of the place, and so gets what's new. */
   tail = false;
-  /** For `feed`: whose arrivals belong in it. */
+  /** For `text`: every edit up to this version is held, or one that stands for it. The versions between two edits held may be gone. */
+  complete = 0;
+  /** For `feed` and `feed_of`: whose arrivals belong in it. */
   places: ReadonlySet<Key> | null = null;
   /** What's shown, as of the last `show`: how it stood, and the server's rows with what's expected over them. */
   seen: { state: State; refusal: Refusal | null; current: boolean } = { state: "waiting", refusal: null, current: false };
   rows: ReadonlyMap<string, Fields> = new Map();
   ids: readonly string[] = [];
+  /** What a text's rows were when it could no longer be read, for what they wrote there to be told from it. */
+  lastRead: readonly Fields[] = [];
   private readonly base: Edit = { rows: new Map(), ids: [] };
   private readonly versions = new Map<string, string>();
   private readonly order: Order | undefined;
@@ -125,11 +131,6 @@ export class View {
     return Object.fromEntries(this.versions);
   }
 
-  /** Whether the server's own rows have this one. */
-  has(id: string): boolean {
-    return this.base.rows.has(id);
-  }
-
   private rowId(place: Key, thing: Key): string | null {
     if (this.places !== null) return this.places.has(place) ? `${place}/${thing}` : null;
     return this.order !== undefined && this.args.place === place ? thing : null;
@@ -144,6 +145,8 @@ export class View {
     }
     if (kept.places !== undefined) this.places = new Set(kept.places);
     this.tail = kept.tail === true;
+    this.complete = kept.complete ?? 0;
+    this.goOn();
     this.state = "ready";
   }
 
@@ -166,6 +169,7 @@ export class View {
       rows: this.base.ids.map((id) => [id, this.versions.get(id), this.base.rows.get(id) ?? {}] as const),
       tail: this.tail,
       ...(this.places === null ? {} : { places: [...this.places] }),
+      ...(this.complete === 0 ? {} : { complete: this.complete }),
       at,
     };
   }
@@ -178,6 +182,7 @@ export class View {
     if (a.refused !== undefined) {
       this.state = "refused";
       this.refusal = a.refused;
+      if (this.name === "text" && e.rows.size > 0) this.lastRead = [...e.rows.values()];
       e.rows.clear();
       e.ids.length = 0;
       this.versions.clear();
@@ -197,8 +202,11 @@ export class View {
     }
     const rows = a.rows ?? [];
     if (this.name === "text") {
-      // Edits only ever add, and only those after the last one held were asked for.
-      for (const [, , row] of rows) insert(e, JSON.stringify(row.version), row, undefined);
+      // Edits only ever add, and only those after `complete` were asked for: these are all there are.
+      for (const [, , row] of rows) {
+        insert(e, JSON.stringify(row.version), row, undefined);
+        this.complete = Math.max(this.complete, Number(row.version));
+      }
       return;
     }
     if (a.whole === true) {
@@ -229,6 +237,8 @@ export class View {
   /** Takes a change if it's one of this view's; whether it was. */
   change(m: Change): boolean {
     if (!this.answered || this.state !== "ready") return false;
+    // What's in a place at any depth the server says again itself.
+    if (this.name === "pages" && ("in" in m || "out" in m)) return false;
     return this.apply(this.base, m, (id) => this.versions.delete(id));
   }
 
@@ -254,6 +264,7 @@ export class View {
         insert(e, m.thing, Object.fromEntries(Object.entries(m).filter(([k]) => k !== "in")), undefined);
         return true;
       }
+      if (this.name === "pages") return this.addPage(e, m);
       const id = this.rowId(m.in, m.thing);
       if (id === null) return false;
       const { in: place, ...rest } = m as { in: Key; people?: unknown } & Row;
@@ -264,6 +275,7 @@ export class View {
       touched(id);
       return true;
     }
+    if ("out" in m && this.name === "pages") return e.rows.get(m.thing)?.place === m.out && remove(e, m.thing);
     if ("out" in m) {
       const id = this.rowId(m.out, m.thing);
       if (id === null || !remove(e, id)) return false;
@@ -288,16 +300,27 @@ export class View {
     return false;
   }
 
+  /** Puts a place they only just made with those in `args.place` at any depth, if it's to be in one of them. */
+  private addPage(e: Edit, m: { in: Key } & Row): boolean {
+    const { in: place, ...row } = m;
+    if (e.rows.has(m.thing) || (place !== this.args.place && !e.rows.has(place)) || !isPlace(row)) return false;
+    const { styles } = this.args;
+    if (Array.isArray(styles) && !styles.includes(row.item?.is?.channel?.style ?? null)) return false;
+    insert(e, m.thing, asFields({ ...row, place }), undefined);
+    return true;
+  }
+
   private belongs(e: Edit, id: string, row: Row): boolean {
     switch (this.name) {
       case "place":
       case "from":
       case "feed":
+      case "feed_of":
         return this.tail || e.rows.has(id);
       case "arranged":
         return row.rank != null;
       case "holds":
-        return e.rows.has(id) || Object.keys(row.item?.is ?? {}).some((k) => HOLDS.has(k));
+        return e.rows.has(id) || isPlace(row);
       default:
         return true;
     }
@@ -348,8 +371,13 @@ export class View {
       e.ids.length = 0;
     }
     for (const [id, row] of rows) insert(e, id, row, undefined);
+    if (this.name === "text") this.goOn();
     for (const id of gone) remove(e, id);
     this.state = "ready";
+  }
+
+  private goOn(): void {
+    while (this.base.rows.has(String(this.complete + 1))) this.complete++;
   }
 
   /** Takes the rows past the `most` newest away, which the server no longer follows, and gives them. */

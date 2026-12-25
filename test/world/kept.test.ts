@@ -112,10 +112,12 @@ describe.skipIf(!canRun)("what's kept here", () => {
       await until(() => c.status === "live" && c.waiting === 0, `seed ${String(seed)}: all is sent`, 15_000);
       t.close();
       await c.close();
-      const seen = await a.once("thing", { things: [words, page] });
+      const seen = await a.once("thing", { things: [page] });
       if (!seen.ok) throw new Error(seen.why);
-      const is = new Map((seen.rows as unknown as Row[]).map((x) => [x.thing, x.item?.is]));
-      expect([seed, is.get(words)?.said?.body, is.get(page)?.named?.name]).toEqual([seed, typed, "kept"]);
+      const there = openText(a, words, false);
+      await there.ready;
+      expect([seed, there.body.toJSON(), (seen.rows as unknown as Row[])[0]?.item?.is?.named?.name]).toEqual([seed, typed, "kept"]);
+      there.close();
     };
     const all = await Promise.allSettled(Array.from({ length: seeds }, (_, i) => one(i + 1)));
     const wrong = all.flatMap((x) => (x.status === "rejected" ? [String(x.reason)] : []));

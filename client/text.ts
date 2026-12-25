@@ -4,7 +4,7 @@
  */
 import * as Y from "yjs";
 import type { Client, Draft } from "./client.ts";
-import type { Key, Refusal, Row } from "./protocol.ts";
+import type { Json, Key, Refusal, Row } from "./protocol.ts";
 
 const decode = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b: Uint8Array): string => {
@@ -21,6 +21,11 @@ export interface Together {
   /** Why the words can't be read, or the last of what they wrote couldn't be taken; null once it could. */
   readonly refusal: Refusal | null;
   onRefusal(fn: (r: Refusal | null) => void): () => void;
+  /**
+   * Settled once something they wrote was refused and nothing more of theirs is on its way. What's
+   * here then has words that nobody else sees, so the text is to be opened again.
+   */
+  readonly over: Promise<void>;
   /** Tells right before what others wrote is put in, when the text can still be written in. */
   onComing(fn: () => void): () => void;
   /** Sends what's gathered now: for a page that's closing. */
@@ -36,8 +41,11 @@ const SHARE = 0.6;
 /** What a document says beyond `since` (a state vector), as `merge` takes it. */
 export const editOf = (doc: Y.Doc, since?: Uint8Array): string => encode(Y.encodeStateAsUpdate(doc, since));
 
-/** Opens the words of `thing`. `write`: whether they'll be written in, which needs the right to. */
-export function openText(client: Client, thing: Key, write: boolean): Together {
+/**
+ * Opens the words of `thing`. `write`: whether they may write in it, which can be written in also
+ * while that isn't known. `note`: what to keep along with what they write, should it be refused.
+ */
+export function openText(client: Client, thing: Key, write: boolean | Promise<boolean>, note?: () => Json): Together {
   const doc = new Y.Doc();
   const body = doc.getText("body");
   const view = client.open("text", { thing });
@@ -66,20 +74,29 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     settle();
   };
 
+  const isOver = () => !open || isReady;
   /** Nothing was ever merged in it: what it says besides, if anything, is where to begin. */
   const begin = async () => {
     const r = await client.once("thing", { things: [thing] });
-    if (!open || isReady) return;
+    if (isOver()) return;
     const words = r.ok ? (r.rows as unknown as Row[])[0]?.item?.is?.said?.body : undefined;
-    if (typeof words !== "string" || words === "") nowReady();
-    else if (write) void client.act("merge", { thing }).done.then((o) => { if (!o.ok) refuse(o); });
-    else {
-      plain = true;
-      doc.transact(() => { body.insert(0, words); }, from);
+    if (typeof words !== "string" || words === "") {
       nowReady();
+      return;
     }
+    const may = await write;
+    if (isOver()) return;
+    if (may && (await client.act("merge", { thing }).done).ok) return;
+    if (isOver()) return;
+    plain = true;
+    doc.transact(() => { body.insert(0, words); }, from);
+    nowReady();
   };
+  let turnedDown = false;
+  let end: () => void = () => undefined;
+  const over = new Promise<void>((yes) => { end = yes; });
   const take = () => {
+    if (turnedDown && gathered === null && view.ids.every((id) => typeof view.rows.get(id)?.version === "number")) end();
     if (view.refusal !== null) refuse(view.refusal);
     const fresh = view.ids.filter((id) => !taken.has(id));
     const edits = fresh.flatMap((id) => {
@@ -107,11 +124,17 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
       void begin();
     }
   };
-  const stop = view.watch(take);
-  take();
-
   /** What's gathered since the last was sent. */
   let gathered: { edit: Uint8Array; draft: Draft } | null = null;
+  const stop = view.watch(take);
+  // Also of what was written before a reload, or in another tab's time.
+  const stopRefused = client.onRefused((r) => {
+    if (r.act !== "merge" || r.args.thing !== thing || r.args.edit === undefined) return;
+    turnedDown = true;
+    refuse({ code: r.code, why: r.why });
+    send();
+    take();
+  });
   let sending: ReturnType<typeof setTimeout> | undefined;
   const send = () => {
     clearTimeout(sending);
@@ -124,9 +147,10 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     void done.then((o) => {
       // Everything after it rests on it, so it goes along with what's written next.
       if (!o.ok) behind = true;
-      if (open) refuse(o.ok ? null : o);
+      if (open && !(o.ok && turnedDown)) refuse(o.ok ? null : o);
     });
   };
+  take();
   doc.on("update", (u: Uint8Array, origin: unknown) => {
     if (origin === from) return;
     if (gathered !== null && gathered.edit.length + u.length > (client.hello?.max_message ?? Infinity) * SHARE) send();
@@ -134,7 +158,7 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     behind = false;
     const args = { thing, edit: encode(edit) };
     if (gathered === null) {
-      const draft = client.draft("merge", args);
+      const draft = client.draft("merge", args, note === undefined ? {} : { note: note() });
       taken.add(draft.request);
       gathered = { edit, draft };
       sending = setTimeout(send, GATHER_MS);
@@ -152,6 +176,7 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
       refused.add(fn);
       return () => { refused.delete(fn); };
     },
+    over,
     onComing: (fn) => {
       expecting.add(fn);
       return () => { expecting.delete(fn); };
@@ -160,6 +185,7 @@ export function openText(client: Client, thing: Key, write: boolean): Together {
     close: () => {
       send();
       open = false;
+      stopRefused();
       stop();
       view.close();
       doc.destroy();

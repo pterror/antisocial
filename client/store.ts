@@ -1,7 +1,7 @@
 /** Where a client keeps what has to outlive it: acts not yet answered, and rows to start from next time. */
-import type { Args, Json, Key, Person } from "./protocol.ts";
+import type { Args, Json, Key, Person, Refusal } from "./protocol.ts";
 
-/** An act as it was done, until the server has answered it. */
+/** An act as it was done, until the server has answered it, or for as long as what was refused is wanted. */
 export interface Queued {
   request: string;
   person: Key;
@@ -11,6 +11,10 @@ export interface Queued {
   at: number;
   /** Counts up over all of a store's acts, whichever client put them there. */
   n: number;
+  /** What whoever did it needs to know of it should it be refused, for words that are to be had again then. The server isn't told. */
+  note?: Json;
+  /** Why the server wouldn't. It's not sent again. */
+  refused?: Refusal;
 }
 
 export interface KeptView {
@@ -20,6 +24,8 @@ export interface KeptView {
   places?: readonly Key[];
   /** Whether it was at the end of its place, where what's new goes. */
   tail?: boolean;
+  /** Of a text: every edit up to this version is among the rows, or in one that stands for it. */
+  complete?: number;
   /** When it was last written, in ms. */
   at: number;
 }
@@ -74,6 +80,8 @@ const finished = (t: IDBTransaction): Promise<void> =>
     t.onabort = t.onerror = () => { no(t.error ?? new Error("the browser's database failed")); };
   });
 
+const isFull = (e: unknown): boolean => e instanceof DOMException && e.name === "QuotaExceededError";
+
 /** How many views are kept, the last written ones. */
 const VIEWS = 300;
 
@@ -112,8 +120,8 @@ export function browserStore(name = "world"): Store {
     t.commit();
     return over;
   };
-  const prune = async () => {
-    const extra = (await read("views", (s) => s.count())) - VIEWS;
+  const prune = async (most = VIEWS) => {
+    const extra = (await read("views", (s) => s.count())) - most;
     if (extra <= 0) return;
     const keys = await read("views", (s) => s.index("at").getAllKeys(null, extra));
     await write("views", (s) => { for (const k of keys) s("views").delete(k); });
@@ -121,18 +129,36 @@ export function browserStore(name = "world"): Store {
   void prune().catch(() => undefined);
   return {
     acts: async (person) => ((await read("acts", (s) => s.index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
-    putAct: (q, o = {}) => write("acts", (s) => {
-      if (o.instead !== undefined) s("acts").delete(o.instead);
-      s("acts").put(q);
-    }, o.firmly === true ? "strict" : "relaxed"),
-    view: (key) => read("views", (s) => s.get(key) as IDBRequest<KeptView | undefined>),
-    save: (list, done) => write(["acts", "views"], (s) => {
-      for (const [k, v] of list) {
-        if (v === null) s("views").delete(k);
-        else s("views").put(v, k);
+    putAct: async (q, o = {}) => {
+      const put = () => write("acts", (s) => {
+        if (o.instead !== undefined) s("acts").delete(o.instead);
+        s("acts").put(q);
+      }, o.firmly === true ? "strict" : "relaxed");
+      try {
+        await put();
+      } catch (e) {
+        if (!isFull(e)) throw e;
+        // What the server has too makes room for what it hasn't.
+        await prune(0);
+        await put();
       }
-      for (const r of done) s("acts").delete(r);
-    }),
+    },
+    view: (key) => read("views", (s) => s.get(key) as IDBRequest<KeptView | undefined>),
+    save: async (list, done) => {
+      const save = (all: typeof list) => write(["acts", "views"], (s) => {
+        for (const [k, v] of all) {
+          if (v === null) s("views").delete(k);
+          else s("views").put(v, k);
+        }
+        for (const r of done) s("acts").delete(r);
+      });
+      try {
+        await save(list);
+      } catch (e) {
+        if (!isFull(e)) throw e;
+        await save(list.map(([k]) => [k, null]));
+      }
+    },
     forget: async (person) => {
       await write("views", (s) => { s("views").delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
       const mine = await read("acts", (s) => s.index("person").getAllKeys(person));

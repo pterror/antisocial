@@ -1,7 +1,8 @@
 /** A text written together, in the cases a page meets: an empty one, one made offline, a lot at once, and one that may not be written in. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { newKey, type Client, type Key } from "../../client/index.ts";
-import { openText } from "../../client/text.ts";
+import * as Y from "yjs";
+import { memoryStore, newKey, type Client, type Key } from "../../client/index.ts";
+import { editOf, openText } from "../../client/text.ts";
 import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 describe.skipIf(!canRun)("a text written together", () => {
@@ -102,5 +103,49 @@ describe.skipIf(!canRun)("a text written together", () => {
     expect(ta.body.toJSON()).toBe("ana's own");
     ta.close();
     tb.close();
+  });
+
+  test("what's refused with a note is kept with it, over an end, until it's let go; without one it isn't", async () => {
+    const thing = await words("ana's", false);
+    const store = memoryStore();
+    const first = ben.client({ store });
+    const refused = await first.act("rename", { thing: room, name: "Ben's" }, { note: { about: "the room" } }).done;
+    expect(refused.ok).toBe(false);
+    expect((await first.act("rename", { thing: room, name: "Ben's" }).done).ok).toBe(false);
+    const text = openText(first, thing, true, () => ({ about: "words" }));
+    await text.ready;
+    text.body.insert(0, "ben was here. ");
+    await text.over;
+    text.close();
+    await first.close();
+    const again = ben.client({ store });
+    await until(() => again.refused.length === 2, "both are there");
+    expect(again.refused.map((q) => [q.act, q.note, q.refused?.code])).toEqual([["rename", { about: "the room" }, "AN403"], ["merge", { about: "words" }, "AN403"]]);
+    expect(again.waiting).toBe(0);
+    again.letGo(again.refused.map((q) => q.request));
+    await again.close();
+    const last = ben.client({ store });
+    await until(() => last.status === "live", "live");
+    expect(last.refused).toEqual([]);
+    await last.close();
+  });
+
+  test("what's written is sent however long it waited, and nothing else is", async () => {
+    const thing = await words("", true);
+    const store = memoryStore();
+    const doc = new Y.Doc();
+    doc.getText("body").insert(0, "written long ago");
+    const old = { person: ben.person, at: Date.now() - 400 * 86_400_000 };
+    await store.putAct({ ...old, request: crypto.randomUUID(), act: "merge", args: { thing, edit: editOf(doc) }, n: 1 });
+    await store.putAct({ ...old, request: crypto.randomUUID(), act: "say", args: { place: room, text: "hello?", key: newKey() }, n: 2 });
+    const c = ben.client({ store });
+    const why: string[] = [];
+    c.onRefused((r) => { why.push(`${r.act} ${r.code}`); });
+    await until(() => c.status === "live" && c.waiting === 0, "sent", 3000);
+    expect(why).toEqual(["say AN410"]);
+    const t = openText(a, thing, true);
+    await until(() => t.body.toJSON() === "written long ago", "it's there", 1500);
+    t.close();
+    await c.close();
   });
 });

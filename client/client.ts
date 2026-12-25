@@ -34,7 +34,12 @@ export interface Act {
   done: Promise<Outcome>;
 }
 
+/** How acts that aren't answered yet are written down: `full` where there's no room for one, `failed` where it couldn't be or hasn't been so far. */
+export type Unstored = "full" | "failed" | null;
+
 interface Pending extends Queued {
+  /** Whether it's written down as it is now; otherwise why it isn't. */
+  stored: true | "full" | "failed";
   /** Not finished, so not to be sent. */
   draft: boolean;
   /** Sent on the connection there is now. */
@@ -58,6 +63,8 @@ export interface Opened {
   readonly tail: boolean;
   readonly rows: ReadonlyMap<string, Fields>;
   readonly ids: readonly string[];
+  /** For a text that can't be read any more: its rows from when it could, while this runs. */
+  readonly lastRead: readonly Fields[];
   watch(fn: Watcher): () => void;
   close(): void;
 }
@@ -86,7 +93,7 @@ export interface Said {
 }
 
 /** Views whose rows are kept in the store, to be there at once next time. Those that are only true for a moment aren't. */
-const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "may"]);
+const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "may", "pages"]);
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
 const LINGER_MS = 5_000;
 /** How many people are asked about at once. */
@@ -98,6 +105,10 @@ const SAVE_MS = 1_000;
 const AGAIN_MS = 3_000;
 const HOLDS_MS = 8_000;
 const RETRY_MS = 2_000;
+/** How long until what couldn't be written down is tried again, in ms. */
+const RESTORE_MS = 5_000;
+/** Acts that come to the same however often they're done, so that it doesn't matter whether the server still knows it did one. */
+const REPEATABLE = new Set(["merge"]);
 /** How long the store may take before a view is asked for without what it has, in ms. What it has is still shown if it comes before the answer. */
 const STORE_MS = 60;
 /** How long it may take to say what's waiting to be sent before the server is asked and told things without that, in ms: what's shown before is without what they did last. */
@@ -153,7 +164,12 @@ export class Client {
   private over: string[] = [];
   private readonly statuses = listeners<[Status]>();
   private readonly names = listeners<[ReadonlySet<Key>]>();
-  private readonly refusals = listeners<[Refusal & { act: string; args: Args }]>();
+  private readonly refusals = listeners<[Refusal & { act: string; args: Args; kept: boolean }]>();
+  private readonly waits = listeners<[]>();
+  private restoring: ReturnType<typeof setTimeout> | undefined;
+  /** Acts with a note that were refused, oldest first, until they're let go. */
+  private turnedDown: readonly Queued[] = [];
+  private readonly losses = listeners<[]>();
   private readonly said = new Map<Key, Map<string, Said & { what: string; at: number }>>();
   private readonly passing = listeners<[Key]>();
   private readonly telling = new Map<string, ReturnType<typeof setInterval>>();
@@ -173,9 +189,12 @@ export class Client {
     this.person = o.person ?? NOBODY;
     this.store = o.store ?? memoryStore();
     // What was still waiting comes before anything done now.
-    this.left = this.store.acts(this.person).then((left) => {
-      this.lastN = Math.max(this.lastN, ...left.map((q) => q.n));
-      this.pending = [...left.map((q) => ({ ...q, draft: false, sent: false, settling: false, settle: () => undefined })), ...this.pending];
+    this.left = this.store.acts(this.person).then((all) => {
+      this.lastN = Math.max(this.lastN, ...all.map((q) => q.n));
+      this.turnedDown = [...all.filter((q) => q.refused !== undefined), ...this.turnedDown];
+      if (this.turnedDown.length > 0) this.losses.tell();
+      const left = all.filter((q) => q.refused === undefined);
+      this.pending = [...left.map((q) => ({ ...q, stored: true as const, draft: false, sent: false, settling: false, settle: () => undefined })), ...this.pending];
       for (const h of this.held.values()) {
         if (h.refs === 0 || !this.making(h.view.args)) continue;
         h.asked = false;
@@ -222,6 +241,7 @@ export class Client {
   async close(): Promise<void> {
     clearInterval(this.forgetting);
     clearTimeout(this.meeting);
+    clearTimeout(this.restoring);
     for (const t of this.telling.values()) clearInterval(t);
     this.connection.close();
     await this.writing;
@@ -233,6 +253,7 @@ export class Client {
     for (const h of this.held.values()) h.dirty = false;
     this.pending = [];
     this.over = [];
+    this.turnedDown = [];
     await this.store.forget(this.person);
   }
 
@@ -332,6 +353,7 @@ export class Client {
       get tail() { return h.view.tail; },
       get rows() { return h.view.rows; },
       get ids() { return h.view.ids; },
+      get lastRead() { return h.view.lastRead; },
       watch: (fn) => {
         h.watchers.add(fn);
         mine.add(fn);
@@ -398,7 +420,9 @@ export class Client {
         this.touch(made);
         this.flush();
       });
-      h.read = Promise.race([kept, new Promise<void>((yes) => { setTimeout(yes, STORE_MS); })]).then(() => { made.read = null; });
+      // Should what they wrote in a text be refused, the text as it was says what that is, and the server may not give it again.
+      const wrote = name === "text" && this.pending.some((p) => p.act === "merge" && p.args.thing === args.thing);
+      h.read = Promise.race([kept, new Promise<void>((yes) => { setTimeout(yes, wrote ? LEFT_MS : STORE_MS); })]).then(() => { made.read = null; });
     }
     return h;
   }
@@ -422,7 +446,7 @@ export class Client {
     const { name, args } = h.view;
     h.asked = true;
     if (name === "text") {
-      this.connection.send({ open: h.n, view: name, args: { ...args, after: this.whole(h.view) } });
+      this.connection.send({ open: h.n, view: name, args: { ...args, after: h.view.complete } });
       return;
     }
     const have = h.view.have();
@@ -433,13 +457,6 @@ export class Client {
   private making(args: Args): boolean {
     const made = new Set(this.pending.flatMap((p) => (p.settling || typeof p.args.key !== "string" ? [] : [p.args.key])));
     return made.size > 0 && Object.values(args).some((v) => (Array.isArray(v) ? v.some((k) => typeof k === "string" && made.has(k)) : typeof v === "string" && made.has(v)));
-  }
-
-  /** The last version of a text there is without a gap. */
-  private whole(v: View): number {
-    let n = 0;
-    while (v.has(String(n + 1))) n++;
-    return n;
   }
 
   private shut(h: Held): void {
@@ -588,36 +605,32 @@ export class Client {
   /**
    * Does an act: shown at once as it's expected to come out, sent as soon as it can be, and once only
    * however often that takes. The `key` of a new thing that's shown at once is made here if the
-   * arguments have none.
+   * arguments have none. With a `note` it's kept among `refused` if the server won't.
    */
-  act(act: string, args: Args = {}): Act {
-    return this.begin(act, args, false).send();
+  act(act: string, args: Args = {}, o: { note?: Json } = {}): Act {
+    return this.begin(act, args, false, o.note).send();
   }
 
   /** The same for one that goes on for a moment, as writing does: each change is written down at once. */
-  draft(act: string, args: Args): Draft {
-    return this.begin(act, args, true);
+  draft(act: string, args: Args, o: { note?: Json } = {}): Draft {
+    return this.begin(act, args, true, o.note);
   }
 
-  private begin(act: string, args: Args, draft: boolean): Draft {
+  private begin(act: string, args: Args, draft: boolean, note?: Json): Draft {
     if (this.person === NOBODY) {
       const r = { code: "AN403", why: "Sign in to do that." };
-      this.refusals.tell({ ...r, act, args });
+      this.refusals.tell({ ...r, act, args, kept: false });
       return { request: "", change: () => undefined, send: () => ({ request: "", done: Promise.resolve({ ok: false, ...r }) }) };
     }
     const n = (this.lastN = Math.max(this.lastN + 1, Date.now()));
     const given: Args = MAKES.has(act) ? { key: newKey(), ...args } : args;
-    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)), at: Date.now(), n };
+    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)), at: Date.now(), n, ...(note === undefined ? {} : { note }) };
     let settle: (o: Outcome) => void = () => undefined;
     const done = new Promise<Outcome>((yes) => { settle = yes; });
-    const p: Pending = { ...q, draft, sent: false, settling: false, settle };
+    const p: Pending = { ...q, stored: "failed", draft, sent: false, settling: false, settle };
     this.pending.push(p);
     const said = (instead?: string) => {
-      const { request, person, args: now, at } = p;
-      // Where the server can't have it at once, it's to outlast more.
-      const o = { firmly: this.connection.status !== "live", ...(instead === undefined ? {} : { instead }) };
-      const put = this.store.putAct({ request, person, act, args: now, at, n }, o).catch((e: unknown) => { console.warn("an act couldn't be written down, and is lost if this closes before it's sent:", e); });
-      this.writing = Promise.all([this.writing, put]);
+      this.putDown(p, instead);
       this.expectAgain();
       // A draft is changed from within whatever is written in, which can't have what's shown change under it.
       if (draft) this.flushSoon();
@@ -642,12 +655,69 @@ export class Client {
     };
   }
 
+  private putDown(p: Pending, instead?: string): void {
+    const { request, person, act, args, at, n, note } = p;
+    // Where the server can't have it at once, it's to outlast more.
+    const o = { firmly: this.connection.status !== "live", ...(instead === undefined ? {} : { instead }) };
+    if (p.stored === true) p.stored = "failed";
+    const is = (stored: Pending["stored"]) => {
+      // Of how it was before, if it has changed since.
+      if (p.args !== args || p.request !== request) return;
+      p.stored = stored;
+      this.waits.tell();
+    };
+    const put = this.store.putAct({ request, person, act, args, at, n, ...(note === undefined ? {} : { note }) }, o).then(() => { is(true); }, (e: unknown) => {
+      console.warn("an act couldn't be written down, and is lost if this closes before it's sent:", e);
+      is(e instanceof Error && e.name === "QuotaExceededError" ? "full" : "failed");
+      this.restoring ??= setTimeout(() => {
+        this.restoring = undefined;
+        for (const x of this.pending) if (x.stored !== true && !x.settling) this.putDown(x);
+      }, RESTORE_MS);
+    });
+    this.writing = Promise.all([this.writing, put]);
+    this.waits.tell();
+  }
+
+  /** Whether what waits for the server is written down here, and so outlives this page. */
+  get unstored(): Unstored {
+    const not = this.pending.filter((p) => p.stored !== true && !p.settling);
+    return not.length === 0 ? null : not.some((p) => p.stored === "full") ? "full" : "failed";
+  }
+  /** Told whenever `waiting` or `unstored` may be different. */
+  onWaiting(fn: () => void): () => void {
+    return this.waits.watch(fn);
+  }
+
+  /** Acts with a note that the server refused, also before a reload, oldest first. */
+  get refused(): readonly Queued[] {
+    return this.turnedDown;
+  }
+  onRefusedKept(fn: () => void): () => void {
+    return this.losses.watch(fn);
+  }
+  /** Changes the note of one that was refused. */
+  noteAgain(request: string, note: Json): void {
+    this.turnedDown = this.turnedDown.map((q) => (q.request === request ? { ...q, note } : q));
+    const q = this.turnedDown.find((x) => x.request === request);
+    if (q !== undefined) this.keepRefused(q);
+    this.losses.tell();
+  }
+  /** Forgets acts that were refused, which nothing brings back. */
+  letGo(requests: readonly string[]): void {
+    this.turnedDown = this.turnedDown.filter((q) => !requests.includes(q.request));
+    void this.store.save([], requests).catch(() => undefined);
+    this.losses.tell();
+  }
+  private keepRefused(q: Queued): void {
+    this.writing = Promise.all([this.writing, this.store.putAct(q, { firmly: true }).catch((e: unknown) => { console.warn("what was refused couldn't be written down:", e); })]);
+  }
+
   /** How many acts the server hasn't answered. */
   get waiting(): number {
     return this.pending.reduce((n, p) => n + (p.settling ? 0 : 1), 0);
   }
-  /** Told of every act that was refused, also those done before a reload. */
-  onRefused(fn: (r: Refusal & { act: string; args: Args }) => void): () => void {
+  /** Told of every act that was refused, also those done before a reload. `kept`: whether it's among `refused`. */
+  onRefused(fn: (r: Refusal & { act: string; args: Args; kept: boolean }) => void): () => void {
     return this.refusals.watch(fn);
   }
 
@@ -656,7 +726,7 @@ export class Client {
     const oldest = Date.now() - (this.hello?.request_days ?? Infinity) * 86_400_000;
     for (const p of [...this.pending]) {
       if (p.sent || p.settling || p.draft) continue;
-      if (p.at < oldest) {
+      if (p.at < oldest && !REPEATABLE.has(p.act)) {
         this.refuse(p, { code: "AN410", why: "This was waiting to be sent for too long, and may not be what you want any more." });
         continue;
       }
@@ -679,18 +749,27 @@ export class Client {
       return;
     }
     p.settling = true;
+    this.waits.tell();
     if (typeof p.args.key === "string") for (const h of this.held.values()) if (h.refs > 0 && !h.asked) this.ask(h);
     p.settle({ ok: true, thing: typeof m.thing === "string" ? m.thing : null, answer: m.answer ?? null });
   }
 
   private refuse(p: Pending, r: Refusal): void {
     this.pending = this.pending.filter((x) => x !== p);
-    void this.store.save([], [p.request]).catch(() => undefined);
+    const { request, person, act, args, at, n, note } = p;
+    if (note === undefined) void this.store.save([], [request]).catch(() => undefined);
+    else {
+      const q: Queued = { request, person, act, args, at, n, note, refused: r };
+      this.turnedDown = [...this.turnedDown, q];
+      this.keepRefused(q);
+    }
+    this.waits.tell();
     this.expectAgain();
     this.flush();
     if (typeof p.args.key === "string") for (const h of this.held.values()) if (h.refs > 0 && !h.asked) this.ask(h);
     p.settle({ ok: false, ...r });
-    this.refusals.tell({ ...r, act: p.act, args: p.args });
+    this.refusals.tell({ ...r, act, args, kept: note !== undefined });
+    if (note !== undefined) this.losses.tell();
   }
 
   /** Acts that are done and shown, or were done before the connection was lost, which say no more that they're shown: they are once everything open is answered. */
