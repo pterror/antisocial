@@ -20,6 +20,8 @@ interface Lost {
   readonly title: string | null;
   readonly blocks: readonly Block[];
   readonly acts: readonly Queued[];
+  /** Whether what they wrote has been worked out. */
+  readonly known: boolean;
 }
 interface Note {
   readonly page: Key;
@@ -88,7 +90,7 @@ function createRefused(client: Client): () => readonly Lost[] {
       const last = acts.at(-1);
       if (first === undefined || last === undefined) return [];
       const title = acts.filter((q) => q.act === "rename").at(-1)?.args.name;
-      return [{ page, acts, name: noteOf(first).name, why: reason(last), title: typeof title === "string" ? title : null, blocks: acts.flatMap((q) => noteOf(q).words ?? []) }];
+      return [{ page, acts, known: acts.every((q) => q.act !== "merge") || acts.some((q) => noteOf(q).words !== undefined), name: noteOf(first).name, why: reason(last), title: typeof title === "string" ? title : null, blocks: acts.flatMap((q) => noteOf(q).words ?? []) }];
     });
   });
 }
@@ -158,7 +160,7 @@ export function Unsent(props: { client: Client; settings: Settings; announce: (t
             {(l) => (
               <article class="unsent-page">
                 <p><strong>What you wrote on “{l.name || "Untitled"}” wasn't added.</strong> {l.why}</p>
-                <Show when={words(l) !== ""} fallback={<p>You only took words out.</p>}><pre class="unsent-words" tabIndex={0}>{words(l)}</pre></Show>
+                <Show when={words(l) !== ""} fallback={<Show when={l.known}><p>You only took words out.</p></Show>}><pre class="unsent-words" tabIndex={0}>{words(l)}</pre></Show>
                 <div class="unsent-choices">
                   <Show when={words(l) !== ""}>
                     <button type="button" onClick={() => { void navigator.clipboard.writeText(words(l)).then(() => { props.announce("Copied"); }, () => { props.announce("This browser wouldn't copy it. You can select it instead."); }); }}>Copy</button>

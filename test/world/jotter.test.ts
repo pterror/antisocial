@@ -68,7 +68,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await page.mouse.down();
     const [, to] = await middle(page, under);
     await page.mouse.move(grip[0], grip[1] + 10, { steps: 4 });
-    await page.mouse.move(grip[0], to + 8, { steps: 6 });
+    await page.mouse.move(grip[0], to + 5, { steps: 6 });
     await Bun.sleep(100);
     await page.mouse.up();
   };
@@ -246,8 +246,19 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await done(priya);
   });
 
-  test("a copy of a page has its blocks, tags and the pages in it", async () => {
+  /** Every answer comes this much later, in ms, from the next page on. */
+  const late = (page: Page, ms = 150) => page.evaluateOnNewDocument(`window.WebSocket = class extends WebSocket {
+    constructor(...a) {
+      super(...a);
+      this.addEventListener("message", (e) => { if (e.isTrusted) { e.stopImmediatePropagation(); setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data: e.data })), ${String(ms)}); } });
+    }
+  }`);
+  for (const ms of [0, 150]) test(`a copy of a page has its blocks, tags and the pages in it${ms === 0 ? "" : ", also with late answers"}`, async () => {
     const priya = await as(0, "networkPage");
+    if (ms > 0) {
+      await late(priya, ms);
+      await priya.reload();
+    }
     await so(priya, `title() === "the antisocial network"`);
     const was = priya.url();
     await priya.evaluate(`press(".page-actions-open")`);
@@ -689,6 +700,29 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await are(other, ...again.with(1, "text: dogwood copied"));
     for (const p of [priya, tomek]) await are(p, ...moved);
     await done(priya, tomek, other);
+  });
+
+  test("what's done right after a copy is gone to is done to the copy, however late the answers", async () => {
+    const priya = await as(0);
+    const place = await fresh(priya, "twice");
+    await priya.keyboard.type("the same words");
+    await saved(priya);
+    await late(priya);
+    await priya.reload();
+    await are(priya, "text: the same words");
+    await so(priya, `world.status === "live"`);
+    await cursor(priya, "the same words");
+    await priya.evaluate(`press(".page-actions-open")`);
+    // Pressed where one was writing, so the keys go on going there.
+    await priya.evaluate(`press("[data-menu=duplicate]", "Duplicate"); cursor("the same words")`);
+    await priya.waitForFunction(`!location.href.endsWith(${JSON.stringify(place)})`, { polling: "raf" });
+    // Whatever is on the screen now is taken for the copy.
+    await priya.keyboard.type(" and more");
+    await so(priya, `lines().length === 1 && title() === "twice"`);
+    await saved(priya);
+    await priya.goto(`${base}/https/jotter.notes/${place}`);
+    await are(priya, "text: the same words");
+    await done(priya);
   });
 
   test("a visitor is asked to sign in, and one without a notebook is told", async () => {

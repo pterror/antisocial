@@ -12,7 +12,7 @@ export default module({
     const top = notebook(app, of);
     const pages = pagesHere(app, of);
     return graph(o, {
-      pages: () => (app.shown === null ? loadedOf(top.live, () => pages().map((p) => ({ id: p.id, get name() { return p.name; }, get links() { return refers(p.item, LINK); } }))) : null),
+      pages: () => (app.shown === null ? loadedOf({ ...top.live, ready: top.whole }, () => pages().map((p) => ({ id: p.id, get name() { return p.name; }, get links() { return refers(p.item, LINK); } }))) : null),
       linkTo: (id) => app.links.sub(id),
     });
   },

@@ -329,8 +329,10 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   let last: DocumentPage = { id, name: "", daily: false, writable: false };
   const page = (): DocumentPage => {
     const p = n.page();
+    // While another page is on its way this one is still drawn, and what's typed then isn't meant for it.
+    if (p?.id !== id) last = { ...last, writable: false };
     // What's written after something was refused would go the same way.
-    if (p?.id === id) last = { id, name: p.name, daily: p.daily, writable: p.writable && refused() === null };
+    else last = { id, name: p.name, daily: p.daily, writable: p.writable && refused() === null };
     return last;
   };
   // Only when it's another name, as it's put in the field over what's being typed there.

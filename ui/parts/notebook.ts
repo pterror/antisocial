@@ -28,6 +28,8 @@ const AT_ONCE = 1000;
 interface Under {
   ids: Accessor<readonly Key[]>;
   row: (id: Key) => Row | undefined;
+  /** Whether all of them are known, and not only the first ones. */
+  whole: () => boolean;
 }
 
 /** Those after `after`, by when they were made: as many as one view has, and after them the rest. */
@@ -46,11 +48,13 @@ function under(client: Client, place: Accessor<Key | null>, after: Accessor<Key 
     live,
     ids: createMemo(() => { const more = rest(); return more === null ? live.ids() : [...new Set([...live.ids(), ...more.ids()])]; }),
     row: (id) => live.row(id) ?? rest()?.row(id),
+    whole: () => live.ready() && rest()?.whole() !== false,
   };
 }
 
 interface Notebook {
   live: Live<Row>;
+  whole: () => boolean;
   leaves: Accessor<readonly Leaf[]>;
 }
 
@@ -64,7 +68,7 @@ export const notebook = shared((app): Notebook => {
   const own = under(client, () => top);
   const direct = createView(client, () => ({ view: "holds", args: { place: top } }));
   const isPage = (r: Row | undefined): r is Row => r !== undefined && (KINDS as readonly string[]).includes(styleOf(r.item));
-  const pointed = createMemo(() => { const has = new Set(own.ids()); return direct.ids().filter((id) => !has.has(id) && direct.row(id)?.waiting === undefined && isPage(direct.row(id))); }, [], { equals: (a, b) => a.join() === b.join() });
+  const pointed = createMemo(() => direct.ids().filter((id) => { const r = direct.row(id); return r?.shares === false && isPage(r); }), [], { equals: (a, b) => a.join() === b.join() });
   const theirs = createMemo(mapArray(pointed, (id) => under(client, () => id)));
   const row = (id: Key): Row | undefined => {
     const r = own.row(id) ?? direct.row(id);
@@ -102,7 +106,7 @@ export const notebook = shared((app): Notebook => {
       };
     }));
   };
-  return { live: own.live, leaves: inside(top, [top]) };
+  return { live: own.live, whole: own.whole, leaves: inside(top, [top]) };
 });
 
 /** All of them, each once, in the tree's order. */
@@ -192,8 +196,13 @@ export const openWords = shared((app, of) => {
   };
 });
 
+/** How long a copy that's there may take to say where its words are, in ms. */
+const WORDS_MS = 5000;
+
 /** Copies a page and what's in it into the notebook, and says once all of it is there. */
-export async function copyPage(app: App, page: Key): Promise<Answered & { page?: Key }> {
+export const copyPage = shared((app, of) => { const item = pageItem(app, of); return (page: Key) => copied(app, page, wordsOf(item(page)) !== null); });
+
+async function copied(app: App, page: Key, written: boolean): Promise<Answered & { page?: Key }> {
   const { client } = app;
   const copy = newKey();
   const { done } = client.act("copy", { thing: page, place: app.space.thing, key: copy });
@@ -203,17 +212,26 @@ export async function copyPage(app: App, page: Key): Promise<Answered & { page?:
   // Of more than a little, the first part is there by now, and it's shown once the last is.
   const made = client.open("copying");
   const shown = client.open("thing", { things: [copy] });
+  let late: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await new Promise((yes) => {
+    const answer = await new Promise<Answered & { page?: Key }>((yes) => {
       const look = () => {
-        if (shown.current && (shown.rows.get(copy) as unknown as Row | undefined)?.item != null) yes({ ok: true, page: copy });
+        const item = shown.current ? (shown.rows.get(copy) as unknown as Row | undefined)?.item : undefined;
+        // Rarely it's there a moment before its words are said to be its own. Gone to then, it would be begun anew.
+        if (item != null && written && wordsOf(item) === null) late ??= setTimeout(() => { yes({ ok: false, reason: "The copy is made, but not all of it is here yet. You'll find it among your pages." }); }, WORDS_MS);
+        else if (item != null) yes({ ok: true, page: copy });
         else if (made.current && shown.current && ![...made.rows.values()].some((r) => r.key === copy)) yes({ ok: false, reason: "It couldn't be copied." });
       };
       shown.watch(look);
       made.watch(look);
       look();
     });
+    // It looks the same as what it's a copy of, so it's to be drawn as soon as it's gone to: its words are held for a moment.
+    const words = wordsOf((shown.rows.get(copy) as unknown as Row | undefined)?.item);
+    if (answer.ok && words !== null) await client.once("text", { thing: words });
+    return answer;
   } finally {
+    clearTimeout(late);
     made.close();
     shown.close();
   }
