@@ -3,6 +3,7 @@ import { module } from "../compose.tsx";
 import { called } from "../item.ts";
 import { createView } from "../live.ts";
 import { spaceProfile, spaceProfileOptions } from "../modules/space-profile.tsx";
+import { knownHere, setFlair } from "../parts/flair.ts";
 import { whoIn } from "../parts/names.ts";
 import { sendPicture } from "../parts/pictures.ts";
 import { myCommunities } from "../parts/places.ts";
@@ -26,7 +27,8 @@ export default module({
       return () => (mine().some((p) => p.place === app.space.thing) ? () => { opener(app, PROFILE)(app.me); } : null);
     },
   },
-  make: (o, app) => {
+  make: (o, app, of) => {
+    const flair = () => knownHere(app, of)(app.me).flair;
     const known = createView<Known>(app.client, () => ({ view: "mine", args: { of: "known_as" } }));
     const here = () => known.rows().find((k) => k.place === app.space.thing);
     // The act says the whole of it, so what isn't being changed goes along.
@@ -43,6 +45,7 @@ export default module({
         save: async (file, progress) => { const sent = await sendPicture(app)(file, progress); return sent.ok ? change({ picture: sent.thing }) : sent; },
         remove: () => change({ picture: null }),
       },
+      flair: { now: flair, set: setFlair(app, flair) },
       isOpen: () => openFor(app, PROFILE) !== null,
       open: () => { opener(app, PROFILE)(app.me); },
       close: () => { app.open.set(null); },

@@ -6,6 +6,7 @@ import { Avatar, Time } from "../../public/common.tsx";
 import { opt, options } from "../../public/space/options.ts";
 import { fromEvent, type From } from "../../public/space/surface.tsx";
 import { when } from "../item.ts";
+import type { Flair } from "../parts/flair.ts";
 import type { Shown } from "../people.ts";
 
 export const bylineOptions = options({
@@ -17,6 +18,8 @@ export const bylineOptions = options({
   prefix: opt.text(""),
   /** What the person's name in it says: the name they go by, or their handle (Instagram's bare username). */
   name: opt.choice(["name", "handle"] as const, "name"),
+  /** Whether what somebody has beside their name in this space is drawn there. */
+  flair: opt.bool(false),
   /** Whether the byline is the item's heading, as a chat's message headers are, so a screen reader moves message by message; under the page's own heading. */
   heading: opt.bool(false),
 });
@@ -32,6 +35,16 @@ export interface BylineNeeds {
   handle: (id: Key) => string;
   /** The color a person's name is drawn in here (their role's), or null. */
   color: (id: Key) => string | null;
+  /** The line beside their name in this space, if they have one. */
+  flair: (id: Key) => Flair | null;
+}
+
+export function FlairPill(props: { flair: Flair; preview?: boolean }) {
+  return (
+    <span class="byline-flair" classList={{ "space-profile-flair-preview": props.preview === true }} data-coloured={props.flair.background === null ? undefined : ""} style={props.flair.background === null ? undefined : { "--flair-bg": props.flair.background, "--flair-ink": props.flair.color ?? undefined }}>
+      {props.flair.text}
+    </span>
+  );
 }
 
 export function byline(o: BylineOptions, n: BylineNeeds) {
@@ -52,6 +65,7 @@ function Byline(props: { o: BylineOptions; n: BylineNeeds; row: Row }) {
       <button type="button" class="byline-name" data-coloured={color() === null ? undefined : ""} style={{ "--role-colour": color() ?? undefined }} onClick={(e) => { n.person(who().id, fromEvent(e)); }}>
         {o.prefix === "" && o.name === "name" ? who().name : `${o.prefix}${n.handle(who().id).replace(/^@/, "") || who().name}`}
       </button>
+      <Show when={o.flair ? n.flair(who().id) : null}>{(f) => <FlairPill flair={f()} />}</Show>
       <Show when={o.handle}>
         <span class="byline-handle">{n.handle(who().id)}</span>
       </Show>

@@ -16,6 +16,8 @@ export const createSpaceOptions = options({
   channels: opt.texts(["general"]),
   /** Whether a description is asked for. */
   about: opt.bool(false),
+  /** The orders it's kept in from the start, by the server's names for them (`hot`, `top`), for a site that lists what's in it by those. */
+  ranked: opt.texts([]),
 });
 
 export type CreateSpaceOptions = ReturnType<typeof createSpaceOptions.decode>;
