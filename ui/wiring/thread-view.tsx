@@ -18,7 +18,7 @@ export default module({
         const about = createThing(app.client, () => { const on = threads.row(id)?.on ?? null; return on === channel() ? null : on; });
         return { thread: thing, refused: () => live.refused() !== null || (live.current() && thing() === null), closed: () => threads.row(id)?.closed === true, about: about.thing, said: createTimeline(app.client, () => id, () => COUNTED) };
       },
-      say: (place, text) => app.act("say", { place, text, mentions: mentionedIn(app, of)(text) }),
+      say: async (place, text) => app.act("say", { place, text, ...(await mentionedIn(app, of)(text)) }),
       provide: app.provide,
       editor: app.editor,
       linkTo: (id) => app.links.sub(id),

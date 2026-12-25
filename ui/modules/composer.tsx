@@ -15,6 +15,7 @@ import type { EditorCommands, Suggest } from "../../public/text/editor.tsx";
 import { useCommand, type Provide } from "../../public/use-command.ts";
 import { createTray, type Declared, type UploadNeeds } from "../attach.tsx";
 import { called, words } from "../item.ts";
+import type { Named } from "../parts/suggest.ts";
 import type { Shown } from "../people.ts";
 
 /**
@@ -80,7 +81,7 @@ export interface ComposerNeeds {
   /** Says something in a place: `text`, `name`, `reply_to`, `mentions`, `with`. */
   say: (into: Key, what: Readonly<Record<string, Json>>) => Promise<Answered>;
   /** Those named in a text, to be told of it. */
-  mentions: (text: string) => Key[];
+  named: (text: string) => Promise<Named>;
   provide: Provide;
   editor: EditorCommands;
   /** Where a new item goes; none: nowhere to write. */
@@ -164,10 +165,11 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
     n.typing?.(into, "");
     // It's shown at once, so what it answered and what it was made with are done with at once too.
     if (replyTo !== null) n.replying.set(null);
-    const ok = await sendDraft(d.text, (body) => {
+    const ok = await sendDraft(d.text, async (body) => {
       const text = body.trim();
-      const mentions = [...new Set([...n.mentions(text), ...(replyTo !== null && mention() && by !== null && by !== n.me ? [by] : [])])];
-      return post(into, text, { ...(o.title && sentTitle.trim() !== "" ? { name: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { reply_to: replyTo }), ...(mentions.length === 0 ? {} : { mentions }) }, parts.find((p) => p.active() && p.say !== null)?.say ?? null);
+      const named = await n.named(text);
+      const mentions = [...new Set([...named.mentions, ...(replyTo !== null && mention() && by !== null && by !== n.me ? [by] : [])])];
+      return post(into, text, { ...(o.title && sentTitle.trim() !== "" ? { name: sentTitle.trim() } : {}), ...(replyTo === null ? {} : { reply_to: replyTo }), ...(mentions.length === 0 ? {} : { mentions }), ...(named.here ? { here: true } : {}) }, parts.find((p) => p.active() && p.say !== null)?.say ?? null);
     });
     if (ok) done(parts);
     else {

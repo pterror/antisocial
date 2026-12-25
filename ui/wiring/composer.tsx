@@ -35,7 +35,7 @@ export default module({
     const typing = of.lent("typing", app)[0] ?? null;
     return composer(o, {
       say: (into, what) => app.act("say", { place: into, ...what }),
-      mentions: mentionedIn(app, of),
+      named: mentionedIn(app, of),
       provide: app.provide,
       editor: app.editor,
       into: () => (o.into === "own" ? app.me : (app.shown?.thing ?? null)),
