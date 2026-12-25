@@ -145,12 +145,18 @@ async fn a_feed_has_what_is_followed_with_reposts_and_without_who_is_muted(db: P
         .await;
     assert_eq!(ids(&rest, "thing"), [c, a]);
 
-    // Gloria goes private: the repost still says that Tomek reposted something, and not what.
+    // Gloria goes private: the repost is there only for Tomek, who put it there.
     w.act(gloria, "go_private", json!({})).await;
     let feed = w.ask(FEED, vec![Id(priya), NoId, NoId, Count(1)]).await;
+    assert_eq!(ids(&feed, "thing"), [c]);
+    let own = w.ask(FEED, vec![Id(tomek), NoId, NoId, Count(1)]).await;
     assert_eq!(
-        (feed[0]["open"].as_bool(), &feed[0]["body"]),
-        (Some(false), &Value::Null)
+        (
+            ids(&own, "thing"),
+            own[0]["open"].as_bool(),
+            &own[0]["body"]
+        ),
+        (vec![b], Some(false), &Value::Null)
     );
     w.act(priya, "mute", json!({"who": tomek})).await;
     assert_eq!(

@@ -424,7 +424,15 @@ async fn someone_can_go_with_all_their_words(db: PgPool) {
             key.as_str().unwrap()
         ))
         .await,
-        0
+        1,
+        "a key never means anything else"
+    );
+    let sql = sqlx::AssertSqlSafe(format!(
+        "update thing set key = gen_random_uuid() where id = {sam}"
+    ));
+    assert_eq!(
+        sqlx::query(sql).execute(&w.db).await.map_err(code).err(),
+        Some("AN403".into())
     );
     assert_eq!(w.one(format!("select (select count(*) from named where thing = {priya}) + (select count(*) from member where person = {priya}) + (select count(*) from may where thing = {priya}) + (select count(*) from history where thing = {priya})")).await, 0);
     assert!(!w.may(sam, "see", priya).await);

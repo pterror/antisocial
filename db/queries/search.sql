@@ -20,5 +20,5 @@ hits as (
   union all
   select thing from rest where can($1, 'see', thing)
   limit $6)
-select h.thing, c.*, (select array_agg(p.place) from placed p where p.thing = h.thing and p.shares) as places
+select h.thing, c.*, (select array_agg(p.place) from placed p where p.thing = h.thing and p.shares and can($1, 'see', p.place)) as places
 from hits h, lateral card($1, h.thing, null) c order by h.thing desc
