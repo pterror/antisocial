@@ -555,6 +555,8 @@ export class Client {
     const { name, args } = h.view;
     h.asked = true;
     h.askedAt = Date.now();
+    clearTimeout(h.retry);
+    h.retry = undefined;
     if (name === "text") {
       this.connection.send({ open: h.n, view: name, args: { ...args, after: h.view.complete } });
       return;
