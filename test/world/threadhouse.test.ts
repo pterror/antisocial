@@ -121,6 +121,26 @@ describe.skipIf(!canBrowse)("Threadhouse", () => {
     await done(priya, tomek);
   });
 
+  test("a long discussion is all there, each time it's opened, and what's voted for goes up", async () => {
+    const priya = await as(PRIYA);
+    const at = await community(priya, "long talks", []);
+    const thing = await act(priya, "say", { place: at, name: "a long one", text: "say more" });
+    await priya.evaluate(`(async () => { const said = []; for (let i = 0; i < 450; i++) said.push(world.act("say", { place: "${thing}", reply_to: "${thing}", text: "word " + i }).done); const no = (await Promise.all(said)).find((o) => !o.ok); if (no) throw new Error(no.why); })()`);
+    await go(priya, `c/${at}`);
+    // More than two of the pages it comes in; and again at once, while what was asked for before is still held.
+    for (let i = 0; i < 3; i++) {
+      await press(priya, ".thread-link");
+      await so(priya, `all(".replies article.item").length === 450`);
+      await press(priya, "a, button", "Back");
+      await so(priya, `all(".replies article.item").length === 0 && titles().length === 1`);
+    }
+    await press(priya, ".thread-link");
+    await on(priya, `all(".replies article.item").find((x) => x.querySelector(".text")?.textContent.trim() === "word 7")`, ".reaction[data-value='1']");
+    await priya.reload();
+    await so(priya, `all(".replies article.item").length === 450 && all(".replies article.item .text")[0].textContent.trim() === "word 7"`);
+    await done(priya);
+  });
+
   test("a community made here: people come by a link, a moderator is made and removes somebody, and the mod log has it", async () => {
     const priya = await as(PRIYA);
     await press(priya, ".create-space", "Create a community");

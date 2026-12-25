@@ -80,6 +80,7 @@ interface Somebody {
 async function open(browser: Browser, who: "priya" | "tomek"): Promise<Somebody> {
   const page = await (await browser.createBrowserContext()).newPage();
   await page.setViewport({ width: 1400, height: 850 });
+  page.setDefaultTimeout(120_000);
   await page.evaluateOnNewDocument(inPage);
   await page.goto(`${base ?? ""}/`, { waitUntil: "networkidle2" });
   if (demo !== null) {
