@@ -191,18 +191,21 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
                 &[("things", Things, true)], Live::Again)
             .items("null::bigint").above("$2::bigint[]"),
         query("notices", db::NOTICES, &[("before", Time, false), count], Live::Again)
-            .ids(&["at", "why", "actor", "about", "item"]).things(&["actor", "about", "item"])
+            .ids(&["at", "why", "actor", "about", "item"]).things(&["actor", "about", "item", "place", "within"])
             .above("array(select coalesce(q.item, q.about) from q_ q)")
-            .when(&[("notice.person", Me), ("hears.person", Me), ("refers.target", Sql("array(select m.of from member m where m.person = $1)")),
-                ("placed.place", Sql("array(select h.place from hears h where h.person = $1 and h.why = 'in' and h.yes)"))]),
+            .when(&[("notice.person", Me), ("hears.person", Me), ("mute.person", Me), ("member.person", Me),
+                ("refers.target", Sql("array(select m.of from member m where m.person = $1)")), ("placed.place", Sql("array(select h.place from heard_places($1) h)"))]),
         query("my_places", db::MY_PLACES, &[], Live::Again)
-            .ids(&["place"]).things(&["place", "people.person"])
-            .when(&[("member.person", Me), ("named.thing", Row("place")), ("member.of", Row("place"))]),
-        query("members", format!("select m.person, m.name, m.profile, m.since, m.role, m.rank, m.color from ({}\n) m", db::MEMBERS),
+            .ids(&["place"]).things(&["place", "people.person", "pictures.picture"])
+            .when(&[("member.person", Me), ("named.thing", Row("place")), ("member.of", Row("place")), ("pictured.thing", Row("place")), ("channel.thing", Row("place"))]),
+        query("members", format!("select m.person, m.name, m.profile, m.picture, m.since, m.role, m.rank, m.color from ({}\n) m", db::MEMBERS),
                 &[("place", Thing, true), ("after", Text, false), ("after_person", Thing, false), count], Live::Again)
-            .ids(&["person"]).things(&["person", "role", "profile"]).right("members", 0, false).above(ARG)
+            .ids(&["person"]).things(&["person", "role", "profile", "picture"]).right("members", 0, false).above(ARG)
             .when(&[("member.of", Arg(0)), ("known_as.place", Arg(0)), ("known_as.person", Row("person")), ("named.thing", Row("person")), ("named.thing", Row("profile")),
-                ("member.person", Row("person"))]),
+                ("pictured.thing", Row("person")), ("member.person", Row("person"))]),
+        query("roles_of", db::ROLES_OF, &[("place", Thing, true), ("person", Thing, true)], Live::Again)
+            .ids(&["role"]).things(&["role", "actor"]).right("members", 0, false).above(ARG)
+            .when(&[("member.person", Arg(1)), ("placed.place", Arg(0)), ("role.thing", Row("role")), ("named.thing", Row("role"))]),
         query("person", db::PERSON, &[("person", Thing, true), ("place", Thing, false)], Live::Again)
             .ids(&["id"]).things(&["id", "profile", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
             .when(&[("named.thing", Arg(0)), ("said.thing", Arg(0)), ("handle.thing", Arg(0)), ("pictured.thing", Arg(0)), ("detail.thing", Arg(0)),
@@ -243,7 +246,8 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .above("array(select f.place from follow f where f.person = $1)")
             .when(&[("follow.person", Me), ("viewed.person", Me), ("placed.place", Sql("array(select f.place from follow f where f.person = $1)"))]),
         query("deeds", db::DEEDS, &[("place", Thing, true), ("before", Int, false), count], Live::Again)
-            .ids(&["id"]).things(&["who"]).right("moderate", 0, false).above(ARG).when(&[("deed.place", Arg(0))]),
+            .ids(&["id"]).things(&["who", "place", "other", "whose"]).right("moderate", 0, false).above(ARG)
+            .when(&[("deed.place", Sql("array(select with_channels($2))")), ("placed.place", Arg(0)), ("channel.under", Arg(0))]),
         query("filters", db::FILTERS, &[("place", Thing, true)], Live::Again)
             .ids(&["id"]).things(&["actor"]).right("rule", 0, false).above(ARG).when(&[("filter.place", Arg(0))]),
         query("whenevers", db::WHENEVERS, &[("place", Thing, false)], Live::Again)
@@ -255,10 +259,16 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         // As of when they're asked: something new doesn't come into them by itself, and what's in them is kept up to date.
         query("trends", db::TRENDS, &[("place", Thing, true), ("since", Time, true), count], Live::Again)
             .ids(&["tag"]).things(&["tag"]).right("see", 0, true).above(ARG),
-        query("search", db::SEARCH, &[("words", Text, true), ("by", Thing, false), ("kind", KindName, false), ("before", Thing, false), count], Live::Again)
+        query("search", db::SEARCH, &[("words", Text, false), ("by", Thing, false), ("kind", KindName, false), ("before", Thing, false), count,
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
             .items("null::bigint").things(&["places"]).above(ALL),
-        query("search_in", db::SEARCH_IN, &[("words", Text, true), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count], Live::Again)
-            .items("null::bigint").above(ALL),
+        query("search_in", db::SEARCH_IN, &[("words", Text, false), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count,
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
+            .items("q.place").things(&["place"]).above(ALL),
+        // What a code leads to is for whoever has the code, so no right is asked.
+        query("invite", db::INVITE, &[("code", Text, true)], Live::Again)
+            .ids(&["place"]).things(&["place", "actor", "pictures.picture"])
+            .when(&[("invite.to", Row("place")), ("invites_paused.place", Row("place")), ("named.thing", Row("place")), ("pictured.thing", Row("place")), ("member.person", Me)]),
         query("find", db::FIND, &[("start", Text, true), count], Live::Again),
 
         query("pins", db::PINS, &[("place", Thing, true)], Live::Again)
@@ -281,8 +291,8 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("labeled", placed(db::LABELED, "$2", "p.rank"), &[("place", Thing, true), ("label", Thing, true), ("before", Int, false), count], Live::Again)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE).when(&[("labeled.label", Arg(1))]),
         query("threads", db::THREADS, &[("place", Thing, true), ("closed", Yes, false), count], Live::Again)
-            .things(&["actor", "on"]).right("see", 0, true).above(ALL_AND_ARG)
-            .when(&[("placed.place", Arg(0)), ("channel.under", Arg(0)), ("placed.place", Row("thing")), ("member.of", Row("thing")), ("named.thing", Row("thing"))]),
+            .things(&["actor", "on", "under", "newest", "newest_by"]).right("see", 0, true).above(ALL_AND_ARG)
+            .when(&[("channel.under", Arg(0)), ("channel.thing", Row("thing")), ("placed.place", Row("thing")), ("said.thing", Row("newest")), ("member.of", Row("thing")), ("named.thing", Row("thing"))]),
         query("follows", db::FOLLOWS, &[("person", Thing, true), ("they", Yes, false), ("before", Time, false), count], Live::Again)
             .ids(&["person"]).things(&["person"]).right("see", 0, true).above(ARG).when(&[("follow.person", Arg(0)), ("follow.place", Arg(0))]),
         query("welcome", db::WELCOME, &[("place", Thing, true)], Live::Again)
@@ -649,8 +659,19 @@ pub struct Item {
     pub value: Map<String, Value>,
     /// What's shown along with it.
     pub parts: Vec<(i64, Uuid)>,
-    /// When it points at things its asker may not see, which this leaves out: those, and its `refers` and `is` with them.
-    pub fuller: Option<(Vec<i64>, Map<String, Value>)>,
+    /// What it points at that not everyone who sees it may see.
+    pub apart: Vec<i64>,
+    /// What was left out of it and of what's shown in it, since its asker may not see it, or it's for many at once.
+    pub fuller: Vec<Fuller>,
+}
+
+/// A thing that points at others this was asked without, those, and its `refers` and `is` with them.
+#[derive(Debug, Clone)]
+pub struct Fuller {
+    pub thing: i64,
+    pub key: Uuid,
+    pub those: Vec<i64>,
+    pub rest: Map<String, Value>,
 }
 
 #[derive(Debug)]
@@ -743,7 +764,7 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
   (select array_agg(distinct m.thing) from a_, may m where m.thing = any (a_.a)) as ruled,
-  (select jsonb_agg(jsonb_build_array(w.who, w.place, server.called(w.who, null), case when exists (select 1 from known_as k where k.person = w.who and k.place = w.place and k.place <> 1) then server.called(w.who, w.place) end)) from w_ w) as people");
+  (select jsonb_agg(jsonb_build_array(w.who, w.place, server.called(w.who, null), case when known_at(w.who, w.place) is not null then server.called(w.who, w.place) end)) from w_ w) as people");
     }
     s
 }
@@ -874,7 +895,7 @@ impl Asker<'_> {
             for i in items.values_mut() {
                 self.each_thing(&mut i.value, &mut |v| wanted.extend(v.as_i64()));
             }
-            self.leave_out(me, &mut items).await?;
+            self.leave_out(me, q.name == "shared", &mut items).await?;
             for p in &people {
                 wanted.extend([&p[0], &p[1], &p[2]["picture"], &p[2]["profile"], &p[3]["picture"], &p[3]["profile"]].iter().filter_map(|v| v.as_i64()));
             }
@@ -899,22 +920,27 @@ impl Asker<'_> {
         let mut put = |v: &mut Value| *v = v.as_i64().and_then(|id| keys.get(&id)).map_or(Value::Null, |k| json!(k));
         for i in items.values_mut() {
             self.each_thing(&mut i.value, &mut put);
-            if let Some((_, whole)) = &mut i.fuller {
-                self.each_thing(whole, &mut put);
+            for f in &mut i.fuller {
+                self.each_thing(&mut f.rest, &mut put);
             }
         }
         for p in &mut parts {
             let (parent, part) = (p["parent"].as_i64().unwrap_or(0), p["part"].as_i64().unwrap_or(0));
             let Some(key) = keys.get(&part) else { continue };
             let mut v = json!({"thing": key, "pos": p["pos"], "rank": p["rank"]});
+            let mut apart = (vec![], vec![]);
             // One that's only pointed at isn't shown by this, whether or not it's in the answer for another reason.
             if let Some(i) = items.get(&part).filter(|_| p["key"].is_string()) {
                 // Not in turn with what's in that, whether or not that's in the answer as well.
                 let mut item = i.value.clone();
                 item.remove("parts");
                 v["item"] = Value::Object(item);
+                apart = (i.apart.clone(), i.fuller.iter().filter(|f| f.thing == part).cloned().collect());
             }
             if let Some(i) = items.get_mut(&parent) {
+                i.ruled |= !apart.0.is_empty();
+                i.apart.extend(apart.0);
+                i.fuller.extend(apart.1);
                 i.value.entry("parts").or_insert_with(|| json!([])).as_array_mut().unwrap().push(v);
                 if p["key"].is_string() {
                     i.parts.push((part, *key));
@@ -1012,11 +1038,11 @@ impl Asker<'_> {
         if !r["mine"].is_null() {
             value.insert("mine".into(), r["mine"].clone());
         }
-        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![], fuller: None }
+        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![], apart: vec![], fuller: vec![] }
     }
 
     /// Takes out of items what they point at that the asker may not see.
-    async fn leave_out(&self, me: Option<i64>, items: &mut FxHashMap<i64, Item>) -> sqlx::Result<()> {
+    async fn leave_out(&self, me: Option<i64>, shared: bool, items: &mut FxHashMap<i64, Item>) -> sqlx::Result<()> {
         let (mut from, mut to) = (vec![], vec![]);
         for (id, i) in items.iter_mut() {
             self.each_pointer(&mut i.value, &mut |v| {
@@ -1029,12 +1055,21 @@ impl Asker<'_> {
         if from.is_empty() {
             return Ok(());
         }
-        let hidden: Vec<(i64, i64)> =
-            sqlx::query_as("select \"from\", \"to\" from pointed_at($1, $2, $3) where not may").bind(me).bind(from).bind(to).fetch_all(self.db).await?;
+        let apart: Vec<(i64, i64, bool)> =
+            sqlx::query_as("select \"from\", \"to\", may from pointed_at($1, $2, $3)").bind(me).bind(from).bind(to).fetch_all(self.db).await?;
+        for (id, to, _) in &apart {
+            if let Some(i) = items.get_mut(id) {
+                // As with rules of its own: what it says is each one's own question.
+                i.ruled = true;
+                i.apart.push(*to);
+            }
+        }
+        // What nobody is refused who isn't signed in may still be refused to someone, by who made it.
+        let hidden: Vec<(i64, i64)> = apart.into_iter().filter(|a| shared || !a.2).map(|a| (a.0, a.1)).collect();
         for (id, _) in &hidden {
-            let Some(i) = items.get_mut(id).filter(|i| i.fuller.is_none()) else { continue };
+            let Some(i) = items.get_mut(id).filter(|i| i.fuller.is_empty()) else { continue };
             let those: Vec<i64> = hidden.iter().filter(|h| h.0 == *id).map(|h| h.1).collect();
-            let whole = ["refers", "is"].iter().filter_map(|k| Some(((*k).to_owned(), i.value.get(*k)?.clone()))).collect();
+            let rest = ["refers", "is"].iter().filter_map(|k| Some(((*k).to_owned(), i.value.get(*k)?.clone()))).collect();
             self.each_pointer(&mut i.value, &mut |v| {
                 if v.as_i64().is_some_and(|t| those.contains(&t)) {
                     *v = Value::Null;
@@ -1046,7 +1081,7 @@ impl Asker<'_> {
                     i.value.remove("refers");
                 }
             }
-            i.fuller = Some((those, whole));
+            i.fuller.push(Fuller { thing: *id, key: i.key, those, rest });
         }
         Ok(())
     }

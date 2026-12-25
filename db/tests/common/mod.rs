@@ -20,6 +20,7 @@ pub enum Arg {
     Time(&'static str),
     NoTime,
     Count(i32),
+    Yes(bool),
 }
 pub use Arg::*;
 
@@ -82,6 +83,7 @@ impl World {
                 NoText => q.bind(None::<String>),
                 NoTime => q.bind(None::<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>>),
                 Count(v) => q.bind(v),
+                Yes(v) => q.bind(v),
             };
         }
         q.fetch_all(&self.db).await.unwrap()

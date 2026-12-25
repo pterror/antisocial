@@ -193,7 +193,7 @@ async fn everybody_ends_up_with_what_is_so() {
                             .filter(|m| m.contains(&key) || m.contains("\"view\""))
                             .map(|m| {
                                 if m.contains("\"view\"") {
-                                    format!("{} ... has it: {}", m.chars().take(120).collect::<String>(), m.contains(&format!("[\"{key}\"")))
+                                    format!("{} ... has it: {}", m.chars().take(60).collect::<String>(), m.contains(&format!("[\"{key}\"")))
                                 } else {
                                     m
                                 }
@@ -201,7 +201,7 @@ async fn everybody_ends_up_with_what_is_so() {
                             .collect();
                     let id: i64 = t.one(format!("select coalesce((select id from thing where key = '{key}'), 0)")).await;
                     let who = t.id(me.c.key()).await;
-                    let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}))")).await;
+                    let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}), 'at', (select jsonb_agg(jsonb_build_object('key', x.key, 'id', x.id, 'by', x.author, 'may', can({who}, 'see', x.id), 'placed', (select jsonb_agg(p) from placed p where p.thing = x.id), 'rules', (select jsonb_agg(m) from may m where m.thing = x.id), 'pointed', (select jsonb_agg(p) from pointed_at({who}, array[{id}::bigint], array[x.id]) p))) from refers f join thing x on x.id = f.target where f.thing = {id}))")).await;
                     wrong.push(format!("{} {view} {args}\n  {d}\n  {why}\n    {}", me.c.who.name, of.join("\n    ")));
                     break;
                 }

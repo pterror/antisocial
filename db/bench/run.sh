@@ -47,9 +47,12 @@ for who in "$busy busy" "$usual usual"; do
   run "$as: places I'm in" my_places "$me"
   run "$as: a server's channels" holds "$me" "$(server_of "$me")"
   run "$as: notices, 30" notices "$me" null 30
-  run "$as: search, a rare word, everywhere" search "$me" "'w29000'" null null null 20
-  run "$as: search, a common word, everywhere" search "$me" "'w3'" null null null 20
-  run "$as: search, two common words, in my channels" search_in "$me" "'w3 w10'" "'$(channels_of "$me" 100)'" null null 20
+  run "$as: search, a rare word, everywhere" search "$me" "'w29000'" null null null 20 null null null null
+  run "$as: search, a common word, everywhere" search "$me" "'w3'" null null null 20 null null null null
+  run "$as: search, two common words, in my channels" search_in "$me" "'w3 w10'" "'$(channels_of "$me" 100)'" null null 20 null null null null
+  run "$as: search, a common word with a link of a month, in my channels" search_in "$me" "'w3'" "'$(channels_of "$me" 100)'" null null 20 "'{link}'" null "now() - interval '1 month'" null
+  run "$as: search, pictures of anyone, in my channels" search_in "$me" null "'$(channels_of "$me" 100)'" null null 20 "'{image}'" null null null
+  run "$as: search, what someone said, everywhere" search "$me" null "$me" null null 20 null null null null
 done
 run "the largest channel, newest 50" place "$busy" "$largest" null 50
 run "the largest channel, 50 from the middle" place "$busy" "$largest" "$middle" 50
