@@ -31,8 +31,8 @@ const GATHER_MS = 60;
 /** How much of the longest message an edit's bytes may take, which base64 makes a third longer. */
 const SHARE = 0.6;
 
-/** An act's edit, as the client's own store and the server take it. */
-export const editOf = (doc: Y.Doc): string => encode(Y.encodeStateAsUpdate(doc));
+/** What a document says beyond `since` (a state vector), as `merge` takes it. */
+export const editOf = (doc: Y.Doc, since?: Uint8Array): string => encode(Y.encodeStateAsUpdate(doc, since));
 
 /** Opens the words of `thing`. `write`: whether they'll be written in, which needs the right to. */
 export function openText(client: Client, thing: Key, write: boolean): Together {
