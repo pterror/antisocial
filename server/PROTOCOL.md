@@ -117,6 +117,8 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
 
 - `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that.
 - What's empty isn't there: no `counts` means none.
+- What it points at (in `refers`, or an event's `place_in`) and they may not see is left out, or `null`. People are always named. Live, the item comes without it for everyone, and whoever may see it is told right after with `{"thing": key, "refers", "is"}`.
+- What's only pointed at from a place (`"shares": false`) and they may not see isn't in the place's rows, unless they put it there themselves.
 - `mine` also has `{"what": "kept", "place"}` for each place from which they point at it: their own page (a repost), a list of theirs. When it's taken out of a list on another screen, that shows once the thing is read again.
 - Without `item`, they may know that something is there and not what it is. `shares: false` says it's only pointed to, as in a repost: it's shown by its own rules.
 - `parts` are what was said along with it (pictures, a quoted card), up to a number; `item` in them has no `parts` of its own.

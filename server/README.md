@@ -14,7 +14,9 @@ psql -c 'create role world_login login replication in role world_server'
 cargo run -- serve --database-url "postgres://world_login@localhost/world?host=$PGHOST" --dev-sign-in
 ```
 
-`serve --help` lists every setting; each is also an environment variable. Limits without a default aren't limited. The database needs `wal_level = logical`, and `max_wal_senders` and `max_replication_slots` of at least one for each server process. The tables have to belong to a superuser, since that's how `db` tells its own functions from what others add.
+The login needs `replication` of its own, and every connection does `set role world_server` by itself.
+
+`serve --help` lists every setting; each is also an environment variable. Limits without a default aren't limited. A server opens up to about 95 connections, 64 of them for acts, and Postgres' own `max_connections` is 100: raise it for more than one server, or lower `--act-connections`. The database needs `wal_level = logical`, and `max_wal_senders` and `max_replication_slots` of at least one for each server process. The tables have to belong to a superuser, since that's how `db` tells its own functions from what others add.
 
 `cargo test` needs the same `DATABASE_URL` and `nats-server`. Each test makes a database of its own.
 
@@ -50,7 +52,7 @@ cargo run -- serve --database-url "postgres://world_login@localhost/world?host=$
 
 With `examples/load.rs`, on a Ryzen 9 9900X (12 cores, 24 threads), 60 GB of memory, NVMe with btrfs, Linux 7.3.5, PostgreSQL 18.7 with its default settings, migrations to 0016. The people, Postgres and the server were all on that one machine, which was busy with other programs (load average 14 to 34), and there was no network in between. One run each. Confirming a write takes this disk 4 to 7 ms, which is most of an act's time.
 
-Everyone is in a room of 50, and has four things open: the room, who is there, what's new, and their places. Milliseconds from sending an act until another has what it did:
+These were with 16 `--act-connections`, which was the default until then; what that did is below. Everyone is in a room of 50, and has four things open: the room, who is there, what's new, and their places. Milliseconds from sending an act until another has what it did:
 
 | connected | acts a second | messages out a second | median | 90 % | 99 % | processor, of one core |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -65,6 +67,17 @@ Everyone is in a room of 50, and has four things open: the room, who is there, w
 
 The server adds about 1 ms to the act itself at the median, and up to 4 ms at 2,000 a second. The slow ones were slow in Postgres: whoever acted waited just as long.
 
+**Why some were slow.** They waited for the disk. An act holds its connection until the disk has confirmed it, about 3.6 ms here for one small write and up to 240 ms at worst. All that wait at the same moment are confirmed by one write, but only as many can wait as there are connections, so 16 of them do at most about 2,000 acts a second and stand in line after each hiccup. While it was slow, all 16 were in Postgres' `WALWrite` or `WalSync`, and next to none waited for a lock. The same machine, on another day and busier (load average 25 to 50), migrations to 0018, one run each, 20,000 connected, milliseconds until an act is done for who did it:
+
+| connections for acts | waits for the disk | 1,000 a second: median, 90 %, 99 % | 2,000 a second: median, 90 %, 99 % |
+| --- | --- | --- | --- |
+| 16 | yes | 8.6, 38, 249 | 291, 561, 777 |
+| 32 | yes | 13, 26, 47 | 214, 432, 547 |
+| 64 | yes | 8.9, 20, 65 | 17, 47, 87 |
+| 16 | no (`synchronous_commit` off) | 3.7, 8.8, 25 | 6.9, 15, 30 |
+
+So 64 is the default now. With it and 60,000 connected, 1,000 acts a second reach another in 24, 45 and 378 ms; the disk's worst moment in that run took 238 ms. What's left of the slow ones is the disk itself: one that confirms faster, or that has a battery and confirms from memory, takes them away. To repeat it: `examples/load.rs --people 20000 --rates 100,1000,2000` against `serve --act-connections …`, on a database of its own.
+
 | connected | memory each, nothing open | with the four open | everyone opening them at once |
 | --- | --- | --- | --- |
 | 1,000 | 70 KB | 150 KB | 1.4 s |
@@ -75,7 +88,7 @@ The server adds about 1 ms to the act itself at the median, and up to 4 ms at 2,
 
 - One thing said to 10,000 people who have the same room open: the median has it after 19 ms, the last after 27.
 - That room closed to all 10,000: the last is told after 131 ms.
-- As many acts as it can, 200 people without a pause: 1,300 to 2,300 a second in different runs. In an earlier run 48 `--act-connections` instead of 16 made it 2,300 instead of 1,450.
+- As many acts as it can, 200 people without a pause: 1,300 to 2,300 a second in different runs. That was with 16 `--act-connections`; in an earlier run 48 made it 2,300 instead of 1,450.
 
 ## What it doesn't do
 
