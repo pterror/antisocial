@@ -292,6 +292,25 @@ impl To {
     }
 }
 
+/// Things, and for whom each is news. What a view missed is passed on together with what's new to everyone, and one may
+/// have to do with a thing that the other is about as well.
+#[derive(Default)]
+struct News(FxHashMap<i64, To>);
+impl News {
+    fn add(&mut self, thing: i64, to: To) {
+        self.0.entry(thing).or_insert_with(|| To::Only(Default::default())).add(to);
+    }
+    fn all(&mut self, things: impl IntoIterator<Item = i64>) {
+        things.into_iter().for_each(|t| self.add(t, To::All));
+    }
+    fn has(&self, thing: i64, view: usize) -> bool {
+        self.0.get(&thing).is_some_and(|to| to.has(view))
+    }
+    fn to_all(&self, thing: i64) -> bool {
+        matches!(self.0.get(&thing), Some(To::All))
+    }
+}
+
 /// What of a thing changed.
 #[derive(Clone, Default, Debug)]
 struct Aspects {
@@ -333,9 +352,9 @@ struct Plan {
     renamed: FxHashSet<i64>,
     gone: FxHashSet<i64>,
     /// Things made just now.
-    born: FxHashSet<i64>,
+    born: News,
     /// Things that may be seen by others than before.
-    turned: FxHashSet<i64>,
+    turned: News,
     texts: Vec<(i64, i32)>,
     /// What changes so often that it may be put off, and by which transaction.
     often: Vec<(i64, u32)>,
@@ -343,7 +362,7 @@ struct Plan {
     /// Things whose rules about groups changed: whether for seeing, or only for something else.
     rules: Vec<(u32, i64, bool)>,
     /// Things with rules of their own, or that had some.
-    ruled: FxHashSet<i64>,
+    ruled: News,
     /// Things that came to be somewhere else.
     moved: Vec<(u32, i64)>,
     /// Those for whom something they may do changed.
@@ -1508,7 +1527,7 @@ impl Hub {
                 let (Some(thing), Some(place)) = (r.thing("thing"), r.thing("place")) else { return };
                 let points = r.text("shares") == Some("f");
                 if !points {
-                    plan.turned.insert(thing);
+                    plan.turned.add(thing, To::of(w));
                 }
                 if self.places.contains_key(&place) {
                     plan.arrivals.entry((thing, place)).or_insert_with(|| To::Only(Default::default())).add(To::of(w));
@@ -1518,7 +1537,7 @@ impl Hub {
                     dirty(plan, place, Aspects { parts: true, ..Default::default() });
                 }
                 // Who points at it from where is theirs to know.
-                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && (self.watched(thing) || plan.born.contains(&thing))) {
+                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && (self.watched(thing) || plan.born.0.contains_key(&thing))) {
                     plan.mine.insert((p, thing));
                 }
                 // Something that only points here opens nothing.
@@ -1545,7 +1564,7 @@ impl Hub {
                         dirty(plan, thing, Aspects { author: true, ..Default::default() });
                     }
                     Op::New => {
-                        plan.born.insert(thing);
+                        plan.born.add(thing, To::of(w));
                     }
                 }
             }
@@ -1553,7 +1572,7 @@ impl Hub {
                 let (Some(thing), Some(who)) = (r.thing("thing"), r.thing("who")) else { return };
                 let catalog = self.world.catalog.load();
                 let has = |acts: &[String]| r.text("act").is_none_or(|a| acts.iter().any(|x| x == a));
-                plan.ruled.insert(thing);
+                plan.ruled.add(thing, To::of(w));
                 if has(&catalog.notices) {
                     plan.notice.insert(thing);
                 }
@@ -1919,11 +1938,11 @@ impl Hub {
             plan.came = more.clone();
             plan.persons.extend(more.persons);
             // For those it's allowed to now, it's as if it had just come.
-            plan.ruled.extend(more.rules.iter().map(|r| r.1));
+            plan.ruled.all(more.rules.iter().map(|r| r.1));
             plan.rules.extend(more.rules);
         }
-        if !plan.ruled.is_empty() || !plan.files.is_empty() || !plan.persons.is_empty() {
-            let ruled: Vec<i64> = plan.ruled.iter().copied().collect();
+        if !plan.ruled.0.is_empty() || !plan.files.is_empty() || !plan.persons.is_empty() {
+            let ruled: Vec<i64> = plan.ruled.0.keys().copied().collect();
             let sql = format!(
                 "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
                    (select jsonb_agg(jsonb_build_array(p.thing, p.place)) from placed p where p.thing = any ($1)) as places,
@@ -1937,27 +1956,36 @@ impl Hub {
             // What has rules of its own may now be there for some it wasn't there for.
             for p in r.get::<Option<Value>, _>("places").iter().filter_map(Value::as_array).flatten() {
                 let (Some(thing), Some(place)) = (p[0].as_i64(), p[1].as_i64()) else { continue };
+                let to = &plan.ruled.0[&thing];
                 if self.places.contains_key(&place) {
-                    plan.arrivals.entry((thing, place)).or_insert(To::All);
+                    plan.arrivals.entry((thing, place)).or_insert_with(|| to.clone()).add(to.clone());
                 }
                 // A piece with rules of its own isn't shown with what it's in.
                 if self.watched(place) {
-                    plan.dirty.entry(place).or_insert_with(|| (Aspects::default(), To::All)).0.parts = true;
+                    let e = plan.dirty.entry(place).or_insert_with(|| (Aspects::default(), to.clone()));
+                    e.0.parts = true;
+                    e.1.add(to.clone());
                 }
             }
             for m in r.get::<Option<Vec<i64>>, _>("media").unwrap_or_default() {
                 if self.watched(m) {
-                    plan.dirty.entry(m).or_insert_with(|| (Aspects::default(), To::All)).0.kinds.push("media".into());
+                    let e = plan.dirty.entry(m).or_insert_with(|| (Aspects::default(), To::All));
+                    e.0.add(Aspects { kinds: vec!["media".into()], ..Default::default() });
+                    e.1 = To::All;
                 }
             }
         }
 
         // What points at something that others may see now is there otherwise for some of those who have it.
-        let turned: Vec<i64> = plan.turned.union(&plan.ruled).filter(|t| !plan.born.contains(t)).copied().collect();
+        // Those to whom it's new get what points at it after it, as it is now.
+        let turned: Vec<i64> = plan.turned.0.keys().chain(plan.ruled.0.keys()).filter(|t| !plan.born.to_all(**t)).copied().collect();
         if !turned.is_empty() {
-            let from: Vec<i64> = sqlx::query_scalar("select distinct r.thing from refers r where r.target = any ($1)").bind(&turned).fetch_all(db).await?;
-            for v in from.into_iter().filter(|t| self.watched(*t)).flat_map(|t| self.all_holders(t)).collect::<FxHashSet<usize>>() {
-                plan.again.insert((0, v));
+            let from: Vec<(i64, i64)> =
+                sqlx::query_as("select distinct r.thing, r.target from refers r where r.target = any ($1)").bind(&turned).fetch_all(db).await?;
+            for (thing, to) in from.into_iter().filter(|f| self.watched(f.0)) {
+                let news = |v: &usize| (plan.turned.has(to, *v) || plan.ruled.has(to, *v)) && !plan.born.has(to, *v);
+                let some: Vec<usize> = self.all_holders(thing).into_iter().filter(news).collect();
+                plan.again.extend(some.into_iter().map(|v| (0, v)));
             }
         }
 
@@ -2088,7 +2116,7 @@ impl Hub {
             let Some(item) = a.row.as_ref().and_then(|r| r.item.as_ref()) else { continue };
             let counted = counted(item, true);
             let old: Vec<i64> =
-                std::iter::once(*thing).chain(item.parts.iter().map(|p| p.0)).filter(|t| !counted.contains(t) && !plan.born.contains(t)).collect();
+                std::iter::once(*thing).chain(item.parts.iter().map(|p| p.0)).filter(|t| !counted.contains(t) && !plan.born.to_all(*t)).collect();
             if !old.is_empty() {
                 let to = &plan.arrivals[&(*thing, *place)];
                 let viewers = self.places[place].viewers.iter().filter(|(n, v)| !v.counts && v.tail && to.has(**n));
@@ -2432,11 +2460,11 @@ impl Hub {
                 }
             }
             // No longer for everyone who sees the place.
-            if !everyones && let Some(p) = self.places.get_mut(&place) {
-                let_go(p, &mut self.tail_of, &mut self.authors, place, thing);
+            if !everyones {
+                self.each_its_own(place, thing, &a.above);
             }
-        } else if let Some(p) = self.places.get_mut(&place) {
-            let_go(p, &mut self.tail_of, &mut self.authors, place, thing);
+        } else {
+            self.each_its_own(place, thing, &[]);
         }
         if !out.is_empty() {
             self.each_once(out.iter().copied(), &json!({"out": place_key, "thing": key}).to_string().into());
@@ -2446,6 +2474,29 @@ impl Hub {
                     self.again(v, Some(place));
                 } else if self.views[v].things.swap_remove(&thing) {
                     remove(&mut self.things, thing, v);
+                }
+            }
+        }
+    }
+
+    /// Something is no longer among what's kept once for all who have the place open. Those who had it by that have it
+    /// each for themselves: this may be told to only some of them, for whom it was read after something that the others
+    /// are yet to hear of.
+    fn each_its_own(&mut self, place: i64, thing: i64, above: &[i64]) {
+        let Some(p) = self.places.get_mut(&place) else { return };
+        let Some(pos) = p.rows.get(&thing).map(|r| r.pos) else { return };
+        let had: Vec<usize> = p.viewers.iter().filter(|(_, v)| !v.counts && v.floor <= pos).map(|v| *v.0).collect();
+        let_go(p, &mut self.tail_of, &mut self.authors, place, thing);
+        for v in had {
+            let view = &mut self.views[v];
+            view.ruled = true;
+            if view.things.insert(thing) {
+                self.things.entry(thing).or_default().add(v);
+            }
+            for t in above {
+                if !view.above.contains(t) {
+                    view.above.push(*t);
+                    self.above.entry(*t).or_default().add(v);
                 }
             }
         }

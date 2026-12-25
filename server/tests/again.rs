@@ -374,7 +374,7 @@ async fn shown_comes_after_counts_that_were_put_off() {
 
 /// While others keep opening a place, what they missed meanwhile is passed on together with what's new to everyone, and
 /// what's read for that is often newer than what the rest have heard.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn what_some_are_told_early_is_told_to_everyone() {
     let t = Test::new("again_early").await;
     let s = Arc::new(t.serve().await);
@@ -384,7 +384,7 @@ async fn what_some_are_told_early_is_told_to_everyone() {
     let (n, _) = bo.open("place", json!({"place": room})).await;
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut others = vec![];
-    for i in 0..6 {
+    for i in 0..16 {
         let mut c = t.person(&s, &format!("c{i}")).await;
         c.act("join_in", json!({"place": place})).await;
         let done = done.clone();
@@ -396,7 +396,7 @@ async fn what_some_are_told_early_is_told_to_everyone() {
             }
         }));
     }
-    for _ in 0..100 {
+    for _ in 0..150 {
         let hidden = ada.say(room, "to be hidden").await;
         let reply = ada.make("say", json!({"place": room, "text": "reply", "reply_to": hidden})).await;
         ada.act("allow", json!({"thing": hidden, "act": "see", "stand": "anyone", "yes": false, "weight": 1})).await;
