@@ -1988,10 +1988,12 @@ impl Hub {
         for ((thing, place), a) in &facts.arrivals {
             let Some(item) = a.row.as_ref().and_then(|r| r.item.as_ref()) else { continue };
             let counted = counted(item, true);
-            if !counted.contains(thing) && !plan.born.contains(thing) {
+            let old: Vec<i64> =
+                std::iter::once(*thing).chain(item.parts.iter().map(|p| p.0)).filter(|t| !counted.contains(t) && !plan.born.contains(t)).collect();
+            if !old.is_empty() {
                 let to = &plan.arrivals[&(*thing, *place)];
                 let viewers = self.places[place].viewers.iter().filter(|(n, v)| !v.counts && v.tail && to.has(**n));
-                perhaps.extend(viewers.filter_map(|(_, v)| Some((self.conns[v.conn].person?, *thing))));
+                perhaps.extend(viewers.filter_map(|(_, v)| self.conns[v.conn].person).flat_map(|p| old.iter().map(move |t| (p, *t))));
             }
             if !counted.is_empty() {
                 let to = &plan.arrivals[&(*thing, *place)];
