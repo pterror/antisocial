@@ -24,7 +24,7 @@ const AUDIT: Obj[] = [
   { action: "removemoderator", label: "Remove moderator", did: ["took a role"], other: MODERATOR, text: "{by} removed u/{thing} as a moderator" },
   { action: "banuser", label: "Ban user", did: ["banned"], text: "{by} banned u/{thing}" },
   { action: "removecontributor", label: "Remove approved user", did: ["sent away"], text: "{by} removed u/{thing}" },
-  { action: "removelink", label: "Remove", did: ["removed"], text: "{by} removed {thing}" },
+  { action: "removelink", label: "Remove", did: ["removed"], others: true, text: "{by} removed {thing}" },
   { action: "sticky", label: "Sticky post", did: ["pinned"], text: "{by} stickied a post: {thing}" },
 ];
 
@@ -99,6 +99,7 @@ export const FORUM: Composition = {
       m("invite"),
       m("share-to", { label: "Crosspost", crosspost: true }),
       m("confirm"),
+      m("remove", { theirs: "Remove", answer: "comment", body: "It's gone for everyone in the community, and can't be brought back." }),
     ]),
   ]),
   item: POST,

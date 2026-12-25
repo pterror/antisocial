@@ -52,7 +52,7 @@ test("an item's menu does what the composition names to its author, and offers t
   const more = calls<[]>();
   const o = personActionsOptions.decode({ actions: [{ label: "Block {name}", undo: "Unblock {name}", does: "block-apart" }] });
   const n = { me: () => "priya", who, shownPerson: () => null, inForce: on, act: async (does: string, about: string, yes: boolean) => { const r = await act.run(does, about, yes); setOn(yes); return r; }, more: () => [{ label: "Pin", run: more.run }], personMore: () => [], icon };
-  const host = draw(() => personActions(o, n).item(said("dae"), 0));
+  const host = draw(() => personActions(o, n).item(said("dae")));
   await press(host, ".person-actions-open");
   expect(texts(host, ".person-action")).toEqual(["Pin", "Block dae"]);
   await press(host, ".person-action", "Block dae");
@@ -60,8 +60,28 @@ test("an item's menu does what the composition names to its author, and offers t
   await press(host, ".person-actions-open");
   await press(host, ".person-action", "Unblock dae");
   expect(act.of).toEqual([["block-apart", "dae", true], ["block-apart", "dae", false]]);
-  const own = draw(() => personActions(o, { ...n, more: () => [] }).item(said("priya"), 0));
+  const own = draw(() => personActions(o, { ...n, more: () => [] }).item(said("priya")));
   expect(own.querySelector("button")).toBeNull();
+});
+
+test("an action from another part is there for whoever may, and one that asks waits for the answer with the menu closed", async () => {
+  const [may, setMay] = createSignal(false);
+  const run = calls<[]>({ ok: false, reason: "It's locked." });
+  let answer: (yes: boolean) => void = () => undefined;
+  const host = draw(() => personActions(personActionsOptions.decode({ actions: [] }), { me: () => "priya", who, shownPerson: () => null, inForce: () => false, act: () => Promise.resolve({ ok: true }), more: () => [{ label: "Remove", may, ask: () => new Promise((r) => { answer = r; }), run: run.run }], personMore: () => [], icon }).item({ ...said("dae"), thing: "removed" }));
+  await press(host, ".person-actions-open");
+  expect(texts(host, ".person-action")).toEqual([]);
+  setMay(true);
+  await press(host, ".person-action", "Remove");
+  expect([one(host, ".person-actions-open").getAttribute("aria-expanded"), run.of.length]).toEqual(["false", 0]);
+  answer(false);
+  await settled();
+  expect(run.of.length).toBe(0);
+  await press(host, ".person-actions-open");
+  await press(host, ".person-action", "Remove");
+  answer(true);
+  await settled();
+  expect([run.of.length, texts(host, "[data-failed]")]).toEqual([1, ["It's locked."]]);
 });
 
 test("what an action on a person does has to be something there is", () => {

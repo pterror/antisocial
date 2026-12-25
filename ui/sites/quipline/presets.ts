@@ -59,7 +59,7 @@ const page = (main: Node[], aside: Node[] = [SEARCH, m("trends", { title: "Trend
     r("nav", "column", NAV, { size: 260, landmark: "banner" }),
     r("main", "column", main, { size: 600, landmark: "main" }),
     r("aside", "column", aside, { size: 350, landmark: "complementary", label: "Sidebar" }),
-    r("overlay", "stack", [m("profile-editor", { removable: ["banner"] }), m("composer", { ...COMPOSER, into: "own", surface: "dialog" }), m("emoji", { most: 0 }), m("following", FOLLOWS), m("confirm"), m("lists", { ...LISTS, part: "dialog" })]),
+    r("overlay", "stack", [m("profile-editor", { removable: ["banner"] }), m("composer", { ...COMPOSER, into: "own", surface: "dialog" }), m("emoji", { most: 0 }), m("following", FOLLOWS), m("confirm"), m("remove", { body: "This can’t be undone and it will be removed from your profile, the timeline of any accounts that follow you, and from search results." }), m("lists", { ...LISTS, part: "dialog" })]),
   ]);
 
 export const TIMELINE: Composition = {

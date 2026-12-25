@@ -99,6 +99,7 @@ const AUDIT: Obj[] = [
   { action: "invite-pause", label: "Update Invites", did: ["opened invitations"], text: "{by} resumed invites" },
   { action: "invite-delete", label: "Delete Invite", did: ["ended an invitation"], text: "{by} deleted an invite" },
   { action: "emoji-create", label: "Create Emoji", did: ["made an emoji"], text: "{by} created the emoji :{why}:" },
+  { action: "message-delete", label: "Delete Message", did: ["removed"], on: "channel", others: true, text: "{by} deleted a message in #{channel}" },
   { action: "message-pin", label: "Pin Message", did: ["pinned"], on: "channel", text: "{by} pinned a message in #{channel}" },
   { action: "message-unpin", label: "Unpin Message", did: ["unpinned"], on: "channel", text: "{by} unpinned a message in #{channel}" },
 ];
@@ -153,6 +154,7 @@ const overlay = r("overlay", "stack", [
     ],
   }),
   m("confirm"),
+  m("remove", { label: "Delete Message", what: "", title: "Delete Message", body: "Are you sure you want to delete this message?", thread: "The thread started from it goes too." }),
   m("emoji"),
   m("space-profile", { title: "Server profile" }),
   m("share-to", { label: "Forward", heading: "Forward To", note: "Add an optional message...", many: 5 }),

@@ -3,7 +3,7 @@
  * Placed in the layout it's about the person whose space is shown (a profile); inside items, about
  * each item's author.
  */
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, untrack, type JSX } from "solid-js";
 import type { Json, Key, Row } from "../../client/index.ts";
 import { Failed, Said, useFailure, type Answered } from "../../public/failure.tsx";
 import { createMenu } from "../../public/menu.ts";
@@ -51,6 +51,10 @@ export type PersonActionsOptions = ReturnType<typeof personActionsOptions.decode
 /** Something else that can be done from the menu. */
 export interface MoreAction {
   label: string;
+  /** Whether the viewer may, where that has to be asked: asked while the menu is open. */
+  may?: () => boolean;
+  /** Asks them first, with the menu closed; on a no it isn't done. */
+  ask?: () => Promise<boolean>;
   run: () => Promise<Answered>;
 }
 
@@ -72,18 +76,18 @@ export interface PersonActionsNeeds {
 export function personActions(o: PersonActionsOptions, n: PersonActionsNeeds) {
   return {
     draw: () => <Show when={n.shownPerson()}>{(id) => <Menu o={o} n={n} who={id()} more={n.personMore(id())} />}</Show>,
-    item: (item: Row, depth: number) => {
-      if (depth > 0) return null;
+    item: (item: Row) => {
       const by = () => { const a = item.item?.author; return a == null || a === n.me() ? null : a; };
-      return <Show when={by() !== null || n.more(item).length > 0}><Menu o={o} n={n} who={by()} more={n.more(item)} /></Show>;
+      return <Show when={by() !== null || n.more(item).length > 0}><Menu o={o} n={n} who={by()} more={n.more(item)} about={`about:${item.thing}`} /></Show>;
     },
   };
 }
 
-function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: Key | null; more: readonly MoreAction[] }) {
+function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: Key | null; more: readonly MoreAction[]; about?: string }) {
   const { o, n } = props;
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
-  const doing = useFailure();
+  // Kept by the item, whose menu is a new one when what was done to it is taken back.
+  const doing = useFailure(untrack(() => props.about));
   const [said, setSaid] = createSignal<string | null>(null);
   const named = (s: string, who: Key) => s.replaceAll("{name}", n.who(who).name);
   const run = async (a: PersonAction, who: Key) => {
@@ -91,6 +95,13 @@ function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: Key 
     if (!(await doing.attempt(n.act(a.does, who, !undo))).ok) return;
     setSaid(`${named(undo ? a.undo : a.label, who)}: done.`);
     menu.set(false);
+  };
+  const choose = async (m: MoreAction) => {
+    if (m.ask !== undefined) {
+      menu.set(false);
+      if (!(await m.ask())) return;
+    }
+    if ((await doing.attempt(m.run())).ok) menu.set(false);
   };
   return (
     <span class="person-actions">
@@ -101,9 +112,11 @@ function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: Key 
         <Show when={menu.open()}>
           <For each={props.more}>
             {(m) => (
-              <button type="button" role="menuitem" class="person-action" data-more="" onClick={() => void doing.attempt(m.run()).then((r) => { if (r.ok) menu.set(false); })}>
-                {m.label}
-              </button>
+              <Show when={m.may?.() ?? true}>
+                <button type="button" role="menuitem" class="person-action" data-more="" onClick={() => void choose(m)}>
+                  {m.label}
+                </button>
+              </Show>
             )}
           </For>
           <Show when={props.who} keyed>
@@ -120,6 +133,7 @@ function Menu(props: { o: PersonActionsOptions; n: PersonActionsNeeds; who: Key 
           <Failed reason={doing.failed()} />
         </Show>
       </div>
+      <Show when={!menu.open()}><Failed reason={doing.failed()} /></Show>
       <Said text={said()}>{(s) => <span class="person-actions-said">{s}</span>}</Said>
     </span>
   );
