@@ -712,10 +712,18 @@ async fn lists_hold_what_is_not_mine(db: PgPool) {
     .await;
     let row = &w.ask(PLACE, vec![Id(a), Id(b), NoId, Count(9)]).await[0];
     // Both are known to who did it. The count is of reposts only.
-    assert_eq!(row["kept_in"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        row["mine"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["what"] == "kept")
+            .count(),
+        2
+    );
     assert_eq!(row["counts"], json!({"repost": 1}));
     assert_eq!(
-        w.ask(PLACE, vec![Id(b), Id(b), NoId, Count(9)]).await[0]["kept_in"],
+        w.ask(PLACE, vec![Id(b), Id(b), NoId, Count(9)]).await[0]["mine"],
         Value::Null
     );
     w.act(a, "take_out", json!({"thing": post, "place": a}))
