@@ -7,7 +7,7 @@
  * number); its text holds only its words. Markdown is an input shortcut: typing a type's shortcut at
  * a block's start turns the block into that type and isn't kept.
  */
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Range } from "@codemirror/state";
@@ -23,7 +23,7 @@ import { turnBlock } from "../../public/text/block-types.ts";
 import { extensions, toolsWith, type EditorCommands, type Suggest } from "../../public/text/editor.tsx";
 import { grammar } from "../../public/text/markdown.ts";
 import { PLAIN, TEXT, type Block, type Shown } from "../blocks/blocks.ts";
-import { blocksEditor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turned } from "../blocks/editor.ts";
+import { blocksEditor, hearCursor, indexAt, insertAfter, moveBlock, removeBlock, sameBlocks, segmentAt, segmentOf, segmentsOf, split, turn } from "../blocks/editor.ts";
 
 /**
  * A type a block can have, as parts: what typed at a block's start turns it into this type, the
@@ -108,7 +108,7 @@ export interface DocumentPage {
   name: string;
   /** Whether it's a day's page in a journal. */
   daily: boolean;
-  /** Whether the viewer may change its title and write on it. */
+  /** Whether the viewer may change its title and write on it, as far as is known: also while it isn't. */
   writable: boolean;
 }
 
@@ -120,6 +120,10 @@ export interface Writing {
   /** Why the words can't be read, or the last of what was written couldn't be taken. */
   readonly refusal: { why: string } | null;
   onRefusal: (fn: () => void) => () => void;
+  /** Settled once what was written here won't be on the page, which is then to be opened again to show it as it is. */
+  readonly over: Promise<void>;
+  /** Tells right before what others wrote is put in. */
+  onComing: (fn: () => void) => () => void;
   close: () => void;
 }
 
@@ -163,16 +167,8 @@ function Document(props: { o: DocumentOptions; n: DocumentNeeds }) {
     setDrawn(next);
     last?.writing.close();
   };
-  createEffect(on(() => n.page()?.id ?? null, (id) => {
-    if (id !== null && (id === drawn()?.id || id === coming?.id)) {
-      if (id === drawn()?.id) drop();
-      return;
-    }
+  const open = (id: string) => {
     drop();
-    if (id === null) {
-      show(null, false);
-      return;
-    }
     const writing = n.open(id);
     const refused = () => {
       if (writing.refusal === null || coming?.writing !== writing) return;
@@ -186,7 +182,15 @@ function Document(props: { o: DocumentOptions; n: DocumentNeeds }) {
       coming.stop();
       coming = null;
       show({ id, writing }, false);
+      void writing.over.then(() => { if (drawn()?.writing === writing && coming === null) untrack(() => { open(id); }); });
     });
+  };
+  createEffect(on(() => n.page()?.id ?? null, (id) => {
+    if (id !== null && id === drawn()?.id) drop();
+    else if (id === null) {
+      drop();
+      show(null, false);
+    } else if (id !== coming?.id) open(id);
   }));
   onCleanup(() => {
     drop();
@@ -269,7 +273,7 @@ const lifted = StateField.define<string | undefined>({
 
 const toggle = (view: EditorView, key: string) => {
   const s = segmentOf(view.state, key);
-  if (s !== undefined && !view.state.readOnly) view.dispatch({ effects: turned(s, { type: s.type, checked: !s.checked }), userEvent: "input.check" });
+  if (s !== undefined && !view.state.readOnly) turn(view, key, { type: s.type, checked: !s.checked }, { userEvent: "input.check" });
 };
 
 /** Each block's lines marked with its type, and a to-do's checkbox, a list item's marker and an empty typed block's placeholder. Only those on the screen, as a page can have thousands. */
@@ -325,7 +329,10 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   let last: DocumentPage = { id, name: "", daily: false, writable: false };
   const page = (): DocumentPage => {
     const p = n.page();
-    if (p?.id === id) last = { id, name: p.name, daily: p.daily, writable: p.writable };
+    // While another page is on its way this one is still drawn, and what's typed then isn't meant for it.
+    if (p?.id !== id) last = { ...last, writable: false };
+    // What's written after something was refused would go the same way.
+    else last = { id, name: p.name, daily: p.daily, writable: p.writable && refused() === null };
     return last;
   };
   // Only when it's another name, as it's put in the field over what's being typed there.
@@ -339,7 +346,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   const next = (was: Shown): Shown => ({ type: typeOf(was.type)?.next ?? was.type, checked: false });
   const into = (type: string): Shown => ({ type, checked: false });
   /** A block become a divider is done, so writing goes on in one after it. */
-  const goOn = (v: EditorView, type: string) => { if (type === "divider") v.dispatch(split(v.state, next)); };
+  const goOn = (v: EditorView, type: string) => { if (type === "divider") split(v, next); };
 
   /** Typing a type's shortcut at a block's start turns the block into that type, without the shortcut. */
   const shortcuts = EditorView.inputHandler.of((v, from, to, typed) => {
@@ -350,7 +357,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
     const now = v.state.sliceDoc(s.from, from) + typed;
     const target = o.types.find((t) => t.shortcuts.includes(now));
     if (target === undefined) return false;
-    v.dispatch({ changes: { from: s.from, to: from }, effects: turned(s, into(target.type)), selection: { anchor: s.from }, userEvent: "input.type" });
+    turn(v, s.key, into(target.type), { without: { from: s.from, to: from }, userEvent: "input.type" });
     goOn(v, target.type);
     return true;
   });
@@ -365,8 +372,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           const s = segmentAt(v.state, range.head);
           const t = typeOf(s.type);
           if (t?.lines === true) v.dispatch(v.state.replaceSelection("\n"), { userEvent: "input", scrollIntoView: true });
-          else if (t?.ends === true && range.empty && s.from === s.to) v.dispatch({ effects: turned(s, PLAIN), userEvent: "input" });
-          else v.dispatch(split(v.state, next));
+          else if (t?.ends === true && range.empty && s.from === s.to) turn(v, s.key, PLAIN);
+          else split(v, next);
           return true;
         },
       },
@@ -376,7 +383,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           const range = v.state.selection.main;
           const s = segmentAt(v.state, range.head);
           if (v.state.readOnly || !range.empty || range.head !== s.from || s.type === TEXT) return false;
-          v.dispatch({ effects: turned(s, PLAIN), userEvent: "delete" });
+          turn(v, s.key, PLAIN, { userEvent: "delete" });
           return true;
         },
       },
@@ -385,7 +392,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
 
   /** "Turn into" from what offers types (the "/" menu): the block at `from`, without what was typed from `from` to `to`. */
   const turning = turnBlock.of((v, from, to, type) => {
-    v.dispatch({ changes: { from, to }, effects: turned(segmentAt(v.state, from), into(type)), userEvent: "input.type" });
+    turn(v, segmentAt(v.state, from).key, into(type), { without: { from, to }, userEvent: "input.type" });
     goOn(v, type);
     return true;
   });
@@ -401,6 +408,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   };
 
   const writable = new Compartment();
+  /** Whether the text was clicked on while it couldn't be written in. */
+  let clicked = false;
   const permitted = (yes: boolean) => [EditorState.readOnly.of(!yes), EditorView.editable.of(yes)];
 
   onMount(() => {
@@ -432,6 +441,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
           if (holding !== undefined && segmentOf(u.state, holding) === undefined) hold(undefined);
           for (const l of blocksHeard) l();
         }),
+        EditorView.domEventObservers({ mousedown: (_, view) => { clicked = view.state.readOnly; } }),
         EditorView.domEventHandlers({
           focusin: () => {
             stopProviding();
@@ -457,6 +467,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
       ],
     });
     setView(v);
+    onCleanup(writing.onComing(() => { hearCursor(v); }));
     onCleanup(() => {
       stopProviding();
       setView(null);
@@ -464,7 +475,16 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
     });
   });
 
-  createEffect(on(() => page().writable, (yes) => { view()?.dispatch({ effects: writable.reconfigure(permitted(yes)) }); }, { defer: true }));
+  const mayWrite = createMemo(() => page().writable);
+  createEffect(on(mayWrite, (yes) => {
+    const v = view();
+    if (v === null) return;
+    hearCursor(v);
+    v.dispatch({ effects: writable.reconfigure(permitted(yes)) });
+    // Clicked into before it was known that they may write, which gives no focus.
+    if (yes && clicked && v.root.activeElement === null) v.focus();
+    clicked = false;
+  }, { defer: true }));
   createEffect(on(focusing, () => {
     const v = view();
     if (v === null) return;
@@ -493,7 +513,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
       const s = segmentOf(v.state, key);
       if (s === undefined) return;
       v.focus();
-      v.dispatch({ effects: turned(s, into(to.type)), selection: { anchor: s.to }, userEvent: "input" });
+      turn(v, key, into(to.type), { at: "end" });
       goOn(v, to.type);
     },
     move: async (key: string, target: string) => {

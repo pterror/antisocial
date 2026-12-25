@@ -17,3 +17,62 @@
 .toast[data-offline] {
   inset-block-end: 1rem;
 }
+
+.toast[data-risk] {
+  background: var(--bad);
+  color: var(--bg);
+  max-inline-size: 34rem;
+}
+
+.unsent {
+  position: fixed;
+  inset-block-end: 1rem;
+  inset-inline-end: 1rem;
+  z-index: 40;
+  inline-size: min(24rem, calc(100vw - 2rem));
+  max-block-size: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow-ink);
+}
+
+.unsent-page {
+  padding: 0.75rem 1rem;
+}
+
+.unsent-page + .unsent-page {
+  border-block-start: 1px solid var(--line);
+}
+
+.unsent-page p {
+  margin: 0 0 0.5rem;
+}
+
+.unsent-words {
+  max-block-size: 12rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.unsent-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.unsent-choices button {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}

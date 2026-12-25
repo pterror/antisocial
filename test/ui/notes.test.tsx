@@ -61,9 +61,8 @@ test("search puts pages found by title and by their words together, each once, w
   expect(wordsIn("Tree-frogs, twice!")).toEqual(["tree", "frogs", "twice"]);
   expect(linesWith("one frog\ntwo\nfrogs again", ["frog"])).toEqual(["one frog", "frogs again"]);
   const hits: NoteHit[] = [{ page: "a", text: "feet\na frog has feet" }, { page: "b", text: "frog" }];
-  const host = draw(() => noteSearch(noteSearchOptions.decode({}), { search: () => Promise.resolve({ hits, next: null }), named: () => ["a"], nameOf: (p) => `page ${p}`, linkTo }).draw());
+  const host = draw(() => noteSearch(noteSearchOptions.decode({}), { ask: () => undefined, found: () => ({ state: "ready", value: hits }), named: () => ["a"], nameOf: (p) => `page ${p}`, linkTo }).draw());
   await fill(host, ".note-search-input", "frog");
-  await new Promise((r) => setTimeout(r, 600));
   await settled();
   expect(texts(host, ".note-search-title")).toEqual(["page a", "page b"]);
   expect(texts(host, ".note-search-line")).toEqual(["a frog has feet", "frog"]);

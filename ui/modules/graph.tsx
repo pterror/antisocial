@@ -28,6 +28,10 @@ interface Point {
 const W = 760;
 const HT = 520;
 
+/** How many steps it takes at most, and how many pairs of pages it looks at in all, which would take many seconds with thousands of pages. */
+const STEPS = 300;
+const PAIRS = 40_000_000;
+
 /**
  * A small force layout: linked pages pull together, every page pushes the others away, and a weak
  * pull to the center keeps unlinked pages on screen. Starts from a sunflower spiral, so it's the same
@@ -40,8 +44,9 @@ function layout(ids: string[], edges: { from: string; to: string }[]): Map<strin
     return [id, { x: W / 2 + r * Math.cos(a), y: HT / 2 + r * Math.sin(a) }];
   }));
   const pts = ids.map((id) => pos.get(id)).filter((p): p is Point => p !== undefined);
-  for (let step = 0; step < 300; step++) {
-    const cool = 1 - step / 300;
+  const steps = Math.min(STEPS, Math.ceil(PAIRS / Math.max(1, (pts.length * pts.length) / 2)));
+  for (let step = 0; step < steps; step++) {
+    const cool = 1 - step / steps;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       if (!p) continue;

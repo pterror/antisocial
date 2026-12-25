@@ -309,9 +309,7 @@ describe.skipIf(!canBrowse)("Threadhouse", () => {
       return (await new Response(p.stdout).text()).trim();
     };
     const maker = await psql(null, "-c", `select add_maker((select id from thing where key = '${person("priya")}'), 'board')::text`);
-    // Without its last lines a client isn't told who plays, nor, for the first, of the game at all: see the comments where they are.
-    await psql(null, "-c", ROWS);
-    await psql(maker, "-f", join(import.meta.dir, "../../db/examples/board.sql"), "-c", "select holds_thing('board.game', 'x'), holds_thing('board.game', 'o')");
+    await psql(maker, "-f", join(import.meta.dir, "../../db/examples/board.sql"));
 
     const [priya, tomek, dae] = await Promise.all([as(PRIYA), as(TOMEK), as(DAE)]);
     const at = await community(priya, "games", [tomek, dae]);
@@ -354,9 +352,3 @@ describe.skipIf(!canBrowse)("Threadhouse", () => {
     await done(priya, tomek, dae);
   });
 });
-
-/**
- * `rows_of` reads each kind's table under the name `x`, so of one with a column of that name (the
- * game's) it says only that column. Under another name it says all.
- */
-const ROWS = `do $do$ begin execute replace(pg_get_functiondef('rows_of'::regproc), 'select x.thing, %L::text, to_jsonb(x) from %s x where x.thing', 'select its_row.thing, %L::text, to_jsonb(its_row) from %s its_row where its_row.thing'); end $do$`;

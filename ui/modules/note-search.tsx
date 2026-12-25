@@ -1,7 +1,7 @@
 /** Search in a notebook: every word must be on a page; the pages, each with the lines that have them, leading to the page. */
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createComputed, createMemo, createSignal, For, Show } from "solid-js";
 import { opt, options } from "../../public/space/options.ts";
-import { createPages } from "../../public/space/pages.ts";
+import type { Loaded } from "../../public/space/read.ts";
 
 export const noteSearchOptions = options({
   label: opt.text("Search notes"),
@@ -18,7 +18,10 @@ export interface NoteHit {
 }
 
 export interface NoteSearchNeeds {
-  search: (q: { text: string; n: number; cursor?: string }) => Promise<{ hits: readonly NoteHit[]; next: string | null }>;
+  /** Says what to look for, or null for nothing. */
+  ask: (text: string | null) => void;
+  /** What was found of what was asked last. */
+  found: () => Loaded<readonly NoteHit[]>;
   /** Pages whose title has the words. */
   named: (words: readonly string[]) => readonly string[];
   nameOf: (page: string) => string;
@@ -57,14 +60,14 @@ function NoteSearch(props: { o: NoteSearchOptions; n: NoteSearchNeeds }) {
   const { o, n } = props;
   const [text, setText] = createSignal("");
   const words = createMemo(() => wordsIn(text()));
-  const found = createPages(n.search, (): { text: string; n: number; cursor?: string } | null => (words().length === 0 ? null : { text: text(), n: o.n }));
+  createComputed(() => { n.ask(words().length === 0 ? null : text()); });
   const groups = createMemo(() => {
     if (words().length === 0) return null;
-    const p = found();
+    const p = n.found();
     const out = new Map<string, string[]>(n.named(words()).map((page) => [page, []]));
     // Titles are known here, so they're found at once, and with no connection.
     if (p.state !== "ready") return out.size === 0 ? null : [...out];
-    for (const h of p.hits) out.set(h.page, [...(out.get(h.page) ?? []), ...(h.text === null ? [] : linesWith(h.text, words()))]);
+    for (const h of p.value) out.set(h.page, [...(out.get(h.page) ?? []), ...(h.text === null ? [] : linesWith(h.text, words()))]);
     return [...out];
   });
   return (

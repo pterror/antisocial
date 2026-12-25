@@ -18,6 +18,8 @@ export interface Item {
   made_at: string;
   /** When its author says it's from, where that's another time. */
   dated?: string | null;
+  /** Of a copy that says what it did: `author` and `made_at` are those of the words, and whose it is now is who made it. */
+  copied?: { readonly by: Key; readonly at: string };
   /** A row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with it. A kind may be one nobody here has heard of. */
   is?: Readonly<Record<string, Readonly<Record<string, Json>>>>;
   counts?: Readonly<Record<string, number | readonly [number, number]>>;
@@ -38,10 +40,14 @@ export interface Row {
   quiet?: boolean;
   held?: boolean;
   until?: string | null;
-  /** Where it is, in a feed. */
+  /** Where it is, in views of several places. */
   place?: Key;
   /** What it's ordered by, in a ranking. */
   score?: number;
+  /** Where it was found by words: what it says around them, each between U+0002 and U+0003. */
+  excerpt?: string;
+  /** Whether `is.said.body` is only the excerpt. */
+  cut?: boolean;
   item?: Item;
   /** Only on this side: the request that will have put it here, while the server has not said so. */
   waiting?: string;

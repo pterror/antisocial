@@ -139,6 +139,28 @@ describe.skipIf(!canRun)("the client", () => {
     await c.close();
   });
 
+  test("a list of pages asked for in parts is all there offline", async () => {
+    const top = newKey();
+    await ok(a, "create_community", { name: "many", open: true, channels: ["one", "two", "three"], key: top });
+    await ok(b, "join_in", { place: top });
+    const store = memoryStore();
+    const wire = ben.wire();
+    let c = ben.client({ socket: wire.socket, store });
+    const first = c.open("pages", { place: top, count: 2 });
+    await until(() => first.current && first.ids.length === 2, "the first part");
+    const after = first.ids.at(-1) ?? "";
+    const rest = c.open("pages", { place: top, count: 2, after });
+    await until(() => rest.current && rest.ids.length === 1, "the rest");
+    const all = [...first.ids, ...rest.ids];
+    wire.set(true);
+    await c.close();
+    c = ben.client({ socket: wire.socket, store });
+    const parts = [c.open("pages", { place: top, count: 2 }), c.open("pages", { place: top, count: 2, after })];
+    await until(() => parts.flatMap((p) => [...p.ids]).length === 3, "both parts from the store");
+    expect(parts.flatMap((p) => [...p.ids])).toEqual(all);
+    await c.close();
+  });
+
   test("a place made offline can be written in at once", async () => {
     const wire = ana.wire();
     const c = ana.client({ socket: wire.socket });
