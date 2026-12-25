@@ -89,6 +89,8 @@ export interface App {
   here: { people: () => readonly { id: Key; name: string; picture: Key | null }[]; switchTo: (id: Key) => void };
   /** Opens the editor of the page's arrangement, for the viewer. */
   arrange: () => void;
+  /** Opens the editor of how the space looks to everyone, for whoever may change that. */
+  style: () => void;
   icon: IconFn;
   /** The site's mark. */
   logo: () => JSX.Element | null;
@@ -252,6 +254,7 @@ export interface ComposedProps {
   flags: Readonly<Record<string, string>>;
   here: App["here"];
   arrange: () => void;
+  style: () => void;
   icon: IconFn;
   iconElement: IconElementFn;
   logo: () => JSX.Element | null;
@@ -328,6 +331,7 @@ export function Composed(props: ComposedProps) {
         setting: (key, about) => props.setting(key, about),
         get here() { return props.here; },
         arrange: () => { props.arrange(); },
+        style: () => { props.style(); },
         icon: (meaning, label) => props.icon(meaning, label),
         logo: () => props.logo(),
         get page() { return props.page; },

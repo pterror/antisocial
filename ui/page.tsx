@@ -16,7 +16,7 @@ import { useTitle } from "../public/title.ts";
 import { decodeComposition, encodeComposition, withInner, type Composition } from "../src/composition.ts";
 import { Composed, load, type App } from "./compose.tsx";
 import { between, called } from "./item.ts";
-import { createThing, loadedOf } from "./live.ts";
+import { createThing, createView, loadedOf } from "./live.ts";
 import type { People } from "./people.ts";
 import type { Settings } from "./settings.ts";
 import { createUnheard } from "./parts/unheard.ts";
@@ -113,15 +113,21 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
     const inner = s === null ? null : (plan().inner?.(s) ?? null);
     return inner === null ? c : withInner(c, inner);
   }, undefined, { equals: sameJson });
+  /** How the space's owner has everyone see it. */
+  const sheets = createView<{ name: string; css: string }>(props.client, () => ({ view: "facts", args: { thing: space().thing, fact: "sheet" } }));
+  const [styling, setStyling] = createSignal(false);
+  const [tried, setTried] = createSignal<string | null>(null);
+  const published = () => sheets.rows().find((s) => s.name === "")?.css ?? "";
+  const styles = createMemo(() => { const css = tried(); return css === null ? sheets.rows().map((s) => s.css) : [css]; }, [], { equals: sameJson });
   const unheard = createUnheard(props.client);
   const plain = () => props.settings.plain().includes(props.site.host);
   const logo = (): JSX.Element => <Logo mark={props.site.mark} size={30} mono />;
   const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c)));
   createEffect(() => { if (!props.editingLayout) untrack(() => setDraft(null)); });
   return (
-    <div class="hosted" data-editing={props.editingTheme ? "theme" : undefined}>
+    <div class="hosted" data-editing={props.editingTheme ? "theme" : styling() ? "look" : undefined}>
       <div class="hosted-body">
-        <Frame site={props.site.mark} styles={[]} plain={plain()} onRoot={setRoot}>
+        <Frame site={props.site.mark} styles={styles()} plain={plain()} onRoot={setRoot}>
           <Composed
             table={modules}
             client={props.client}
@@ -137,6 +143,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
             flags={props.settings.flags()}
             here={props.here}
             arrange={() => { props.onLayout(true); }}
+            style={() => { setStyling(true); }}
             icon={props.icon}
             iconElement={props.iconElement}
             logo={logo}
@@ -145,6 +152,24 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
             marks={props.editingLayout}
           />
         </Frame>
+        <Show when={styling() ? root() : null}>
+          {(r) => (
+            <LookEditor
+              sheet="owner"
+              commands={editorKeys(props.commands, props.iconElement)}
+              root={r()}
+              published={published()}
+              draftKey={`space:${space().thing}`}
+              preview={setTried}
+              title={`${nameOf(space())}'s look`}
+              publish={async (css) => {
+                const done = await props.client.act("set_sheet", { place: space().thing, css: css.trim() === "" ? null : css }).done;
+                return done.ok ? { ok: true } : { ok: false, reason: done.why };
+              }}
+              onClose={() => { setStyling(false); }}
+            />
+          )}
+        </Show>
         <Show when={props.editingTheme ? root() : null}>
           {(r) => (
             <LookEditor
