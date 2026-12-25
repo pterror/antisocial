@@ -231,7 +231,7 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await priya.keyboard.type("light");
     await so(priya, `find(".search-box-person", "wren") !== undefined`);
     await priya.evaluate(`(() => { const i = space().querySelector(".search-box-input"); i.focus(); i.select(); })()`);
-    await priya.keyboard.type("heron");
+    await priya.keyboard.type("tried to draw a heron");
     await priya.keyboard.press("Enter");
     await so(priya, `location.pathname.includes("rummage.search") && find(".search-hit", "tried to draw a heron") !== undefined`);
     await so(priya, `find(".search-hit", "tried to draw a heron").querySelector("a").href.includes("quipline.social/post/")`);
