@@ -664,6 +664,7 @@ export function Browser(props: { client: Client; people: People; settings: Setti
   const pageKey = createMemo(() => `${viewKey()}:${url()}`);
   createEffect(on(url, () => { setEditingLayout(false); }, { defer: true }));
   const shell: PageShell = {
+    get signIn() { return props.signIn; },
     get client() { return props.client; },
     get people() { return props.people; },
     get settings() { return props.settings; },

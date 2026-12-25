@@ -10,8 +10,8 @@ import { reading } from "../parts/unread.ts";
 
 declare module "../compose.tsx" {
   interface Loans {
-    /** Opens making a channel in the space; null where the viewer may not. */
-    addChannel: () => (() => void) | null;
+    /** Opens making a channel in the space, from the list of that name; null where the viewer may not. */
+    addChannel: () => ((list: string) => void) | null;
     /** Drawn under each channel in the list. */
     underChannel: (channel: Key) => JSX.Element;
     /** The channels the viewer chose not to see; the one shown is listed anyway. */
@@ -61,7 +61,7 @@ export default module({
       icon: app.icon,
       unread: (id) => read.of(id) ?? NONE,
       under: of.lent("underChannel", app)[0] ?? null,
-      add: () => (o.of === "space" ? (add?.() ?? null) : null),
+      add: () => { const open = o.of === "space" ? (add?.() ?? null) : null; return open === null ? null : () => { open(o.label); }; },
       known: () => createKnown(app, of),
       start: (people) => (people.length === 1 ? app.act("converse", { with: [...people] }) : app.act("start_group", { name: [app.me, ...people].map((p) => app.people.who(p).name).join(", "), people: [...people] })),
     });

@@ -3,7 +3,7 @@ import type { Key } from "../../../client/index.ts";
 import { styleOf } from "../../item.ts";
 import { createView } from "../../live.ts";
 import type { Links, Plan, Site } from "../../site.ts";
-import { INNER, SERVER, TALKS } from "./presets.ts";
+import { INNER, INVITED, SERVER, TALKS } from "./presets.ts";
 
 const HOST = "roomful.chat";
 const seg = encodeURIComponent;
@@ -20,6 +20,7 @@ const page = (me: Key, sub: (id: Key) => string, up: string): Links => ({
   focus: (item) => withItem(up, item),
   up: () => up,
   person: () => null,
+  invite: (code) => `https://${HOST}/invite/${seg(code)}`,
   named: (name) => (name === "home" ? inTalk() : null),
 });
 
@@ -30,6 +31,9 @@ const site: Site = {
   rank: 2,
   at(url, me): Plan | null {
     const [first, space, sub, ...rest] = url.pathname.split("/").filter((p) => p !== "").map(decodeURIComponent);
+    if (first === "invite" && space !== undefined && sub === undefined) {
+      return { preset: "invite", composition: INVITED, space: "me", shown: null, focus: null, page: `invite/${space}`, links: page(me, inTalk, inTalk()), title: () => "You've been invited | Roomful" };
+    }
     if (rest.length > 0 || (first !== undefined && first !== "channels")) return null;
     const shown = sub ?? null;
     const at = url.searchParams.get("message");

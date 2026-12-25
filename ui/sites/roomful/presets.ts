@@ -26,13 +26,13 @@ const chatItem = (threads: Node[]) => r("item", "column", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
       r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview")]),
-      r("head", "row", [m("byline", { time: "day", avatar: false, heading: true }), m("pins", { mark: "" })]),
-      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("quote"), POLL, m("attachments"), m("video"), VOICE, m("events")]),
+      r("head", "row", [m("byline", { time: "day", avatar: false, heading: true })]),
+      r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("quote"), POLL, m("attachments"), m("video"), VOICE, m("events"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [REACTIONS, m("mentions")]),
       r("threads", "row", threads),
     ]),
   ]),
-  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" }), m("person-actions", { label: "More", actions: [{ label: "Block {name}", undo: "Unblock {name}", does: "block" }] })], { size: 0 }),
+  r("tools", "row", [m("item-tools", { reply: true, react: true, thread: true }), m("edit", { part: "tool" }), m("share-to", { label: "Forward" }), m("person-actions", { label: "More", actions: [{ label: "Block {name}", undo: "Unblock {name}", does: "block-apart" }] })], { size: 0 }),
 ]);
 
 /** Discord's threads: under the message one was started from, its name, count and latest message; opened in a panel beside the conversation. */
@@ -83,27 +83,36 @@ const bell = (space: string, mute: { shown: string; space: string }) =>
 
 /** Discord's audit log: each kind of deed as Discord words it. */
 const AUDIT: Obj[] = [
-  { action: "server-update", label: "Update Server", did: ["rename", "allow", "no_rule", "arrange"], text: "{by} updated the server" },
-  { action: "channel-create", label: "Create Channel", did: ["create_channel"], text: "{by} created #{thing}" },
-  { action: "role-create", label: "Create Role", did: ["create_role"], text: "{by} created the role {thing}" },
-  { action: "member-role-update", label: "Update Member Roles", did: ["give_role"], text: "{by} updated roles for {who}" },
-  { action: "member-kick", label: "Kick Member", did: ["send_away"], text: "{by} removed {who}" },
-  { action: "member-timeout", label: "Time Out Member", did: ["quiet_down"], text: "{by} timed out {who}" },
-  { action: "invite-create", label: "Create Invite", did: ["make_invite"], text: "{by} created an invite" },
-  { action: "message-pin", label: "Pin Message", did: ["pin"], text: "{by} pinned a message" },
-  { action: "message-delete", label: "Delete Message", did: ["remove", "take_out"], text: "{by} deleted a message by {who}" },
+  { action: "server-update", label: "Update Server", did: ["renamed"], on: "space", text: "{by} updated the server", detail: "Renamed it from {why} to {thing}" },
+  { action: "server-update", label: "Update Server", did: ["changed what it is for"], on: "space", text: "{by} updated the server", detail: "Changed its description" },
+  { action: "server-update", label: "Update Server", did: ["changed a picture"], on: "space", text: "{by} updated the server", detail: "Changed its {why}" },
+  { action: "server-update", label: "Update Server", did: ["changed how it looks", "changed the layout", "changed the welcome"], text: "{by} updated the server" },
+  { action: "channel-create", label: "Create Channel", did: ["made a channel"], text: "{by} created #{thing}" },
+  { action: "role-create", label: "Create Role", did: ["made a role"], text: "{by} created the role {thing}" },
+  { action: "role-update", label: "Update Role", did: ["changed a role"], text: "{by} updated the role {thing}" },
+  { action: "member-role-update", label: "Update Member Roles", did: ["gave a role", "took a role"], text: "{by} updated roles for {thing}" },
+  { action: "member-kick", label: "Kick Member", did: ["sent away"], text: "{by} removed {thing}" },
+  { action: "member-ban", label: "Ban Member", did: ["banned"], text: "{by} banned {thing}" },
+  { action: "member-unban", label: "Unban Member", did: ["let back"], text: "{by} let {thing} back" },
+  { action: "member-timeout", label: "Time Out Member", did: ["quieted"], text: "{by} timed out {thing}" },
+  { action: "invite-pause", label: "Update Invites", did: ["paused invitations"], text: "{by} paused invites" },
+  { action: "invite-pause", label: "Update Invites", did: ["opened invitations"], text: "{by} resumed invites" },
+  { action: "invite-delete", label: "Delete Invite", did: ["ended an invitation"], text: "{by} deleted an invite" },
+  { action: "emoji-create", label: "Create Emoji", did: ["made an emoji"], text: "{by} created the emoji :{why}:" },
+  { action: "message-pin", label: "Pin Message", did: ["pinned"], on: "channel", text: "{by} pinned a message in #{channel}" },
+  { action: "message-unpin", label: "Unpin Message", did: ["unpinned"], on: "channel", text: "{by} unpinned a message in #{channel}" },
 ];
 
 /** The channels Discord's Create Channel offers that something here builds. Voice, Stage and Media aren't offered: nothing here carries voice, and no composition here is a media channel. */
 const CHANNEL_TYPES: Obj[] = [
   { label: "Text", description: "Send messages, images, GIFs, emoji, opinions, and puns", icon: "hash", style: "chat" },
   { label: "Forum", description: "Create a space for organized discussions", icon: "forum", style: "forum" },
-  { label: "Announcement", description: "Important updates for people in and out of the server", icon: "announce", style: "announce" },
+  { label: "Announcement", description: "Important updates for people in and out of the server", icon: "announce", style: "announce", kept: true },
 ];
 
 /** Discord's friends, where no conversation is open: each lets the other in; one side alone is a request. */
-const FRIENDS = m("following", {
-  part: "friends", friends: "Friends", all: "All", pending: "Pending", add: "Add Friend", allHeading: "All friends — {n}", pendingHeading: "Pending — {n}", addNote: "You can add friends with their Roomful username.", send: "Send Friend Request",
+const FRIENDS = m("friends", {
+  friends: "Friends", all: "All", pending: "Pending", add: "Add Friend", allHeading: "All friends — {n}", pendingHeading: "Pending — {n}", addNote: "You can add friends with their Roomful username.", send: "Send Friend Request",
   sent: "Success! Your friend request to {name} was sent.", notFound: "Hm, didn't work. Double check that the username is correct.", incoming: "Incoming Friend Request", outgoing: "Outgoing Friend Request", accept: "Accept", ignore: "Ignore", cancelRequest: "Cancel", message: "Message", remove: "Remove Friend",
 });
 
@@ -131,12 +140,12 @@ const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], ho
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
 const inbox = r("inbox", "column", [m("notifications", {
   title: "Inbox",
-  tabs: [{ label: "For You", why: ["mention", "call", "reply", "quote", "reaction", "in"] }, { label: "Unreads", list: "unreads" }, { label: "Mentions", why: ["mention", "call"] }],
+  tabs: [{ label: "For You", why: ["reply", "quote", "mention", "call", "reaction", "in"] }, { label: "Unreads", list: "unreads" }, { label: "Mentions", why: ["mention", "call"] }],
   empty: "You're all caught up. Mentions and replies show up here.",
 }), m("unread-places", { shows: 3, empty: "You're all caught up." })], { toggle: "roomful.inbox", hidden: true });
 
 const overlay = r("overlay", "stack", [
-  inbox, m("person-card"), m("person-modal"), m("space-settings"), m("roles"), m("user-settings"), m("who-reacted"), m("invite"),
+  inbox, m("person-card"), m("person-modal"), m("space-settings", { noun: "Server", pictures: ["icon"] }), m("roles"), m("user-settings"), m("who-reacted"), m("invite"),
   m("moderation", {
     actions: [
       { label: "Kick", does: "remove", ask: "{name} loses access to this server, and can come back with a new invite.", done: "Kicked {name}. A new invite lets them back." },
@@ -147,6 +156,7 @@ const overlay = r("overlay", "stack", [
   m("emoji"),
   m("space-profile", { title: "Server profile" }),
   m("share-to", { label: "Forward", heading: "Forward To", note: "Add an optional message...", many: 5 }),
+  m("space-invites"),
   m("audit-log", { rules: AUDIT }),
   m("export-data", { label: "Data & Privacy", title: "Request all of my data", button: "Request data", note: "Get a copy of what you've made here: your profiles, messages, reactions, follows and settings, with the files you attached. It comes as a zip of JSON and the files themselves, with a readme of what's where." }),
   m("presence"),
@@ -157,8 +167,8 @@ export const SERVER: Composition = {
   preset: "server",
   layout: r("space", "row", [
     rail,
-    r("side", "column", [m("space-menu"), m("events"), r("channels", "column", [m("channels", { of: "space", label: "Text channels", icons: [{ style: "forum", icon: "forum" }, { style: "announce", icon: "announce" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
-    chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
+    r("side", "column", [m("space-menu"), m("events"), m("onboarding"), r("channels", "column", [m("channels", { of: "space", label: "Text channels", icons: [{ style: "forum", icon: "forum" }, { style: "announce", icon: "announce" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
+    chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow-into", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
     { ...overlay, children: [...overlay.children, m("create-channel", { types: CHANNEL_TYPES })] },
   ]),
   item: chatItem(THREADS),
@@ -177,4 +187,11 @@ export const TALKS: Composition = {
     overlay,
   ]),
   item: chatItem(THREADS),
+};
+
+/** Where an invitation's link leads. */
+export const INVITED: Composition = {
+  preset: "invite",
+  layout: r("space", "row", [rail, r("main", "column", [m("accept-invite")], { landmark: "main" })]),
+  item: r("item", "column", []),
 };

@@ -18,6 +18,8 @@ export interface Links {
   up: () => string;
   /** A person's page on this site, or null where people have none (they have a card). */
   person: (id: Key) => string | null;
+  /** Where whoever has an invitation's code comes in by it. Absent where the site's places have no such links. */
+  invite?: (code: string) => string;
   /** A page of the site by name (`home`, `explore`, …), or null where it has none. */
   named: (name: string) => string | null;
 }

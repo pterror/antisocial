@@ -30,6 +30,8 @@ export interface PageProps {
   site: Site;
   plan: Plan;
   here: App["here"];
+  /** Null for somebody who's signed in. */
+  signIn: (() => void) | null;
   icon: IconFn;
   /** The same icons as DOM elements, for the editor's toolbar (CodeMirror draws outside Solid). */
   iconElement: IconElementFn;
@@ -76,7 +78,12 @@ export function Page(props: PageProps) {
   return (
     <Switch fallback={<Skeleton />}>
       <Match when={next() === null && settled(space.live) && space.thing()?.item === undefined}>
-        <Ready load={loadedOf(space.live, () => null)}>{() => <Closed what="space" />}</Ready>
+        <Ready load={loadedOf(space.live, () => null)}>{() => (
+          // What's a visitor's own is there once they're somebody.
+          <Show when={props.plan.space === "me" ? props.signIn : null} fallback={<Closed what="space" />}>
+            {(signIn) => <div class="closed closed-here"><p>Sign in to see this page.</p><button type="button" class="primary" onClick={() => { signIn()(); }}>Sign in</button></div>}
+          </Show>
+        )}</Ready>
       </Match>
       <Match when={drawn()?.space.thing} keyed>
         <Show when={untrack(drawn)}>{(first) => <Hosted {...props} drawing={first()} latest={() => drawn()} />}</Show>

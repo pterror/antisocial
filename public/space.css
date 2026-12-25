@@ -478,7 +478,7 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .person-section p { font-size: .9em; }
 .person-roles { display: flex; flex-wrap: wrap; gap: 4px; }
 .person-role { padding: 2px 8px; border-radius: 4px; background: var(--surface-2); font-size: .8em; }
-.person-role::before { content: ""; display: inline-block; inline-size: 10px; block-size: 10px; margin-inline-end: 5px; border-radius: 50%; background: var(--accent); vertical-align: -1px; }
+.person-role::before { content: ""; display: inline-block; inline-size: 10px; block-size: 10px; margin-inline-end: 5px; border-radius: 50%; background: var(--role-colour, var(--accent)); vertical-align: -1px; }
 .person-message { padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .person-full { padding: 8px; border: 0; border-radius: 6px; background: var(--surface-2); font-weight: 600; }
 .person-modal { inline-size: 600px; }
@@ -946,6 +946,14 @@ li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
 .space-profile { display: grid; gap: var(--gap); min-inline-size: min(380px, 80vw); padding: calc(var(--gap) * 1.5); }
 .space-profile-space { color: var(--text-quiet); font-weight: 500; }
 .space-profile-note { color: var(--text-quiet); font-size: .9em; }
+:is(.invite-body, .remove-people-body) { position: relative; }
+.invite-body { display: grid; gap: 12px; padding: calc(var(--gap) * 1.5); }
+.invite-body h2 { margin: 0; padding-inline-end: 40px; }
+.invite-body .space-invite-row { display: flex; gap: 8px; }
+.invite-body .space-invite-link { flex: 1; min-inline-size: 0; }
+.invite-body .space-invite-note { margin: 0; color: var(--text-quiet); font-size: .9em; }
+.invite-body .primary, .accept-invite .primary { padding: 9px 18px; border: 0; border-radius: 6px; font-weight: 600; }
+:is(.invite-body, .remove-people-body) .close { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
 .remove-people-body { display: grid; gap: 10px; min-inline-size: min(420px, 80vw); padding: calc(var(--gap) * 1.5); }
 .remove-people-list { display: grid; gap: 6px; }
 .remove-people-list button { padding: 4px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .6); background: var(--surface-2); }
@@ -1537,7 +1545,7 @@ button.user-panel-who:hover { background: color-mix(in srgb, var(--text) 10%, tr
 .thread-summary-latest time { flex: none; }
 .thread-summary-latest[data-empty] { font-style: italic; }
 :where(.space[data-composition="server"]) article.item[data-kind="place.thread"] :is(.item-head, .avatar-open) { display: none; }
-:where(.space[data-composition="server"]) .item-threads { flex-direction: column; align-items: flex-start; }
+:where(.space:is([data-composition="server"], [data-composition="dms"])) .item-threads { flex-direction: column; align-items: flex-start; }
 /* A message's hover tools can't tell it's in a thread (a view doesn't say where an item was born, CORE-FINDINGS 20); Discord starts no thread inside a thread. */
 .thread-view .item-tool[data-tool="thread"] { display: none; }
 :where(.space[data-composition="server"]) article.item[data-kind="place.thread"] .item-side .avatar-time { display: none; }
@@ -2255,3 +2263,7 @@ button.site-nav-item { border: 0; background: none; color: inherit; font: inheri
 :where(.space[data-composition="messages"]) .item[data-mine] .voice-play { background: var(--accent-text); color: var(--accent); }
 /* A video alone in a grid is shown whole, letterboxed, as microblogs show a portrait video. */
 .attachments[data-layout="grid"][data-count="1"] .attachments-media .attachment-video { object-fit: contain; background: #000; }
+
+/* Where an invitation's link leads. */
+.accept-invite { flex: 1; display: grid; gap: 16px; justify-items: center; align-content: center; padding: 40px 24px; text-align: center; }
+.accept-invite h1 { margin: 0; font-size: 1.6em; }
