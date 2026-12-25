@@ -84,8 +84,9 @@ pub struct Config {
     #[arg(long, env = "DEV_SIGN_IN")]
     pub dev_sign_in: bool,
 
-    /// Database connections for what people do. Each act holds one until the disk has confirmed it, and all that wait at
-    /// the same time are confirmed by one write
+    /// Database connections for what people do. Each act holds one until the disk has confirmed it, which takes up to two
+    /// and a half of the disk's writes, so there should be as many as acts come in that time. All that wait at the same time
+    /// are confirmed by one write
     #[arg(long, env = "ACT_CONNECTIONS", default_value_t = 64)]
     pub act_connections: u32,
     /// Database connections for what people open
