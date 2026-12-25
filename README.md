@@ -1,55 +1,53 @@
 # antisocial
 
-A private world for a small group of friends. It has its own chat, short posts, photos, forum, notes and search, and they all share the same people, posts and places.
+Self-hosted social platform for small groups: chat, microblog, photos, forum, notes and search over one shared database.
 
-The long-term idea is a whole world rather than a set of apps: shops, money, homes, games, places to go. None of that is here yet.
+Rust + Postgres backend, SolidJS frontend. WIP.
 
-This is a work in progress. Expect missing pieces.
+## Requirements
 
-## Sites
+- [Bun](https://bun.sh) >= 1.4.2
+- Rust (stable)
+- PostgreSQL 18
 
-| Site | What it is |
-| --- | --- |
-| Roomful | group chat |
-| Quipline | short posts |
-| Photoloop | photos and stories |
-| Threadhouse | forum |
-| Jotter | notes |
-| Rummage | search |
+`flake.nix` still has local paths in it, so it won't work on other machines yet.
 
-## Running it
+## Setup
 
-You need [Nix](https://nixos.org). The flake also uses two repos that are only on my computer (`antisocial`, the old core, and `interact`), so for now `nix develop` won't work anywhere else.
+```sh
+git clone https://github.com/pterror/antisocial && cd antisocial
+git clone --branch antisocial-2026-11 https://github.com/pterror/interact deps/interact
+bun install
 
-1. Start the database and server on port 8790, as described in [server/README.md](server/README.md).
-2. Fill it with some example people and posts, once:
+# database
+db/pg start
+eval "$(db/pg env)"
+createdb world
 
-   ```sh
-   nix develop -c bun install
-   nix develop -c bun run ui/demo.ts --world http://127.0.0.1:8790 --out demo.json
-   ```
+# server, on :8790
+cd server
+cargo run -- migrate --database-url "postgres://postgres@localhost/world?host=$PGHOST"
+psql -c 'create role world_login login replication in role world_server'
+cargo run -- serve --database-url "postgres://world_login@localhost/world?host=$PGHOST" --dev-sign-in
+```
 
-3. Start the pages, then open http://127.0.0.1:8080:
+In another terminal:
 
-   ```sh
-   nix develop -c bun run world --world http://127.0.0.1:8790 --demo demo.json
-   ```
+```sh
+bun run ui/demo.ts --world http://127.0.0.1:8790 --out demo.json   # seed data, once
+bun run world --demo demo.json                                     # http://127.0.0.1:8080
+```
 
-## Code
+See [server/README.md](server/README.md) for configuration and accounts, and [server/PROTOCOL.md](server/PROTOCOL.md) for the WebSocket API.
 
-- `db/`: the world as a Postgres database, including who may do what
-- `server/`: the Rust server, which keeps everyone's screens up to date
-- `client/`: talks to the server, and keeps working offline
-- `ui/`: the sites, in SolidJS
-- `src/`: the old server, being replaced
-- `public/`: the old pages, plus styles and icons the new ones still use
+`src/` and most of `public/` are the previous implementation and will be removed. `src/` depends on an unpublished library, so it doesn't build from a fresh clone, and `bun run check` and one file in `test/ui` fail without it.
 
 ## Tests
 
 ```sh
-nix develop -c bun run check
-nix develop -c bun test test/ui
-nix develop -c bun test test/world   # needs DATABASE_URL, and BROWSER_PATH for the browser tests
+bun run check
+bun test test/ui
+bun test test/world            # needs WORLD_SERVER, DATABASE_URL, BROWSER_PATH
+(cd db && cargo test)          # needs DATABASE_URL
+(cd server && cargo test)      # also needs nats-server, dex, mailpit, openssl
 ```
-
-The database and server have their own, run with `cargo test` in `db/` and `server/`.
