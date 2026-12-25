@@ -31,9 +31,14 @@ export const editorCommands = [
   { id: "format.list", label: "List", category: "Writing", keys: ["$mod+shift+digit8"], typing: true, paletteHidden: true },
 ] as const;
 
+/** What keeps keys pressed in it from the page's commands: keybinds' overlay rule. */
+const OVERLAY = "[data-keybinds-modal][open], dialog[open], :popover-open";
+
 /** Providing the editor's commands while it is focused, and the keys to show on its tools. */
 export interface EditorCommands {
   provide: (id: string, provided: { run: (event?: Event) => unknown; when?: () => boolean }) => () => void;
+  /** Hears these commands' keys in an element by itself, until the returned function is called: the page's own listening leaves out what's pressed in a dialog. */
+  listen?: (element: HTMLElement, ids: readonly string[]) => () => void;
   /** A command's first binding as the keys to show, one string per key, if it has one. */
   keysOf: (id: string) => readonly string[] | undefined;
   /** Draws a tool's icon by meaning; without it, a tool shows its label. */
@@ -155,9 +160,16 @@ export function Editor(props: EditorProps) {
     made = editor;
     props.onView?.(editor.view);
     const view = editor.view;
+    // CodeMirror takes the document as its root when it's made before its place in a page is (a list's row), and in a shadow root it then can't tell it has the focus, nor style itself.
+    const rooted = () => {
+      const root = host.getRootNode();
+      if ((root instanceof Document || root instanceof ShadowRoot) && root !== view.root) view.setRoot(root);
+    };
+    queueMicrotask(() => { if (made === editor) rooted(); });
     const formatTools = toolsWith(props.commands.icon);
     let unprovide: (() => void)[] = [];
     const onFocus = () => {
+      rooted();
       const { provide } = props.commands;
       const tools = (props.language ?? "markdown") === "markdown" ? formatTools.map((tool) => provide(tool.id, { run: () => tool.run(view) })) : [];
       unprovide.forEach((u) => {
@@ -169,7 +181,8 @@ export function Editor(props: EditorProps) {
         send();
         return true;
       };
-      unprovide = [...tools, provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => props.enter === "submit", run: submit })];
+      const own = view.dom.closest(OVERLAY) === null ? undefined : props.commands.listen?.(view.dom, editorCommands.map((c) => c.id));
+      unprovide = [...tools, ...(own === undefined ? [] : [own]), provide("compose.submit", { run: submit }), provide("compose.enter", { when: () => props.enter === "submit", run: submit })];
     };
     const onBlur = (e: FocusEvent) => {
       if (e.relatedTarget instanceof Node && view.dom.contains(e.relatedTarget)) return;

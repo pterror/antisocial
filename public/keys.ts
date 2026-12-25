@@ -39,20 +39,20 @@ const paused = (): boolean => [...pauses].some((t) => t());
 /**
  * Listens until the returned function is called. Capture phase, so keys there is a command for
  * (Enter to send, $mod+b) reach it before the focused editor's own keymap; a command that doesn't
- * apply leaves the key alone.
+ * apply leaves the key alone. `within`: only the keys pressed in this element, for these commands.
  */
-export function listenKeys(commands: Commands): () => void {
+export function listenKeys(commands: Commands, within?: { element: HTMLElement; ids: readonly string[] }): () => void {
   let stop: () => void = () => undefined;
   const listen = () => {
     stop();
     const now = bound(commands.schema, overrides.get());
-    const list: Command[] = commands.defs.map(({ id, typing }) => ({
+    const list: Command[] = commands.defs.filter((d) => within?.ids.includes(d.id) ?? true).map(({ id, typing }) => ({
       keys: now[id]?.keys ?? [],
       typing: typing === true,
       when: () => !paused() && commands.applies(id),
       run: (event) => commands.run(id, event),
     }));
-    stop = keybinds(list, { capture: true, syntax: SYNTAX });
+    stop = keybinds(list, { capture: true, syntax: SYNTAX, ...(within === undefined ? {} : { target: within.element }) });
   };
   listen();
   const unwatch = overrides.watch(listen);
@@ -63,9 +63,10 @@ export function listenKeys(commands: Commands): () => void {
 }
 
 /** Providing commands, each one's first binding in effect as the keys to show, and the icons for an editor's tools. */
-export function editorKeys(commands: Commands, icon?: (meaning: string, label?: string) => Element): { provide: Commands["provide"]; keysOf: (id: string) => readonly string[] | undefined; icon?: (meaning: string, label?: string) => Element } {
+export function editorKeys(commands: Commands, icon?: (meaning: string, label?: string) => Element): { provide: Commands["provide"]; listen: (element: HTMLElement, ids: readonly string[]) => () => void; keysOf: (id: string) => readonly string[] | undefined; icon?: (meaning: string, label?: string) => Element } {
   return {
     provide: commands.provide,
+    listen: (element, ids) => listenKeys(commands, { element, ids }),
     ...(icon === undefined ? {} : { icon }),
     keysOf: (id) => {
       const first = keysOf(commands, id)[0];
