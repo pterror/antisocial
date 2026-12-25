@@ -2,7 +2,7 @@
  * A tray of the people who have stories up, the viewer first with a way to add one, each ringed until
  * the viewer has seen all of theirs and opening the story viewer.
  */
-import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import type { Key, Row } from "../../client/index.ts";
 import { Avatar } from "../../public/common.tsx";
 import { Failed, useFailure, type Answered } from "../../public/failure.tsx";
@@ -38,6 +38,9 @@ export interface StoriesNeeds extends StoryNeeds {
   add: (picture: File, text: string) => Promise<Answered>;
 }
 
+/** How many people's stories are asked for, each with the picture it opens at, before anyone is pressed: about as many as the tray shows at once. */
+const AHEAD = 6;
+
 type StoryGroupOf = (who: Key) => ReturnType<StoryGroup["stories"]>;
 
 export function stories(o: StoriesOptions, n: StoriesNeeds) {
@@ -49,6 +52,8 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds; me: Shown }): JSX.
   const [open, setOpen] = createSignal<{ groups: StoryGroup[]; group: number; own: boolean } | null>(null);
   const [adding, setAdding] = createSignal(false);
   const own = () => n.own() ?? [];
+  /** The first not seen, or the first where all are. */
+  const startOf = (all: readonly Row[]) => Math.max(0, all.findIndex((s) => !n.isSeen(s)));
   const groupOf = (who: Shown): StoryGroup => ({ who, title: who.name, stories: () => n.storiesOf(who.id) });
   return (
     <section class="stories" aria-label="Stories">
@@ -75,6 +80,16 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds; me: Shown }): JSX.
         <For each={n.tray().map((x) => x.who)}>
           {(id, i) => {
             const who = () => n.who(id);
+            onMount(() => {
+              if (i() >= AHEAD) return;
+              const theirs = n.storiesOf(id);
+              createEffect(() => {
+                const all = theirs() ?? [];
+                const first = all[untrack(() => startOf(all))];
+                const src = first === undefined ? null : n.picture(first);
+                if (src !== null) new Image().src = src;
+              });
+            });
             return (
               <li>
                 <button
@@ -97,7 +112,7 @@ function Stories(props: { o: StoriesOptions; n: StoriesNeeds; me: Shown }): JSX.
           <StoryViewer
             groups={at.groups}
             group={at.group}
-            start={(all) => (at.own ? 0 : Math.max(0, all.findIndex((s) => !n.isSeen(s))))}
+            start={(all) => (at.own ? 0 : startOf(all))}
             n={n}
             onSeen={n.see}
             reply={at.own ? null : (story, text) => n.reply(story.item?.author ?? "", story, text)}
