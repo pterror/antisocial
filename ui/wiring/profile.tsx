@@ -11,6 +11,8 @@ declare module "../compose.tsx" {
   interface Loans {
     /** Opens editing how the viewer is known. */
     editProfile: () => void;
+    /** How many posts are on the page shown, by whoever shows only some of them; null while that isn't known. */
+    counted: () => { n: number; more: boolean } | null;
   }
 }
 
@@ -31,7 +33,7 @@ export default module({
       me: () => app.me,
       profile: () => readyValue(person()),
       joined: () => { const at = app.space.item?.made_at; return at === undefined ? null : Date.parse(at); },
-      posts: () => (posts.ready() && posts.refused() === null ? { n: posts.rows().filter((r) => r.quiet !== true).length, more: posts.ids().length >= FIRST } : null),
+      posts: of.lent("counted", app)[0] ?? (() => (posts.ready() && posts.refused() === null ? { n: posts.rows().filter((r) => r.quiet !== true).length, more: posts.ids().length >= FIRST } : null)),
       follow: of.lent("follow", app)[0] ?? null,
       tab: app.tab,
       edit: of.lent("editProfile", app)[0] ?? null,
