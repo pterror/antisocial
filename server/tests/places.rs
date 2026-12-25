@@ -112,3 +112,34 @@ async fn someone_appears_as_what_they_choose_to_be_in_a_place() {
     assert!(!m["people"].to_string().contains("fox"), "{m}");
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn everyone_can_open_what_they_have_at_once() {
+    let t = Test::new("at_once").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    let mut took = vec![];
+    // Every arrival in "here" is news, and what's being read at that moment isn't to be read again for each.
+    for views in [["place", "place", "unread", "my_places"], ["place", "here", "unread", "my_places"]] {
+        let mut all = vec![];
+        for _ in 0..200 {
+            all.push(ada.who.connect(&s).await);
+        }
+        let at = std::time::Instant::now();
+        for c in &mut all {
+            for (n, view) in views.iter().enumerate() {
+                let args = [json!({"place": room}), json!({"place": room}), json!({"places": [room]}), json!({})][n].take();
+                c.send(json!({"open": n, "view": view, "args": args})).await;
+            }
+        }
+        for c in &mut all {
+            for n in 0..4 {
+                c.find("an answer", |m| m["view"] == n).await;
+            }
+        }
+        took.push(at.elapsed());
+    }
+    assert!(took[1] < took[0] * 5, "{took:?}");
+    s.stop().await;
+}

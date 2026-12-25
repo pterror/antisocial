@@ -64,11 +64,13 @@ pub enum Cmd {
     Loaded {
         view: usize,
         gen_: u64,
+        asks: u64,
+        theirs: bool,
         got: Result<Box<Loaded>, Refusal>,
     },
     /// Who may look into a place, and whether there's something in it that not everyone who may does see.
     Checked {
-        views: Vec<(usize, u64)>,
+        views: Vec<(usize, u64, u64)>,
         got: Option<(Arc<Seen>, FxHashSet<i64>, bool)>,
     },
 }
@@ -135,6 +137,11 @@ struct View {
     live: bool,
     /// Something is being worked out for it since this point in `recent`.
     loading: Option<u64>,
+    /// Goes up with everything that's asked for it, so that the answer to what's asked no longer is known.
+    asks: u64,
+    /// It waits for its turn, or is being read.
+    queued: bool,
+    reading: bool,
     /// What it's known by now already has everything this saw.
     seen: Arc<Seen>,
     /// It was known at this moment that the place it is of may be looked into, and no more than that.
@@ -239,6 +246,8 @@ struct Recent {
     at: Instant,
     xid: u32,
     rows: Vec<Row>,
+    /// What came of who stands how to what in these rows, once that has been looked up.
+    came: Option<Relevant>,
 }
 
 /// Whom something is for.
@@ -319,6 +328,8 @@ struct Plan {
     /// Those for whom something they may do changed.
     persons: Vec<(u32, i64)>,
     stands: Vec<(u32, String, i64, Option<i64>)>,
+    /// What came of `stands`.
+    came: Relevant,
     everyone: Option<u32>,
     again: FxHashSet<(u32, usize)>,
     /// Those of what's dirty of which something had been put off.
@@ -350,7 +361,12 @@ pub struct Hub {
     recent: VecDeque<Recent>,
     /// Since when views are being worked out, and how many.
     loading: std::collections::BTreeMap<u64, (usize, Instant)>,
+    /// Views to be read, and those of others' code. Everyone can open theirs at the same moment, as after a restart:
+    /// that takes as long as it takes, and leaves some connections to what's quick, such as rights and signing in.
+    turns: [Turns; 2],
     seq: u64,
+    /// How far in `recent` it has been looked up what came of it.
+    came: u64,
     /// How far the log has been read, and how far it has been passed on.
     read: u64,
     did: u64,
@@ -399,6 +415,13 @@ static CHOOSY: LazyLock<Query> = LazyLock::new(|| {
     q
 });
 
+#[derive(Default)]
+struct Turns {
+    waiting: VecDeque<(usize, u64)>,
+    taken: usize,
+    most: usize,
+}
+
 /// Something about to be sent to everyone it concerns.
 struct Arrival {
     row: Option<AnswerRow>,
@@ -413,7 +436,10 @@ struct Arrival {
 
 impl Hub {
     pub fn new(world: Arc<World>, me: mpsc::Sender<Cmd>, wal: mpsc::Receiver<Wal>) -> Self {
+        let turns = [world.config.read_connections, world.config.maker_connections];
         Hub {
+            turns: turns.map(|n| Turns { most: (n as usize * 3 / 4).max(1), ..Default::default() }),
+            came: 0,
             world,
             me,
             wal,
@@ -475,7 +501,7 @@ impl Hub {
                 self.did = d.end;
                 self.seq += 1;
                 self.pending.extend(d.rows.iter().map(|r| Work { xid: d.xid, row: r.clone(), only: None }));
-                self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: d.xid, rows: d.rows });
+                self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: d.xid, rows: d.rows, came: None });
             }
             if !self.pending.is_empty() || !self.late.is_empty() {
                 let work = std::mem::take(&mut self.pending);
@@ -605,6 +631,9 @@ impl Hub {
                     scheduled: false,
                     known: false,
                     last: None,
+                    asks: 0,
+                    queued: false,
+                    reading: false,
                 });
                 self.conns[conn].views.insert(n, view);
                 self.load(view);
@@ -618,15 +647,25 @@ impl Hub {
             Cmd::Rows(rows) => {
                 self.seq += 1;
                 self.pending.extend(rows.iter().map(|row| Work { xid: 0, row: row.clone(), only: None }));
-                self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: 0, rows });
+                self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: 0, rows, came: None });
             }
-            Cmd::Loaded { view, gen_, got } => {
-                if self.views.get(view).is_some_and(|v| v.gen_ == gen_) {
-                    self.loaded(view, got);
+            Cmd::Loaded { view, gen_, asks, theirs, got } => {
+                self.turns[usize::from(theirs)].taken -= 1;
+                if let Some(v) = self.views.get_mut(view).filter(|v| v.gen_ == gen_) {
+                    v.reading = false;
+                    if v.asks == asks {
+                        self.loaded(view, got);
+                    } else {
+                        // It was asked for again since, for a reason this may not have seen.
+                        (v.has, v.known) = got.map_or((vec![], false), |g| (g.had, g.whole));
+                        self.queue(view);
+                    }
                 }
+                self.next(usize::from(theirs));
             }
             Cmd::Checked { views, got } => {
-                let views: Vec<usize> = views.into_iter().filter(|(v, g)| self.views.get(*v).is_some_and(|w| w.gen_ == *g)).map(|v| v.0).collect();
+                // Those that something else was asked for since get that instead.
+                let views = views.into_iter().filter(|v| self.views.get(v.0).is_some_and(|w| (w.gen_, w.asks) == (v.1, v.2))).map(|v| v.0).collect();
                 self.checked(views, got);
             }
         }
@@ -704,10 +743,39 @@ impl Hub {
         }
     }
 
-    /// Works out a view, or what's asked for again of it.
+    /// Works out a view, or what's asked for again of it, when it's its turn.
     fn load(&mut self, view: usize) {
         self.start_loading(view);
         let v = &mut self.views[view];
+        v.asks += 1;
+        if !v.queued && !v.reading {
+            self.queue(view);
+        }
+    }
+    fn queue(&mut self, view: usize) {
+        let v = &mut self.views[view];
+        v.queued = true;
+        let which = usize::from(v.asked.theirs);
+        self.turns[which].waiting.push_back((view, v.gen_));
+        self.next(which);
+    }
+    fn next(&mut self, which: usize) {
+        while self.turns[which].taken < self.turns[which].most
+            && let Some((view, gen_)) = self.turns[which].waiting.pop_front()
+        {
+            // They may have left meanwhile, and the view with them.
+            if self.views.get(view).is_some_and(|v| v.gen_ == gen_) {
+                self.turns[which].taken += 1;
+                self.begin(view);
+            }
+        }
+    }
+    fn begin(&mut self, view: usize) {
+        // What was passed on while it waited is there to be read by now.
+        self.stop_loading(view);
+        self.start_loading(view);
+        let v = &mut self.views[view];
+        (v.queued, v.reading) = (false, true);
         v.ran = Instant::now();
         let again = std::mem::take(&mut v.again);
         let first = !v.known;
@@ -724,16 +792,11 @@ impl Hub {
             _ => None,
         };
         let known = v.asked.query.live == Live::Unread && !first;
-        let (world, hub, me, out) = (self.world.clone(), self.me.clone(), self.conns[conn].person, self.conns[conn].out.clone());
+        let (asks, theirs) = (v.asks, asked.theirs);
+        let (world, hub, me) = (self.world.clone(), self.me.clone(), self.conns[conn].person);
         tokio::spawn(async move {
-            let turn = if asked.theirs { &world.maker_loads } else { &world.loads }.acquire().await;
-            // They may have left meanwhile, and the view with them.
-            if out.is_closed() {
-                return;
-            }
             let got = if known { recount(&world, me, n, &asked, has, some).await } else { load(&world, me, n, &asked, has, !first).await };
-            drop(turn);
-            let _ = hub.send(Cmd::Loaded { view, gen_, got: got.map(Box::new) }).await;
+            let _ = hub.send(Cmd::Loaded { view, gen_, asks, theirs, got: got.map(Box::new) }).await;
         });
     }
 
@@ -846,12 +909,25 @@ impl Hub {
         let missed = |r: &Recent| if r.xid == 0 { r.seq > since } else { !seen.has(r.xid) };
         let mut plan = Plan::default();
         let only = Some(Arc::new(FxHashSet::from_iter([view])));
+        let mut unsure = false;
         for r in self.recent.iter().filter(|r| missed(r)) {
             for row in &r.rows {
                 self.sort(&Work { xid: r.xid, row: row.clone(), only: only.clone() }, &mut plan);
             }
+            // Others come and go all the time, and what they may do is nothing to this one. Whoever wasn't connected
+            // wasn't looked at.
+            let me = self.conns[conn].person;
+            unsure |= plan.stands.drain(..).any(|(xid, _, _, p)| match (&r.came, p) {
+                (Some(c), Some(p)) => me == Some(p) && !c.asked.contains(&(xid, p)),
+                (Some(_), None) => false,
+                (None, p) => p.is_none() || me == p,
+            });
+            if let Some(c) = &r.came {
+                plan.persons.extend(&c.persons);
+                plan.rules.extend(&c.rules);
+            }
         }
-        if self.concerned(&plan).iter().any(|v| v.1 == view) || !plan.stands.is_empty() {
+        if unsure || self.concerned(&plan).iter().any(|v| v.1 == view) {
             self.views[view].has = got.had;
             self.views[view].known = got.whole;
             return self.load(view);
@@ -920,6 +996,7 @@ impl Hub {
                     let on = v.asked.thing(arg).unwrap_or(0);
                     let floor = if v.tail { v.floor } else { 0 };
                     self.start_loading(view);
+                    self.views[view].asks += 1;
                     let e = together.entry((act, on, inside)).or_insert((i64::MAX, vec![]));
                     e.0 = e.0.min(floor);
                     e.1.push(view);
@@ -932,7 +1009,7 @@ impl Hub {
         const AT_ONCE: usize = 250;
         for ((act, on, inside), (floor, views)) in together {
             for some in views.chunks(AT_ONCE) {
-                let views: Vec<(usize, u64)> = some.iter().map(|v| (*v, self.views[*v].gen_)).collect();
+                let views: Vec<(usize, u64, u64)> = some.iter().map(|v| (*v, self.views[*v].gen_, self.views[*v].asks)).collect();
                 let people: FxHashSet<i64> = some.iter().map(|v| self.conns[self.views[*v].conn].person.unwrap_or(0)).collect();
                 let (world, hub) = (self.world.clone(), self.me.clone());
                 tokio::spawn(async move {
@@ -1495,6 +1572,8 @@ impl Hub {
     }
 
     async fn process(&mut self, work: Vec<Work>) {
+        // Should it fail, nothing says what came of these.
+        let from = std::mem::replace(&mut self.came, self.seq);
         let mut plan = Plan::default();
         let mut restrict: Option<FxHashSet<usize>> = Some(Default::default());
         for w in &work {
@@ -1565,6 +1644,13 @@ impl Hub {
                 Some(w) => self.heard(w),
             }
         }
+        // For views that are being read, which may not have seen it.
+        for r in self.recent.iter_mut().rev().take_while(|r| r.seq > from) {
+            let mut came = Relevant { asked: plan.came.asked.iter().filter(|p| p.0 == r.xid).copied().collect(), ..Default::default() };
+            came.persons.extend(plan.came.persons.iter().filter(|p| p.0 == r.xid));
+            came.rules.extend(plan.came.rules.iter().filter(|p| p.0 == r.xid));
+            r.came = Some(came);
+        }
         let mut later = Plan::default();
         for d in &self.ahead {
             for row in &d.rows {
@@ -1632,8 +1718,10 @@ struct Facts {
     edits: Vec<(i64, i32, String)>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Relevant {
+    /// Whose standings were looked at.
+    asked: FxHashSet<(u32, i64)>,
     persons: Vec<(u32, i64)>,
     rules: Vec<(u32, i64, bool)>,
 }
@@ -1657,7 +1745,7 @@ impl Hub {
     /// Which of these ways to stand to something any rule goes by.
     async fn relevant(&self, stands: &[(u32, String, i64, Option<i64>)]) -> sqlx::Result<Relevant> {
         let (names, whos): (Vec<&str>, Vec<i64>) = stands.iter().map(|s| (&*s.1, s.2)).unzip();
-        let mut found = Relevant::default();
+        let mut found = Relevant { asked: stands.iter().filter_map(|s| Some((s.0, s.3?))).collect(), ..Default::default() };
         // Who stands so may be in a group by that, and in others by being in that one.
         for (n, things) in sqlx::query_as::<_, (i64, Vec<i64>)>(
             "with recursive g(n, stand, who) as (
@@ -1694,6 +1782,7 @@ impl Hub {
             });
             saw(&seen);
             let more = self.relevant(&plan.stands).await?;
+            plan.came = more.clone();
             plan.persons.extend(more.persons);
             // For those it's allowed to now, it's as if it had just come.
             plan.ruled.extend(more.rules.iter().map(|r| r.1));
