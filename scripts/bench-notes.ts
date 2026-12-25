@@ -11,7 +11,6 @@
  */
 import { parseArgs } from "node:util";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { make } from "../src/inputs.ts";
 import type { Demo } from "../ui/demo.ts";
 import { makePage } from "../ui/blocks/pages.ts";
 
@@ -84,6 +83,9 @@ async function come(browser: Browser, who: "priya" | "tomek"): Promise<Someone> 
   }
   return me;
 }
+
+/** What makes a thing on the old server. */
+const make = (kind: string, o: { in: string; props: Record<string, string>; readers: string[]; writers: string[] }) => ({ do: "make", kind, relations: [], admins: [], until: null, ...o });
 
 /** Does an act on the old server, as somebody. */
 async function old(me: Someone, action: unknown): Promise<string> {

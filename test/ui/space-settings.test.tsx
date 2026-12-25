@@ -13,7 +13,7 @@ const { InvitesPage, spaceInvitesOptions, untilIn } = await import("../../ui/mod
 const { AuditLogPage, auditLogOptions, entriesOf, wordsOf } = await import("../../ui/modules/audit-log.tsx");
 const { PictureChooser } = await import("../../ui/picture.tsx");
 const { gather, pathOf } = await import("../../ui/export.ts");
-const { unzip } = await import("../../src/export.ts");
+const { unzip } = await import("../../ui/zip.ts");
 
 test("the settings list the overview only for who may change it, then the pages others bring; a name that's refused goes back", async () => {
   const [mayEdit, setMayEdit] = createSignal(true);

@@ -3,7 +3,7 @@
  * edit to the text; `group` joins the changes of one gesture into one undo step, and `end` closes
  * it.
  */
-import type { Dropped } from "../../src/owner-css.ts";
+import type { Dropped } from "../../ui/owner-css.ts";
 import { declared, type Rule } from "./model.ts";
 import type { Swatch } from "./picker.tsx";
 import type { Oklch } from "./colour.ts";

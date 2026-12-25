@@ -1,7 +1,7 @@
 /** Threadhouse's part of the demo world: a community with flair of its own, its posts, and what's said under them. */
 import { newKey, type Key } from "../../../client/index.ts";
-import { ART } from "../../../src/artwork.ts";
-import { mapEntries } from "../../../src/composition.ts";
+import { ART } from "../../artwork.ts";
+import { mapEntries } from "../../composition.ts";
 import { DAY, HOUR, type Demoing, type Person } from "../../demoing.ts";
 import { named, partsOf } from "../../layout.ts";
 import { FORUM } from "./presets.ts";

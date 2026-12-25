@@ -3,8 +3,8 @@
  * A path names a tree (`layout` or `item`) and the child index at each level below its root; written
  * out (`layout/0/2`) it's how the drawn space marks each region and entry for the editor.
  */
-import { isRegion, type Composition, type Direction, type Entry, type Node, type Region } from "../../src/composition.ts";
-import type { Json } from "../../src/actions.ts";
+import { isRegion, type Composition, type Direction, type Entry, type Node, type Region } from "../../ui/composition.ts";
+import type { Json } from "../../client/protocol.ts";
 
 export type TreeName = "layout" | "item";
 

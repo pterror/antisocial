@@ -10,7 +10,7 @@ Rust + Postgres backend, SolidJS frontend. WIP.
 - Rust (stable)
 - PostgreSQL 18
 
-`flake.nix` still has local paths in it, so it won't work on other machines yet.
+Or `nix develop`, which has all of these.
 
 ## Setup
 
@@ -40,13 +40,11 @@ bun run world --demo demo.json                                     # http://127.
 
 See [server/README.md](server/README.md) for configuration and accounts, and [server/PROTOCOL.md](server/PROTOCOL.md) for the WebSocket API.
 
-`src/` and most of `public/` are the previous implementation and will be removed. `src/` depends on an unpublished library, so it doesn't build from a fresh clone, and `bun run check` and one file in `test/ui` fail without it.
-
 ## Tests
 
 ```sh
 bun run check
-bun test test/ui
+bun test test/ui ./test/*.test.ts*
 bun test test/world            # needs WORLD_SERVER, DATABASE_URL, BROWSER_PATH
 (cd db && cargo test)          # needs DATABASE_URL
 (cd server && cargo test)      # also needs nats-server, dex, mailpit, openssl

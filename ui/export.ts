@@ -4,7 +4,7 @@
  * compressed already), with a readme of what's where.
  */
 import type { Item, Json, Key } from "../client/index.ts";
-import { zip } from "../src/export.ts";
+import { zip } from "./zip.ts";
 
 /** A thing they made, as `made` has it. */
 export interface Made {

@@ -1,5 +1,5 @@
 /** How Jotter's pages are put together: the notebook's pages beside the one written on, and what's linked with it. */
-import type { Composition } from "../../../src/composition.ts";
+import type { Composition } from "../../composition.ts";
 import { m, r } from "../../arrange.ts";
 
 export const NOTES: Composition = {

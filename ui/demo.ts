@@ -15,8 +15,8 @@ import { parseArgs } from "node:util";
 import { Client, memoryStore, newKey, type Args, type Json, type Key, type Socket } from "../client/index.ts";
 import { declare, mediaArgs } from "../client/files.ts";
 import { devSignIn, makePerson, type Ask } from "../client/session.ts";
-import { ART } from "../src/artwork.ts";
-import type { voice } from "../src/sounds.ts";
+import { ART } from "./artwork.ts";
+import type { voice } from "./sounds.ts";
 import { ago, svgFile, type Demoing, type Name, type Person, type SiteDemo } from "./demoing.ts";
 
 export interface Demo {

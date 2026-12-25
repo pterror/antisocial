@@ -1,6 +1,6 @@
 /** How Threadhouse's pages are put together: a community with its posts, and an invitation to one. */
 import type { Obj } from "../../../public/space/options.ts";
-import type { Composition, Region } from "../../../src/composition.ts";
+import type { Composition, Region } from "../../composition.ts";
 import { m, r } from "../../arrange.ts";
 
 const DAY = 24 * 60;

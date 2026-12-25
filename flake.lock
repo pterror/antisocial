@@ -1,23 +1,5 @@
 {
   "nodes": {
-    "core": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1794621762,
-        "narHash": "sha256-zjrYc0U7pBLkueKSo+/ZzM/bq9jV83DAtnPxPNWSNwI=",
-        "ref": "storage",
-        "rev": "6d151de7a350f73b3b59950267a1480cce8af326",
-        "revCount": 64,
-        "type": "git",
-        "url": "file:///home/me/git/exoplace/antisocial"
-      },
-      "original": {
-        "ref": "storage",
-        "rev": "6d151de7a350f73b3b59950267a1480cce8af326",
-        "type": "git",
-        "url": "file:///home/me/git/exoplace/antisocial"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -41,16 +23,16 @@
       "locked": {
         "lastModified": 1794658874,
         "narHash": "sha256-1hxcGcA5N/WdFG34OITx+0yftU9s2t0v/KwFjmWSXdU=",
-        "ref": "list-gaps",
+        "owner": "pterror",
+        "repo": "interact",
         "rev": "af31d7b8d1df6f2d76d15cbba4d8ac3f18f13db7",
-        "revCount": 288,
-        "type": "git",
-        "url": "file:///home/me/git/interact"
+        "type": "github"
       },
       "original": {
-        "ref": "list-gaps",
-        "type": "git",
-        "url": "file:///home/me/git/interact"
+        "owner": "pterror",
+        "ref": "antisocial-2026-11",
+        "repo": "interact",
+        "type": "github"
       }
     },
     "nixpkgs": {
@@ -71,7 +53,6 @@
     },
     "root": {
       "inputs": {
-        "core": "core",
         "flake-utils": "flake-utils",
         "interact": "interact",
         "nixpkgs": "nixpkgs"

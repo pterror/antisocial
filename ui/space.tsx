@@ -5,7 +5,7 @@
  */
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { isRegion, type Entry, type Landmark, type Node, type Region } from "../src/composition.ts";
+import { isRegion, type Entry, type Landmark, type Node, type Region } from "./composition.ts";
 import type { Row } from "../client/index.ts";
 import { Markdown, type Overlay } from "../public/text/reader.tsx";
 import { kindOf, words } from "./item.ts";

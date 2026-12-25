@@ -1,5 +1,5 @@
 /** Rummage: a search engine over everything the viewer may see, on whichever site it is. */
-import type { Composition } from "../../../src/composition.ts";
+import type { Composition } from "../../composition.ts";
 import { m, r } from "../../arrange.ts";
 import type { Links, Plan, Site } from "../../site.ts";
 

@@ -11,7 +11,7 @@ import type { Turning } from "../../public/space/block-handle.tsx";
 import { Bad, opt, options } from "../../public/space/options.ts";
 import { turnBlock } from "../../public/text/block-types.ts";
 import type { Suggest } from "../../public/text/editor.tsx";
-import { toMarkdown } from "../../src/blocks.ts";
+import { toMarkdown } from "../blocks/markdown.ts";
 
 /**
  * One entry of the menu. Its parts say what choosing it does, each optional: `type` is the type the

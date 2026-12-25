@@ -1,5 +1,5 @@
 /** How Quipline's pages are put together: a microblog's timeline, profiles, notices, lists and messages. */
-import type { Composition, Node, Region } from "../../../src/composition.ts";
+import type { Composition, Node, Region } from "../../composition.ts";
 import type { Obj } from "../../../public/space/options.ts";
 import { m, r } from "../../arrange.ts";
 

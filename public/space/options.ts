@@ -3,7 +3,7 @@
  * the fallback the module gives, and one of the wrong shape throws `Bad`, which the app reports as a
  * problem with that entry.
  */
-import type { Json } from "../../src/actions.ts";
+import type { Json } from "../../client/protocol.ts";
 
 export type Obj = Record<string, Json>;
 
@@ -113,4 +113,13 @@ export function options<F extends Fields>(fields: F): Options<F> {
       return out as Out<F>;
     },
   };
+}
+
+/** What a module is to somebody arranging a page: what it's called, where it goes, and its options. */
+export interface Described {
+  label: string;
+  description: string;
+  /** Where its part goes: the space's layout, the inside of each item, or either. */
+  places: "layout" | "item" | "either";
+  fields: Fields;
 }

@@ -3,7 +3,7 @@
  * Gallery). The space carries the viewer's settings as `data-set-…` flags, so stylesheets follow it.
  */
 import { For, type JSX } from "solid-js";
-import type { Json } from "../../../src/actions.ts";
+import type { Json } from "../../../client/protocol.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
 

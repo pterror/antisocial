@@ -2,7 +2,7 @@
 import type { mediaArgs } from "../client/files.ts";
 import type { Args, Client, Json, Key } from "../client/index.ts";
 import type { Ask } from "../client/session.ts";
-import type { voice } from "../src/sounds.ts";
+import type { voice } from "./sounds.ts";
 
 export interface Person {
   key: Key;
@@ -24,7 +24,7 @@ export interface Demoing {
   media: (p: Person, file: File, about: Omit<Parameters<typeof mediaArgs>[2], "name">) => Promise<Key>;
   /** A picture of something of theirs, for a use: `icon`, `banner`. */
   pictured: (p: Person, thing: Key, use: string, svg: string, width: number, height: number) => Promise<void>;
-  /** Says a sound made in `src/sounds.ts`. */
+  /** Says a sound made in `ui/sounds.ts`. */
   aloud: (p: Person, place: Key, minutesAgo: number, sound: ReturnType<typeof voice>) => Promise<void>;
 }
 

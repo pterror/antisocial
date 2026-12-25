@@ -1,6 +1,6 @@
 /** A button that shows or hides a region, by a setting the viewer keeps (a member list, a side panel). */
 import type { JSX } from "solid-js";
-import type { Json } from "../../../src/actions.ts";
+import type { Json } from "../../../client/protocol.ts";
 import { opt, options, type Obj } from "../options.ts";
 import { Failed, useFailure, type Answered } from "../../failure.tsx";
 

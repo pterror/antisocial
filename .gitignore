@@ -5,3 +5,5 @@ dist/
 result*
 deps/
 .world/
+files/
+demo.json

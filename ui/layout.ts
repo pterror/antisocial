@@ -12,7 +12,7 @@
  * a space that's drawn as the site has it has no rows.
  */
 import type { Fields, Json } from "../client/index.ts";
-import { decodeComposition, encodeComposition, type Composition, type Decoded } from "../src/composition.ts";
+import { decodeComposition, encodeComposition, type Composition, type Decoded } from "./composition.ts";
 
 type Obj = Record<string, Json>;
 

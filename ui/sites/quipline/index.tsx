@@ -1,6 +1,6 @@
 /** Quipline: a microblog. */
 import type { Key } from "../../../client/index.ts";
-import type { Composition } from "../../../src/composition.ts";
+import type { Composition } from "../../composition.ts";
 import { isPerson, onPage } from "../../parts/chain.ts";
 import { PEOPLE } from "../../parts/lists.ts";
 import type { Links, Plan, Site } from "../../site.ts";

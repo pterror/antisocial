@@ -1,7 +1,7 @@
 /** Roomful's part of the demo world: two servers, a group chat and a conversation. */
 import { newKey, type Key } from "../../../client/index.ts";
-import { ART } from "../../../src/artwork.ts";
-import { voice } from "../../../src/sounds.ts";
+import { ART } from "../../artwork.ts";
+import { voice } from "../../sounds.ts";
 import { DAY, HOUR, picture, svgFile, type Demoing, type Person } from "../../demoing.ts";
 
 export default async function roomful({ people: { priya, tomek, dae }, act, make, say, media, pictured, aloud }: Demoing): Promise<Record<string, Key>> {

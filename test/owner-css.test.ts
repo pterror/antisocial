@@ -3,7 +3,7 @@
  * the frame's job and are checked in a real browser by `bun run browse`.
  */
 import { expect, test } from "bun:test";
-import { sanitise } from "../src/owner-css.ts";
+import { sanitise } from "../ui/owner-css.ts";
 
 
 test("plain styling, tokens, nesting and the allowed at-rules survive unchanged", () => {

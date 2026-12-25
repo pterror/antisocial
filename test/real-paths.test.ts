@@ -1,8 +1,6 @@
-/** The layout of tab addresses on real URLs (public/real-paths.ts), and that the server and the service worker both answer by it. */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+/** The layout of tab addresses on real URLs (public/real-paths.ts). */
+import { expect, test } from "bun:test";
 import { addressOf, isShellPath, realPathOn } from "../public/real-paths.ts";
-import { serveDemo, type Running } from "../src/server.ts";
-import { buildUi, bundleWorker, uiRoutes } from "../src/ui.ts";
 
 const node = "http://localhost:4321";
 
@@ -60,67 +58,4 @@ test("a site is at /<scheme>/<authority><path>, a browser page at /about:<name>,
 test("the node's own routes are not the shell's", () => {
   for (const p of nodeRoutes) expect({ p, shell: isShellPath(p) }).toEqual({ p, shell: false });
   expect(addressOf(new URL("/api/devices", node))).toBeNull();
-});
-
-let demo: Running;
-beforeAll(async () => {
-  demo = await serveDemo({ port: 0, ui: await buildUi(), env: {} });
-});
-afterAll(async () => {
-  await demo.stop();
-});
-
-test("the server answers the shell at each address's real path, and its own routes as its own", async () => {
-  const shell = await (await fetch(`${demo.url}/`)).text();
-  const seen = new Set<string>();
-  for (const a of addresses()) {
-    const path = new URL(realPathOn(demo.url, a), demo.url);
-    const key = `${path.pathname}${path.search}`;
-    if (seen.has(key) || seen.size > 400) continue;
-    seen.add(key);
-    const r = await fetch(new URL(key, demo.url));
-    expect({ key, status: r.status, shell: (await r.text()) === shell }).toEqual({ key, status: 200, shell: true });
-  }
-  for (const p of ["/account", "/account/magic", "/account/node/email"]) {
-    const r = await fetch(`${demo.url}${p}`);
-    expect({ p, shell: (await r.text()) === shell, framing: r.headers.get("x-frame-options") }).toEqual({ p, shell: true, framing: "DENY" });
-  }
-  for (const p of ["/version", "/build", "/sw.js", "/api/devices", "/account/api/me", "/manifest.webmanifest", "/.well-known/openid-configuration", "/murmur.social", "/https"]) {
-    const r = await fetch(`${demo.url}${p}`);
-    expect({ p, shell: (await r.text()) === shell }).toEqual({ p, shell: false });
-  }
-});
-
-interface FetchEvent {
-  request: { url: string; mode: string };
-  respondWith: (r: unknown) => void;
-}
-
-test("the service worker answers navigations to exactly the shell's real paths, the account pages with their headers", async () => {
-  const files = { appJs: "app", indexHtml: "<p>shell</p>", chromeCss: "c", spaceCss: "s", manifest: "{}", serviceWorker: await bundleWorker(false), fonts: {} };
-  const sw = (await uiRoutes(files, "1.0.0").answer(new URL("http://x/sw.js"))?.text()) ?? "";
-  const listeners = new Map<string, (e: FetchEvent) => void>();
-  const page = new Response("<p>shell</p>", { headers: { "content-type": "text/html" } });
-  const self = { location: { origin: node }, addEventListener: (type: string, fn: (e: FetchEvent) => void) => listeners.set(type, fn), skipWaiting: () => Promise.resolve() };
-  const caches = { open: () => Promise.resolve({ match: (p: string) => Promise.resolve(p === "/" ? page.clone() : undefined) }), keys: () => Promise.resolve([]) };
-  const network = () => Promise.reject(new Error("offline"));
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the served worker as a classic script, with its globals given
-  (new Function("self", "caches", "fetch", sw) as (...globals: unknown[]) => void)(self, caches, network);
-  const onFetch = listeners.get("fetch");
-  if (!onFetch) throw new Error("the worker hears no fetch");
-  const navigate = async (path: string): Promise<Response | null> => {
-    const answered: { by: Promise<Response> | null } = { by: null };
-    onFetch({ request: { url: new URL(path, node).href, mode: "navigate" }, respondWith: (r) => { answered.by = r as Promise<Response>; } });
-    return answered.by === null ? null : await answered.by;
-  };
-  for (const a of addresses()) {
-    const real = new URL(realPathOn(node, a), node);
-    const r = await navigate(`${real.pathname}${real.search}`);
-    expect({ a, served: r !== null }).toEqual({ a, served: true });
-  }
-  for (const p of nodeRoutes) expect({ p, served: (await navigate(p)) !== null }).toEqual({ p, served: false });
-  const account = await navigate("/account/magic");
-  expect(account?.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
-  expect(await account?.text()).toBe("<p>shell</p>");
-  expect((await navigate("/https/foo/x"))?.headers.get("content-security-policy")).toBeNull();
 });

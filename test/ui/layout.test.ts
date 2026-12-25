@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { m, r } from "../../ui/arrange.ts";
 import { changesBetween, changesIn, laidOut, named, partsOf, withChanges, type PartRow } from "../../ui/layout.ts";
-import { encodeComposition, entriesOf, isRegion, type Composition, type Node } from "../../src/composition.ts";
+import { encodeComposition, entriesOf, isRegion, type Composition, type Node } from "../../ui/composition.ts";
 import { insert, move, newEntry, remove, setOptions, setRegion, walk, type Path } from "../../public/layout/tree.ts";
 import type { Fields, Json } from "../../client/index.ts";
 import { EXPECTED_LAYOUT } from "../../client/expected-layout.ts";

@@ -1,115 +1,7 @@
-/**
- * Changing a picture where it's drawn: a profile's avatar or banner, a space's icon or banner. A file
- * chosen is cropped to the picture's shape first where that's asked for, then uploaded as a blob prop
- * of the thing it belongs to, through the same upload any program uses; its progress, and its failure
- * with a way to try again, are said over the picture. A helper library for the modules that edit
- * pictures; it holds no state beyond one choice.
- */
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
-import type { Action, Outcome } from "../../src/actions.ts";
+/** Cropping a picture to the shape it's shown in, before it's sent. */
+import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { slider } from "../style/controls/slider.ts";
 import { Modal } from "./surface.tsx";
-
-export interface PictureNeeds {
-  upload: (scope: string, prop: string, file: Blob, progress: (sent: number, total: number) => void) => Promise<Outcome>;
-  act: (action: Action) => Promise<Outcome>;
-  icon: (meaning: string, label?: string) => JSX.Element;
-}
-
-/** Where a picture goes: the thing to upload into, made first if it has to be (a profile not yet made). */
-export type Into = () => Promise<{ ok: true; scope: string } | { ok: false; reason: string }>;
-
-type State = { at: "idle" } | { at: "cropping"; file: File } | { at: "uploading"; sent: number; total: number } | { at: "failed"; reason: string; retry: (() => void) | null };
-
-/**
- * A picture with the control that changes it over it. `aspect` (width over height) is the shape the
- * picture is cropped to before it's sent; null sends the file as chosen. `own`: whether the thing
- * holds a picture of its own here, which can be removed.
- */
-export function PictureChooser(props: { label: string; prop: string; aspect: number | null; round?: boolean; own: boolean; into: Into; n: PictureNeeds; children: JSX.Element }) {
-  const [state, setState] = createSignal<State>({ at: "idle" });
-  let input: HTMLInputElement | undefined;
-  const send = async (file: Blob) => {
-    const retry = () => void send(file);
-    setState({ at: "uploading", sent: 0, total: file.size });
-    const into = await props.into();
-    if (!into.ok) {
-      setState({ at: "failed", reason: into.reason, retry });
-      return;
-    }
-    const out = await props.n.upload(into.scope, props.prop, file, (sent, total) => {
-      setState({ at: "uploading", sent, total });
-    });
-    setState(out.ok ? { at: "idle" } : { at: "failed", reason: out.reason, retry });
-  };
-  const chosen = (file: File | undefined) => {
-    if (input) input.value = "";
-    if (file === undefined) return;
-    if (!file.type.startsWith("image/")) {
-      setState({ at: "failed", reason: "That isn't a picture. Choose a PNG, JPEG, GIF, WebP or SVG.", retry: null });
-      return;
-    }
-    if (props.aspect === null) void send(file);
-    else setState({ at: "cropping", file });
-  };
-  const remove = async () => {
-    const into = await props.into();
-    if (!into.ok) {
-      setState({ at: "failed", reason: into.reason, retry: null });
-      return;
-    }
-    const out = await props.n.act({ do: "set", scope: into.scope, prop: props.prop, value: null });
-    setState(out.ok ? { at: "idle" } : { at: "failed", reason: out.reason, retry: () => void remove() });
-  };
-  return (
-    <div class="picture-chooser" data-prop={props.prop} data-state={state().at}>
-      {props.children}
-      <span class="picture-tools">
-        <label class="picture-choose" title={props.label}>
-          {props.n.icon("camera", props.label)}
-          <input ref={input} type="file" class="picture-input" accept="image/*" disabled={state().at === "uploading"} onChange={(e) => { chosen(e.currentTarget.files?.[0]); }} />
-        </label>
-        <Show when={props.own && state().at !== "uploading"}>
-          <button type="button" class="picture-remove" title="Remove" onClick={() => void remove()}>
-            {props.n.icon("close", `Remove ${props.label.replace(/^(Change|Add) /i, "")}`)}
-          </button>
-        </Show>
-      </span>
-      <Show when={(() => { const s = state(); return s.at === "uploading" ? s : null; })()}>
-        {(s) => <progress class="picture-progress" max={s().total || 1} value={s().sent} aria-label={`Uploading ${props.label.replace(/^(Change|Add) /i, "")}`} />}
-      </Show>
-      <Show when={(() => { const s = state(); return s.at === "failed" ? s : null; })()}>
-        {(s) => (
-          <p class="picture-failed problem" role="alert" data-failed="">
-            {s().reason}{" "}
-            <Show when={s().retry}>
-              {(retry) => (
-                <button type="button" class="picture-retry" onClick={() => { retry()(); }}>
-                  Try again
-                </button>
-              )}
-            </Show>
-          </p>
-        )}
-      </Show>
-      <Show when={(() => { const s = state(); return s.at === "cropping" && props.aspect !== null ? { file: s.file, aspect: props.aspect } : null; })()} keyed>
-        {(c) => (
-          <Crop
-            file={c.file}
-            aspect={c.aspect}
-            round={props.round === true}
-            icon={props.n.icon}
-            done={(blob) => {
-              if (blob === null) setState({ at: "idle" });
-              else void send(blob);
-            }}
-            failed={(reason) => { setState({ at: "failed", reason, retry: null }); }}
-          />
-        )}
-      </Show>
-    </div>
-  );
-}
 
 /** The largest side a cropped picture is sent at, in px: an avatar at 400 square, a banner at 1500 wide. */
 const OUT = { square: 400, wide: 1500 } as const;
@@ -122,7 +14,7 @@ const MAX_ZOOM = 4;
  * shape, dragged to place it and zoomed with a slider, then Apply. Answers the cropped picture, or
  * null when cancelled.
  */
-export function Crop(props: { file: File; aspect: number; round: boolean; icon: PictureNeeds["icon"]; done: (blob: Blob | null) => void; failed: (reason: string) => void }) {
+export function Crop(props: { file: File; aspect: number; round: boolean; icon: (meaning: string, label?: string) => JSX.Element; done: (blob: Blob | null) => void; failed: (reason: string) => void }) {
   const wide = props.aspect >= 1.5;
   const fw = wide ? FRAME.wide : FRAME.square;
   const fh = Math.round(fw / props.aspect);

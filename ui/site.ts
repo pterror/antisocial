@@ -4,7 +4,7 @@
  */
 import type { Client, Json, Key, Row } from "../client/index.ts";
 import type { SiteMark } from "../public/logos.tsx";
-import type { Composition } from "../src/composition.ts";
+import type { Composition } from "./composition.ts";
 
 /** Where a view leads: another space on the site, a place or an item in this one, a person, a named page. */
 export interface Links {

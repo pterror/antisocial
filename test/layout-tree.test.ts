@@ -1,10 +1,16 @@
 /** Edits to a composition's trees by path: moving within and between regions, inserting, removing, and paths written out. */
 import { expect, test } from "bun:test";
-import { isRegion, PRESETS, type Composition, type Node } from "../src/composition.ts";
+import { isRegion, type Composition, type Node, type Region } from "../ui/composition.ts";
 import { insert, move, newEntry, newRegion, nodeAt, parsePath, pathText, remove, setOptions, setRegion, walk } from "../public/layout/tree.ts";
 
 const names = (n: Node | null) => (n !== null && isRegion(n) ? n.children.map((c) => (isRegion(c) ? `[${c.region}]` : c.module)) : []);
-const c0: Composition = PRESETS.server;
+const region = (name: string, ...children: (string | Region)[]): Region => ({ region: name, dir: "column", size: null, toggle: null, children: children.map((c) => (typeof c === "string" ? { module: c, options: {} } : c)) });
+const c0: Composition = {
+  preset: "server",
+  layout: region("space", region("rail", "spaces"), region("nav", "space-menu", "events", "onboarding", region("channels", "channels"), "user-panel"), region("main",
+    region("header", "title", "thread-join", "thread-archive", "follow-into", "threads-browser", "notify-settings", "pins", "toggle", "message-search", "toggle"), region("items", "feed"))),
+  item: region("item", region("side", "avatar"), region("content", "body")),
+};
 const header = { tree: "layout" as const, at: [2, 0] };
 
 test("paths are written out and read back", () => {

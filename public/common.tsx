@@ -1,10 +1,6 @@
 import { createMemo, createSignal, Match, Show, Switch, type JSX } from "solid-js";
 import type { Loaded } from "./space/read.ts";
-import { timeAgo, type Thing } from "./things.ts";
-import type { Picture } from "../src/kinds.ts";
-
-/** Where a picture is served, or null where there's none. */
-export const pictureUrl = (serve: (p: Picture) => string, p: Picture | undefined): string | null => (p === undefined ? null : serve(p));
+import { timeAgo } from "./things.ts";
 
 /** A hue picked from an id, so a being or a space keeps its colour everywhere it's drawn. */
 export function hueOf(id: string): number {
@@ -149,16 +145,6 @@ export function ClosedHere(props: { text: string; note: string }) {
 
 export function Empty(props: { children: JSX.Element }) {
   return <p class="empty">{props.children}</p>;
-}
-
-/** A being's view as a person whose picture can be drawn: its id and its profile's avatar. */
-export function asPerson(t: Thing): { id: string; avatar?: Picture } {
-  const avatar = t.profile?.avatar;
-  return avatar === undefined ? { id: t.id } : { id: t.id, avatar };
-}
-
-export function owner(t: Thing): NonNullable<Thing["owner"]> {
-  return t.owner ?? { id: "", name: "someone" };
 }
 
 /**

@@ -1,5 +1,5 @@
 /** How Photoloop's pages are put together: a feed of photos under stories, profiles as grids of them, and settings. */
-import type { Composition, Node, Region } from "../../../src/composition.ts";
+import type { Composition, Node, Region } from "../../composition.ts";
 import type { Obj } from "../../../public/space/options.ts";
 import { m, r } from "../../arrange.ts";
 

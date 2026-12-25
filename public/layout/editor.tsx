@@ -12,14 +12,19 @@
  */
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
-import type { Json } from "../../src/actions.ts";
-import { isRegion, type Composition, type Direction, type Node } from "../../src/composition.ts";
+import type { Json } from "../../client/protocol.ts";
+import { isRegion, type Composition, type Direction, type Entry, type Node } from "../../ui/composition.ts";
 import type { IconFn } from "../icons/icons.tsx";
 import { Failed, useFailure, type Answered } from "../failure.tsx";
-import type { Described } from "../space/catalog.ts";
-import type { Problem } from "../space/compose.tsx";
+import type { Described } from "../space/options.ts";
 import type { Field } from "../space/options.ts";
 import { insert, move, newEntry, newRegion, nodeAt, parsePath, pathText, remove, samePath, setOptions, setRegion, walk, type Path, type TreeName } from "./tree.ts";
+
+/** What's wrong with a layout, and with which part of it, where that's known. */
+export interface Problem {
+  entry: Entry | null;
+  message: string;
+}
 
 export type Mode = "everyone" | "mine";
 
@@ -418,7 +423,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
 
 const DIR_NAMES = { row: "Row", column: "Column", stack: "Layers", tabs: "Tabs" } as const;
 
-function RegionInspector(props: { node: import("../../src/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../src/composition.ts").Region, "region" | "dir" | "size" | "toggle" | "hidden" | "label">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
+function RegionInspector(props: { node: import("../../ui/composition.ts").Region; isRoot: boolean; onChange: (c: Partial<Pick<import("../../ui/composition.ts").Region, "region" | "dir" | "size" | "toggle" | "hidden" | "label">>) => void; onAdd: () => void; onAddRegion: () => void; onRemove: () => void; icon: IconFn }) {
   const { node } = props;
   return (
     <>

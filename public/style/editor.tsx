@@ -17,7 +17,7 @@ import type { EditorView } from "@codemirror/view";
 import { viewUpdates } from "@pterror/interact-editor";
 import { modifierHeld } from "@pterror/interact-keybinds";
 import { createEffect, createMemo, createRenderEffect, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
-import { sanitise } from "../../src/owner-css.ts";
+import { sanitise } from "../../ui/owner-css.ts";
 import { Editor, type EditorCommands } from "../text/editor.tsx";
 import { Failed, useFailure, type Answered } from "../failure.tsx";
 import { Canvas, boxOf, measure, type Box, type Corner, type Measure, type Modifiers } from "./canvas.tsx";

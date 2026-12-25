@@ -20,10 +20,9 @@
     "jsxImportSource": "solid-js",
     "baseUrl": ".",
     "paths": {
-      "antisocial/*": ["./deps/antisocial/bindings/*"],
       "@codemirror/*": ["./node_modules/@codemirror/*"],
       "@lezer/*": ["./node_modules/@lezer/*"]
     }
   },
-  "include": ["client/**/*", "ui/**/*", "src/**/*", "public/**/*.ts", "public/**/*.tsx", "test/**/*", "scripts/**/*"]
+  "include": ["client/**/*", "ui/**/*", "public/**/*.ts", "public/**/*.tsx", "test/**/*", "scripts/**/*"]
 }

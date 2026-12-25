@@ -1,5 +1,5 @@
 /** How Roomful's pages are put together: a server, the viewer's conversations, and a forum in a server. */
-import type { Composition, Node, Region } from "../../../src/composition.ts";
+import type { Composition, Node, Region } from "../../composition.ts";
 import type { Obj } from "../../../public/space/options.ts";
 import { m, r } from "../../arrange.ts";
 

@@ -4,7 +4,7 @@
  * plugins don't resolve bare specifiers, so Solid's browser build is put in its place here.
  */
 import { mock } from "bun:test";
-import { BROWSER, solidJsx } from "../src/solid-jsx.ts";
+import { BROWSER, solidJsx } from "../ui/solid-jsx.ts";
 import { uiListsHere } from "../ui/plugin.ts";
 
 void Bun.plugin(solidJsx);
@@ -14,7 +14,7 @@ for (const [specifier, file] of Object.entries(BROWSER)) {
   void mock.module(specifier, () => browser as Record<string, unknown>);
 }
 
-// One copy of each CodeMirror package, as the bundle has (`src/ui.ts`): Bun resolves a bare import
+// One copy of each CodeMirror package, as the bundle has (`ui/assets.ts`): Bun resolves a bare import
 // from TypeScript to a package's CommonJS build and from interact's JavaScript to its ES build, and
 // CodeMirror refuses extensions made by another copy of `@codemirror/state`.
 for (const pkg of ["state", "view", "language", "commands", "autocomplete"]) {

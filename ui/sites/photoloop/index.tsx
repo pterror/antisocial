@@ -1,6 +1,6 @@
 /** Photoloop: photos, videos and stories. Of what's on people's pages it shows the posts that have a picture or a video. */
 import type { Key } from "../../../client/index.ts";
-import type { Composition } from "../../../src/composition.ts";
+import type { Composition } from "../../composition.ts";
 import { isPerson, onPage } from "../../parts/chain.ts";
 import { visualsOf } from "../../parts/photos.ts";
 import type { Links, Plan, Site } from "../../site.ts";

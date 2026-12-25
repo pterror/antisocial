@@ -1,5 +1,5 @@
 /**
- * The look editor in headless Chromium (CHROMIUM_PATH, from the flake's dev shell), on a page of
+ * The look editor in headless Chromium (BROWSER_PATH, from the flake's dev shell), on a page of
  * its own (`test/look-page.tsx`): the theme level, the colour picker by keyboard, typing and the
  * eyedropper, a box-model drag on the page, a forced hover state, what the policy drops shown in
  * place, clicks through the picker, and undo after a reload. Screenshots of each state go to
@@ -9,10 +9,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import puppeteer, { type Browser as Chromium, type Page } from "puppeteer-core";
 import type { Server } from "bun";
-import { bundleApp } from "../src/ui.ts";
+import { bundle } from "../ui/build.ts";
 
-const executablePath = process.env.CHROMIUM_PATH;
-if (executablePath === undefined) throw new Error("CHROMIUM_PATH isn't set; run this inside `nix develop`");
+const executablePath = process.env.BROWSER_PATH;
+if (executablePath === undefined) throw new Error("BROWSER_PATH isn't set; run this inside `nix develop`");
 const shots = process.env.SHOTS ?? "screenshots/look";
 const root = new URL("..", import.meta.url).pathname;
 
@@ -27,7 +27,7 @@ const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 
 beforeAll(async () => {
   await mkdir(shots, { recursive: true });
-  const js = await bundleApp(false, "test/look-page.tsx");
+  const js = await bundle("test/look-page.tsx", false);
   const files: Record<string, [string, string]> = {
     "/": [HTML, "text/html"],
     "/app.js": [js, "text/javascript"],

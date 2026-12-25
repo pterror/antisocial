@@ -1,5 +1,5 @@
 /** Writing compositions down: an entry for a module, and a region of them. */
-import type { Direction, Entry, Landmark, Node, Region } from "../src/composition.ts";
+import type { Direction, Entry, Landmark, Node, Region } from "./composition.ts";
 import type { Obj } from "../public/space/options.ts";
 
 export const m = (module: string, options: Obj = {}): Entry => ({ module, options });

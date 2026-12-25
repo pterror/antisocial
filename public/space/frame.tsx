@@ -6,7 +6,7 @@
  * `position: fixed` resolves against the frame, and `z-index` stays inside its stacking context.
  * The host is a child of the frame, never the frame itself: `:host` rules with `!important` win over
  * the page's own rules for the host, so they can move the host, but only within the frame.
- * What can still be written there is limited by `src/owner-css.ts`.
+ * What can still be written there is limited by `ui/owner-css.ts`.
  *
  * Sheets in a space's root, in cascade order: the base stylesheet, the viewer's client theme, the
  * owner's stylesheets (the space's, the site's, the page's). The viewer's theme also applies to the
@@ -15,7 +15,7 @@
 import { illustration } from "../illustrations.ts";
 import { createRenderEffect, onCleanup, type JSX } from "solid-js";
 import { insert } from "solid-js/web";
-import { sanitise } from "../../src/owner-css.ts";
+import { sanitise } from "../../ui/owner-css.ts";
 
 let base: CSSStyleSheet | null = null;
 const theme = new CSSStyleSheet();
