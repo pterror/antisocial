@@ -81,7 +81,7 @@ export function Page(props: PageProps) {
         <Ready load={loadedOf(space.live, () => null)}>{() => (
           // What's a visitor's own is there once they're somebody.
           <Show when={props.plan.space === "me" ? props.signIn : null} fallback={<Closed what="space" />}>
-            {(signIn) => <div class="closed closed-here"><p>Sign in to see this page.</p><button type="button" class="primary" onClick={() => { signIn()(); }}>Sign in</button></div>}
+            {(signIn) => <div class="unreachable"><p>Sign in to see this page.</p><button type="button" class="primary" onClick={() => { signIn()(); }}>Sign in</button></div>}
           </Show>
         )}</Ready>
       </Match>
