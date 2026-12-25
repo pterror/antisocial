@@ -2,10 +2,10 @@
  * What's shown, in an order the server keeps: only as much of it is asked for as is looked at, where
  * putting it in order here would take all of it. What's new is among it before the server has scored it.
  */
-import { createComputed, createEffect, createMemo, createSignal } from "solid-js";
+import { createComputed, createMemo, createSignal } from "solid-js";
 import { placeLine, rankedLine, type Key, type Row } from "../../client/index.ts";
 import { shared, type App } from "../compose.tsx";
-import { createTimeline, type PlaceList } from "../live.ts";
+import { createTimeline, takeAll, type PlaceList } from "../live.ts";
 import { FIRST } from "./feeds.ts";
 import { SCORES } from "./order.ts";
 
@@ -43,7 +43,7 @@ function createRanked(app: App, by: () => Way): PlaceList {
   const from = (way: Way): PlaceList => (way === "newest" || unranked(way) ? newest : lines[way]);
   createComputed(() => { const way = by(); if (from(way).ready() || from(way).refused() !== null) setShown(way); });
   const now = (): PlaceList => from(shown() ?? by());
-  createEffect(() => { if (unranked(by()) && newest.ready() && !newest.whole()) newest.older(200); });
+  takeAll(newest, () => unranked(by()));
 
   const held = (id: Key): Row | undefined => lines.hot.row(id) ?? lines.top.row(id) ?? newest.row(id) ?? fresh.row(id);
   /** One object for each, whichever list has it, so it stays drawn as it goes from one to another. */

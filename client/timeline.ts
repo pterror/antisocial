@@ -160,6 +160,8 @@ export class Timeline {
     this.stops.add(view.watch(() => { this.reach(page); }));
     this.listen(view);
     this.byId = null;
+    // One somebody else has open, or had a moment ago, is there already and says nothing.
+    if (view.state !== "waiting") for (const fn of [...this.watchers]) fn(null, true);
   }
 
   /** More may have come at once than the page is long, leaving some out between it and the next, which are asked for too. */

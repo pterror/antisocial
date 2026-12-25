@@ -2,7 +2,7 @@
  * The client's views as Solid sees them: rows that stay the same object while they're the same row,
  * so what draws one stays and only what's different in it is drawn again.
  */
-import { batch, createComputed, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import { Timeline, type Args, type Client, type Fields, type Key, type Line, type Refusal, type Row } from "../client/index.ts";
 import type { Loaded } from "../public/space/read.ts";
@@ -152,6 +152,15 @@ export function createTimeline(client: Client, of: () => Line | null, count: num
     whole: () => state().whole,
     older: (n) => { line?.older(n); },
   };
+}
+
+/** Asks for all of a list while it's drawn, a page after another, for what's drawn whole or put in order here. */
+export function takeAll(list: PlaceList, wanted: () => boolean = () => true): void {
+  createEffect(() => {
+    // Nothing more is given while a page is on its way or the newest isn't sure, so each change is looked at again.
+    list.ids();
+    if (wanted() && list.ready() && list.current() && !list.whole()) list.older(200);
+  });
 }
 
 /** A view as the parts that draw a load, a refusal or a value take it. */

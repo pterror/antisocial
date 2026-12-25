@@ -3,7 +3,7 @@
  * writing in it; a way to open it in full and to close it. A closed ("archived") thread says so over
  * the field, and writing in it opens it again.
  */
-import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import type { Key, Row } from "../../client/index.ts";
 import { Closed } from "../../public/common.tsx";
 import { Failed, useFailure, type Answered } from "../../public/failure.tsx";
@@ -13,7 +13,7 @@ import { Writer, type Drafts } from "../../public/space/writer.tsx";
 import type { EditorCommands, Suggest } from "../../public/text/editor.tsx";
 import { useCommand, type Provide } from "../../public/use-command.ts";
 import { called } from "../item.ts";
-import type { PlaceList } from "../live.ts";
+import { takeAll, type PlaceList } from "../live.ts";
 
 export const threadViewOptions = options({
   /** The field's words; `{name}` is the thread's name. */
@@ -70,7 +70,7 @@ function Opened(props: { o: ThreadViewOptions; n: ThreadViewNeeds; id: Key }) {
   const [text, setText] = createSignal("");
   const writing = useFailure();
   // All of it is drawn, so all of it is asked for.
-  createEffect(() => { if (t.said.ready() && !t.said.whole()) t.said.older(200); });
+  takeAll(t.said);
   const said = () => t.said.rows().filter((r) => r.quiet !== true).toReversed();
   const send = (d: Drafts) => void sendDraft(d.text, (body) => writing.attempt(n.say(props.id, body.trim())));
   const close = () => (

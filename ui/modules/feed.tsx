@@ -5,7 +5,7 @@ import { Closed, ClosedHere, Empty, Ready } from "../../public/common.tsx";
 import { opt, options } from "../../public/space/options.ts";
 import { useCommand, type Provide } from "../../public/use-command.ts";
 import { when } from "../item.ts";
-import { loadedOf, type Live, type PlaceList } from "../live.ts";
+import { loadedOf, takeAll, type Live, type PlaceList } from "../live.ts";
 import { Windowed, type WindowedMotion } from "../windowed.tsx";
 
 export const feedOptions = options({
@@ -103,7 +103,7 @@ function WholeFeed(props: { o: FeedOptions; n: FeedNeeds }) {
     return arrange !== null ? arrange(rows) : o.order === "oldest" ? rows.toReversed() : rows;
   });
   // All of it is drawn, so all of it is asked for.
-  createEffect(() => { if (n.list.ready() && !n.list.whole()) n.list.older(200); });
+  takeAll(n.list);
   const [sel, setSel] = createSignal(-1);
   let listEl: HTMLOListElement | undefined;
   createEffect(() => {
