@@ -107,7 +107,7 @@ See `DECISIONS-PROVISIONAL.md` for the choices made here that the notes leave op
 
 ## Over the new server
 
-The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline, Rummage and Jotter are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
+The pages are being moved from the Bun server (`src/`, `public/`) to the one in `server/`, a site at a time; Roomful, Quipline, Threadhouse, Rummage and Jotter are moved. Both run side by side until all are. What isn't tied to a server (styles, icons, motion, the editor, options, surfaces) is still in `public/`, used by both.
 
 ```sh
 # the server: server/README.md. --dev-sign-in needs a build with debug assertions; for a fast one:
