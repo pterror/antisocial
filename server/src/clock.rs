@@ -228,7 +228,7 @@ pub async fn sweep(world: Arc<World>) {
         if n.is_multiple_of(hour) {
             let old = async {
                 sqlx::query("delete from done where at < now() - make_interval(days => $1)").bind(world.config.request_days).execute(&world.reads).await?;
-                sqlx::query("delete from server.session where until < now()").execute(&world.reads).await
+                crate::signin::sweep(&world).await
             };
             if let Err(e) = old.await {
                 tracing::warn!("clearing up: {e}");

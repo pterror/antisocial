@@ -125,7 +125,16 @@ struct Conn {
     told: u64,
     loading: usize,
     /// Acts of theirs that everything they have open will show once it's loaded.
-    waiting: Vec<Uuid>,
+    waiting: Vec<Waiting>,
+}
+
+/// An act that a connection isn't told is shown yet.
+struct Waiting {
+    request: Uuid,
+    /// How far had been passed on when it was.
+    seq: u64,
+    /// What was being worked out then: each view, and which of its `answered` will have it.
+    views: Vec<(usize, u64, u64)>,
 }
 
 struct View {
@@ -161,6 +170,10 @@ struct View {
     again: Again,
     ran: Instant,
     scheduled: bool,
+    /// How many times it has been worked out what's in it.
+    answered: u64,
+    /// The first of what is about to be passed on to it that it had missed, in `recent`.
+    missed: Option<u64>,
     /// It has been answered before.
     known: bool,
     /// What it was last answered with, and how much their connection had been told by then: a client takes what it's
@@ -236,6 +249,7 @@ struct TailRow {
 
 #[derive(Clone)]
 struct Work {
+    seq: u64,
     xid: u32,
     row: Row,
     only: Option<Arc<FxHashSet<usize>>>,
@@ -375,6 +389,8 @@ pub struct Hub {
     /// Transactions read ahead and not yet passed on.
     ahead: VecDeque<Did>,
     acted: BinaryHeap<std::cmp::Reverse<(u64, usize, Uuid)>>,
+    /// Connections that may be told what's shown once what's waiting here has been passed on.
+    unsettled: FxHashSet<usize>,
     /// Things whose counts went out lately, and what changed since.
     counted: FxHashMap<i64, Option<Aspects>>,
     late: Vec<(i64, Aspects, To)>,
@@ -465,6 +481,7 @@ impl Hub {
             did: 0,
             ahead: VecDeque::new(),
             acted: BinaryHeap::new(),
+            unsettled: Default::default(),
             counted: Default::default(),
             late: vec![],
             loading: Default::default(),
@@ -502,7 +519,7 @@ impl Hub {
             for d in self.ahead.drain(..) {
                 self.did = d.end;
                 self.seq += 1;
-                self.pending.extend(d.rows.iter().map(|r| Work { xid: d.xid, row: r.clone(), only: None }));
+                self.pending.extend(d.rows.iter().map(|r| Work { seq: self.seq, xid: d.xid, row: r.clone(), only: None }));
                 self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: d.xid, rows: d.rows, came: None });
             }
             if !self.pending.is_empty() || !self.late.is_empty() {
@@ -511,6 +528,12 @@ impl Hub {
             }
             if self.ahead.is_empty() {
                 self.did = self.did.max(self.read);
+            }
+            for conn in std::mem::take(&mut self.unsettled) {
+                if self.conns.contains(conn) {
+                    self.made_up_for(conn);
+                    self.settled(conn);
+                }
             }
             while let Some(a) = self.acted.peek().filter(|a| a.0.0 <= self.did) {
                 let (_, conn, request) = a.0;
@@ -631,6 +654,8 @@ impl Hub {
                     again: Again::No,
                     ran: Instant::now(),
                     scheduled: false,
+                    answered: 0,
+                    missed: None,
                     known: false,
                     last: None,
                     asks: 0,
@@ -648,7 +673,7 @@ impl Hub {
             Cmd::Acted { conn, request, lsn } => self.acted.push(std::cmp::Reverse((lsn, conn, request))),
             Cmd::Rows(rows) => {
                 self.seq += 1;
-                self.pending.extend(rows.iter().map(|row| Work { xid: 0, row: row.clone(), only: None }));
+                self.pending.extend(rows.iter().map(|row| Work { seq: self.seq, xid: 0, row: row.clone(), only: None }));
                 self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: 0, rows, came: None });
             }
             Cmd::Loaded { view, gen_, asks, theirs, got } => {
@@ -728,16 +753,48 @@ impl Hub {
 
     /// Everything of theirs that was being worked out has arrived.
     fn settled(&mut self, conn: usize) {
-        if self.conns[conn].loading == 0 {
-            for request in std::mem::take(&mut self.conns[conn].waiting) {
-                self.send(conn, json!({"shown": request}).to_string().into());
-            }
+        // What a view missed while it was worked out may still be about to be sent.
+        if !self.pending.is_empty() || !self.late.is_empty() {
+            self.unsettled.insert(conn);
+        } else {
+            let mut waiting = std::mem::take(&mut self.conns[conn].waiting);
+            waiting.retain_mut(|w| {
+                w.views.retain(|(v, gen_, need)| {
+                    let same = self.views.get(*v).filter(|v| v.gen_ == *gen_);
+                    same.is_some_and(|v| v.answered < *need && (v.loading.is_some() || v.again != Again::No))
+                });
+                let done = w.views.is_empty();
+                if done {
+                    self.send(conn, json!({"shown": w.request}).to_string().into());
+                }
+                !done
+            });
+            self.conns[conn].waiting = waiting;
         }
     }
     fn shown(&mut self, conn: usize, request: Uuid) {
-        if let Some(c) = self.conns.get_mut(conn) {
-            c.waiting.push(request);
-            self.settled(conn);
+        let Some(c) = self.conns.get(conn) else { return };
+        let views = c.views.values().filter_map(|v| self.needs(*v)).collect();
+        let seq = self.seq;
+        self.conns[conn].waiting.push(Waiting { request, seq, views });
+        self.settled(conn);
+    }
+    /// The answer that a view will have everything in that was passed on until now. None if it has it.
+    fn needs(&self, view: usize) -> Option<(usize, u64, u64)> {
+        let v = &self.views[view];
+        let more = u64::from(v.loading.is_some()) + u64::from(v.again != Again::No);
+        (more > 0).then_some((view, v.gen_, v.answered + more))
+    }
+    /// What these views had missed has been passed on. Where that means reading one again, the acts among it wait for that.
+    fn made_up_for(&mut self, conn: usize) {
+        let views: Vec<usize> = self.conns[conn].views.values().copied().collect();
+        for view in views {
+            let Some(from) = self.views[view].missed.take() else { continue };
+            let Some(need) = self.needs(view) else { continue };
+            for w in self.conns[conn].waiting.iter_mut().filter(|w| w.seq >= from) {
+                w.views.retain(|v| v.0 != view);
+                w.views.push(need);
+            }
         }
     }
 
@@ -918,7 +975,7 @@ impl Hub {
         let mut unsure = false;
         for r in self.recent.iter().filter(|r| missed(r)) {
             for row in &r.rows {
-                self.sort(&Work { xid: r.xid, row: row.clone(), only: only.clone() }, &mut plan);
+                self.sort(&Work { seq: r.seq, xid: r.xid, row: row.clone(), only: only.clone() }, &mut plan);
             }
             // Others come and go all the time, and what they may do is nothing to this one. Whoever wasn't connected
             // wasn't looked at.
@@ -939,6 +996,7 @@ impl Hub {
             return self.load(view);
         }
         self.views[view].live = true;
+        self.views[view].answered += 1;
         let last = Some((xxhash_rust::xxh3::xxh3_64(got.message.as_bytes()), self.conns[conn].told));
         if !shares || self.views[view].last != last {
             self.send(conn, got.message);
@@ -968,9 +1026,14 @@ impl Hub {
 
     fn replay(&mut self, views: &[usize], which: impl Fn(&Recent) -> bool) {
         let mut only = None;
+        if let Some(first) = self.recent.iter().find(|r| which(r)) {
+            for v in views {
+                self.views[*v].missed.get_or_insert(first.seq);
+            }
+        }
         for r in self.recent.iter().filter(|r| which(r)) {
             let only = only.get_or_insert_with(|| Arc::new(views.iter().copied().collect::<FxHashSet<usize>>()));
-            self.pending.extend(r.rows.iter().map(|row| Work { xid: r.xid, row: row.clone(), only: Some(only.clone()) }));
+            self.pending.extend(r.rows.iter().map(|row| Work { seq: r.seq, xid: r.xid, row: row.clone(), only: Some(only.clone()) }));
         }
     }
 
@@ -986,8 +1049,9 @@ impl Hub {
 
     /// Their rights may have changed: sets these aside, and works out what they may see now. Where it's one question
     /// for everybody who has a place open, it's asked for all of them at once.
-    /// `from`: the last of what had been passed on before what is being passed on now, which these don't get any more.
-    fn check(&mut self, views: Vec<(u32, usize, bool)>, from: u64) {
+    /// `from`: the last of what had been passed on before what is being passed on now, which these don't get any more;
+    /// `since`: the same for those that are being made up to.
+    fn check(&mut self, views: Vec<(u32, usize, bool)>, from: u64, since: &FxHashMap<usize, u64>) {
         let mut together: FxHashMap<(&'static str, i64, bool), (i64, Vec<usize>)> = FxHashMap::default();
         let mut anew: FxHashSet<usize> = views.iter().filter(|v| v.2).map(|v| v.1).collect();
         for (xid, view, anew_) in views {
@@ -1002,7 +1066,7 @@ impl Hub {
                 (Some((act, arg, inside)), Live::Tail | Live::In | Live::Here) if !v.ruled && v.loading.is_none() && !anew.remove(&view) => {
                     let on = v.asked.thing(arg).unwrap_or(0);
                     let floor = if v.tail { v.floor } else { 0 };
-                    self.start_loading_since(view, from);
+                    self.start_loading_since(view, since.get(&view).copied().unwrap_or(from));
                     self.views[view].asks += 1;
                     let e = together.entry((act, on, inside)).or_insert((i64::MAX, vec![]));
                     e.0 = e.0.min(floor);
@@ -1048,6 +1112,7 @@ impl Hub {
             self.stop_loading(v);
             let w = &mut self.views[v];
             w.live = true;
+            w.answered += 1;
             back.entry(since).or_default().push(v);
             if w.asked.query.live == Live::Here {
                 let (n, c, place) = (w.n, &self.conns[conn], w.asked.thing(0));
@@ -1061,12 +1126,16 @@ impl Hub {
             for (since, views) in back {
                 // What a place's newest are to everyone may have changed without these being told, who then can't be
                 // told by what's kept about it.
-                let apart = |r: &Row| &*r.table.name == "may" || r.op != Op::New && matches!(&*r.table.name, "placed" | "thing");
-                if self.recent.iter().any(|r| r.seq > since && r.rows.iter().any(apart)) {
-                    for v in views {
-                        self.views[v].live = false;
-                        self.load(v);
-                    }
+                // A rule on the place itself, or on what it's in, changes nothing about what's in there.
+                let rows = || self.recent.iter().filter(|r| r.seq > since).flat_map(|r| &r.rows);
+                let apart = rows().any(|r| r.op != Op::New && matches!(&*r.table.name, "placed" | "thing"));
+                let ruled: FxHashSet<i64> = rows().filter(|r| &*r.table.name == "may").filter_map(|r| r.thing("thing")).collect();
+                let (views, anew): (Vec<usize>, Vec<usize>) = views.into_iter().partition(|v| !apart && ruled.iter().all(|t| self.views[*v].above.contains(t)));
+                for v in anew {
+                    self.views[v].live = false;
+                    self.load(v);
+                }
+                if views.is_empty() {
                     continue;
                 }
                 for v in &views {
@@ -1423,7 +1492,7 @@ impl Hub {
                     dirty(plan, place, Aspects { parts: true, ..Default::default() });
                 }
                 // Who points at it from where is theirs to know.
-                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && self.watched(thing)) {
+                if let Some(p) = r.thing("actor").filter(|p| points && connected(*p) && (self.watched(thing) || plan.born.contains(&thing))) {
                     plan.mine.insert((p, thing));
                 }
                 // Something that only points here opens nothing.
@@ -1592,8 +1661,19 @@ impl Hub {
         let from = std::mem::replace(&mut self.came, self.seq);
         let mut plan = Plan::default();
         let mut restrict: Option<FxHashSet<usize>> = Some(Default::default());
+        // What's made up for to some may be missed again, if they're set aside again.
+        let mut since: FxHashMap<usize, u64> = FxHashMap::default();
+        let mut last = 0;
         for w in &work {
             self.sort(w, &mut plan);
+            // They come together, the first of them first.
+            if let Some(o) = w.only.as_ref().filter(|o| Arc::as_ptr(o) as usize != last) {
+                for v in o.iter() {
+                    let s = since.entry(*v).or_insert(from);
+                    *s = (*s).min(w.seq - 1);
+                }
+                last = Arc::as_ptr(o) as usize;
+            }
             match (&mut restrict, &w.only) {
                 (Some(r), Some(o)) => r.extend(o.iter()),
                 _ => restrict = None,
@@ -1670,7 +1750,7 @@ impl Hub {
         let mut later = Plan::default();
         for d in &self.ahead {
             for row in &d.rows {
-                self.sort(&Work { xid: d.xid, row: row.clone(), only: None }, &mut later);
+                self.sort(&Work { seq: 0, xid: d.xid, row: row.clone(), only: None }, &mut later);
             }
         }
         if !later.stands.is_empty() {
@@ -1687,7 +1767,7 @@ impl Hub {
             concerned.retain(|v| r.contains(&v.1));
         }
         concerned.extend(self.concerned(&later));
-        self.check(concerned, from);
+        self.check(concerned, from, &since);
         plan.notice.extend(later.notice);
         if !plan.notice.is_empty() || !plan.persons.is_empty() || plan.everyone.is_some() {
             let mut people: Vec<i64> = plan.notice.drain().collect();
@@ -1971,10 +2051,12 @@ impl Hub {
         for ((thing, place), a) in &facts.arrivals {
             let Some(item) = a.row.as_ref().and_then(|r| r.item.as_ref()) else { continue };
             let counted = counted(item, true);
-            if !counted.contains(thing) && !plan.born.contains(thing) {
+            let old: Vec<i64> =
+                std::iter::once(*thing).chain(item.parts.iter().map(|p| p.0)).filter(|t| !counted.contains(t) && !plan.born.contains(t)).collect();
+            if !old.is_empty() {
                 let to = &plan.arrivals[&(*thing, *place)];
                 let viewers = self.places[place].viewers.iter().filter(|(n, v)| !v.counts && v.tail && to.has(**n));
-                perhaps.extend(viewers.filter_map(|(_, v)| Some((self.conns[v.conn].person?, *thing))));
+                perhaps.extend(viewers.filter_map(|(_, v)| self.conns[v.conn].person).flat_map(|p| old.iter().map(move |t| (p, *t))));
             }
             if !counted.is_empty() {
                 let to = &plan.arrivals[&(*thing, *place)];

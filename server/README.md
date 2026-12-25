@@ -18,7 +18,21 @@ The login needs `replication` of its own, and every connection does `set role wo
 
 `serve --help` lists every setting; each is also an environment variable. Limits without a default aren't limited. A server opens up to about 95 connections, 64 of them for acts, and Postgres' own `max_connections` is 100: raise it for more than one server, or lower `--act-connections`. The database needs `wal_level = logical`, and `max_wal_senders` and `max_replication_slots` of at least one for each server process. The tables have to belong to a superuser, since that's how `db` tells its own functions from what others add.
 
-`cargo test` needs the same `DATABASE_URL` and `nats-server`. Each test makes a database of its own.
+### Accounts
+
+Anyone may read what the rules let anyone see; `--signed-out false` ends that. To act, somebody needs an account, and at first those are by invite only:
+
+- `serve` prints a link that makes whoever opens it the owner, as long as there is none. `setup-link` prints a new one, and the one before stops working.
+- `invite --uses 5 --days 7` prints a link for others.
+- The owner and the admins they name change the rest on the settings page, for the next request on: who may sign up and invite, the mail server, the providers people sign in with, the apps that sign in with this server. What's set here (`SIGNUPS`, `INVITES`, `SMTP`…, `OIDC_PROVIDERS`, `OIDC_CLIENTS`) is shown there and can't be changed there.
+
+Set `ORIGIN` to the address people use, `https://` anywhere but on this machine: passkeys and device keys work only for the address they were made at, and what other apps know people by goes with it. Behind a proxy set `TRUST_PROXY=true`, or everyone shares one limit on tries. `ACCOUNTS_PEPPER` keeps what recovery codes are checked with out of the database; without it, the database has one of its own. Changing it makes the codes useless and everybody a stranger to other apps. `CA_CERTS` adds authorities for mail servers and providers. A password for the mail server or a provider's secret that's set on the settings page is in the database as it is, since the server has to send it.
+
+`OIDC_PROVIDERS` is `[{"id", "name"?, "issuer", "clientId", "clientSecret"?, "scopes"?}]`, `OIDC_CLIENTS` is `[{"id", "name"?, "redirectUris", "secret"?}]`.
+
+How long everything lasts, and what says so, is in `accounts/lifetimes.rs`.
+
+`cargo test` needs the same `DATABASE_URL`, and `nats-server`, `dex`, `mailpit` and `openssl` (nixpkgs `nats-server`, `dex-oidc`, `mailpit`, `openssl`), which the tests run by themselves on free local ports. Each test makes a database of its own. Many at once are slow on a slow disk; `fsync = off` helps in a Postgres that has nothing else in it.
 
 ## How it's built
 
@@ -32,7 +46,10 @@ The login needs `replication` of its own, and every connection does `set role wo
 | `now.rs`, `bus.rs` | presence, typing, cursors; NATS between processes |
 | `clock.rs` | what happens because time passes |
 | `text.rs`, `files.rs` | merges text written together; keeps bytes by hash |
-| `signin.rs`, `session.rs` | ways to sign in plug in here; sessions |
+| `preview.rs`, `pages.rs` | what links lead to, fetched without reaching into this network; the pages people see |
+| `accounts/` | who may have an account, invites, who runs the server, programs, limits; the routes under `/account/api` |
+| `signin.rs`, `signin/` | ways to sign in plug in here |
+| `session.rs` | what tells who asks |
 
 **A change goes out once it's in the log.** An act is only a call to `perform_as`. What it did is heard from Postgres's log like everything else, so what's changed by a trigger, by `run_later`, by another server or in `psql` reaches people the same way, and so do kinds and facts that didn't exist when the server started. The log says which things a row is about; what clients get is read from the tables, once for everyone who gets it, however many they are.
 
@@ -45,6 +62,10 @@ The login needs `replication` of its own, and every connection does `set role wo
 **An act is done once** because `perform_as` writes its request down in the same transaction. Acts to one place wait in one line and share a transaction, since the schema lets a place take one at a time; each can fail by itself.
 
 **Code that others add** runs on database connections of its own, so an endless one holds up only others like it until `mind_makers` stops it.
+
+**A way to sign in is a module** in `signin/`, with its own migration, settings and routes, and a line in each of three lists in `signin.rs`: `mod`, `Options` if it has settings, and `parts()`. It implements `Part`, finds out whose a proof is, and calls `accounts::enter`. A way is a row in `server.way`, which the module's own table points at. Nothing else knows which there are: `GET /sign-in`, what `me` lists, the settings page and what's cleared away come from the modules. Being a provider for other apps is one of them too. To take one away, delete its lines and its file; its tables can stay.
+
+**Signing out is deleting a row.** Sessions, app codes and app tokens all hang on one row for each account that's signed in, `server.signed_in`, and go with it. A connection goes when the hub reads in the log that its session did, whichever server it's at.
 
 **Several processes** can share a database if they're given the same NATS. Each follows the log by itself and tells the people it has; presence and what passes by goes between them only for places that both have somebody in. A process that dies is noticed by the lock it held, and what it said about who is where is cleared. Nothing about a world is outside of the struct `World`, so one process can have several databases, but nothing yet decides which one a thing is in.
 

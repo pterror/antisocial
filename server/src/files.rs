@@ -5,7 +5,7 @@ use crate::World;
 use crate::live::Fault;
 use crate::session;
 use axum::body::Body;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -62,6 +62,8 @@ async fn declare(State(world): State<Arc<World>>, headers: HeaderMap, Json(d): J
     sqlx::query("insert into file (hash, size, type) values ($1, $2, $3) on conflict (hash) do update set size = excluded.size, type = excluded.type where file.arrived < file.size and file.size <> excluded.size").bind(&h[..]).bind(d.size).bind(&d.r#type).execute(&world.reads).await?;
     let size: i64 = sqlx::query_scalar("select size from file where hash = $1").bind(&h[..]).fetch_one(&world.reads).await?;
     let arrived = arrived(&world, &h).await.unwrap_or(0);
+    // The bytes may be here from before, when this database knew nothing of them.
+    sqlx::query("update file set arrived = $2 where hash = $1 and arrived <> $2 and $2 <= size").bind(&h[..]).bind(arrived).execute(&world.reads).await?;
     Ok(Json(json!({"size": size, "arrived": arrived})).into_response())
 }
 
@@ -139,19 +141,27 @@ async fn append(State(world): State<Arc<World>>, Path(h): Path<String>, headers:
     Ok(told(at, StatusCode::NO_CONTENT))
 }
 
-/// A media thing's bytes, for whoever may see it, or what it's the picture of, as any of the people they are.
-async fn read(State(world): State<Arc<World>>, Path(thing): Path<Uuid>, request: Request) -> Result<Response, Fault> {
-    let account = session::find(&world, request.headers()).await?.map(|s| s.account);
+#[derive(Deserialize)]
+struct By {
+    invite: Option<String>,
+}
+
+/// A media thing's bytes, for whoever may see it, or what it's the picture of, as any of the people they are, or has an
+/// invitation there.
+async fn read(State(world): State<Arc<World>>, Path(thing): Path<Uuid>, Query(by): Query<By>, request: Request) -> Result<Response, Fault> {
+    let session = session::find(&world, request.headers()).await?.map(|s| s.token);
     let nothing = || Fault(StatusCode::NOT_FOUND, "AN404", "there is nothing here".into());
-    if account.is_none() && !world.config.signed_out {
+    if session.is_none() && !world.config.signed_out {
         return Err(nothing());
     }
     let found: Option<(Vec<u8>, String)> = sqlx::query_as(
         "select f.hash, f.type from thing t join media m on m.thing = t.id join file f on f.hash = m.file
-         where t.key = $1 and case when $2::uuid is null then may_look(null, t.id) else exists (select 1 from acts_as a where a.account = $2 and may_look(a.person, t.id)) end",
+         where t.key = $1 and (case when $2::bytea is null then may_look(null, t.id) else exists (select 1 from server.people_of($2) p (id) where may_look(p.id, t.id)) end
+           or exists (select 1 from invite i join pictured p on p.thing = i.\"to\" where i.code = $3 and p.picture = t.id and (i.until is null or i.until > now()) and i.uses_left is distinct from 0))",
     )
     .bind(thing)
-    .bind(account)
+    .bind(session)
+    .bind(by.invite)
     .fetch_optional(&world.reads)
     .await?;
     let (hash, kind) = found.ok_or_else(nothing)?;

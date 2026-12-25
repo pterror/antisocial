@@ -170,9 +170,9 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
         query("feed", placed(db::FEED, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count], Live::Feed)
             .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
-            .above("array(select f.place from follow f where f.person = $1) || $1 || array(select q.thing from q_ q where not q.shares)")
+            .above("array(select f.place from follow f where f.person = $1) || array_remove(array[$1::bigint], null) || array(select q.thing from q_ q where not q.shares)")
             .when(&[("follow.person", Me), ("mute.person", Me),
-                ("", Sql("array(select a from allowed($1, 'see', array(select f.place from follow f where f.person = $1) || $1, true) a)"))]),
+                ("", Sql("array(select a from allowed($1, 'see', array(select f.place from follow f where f.person = $1) || array_remove(array[$1::bigint], null), true) a)"))]),
         query("unread", format!(
                 "select u.* from ({}\n) u", db::UNREAD),
                 &[("places", Things, true), ("stop", Int, false)], Live::Unread)

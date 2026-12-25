@@ -1,0 +1,3 @@
+# Each test's server follows Postgres's log, which it lets 10 do at once by default.
+[env]
+RUST_TEST_THREADS = "6"
