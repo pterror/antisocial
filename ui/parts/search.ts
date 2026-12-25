@@ -40,7 +40,7 @@ const FIND: Readonly<Record<Search["find"], (r: Row) => boolean>> = {
   places: (r) => isPlace(r.item),
 };
 
-const liked = (r: Row): number => count(r.item, "liked") + count(r.item, "repost") + count(r.item, "refers reply");
+const liked = (r: Row): number => count(r.item, "liked");
 /** The most the server gives of one view. */
 const MOST = 200;
 

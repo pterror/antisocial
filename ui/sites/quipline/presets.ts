@@ -85,7 +85,7 @@ export const PROFILE: Composition = {
 /** What concerns the viewer. */
 export const NOTIFICATIONS: Composition = {
   preset: "notifications",
-  layout: page([r("items", "column", [m("notifications", { of: "posts", tabs: [{ label: "All", why: ["reply", "quote", "liked", "follow", "mention"] }, { label: "Mentions", why: ["mention"] }], above: ["follow-requests"] })])]),
+  layout: page([r("items", "column", [m("notifications", { of: "posts", shown: ["reply", "mention"], tabs: [{ label: "All", why: ["reply", "quote", "liked", "follow", "mention"] }, { label: "Mentions", why: ["mention"] }], above: ["follow-requests"] })])]),
   item: POST,
 };
 

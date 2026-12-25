@@ -25,8 +25,11 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await so(page, `space().querySelector(${JSON.stringify(`${field} .composer-submit`)}).disabled === false`);
     await page.evaluate(`space().querySelector(${JSON.stringify(`${field} .composer-submit`)}).click()`);
   };
+  /** Goes down until the post with these words is drawn, as only those about in view are. */
+  const reach = (page: Page, text: string) => so(page, `${has(text)} || (all(".space-items article.item").at(-1)?.scrollIntoView(), false)`);
   /** Presses something in the post with these words. */
   const on = async (page: Page, text: string, what: string) => {
+    await reach(page, text);
     await so(page, `post(${JSON.stringify(text)})?.querySelector(${JSON.stringify(what)}) != null`);
     await page.evaluate(`post(${JSON.stringify(text)}).querySelector(${JSON.stringify(what)}).click()`);
   };
@@ -63,6 +66,7 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await so(tomek, `all(".replies article.item").length === 2`);
     await write(tomek, "still quiet?", ".replies .composer");
     await so(tomek, `all(".replies article.item").some((x) => x.textContent.includes("still quiet?"))`);
+    await reach(priya, "deleted my last");
     await so(priya, `post("deleted my last").querySelector(".thread-count").textContent === "3"`);
     // Following the count opens it, with the reply; answering that nests under it.
     await on(priya, "deleted my last", ".thread-link");
@@ -169,6 +173,7 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await priya.setOfflineMode(false);
     await so(tomek, has("written in a tunnel"), 20_000);
     await so(priya, has("meanwhile above ground"), 20_000);
+    await reach(tomek, "ELEVEN frogs");
     await so(tomek, `post("ELEVEN frogs").querySelector(".repost-count").textContent === "1"`);
     await done(priya, tomek);
   });
