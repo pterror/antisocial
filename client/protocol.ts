@@ -27,6 +27,10 @@ export interface Item {
   refers?: readonly { how: string; to: Key }[];
   parts?: readonly Row[];
   sealed?: Readonly<Record<string, Json>>;
+  /** What's in it, to choose by: `link`, `image`, `poll` and so on. */
+  has?: readonly string[];
+  /** It was removed, and only its place is kept, since something of others' hangs from it. */
+  removed?: { readonly by: "author" | "other"; readonly at: string };
 }
 
 /** A thing where it is. Without `item`, whoever asks may know that something is there and not what. */

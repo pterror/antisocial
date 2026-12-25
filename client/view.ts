@@ -41,6 +41,10 @@ const asRow = (f: Fields): Row => f as unknown as Row;
 const asFields = (r: object): Fields => r as unknown as Fields;
 const isEmpty = (v: unknown): boolean => v === undefined || (Array.isArray(v) ? v.length === 0 : typeof v === "object" && v !== null && Object.keys(v).length === 0);
 
+/** Whether something has all that a view is only for; `"image|video"` is either. */
+const hasAll = (item: Item | undefined, wanted: Json | undefined): boolean =>
+  !Array.isArray(wanted) || wanted.every((w) => typeof w === "string" && w.split("|").some((k) => item?.has?.includes(k) === true));
+
 function insert(e: Edit, id: string, row: Fields, order: Order | undefined): void {
   const was = e.rows.get(id);
   e.rows.set(id, row);
@@ -75,7 +79,7 @@ function remove(e: Edit, id: string): boolean {
 function changed(item: Item, m: object, part: boolean): Item {
   const out = new Map<string, unknown>(Object.entries(item));
   for (const [k, v] of Object.entries(m)) {
-    if (k === "thing" || k === "people" || (k === "parts" && part)) continue;
+    if (k === "thing" || k === "people" || ((k === "parts" || k === "has") && part)) continue;
     if (k === "is") {
       const is = new Map(Object.entries(item.is ?? {}));
       for (const [kind, row] of Object.entries(v as Record<string, Readonly<Record<string, Json>> | null>)) {
@@ -83,7 +87,7 @@ function changed(item: Item, m: object, part: boolean): Item {
         else is.set(kind, row);
       }
       out.set("is", Object.fromEntries(is));
-    } else if (isEmpty(v)) out.delete(k);
+    } else if (isEmpty(v) || (k === "removed" && v === null)) out.delete(k);
     else out.set(k, v);
   }
   return Object.fromEntries(out) as unknown as Item;
@@ -318,6 +322,9 @@ export class View {
   }
 
   private belongs(e: Edit, id: string, row: Row): boolean {
+    // What was removed and keeps its place is only for views that ask for it.
+    if (this.order !== undefined && row.item?.removed !== undefined && this.args.removed !== true) return false;
+    if (this.order !== undefined && !hasAll(row.item, this.args.has)) return false;
     switch (this.name) {
       case "place":
       case "from":
