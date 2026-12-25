@@ -1,4 +1,6 @@
 /** How somebody is known, as the page above their posts says it. */
+import { createComputed } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import type { Client, Key } from "../../client/index.ts";
 import { hueOf } from "../../public/common.tsx";
 import type { Loaded } from "../../public/space/read.ts";
@@ -60,5 +62,8 @@ export function createProfile(client: Client, id: () => Key | null, place: () =>
     const at = place();
     return person === null ? null : { view: "person", args: { person, ...(at === null ? {} : { place: at }) } };
   });
-  return () => loadedOf(view, () => { const r = view.rows()[0]; return r === undefined ? null : profileOf(r); });
+  // One object for one person, so what's drawn of it stays as what it says changes.
+  const [held, setHeld] = createStore<{ of: Profile | null }>({ of: null });
+  createComputed(() => { const r = view.rows()[0]; setHeld("of", reconcile(r === undefined ? null : profileOf(r), { key: "id" })); });
+  return () => loadedOf(view, () => held.of);
 }

@@ -79,6 +79,7 @@ export function untilIn(at: number, now: number): string {
 export function InvitesPage(props: { o: SpaceInvitesOptions; n: SpaceInvitesNeeds }) {
   const { o, n } = props;
   const doing = useFailure();
+  const invites = () => { const l = n.invites(); return l.state === "ready" ? l.value : []; };
   const menu = createMenu<HTMLButtonElement, HTMLDivElement>();
   const pause = (minutes: number | null) => {
     menu.set(false);
@@ -120,7 +121,7 @@ export function InvitesPage(props: { o: SpaceInvitesOptions; n: SpaceInvitesNeed
       <p class="settings-note">{o.intro}</p>
       <Failed reason={doing.failed()} />
       <Ready load={n.invites()}>
-        {(invites) => (
+        {() => (
           <table class="space-invites-table">
             <thead>
               <tr>
@@ -133,7 +134,7 @@ export function InvitesPage(props: { o: SpaceInvitesOptions; n: SpaceInvitesNeed
               </tr>
             </thead>
             <tbody>
-              <For each={invites} fallback={<tr><td colSpan={4} class="empty">{o.empty}</td></tr>}>
+              <For each={invites()} fallback={<tr><td colSpan={4} class="empty">{o.empty}</td></tr>}>
                 {(i) => (
                   <tr class="space-invite" data-invite={i.code}>
                     <td class="space-invite-by">
