@@ -115,7 +115,7 @@ nix develop -c cargo build --release --config 'profile.release.package.world-ser
 nix develop -c bun run ui/demo.ts --world http://127.0.0.1:8790 --out demo.json   # the demo world, once, by acts of the people in it
 nix develop -c bun run world --world http://127.0.0.1:8790 --demo demo.json       # the pages: http://127.0.0.1:8080 (--port), built again when a file changes; --minify for a fixed small build
 nix develop -c bun test test/world                                                # against a server and database of its own: needs DATABASE_URL, and BROWSER_PATH for those in a browser
-nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json           # times Roomful in a browser; --old URL for the app on the old server. scripts/bench-posts.ts: Quipline, the same way
+nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json           # times Roomful in a browser; --old URL for the app on the old server. scripts/bench-posts.ts: Quipline, scripts/bench-forum.ts: Threadhouse, the same way
 nix develop -c bun run scripts/bench-notes.ts --new URL --demo demo.json          # the same for Jotter
 ```
 
