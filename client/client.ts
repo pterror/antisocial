@@ -5,6 +5,7 @@
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
 import { EXPECTED_DETAILS } from "./expected-details.ts";
+import { EXPECTED_LAYOUT } from "./expected-layout.ts";
 import { EXPECTED_LISTS } from "./expected-lists.ts";
 import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
@@ -152,7 +153,7 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS }));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS, ...EXPECTED_LAYOUT }));
   private pending: Pending[] = [];
   private next = 1;
   private lastN = 0;

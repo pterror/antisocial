@@ -124,6 +124,37 @@ describe.skipIf(!canBrowse)("Layouts", () => {
     await done(priya, tomek, visitor);
   });
 
+  test("a server's owner and a profile's do the same, and one's own pages are for oneself only", async () => {
+    const pond = `roomful.chat/channels/${id("pond")}/${id("general")}`;
+    const [priya, tomek] = await Promise.all([PRIYA, TOMEK].map((p) => here.as(p, pond))) as [Page, Page];
+    for (const p of [priya, tomek]) await so(p, `has(".user-panel") && has(".pins-open")`);
+    await press(priya, ".space-menu button");
+    await press(priya, "[data-menu=settings]");
+    await press(priya, ".settings-nav button", "Developer");
+    await press(priya, "[data-open=layout]");
+    await takeOut(priya, "Pins");
+    await kept(priya, "everyone");
+    await close(priya);
+    for (const p of [priya, tomek]) await so(p, `has(".user-panel") && !has(".pins-open")`);
+
+    const go = (p: Page, address: string) => p.goto(`${new URL(p.url()).origin}/https/quipline.social/${address}`);
+    await Promise.all([priya, tomek].map((p) => go(p, `@${here.demo.people.priya}`)));
+    for (const p of [priya, tomek]) await so(p, `has(".space-aside .search-box")`);
+    await forMe(priya);
+    await tool(priya, ".layout-modes [data-mode=everyone]");
+    await takeOut(priya, "Search field");
+    await kept(priya, "everyone");
+    await close(priya);
+    for (const p of [priya, tomek]) await so(p, `!has(".space-aside .search-box")`);
+    // Another's profile, and the pages that are hers alone, are as the site has them.
+    await Promise.all([go(tomek, `@${here.demo.people.dae}`), go(priya, "")]);
+    for (const p of [priya, tomek]) await so(p, `has(".space-aside .search-box")`);
+    await forMe(priya);
+    await Bun.sleep(400);
+    expect(await priya.evaluate(`document.querySelector(".layout-modes")`)).toBe(null);
+    await done(priya, tomek);
+  });
+
   test("a change made while somebody is offline is there when they're back", async () => {
     const [priya, tomek] = await Promise.all([PRIYA, TOMEK].map((p) => here.as(p, `threadhouse.forum/c/${id("frogposting")}`))) as [Page, Page];
     // The demo's community takes upvotes only.
@@ -137,6 +168,18 @@ describe.skipIf(!canBrowse)("Layouts", () => {
     expect(await tomek.evaluate(`has(".about") && votes() === "1"`)).toBe(true);
     await tomek.setOfflineMode(false);
     await so(tomek, `!has(".about") && votes() === "1"`, 20_000);
+
+    // What the owner lays out while offline she sees at once, and the others when she's back.
+    await priya.setOfflineMode(true);
+    await so(priya, `document.querySelector("[data-offline]") !== null`);
+    await forAll(priya, ".community-mod[data-open=mod-tools]");
+    await takeOut(priya, "Moderators");
+    await tool(priya, "[data-save=everyone]");
+    await close(priya);
+    await so(priya, `has(".space-aside") && !has(".moderators")`);
+    expect(await tomek.evaluate(`has(".moderators")`)).toBe(true);
+    await priya.setOfflineMode(false);
+    await so(tomek, `!has(".moderators")`, 20_000);
     await done(priya, tomek);
   });
 });

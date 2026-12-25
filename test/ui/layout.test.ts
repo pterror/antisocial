@@ -4,7 +4,8 @@ import { m, r } from "../../ui/arrange.ts";
 import { changesBetween, changesIn, laidOut, named, partsOf, withChanges, type PartRow } from "../../ui/layout.ts";
 import { encodeComposition, entriesOf, isRegion, type Composition, type Node } from "../../src/composition.ts";
 import { insert, move, newEntry, remove, setOptions, setRegion, walk, type Path } from "../../public/layout/tree.ts";
-import type { Json } from "../../client/index.ts";
+import type { Fields, Json } from "../../client/index.ts";
+import { EXPECTED_LAYOUT } from "../../client/expected-layout.ts";
 
 const SITE: Composition = {
   preset: "page",
@@ -41,6 +42,17 @@ test("an owner's layout comes back as it was kept, items drawn in one region the
   expect(encodeComposition(laid(site))).toEqual(encodeComposition(site));
   expect(laidOut(SITE, []).value).toEqual(site);
   expect(laidOut(SITE, kept({ ...site, preset: "another" })).value).toEqual(site);
+});
+
+test("a layout shows as it will be kept before the server has it, in place of the one before", () => {
+  const owner = setOptions(remove(site, at(site, "composer")), at(site, "reactions"), { say: "vote", values: ["1"] });
+  const rows = new Map<string, Fields>(kept(site).map((r) => [String(r.id), { ...r }]));
+  rows.set("99", { id: 99, module: "other", within: null, rank: "a", options: {}, layout: "another", mine: false });
+  const [expected] = EXPECTED_LAYOUT.set_layout?.({ place: "p", layout: "page", parts: partsOf(owner) }, { me: "priya", at: 0, request: "r", item: () => undefined, nth: 1, newest: () => 0 }) ?? [];
+  if (expected === undefined || !("view" in expected)) throw new Error("nothing is expected");
+  expected.edit(rows, { place: "p" });
+  expect(laidOut(SITE, [...rows.values()] as unknown as PartRow[]).value).toEqual(laid(owner));
+  expect(rows.has("99")).toBe(true);
 });
 
 test("changes make one page into the other, whatever was moved, put in, taken out or set", () => {
