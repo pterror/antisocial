@@ -109,12 +109,14 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
         ada.find("what's said", |m| m["in"] == json!(room)).await;
         slowest = slowest.max(at.elapsed());
     }
-    assert!(slowest < Duration::from_millis(900), "others go on meanwhile: {slowest:?}");
     for m in mad {
         let m = m.await.unwrap();
         assert!(m.get("refused").is_some(), "{m}");
     }
     looks.find("that it's refused", |m| m["view"] == 1 && m.get("refused").is_some()).await;
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    let took = began.elapsed();
     s.stop().await;
+    // Last, as what fails before leaves code running that no server is there to stop.
+    assert!(slowest < Duration::from_millis(900), "others go on meanwhile: {slowest:?}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
 }

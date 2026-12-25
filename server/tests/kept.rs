@@ -1,0 +1,234 @@
+//! What's counted, told, ranked, put off, written together, and sent as files.
+
+mod common;
+use base64::Engine;
+use common::*;
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_new_is_told() {
+    let t = Test::new("new").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    ada.say(room, "one").await;
+    ada.say(room, "two").await;
+    let (n, m) = bo.open("unread", json!({"places": [room]})).await;
+    assert_eq!((m["rows"][0][2]["n"].as_i64(), m["rows"][0][2]["mentions"].as_i64()), (Some(2), Some(0)), "{m}");
+
+    // After that the client counts: it hears that there's something, and whom it mentions, not what it says.
+    let third = ada.make("say", json!({"place": room, "text": "three, bo", "mentions": [bo.key()]})).await;
+    let m = bo.find("that there's more", |m| m["new"] == json!(room)).await;
+    assert_eq!((&m["thing"], &m["refers"][0]["to"]), (&json!(third), &json!(bo.key())));
+    assert!(!bo.log.iter().any(|m| m.to_string().contains("three, bo")));
+    bo.act("read_to", json!({"place": room, "pos": m["pos"]})).await;
+    let m = bo.find("that it's read", |m| m["view"] == n).await;
+    assert_eq!(m["rows"][0][2]["n"], 0, "{m}");
+
+    // What's told to one, and a feed of what one follows.
+    let (n, m) = bo.open("notices", json!({})).await;
+    assert_eq!((&m["rows"][0][2]["why"], &m["rows"][0][2]["actor"]), (&json!("mention"), &json!(ada.key())), "{m}");
+    ada.make("say", json!({"place": room, "text": "bo?", "mentions": [bo.key()]})).await;
+    bo.find("another", |m| m["view"] == n && m["rows"].as_array().unwrap().len() == 1).await;
+    let (n, m) = bo.open("feed", json!({})).await;
+    assert_eq!(m["places"], json!([bo.key()]));
+    bo.act("follow", json!({"place": ada.key()})).await;
+    bo.find("the feed with ada in it", |m| m["view"] == n && m["places"].as_array().unwrap().contains(&json!(ada.key()))).await;
+    let post = ada.say(ada.key(), "on my page").await;
+    assert_eq!(bo.find("the post", |m| m["in"] == json!(ada.key())).await["thing"], json!(post));
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_waits_for_a_time_happens_then() {
+    let t = Test::new("time").await;
+    let mut config = t.config();
+    config.rank_every = std::time::Duration::from_millis(50);
+    let s = world_server::start(config).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    bo.open("place", json!({"place": room})).await;
+
+    let at: String = t.one("select (now() + interval '600 milliseconds')::text").await;
+    ada.act("do_later", json!({"at": at, "act": "say", "args": {"place": room, "text": "surprise"}})).await;
+    let m = bo.find("it", |m| m["in"] == json!(room)).await;
+    assert_eq!(m["item"]["is"]["said"]["body"], "surprise");
+    assert!(t.one::<bool>(format!("select now() >= '{at}'")).await);
+
+    // Something that's there for a while only.
+    let until: String = t.one("select (now() + interval '600 milliseconds')::text").await;
+    let brief = ada.make("say", json!({"place": room, "text": "brief", "until": until})).await;
+    bo.find("it", |m| m["thing"] == json!(brief) && m.get("in").is_some()).await;
+    // It has an end of its own, so what they may see is worked out again when that comes.
+    bo.find("that it's over", |m| m["whole"] == true && !m["rows"].as_array().unwrap().is_empty() && !ids(m).contains(&brief)).await;
+    assert!(t.one::<bool>(format!("select now() >= '{until}'")).await);
+
+    // When this happens, do that: here, answer whoever comes.
+    ada.act("when_then", json!({"place": place, "what": "member", "act": "say", "args": {"place": room, "text": "welcome, {name}"}})).await;
+    let mut cy = t.person(&s, "cy").await;
+    cy.act("join_in", json!({"place": place})).await;
+    let m = bo.find("the welcome", |m| m["in"] == json!(room)).await;
+    assert_eq!(m["item"]["is"]["said"]["body"], "welcome, cy");
+
+    // Best first, as scores change.
+    t.run(format!("insert into ranks_by (place, ranking) select {}, name from ranking limit 1", t.id(room).await)).await;
+    let ranking: String = t.one("select ranking from ranks_by").await;
+    let (a, b) = (ada.say(room, "a").await, ada.say(room, "b").await);
+    let (n, _) = bo.open("ranked", json!({"place": room, "ranking": ranking})).await;
+    for c in [&mut ada, &mut cy] {
+        c.act("like", json!({"thing": a})).await;
+    }
+    bo.find("the liked one first", |m| m["view"] == n && (m["order"][0] == json!(a) || m["rows"][0][0] == json!(a) && ids(m).contains(&b))).await;
+    s.stop().await;
+}
+
+/// What a client does: a document of its own, which it changes and sends the changes of.
+struct Pen {
+    doc: Doc,
+}
+impl Pen {
+    fn text(&self) -> String {
+        self.doc.get_or_insert_text("body").get_string(&self.doc.transact())
+    }
+    fn take(&self, edit: &Value) {
+        let b = base64::prelude::BASE64_STANDARD.decode(edit.as_str().unwrap()).unwrap();
+        self.doc.transact_mut().apply_update(Update::decode_v1(&b).unwrap()).unwrap();
+    }
+    fn write(&self, at: u32, words: &str) -> String {
+        let text = self.doc.get_or_insert_text("body");
+        let before: StateVector = self.doc.transact().state_vector();
+        text.insert(&mut self.doc.transact_mut(), at, words);
+        base64::prelude::BASE64_STANDARD.encode(self.doc.transact().encode_diff_v1(&before))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn text_is_written_together() {
+    let t = Test::new("text").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let page = ada.say(room, "the end").await;
+    assert_eq!(bo.try_act("merge", json!({"thing": page})).await["code"], "AN403");
+    ada.act("allow", json!({"thing": page, "act": "write", "stand": "member", "who": place})).await;
+
+    let mut cs = [ada, bo];
+    let pens = [Pen { doc: Doc::new() }, Pen { doc: Doc::new() }];
+    for (c, pen) in cs.iter_mut().zip(&pens) {
+        c.act("merge", json!({"thing": page})).await;
+        let (_, m) = c.open("text", json!({"thing": page})).await;
+        m["rows"].as_array().unwrap().iter().for_each(|r| pen.take(&r[2]["edit"]));
+        assert_eq!(pen.text(), "the end");
+        c.open("place", json!({"place": room})).await;
+    }
+    // Both write at once, at both ends, without waiting for each other.
+    let mut asked = [vec![], vec![]];
+    for n in 0..30 {
+        for i in 0..2 {
+            let at = if i == 0 { 0 } else { pens[i].text().chars().count() as u32 };
+            let edit = pens[i].write(at, &format!("[{i}:{n}]"));
+            asked[i].push(cs[i].ask("merge", json!({"thing": page, "edit": edit})).await);
+        }
+    }
+    for (c, asked) in cs.iter_mut().zip(&asked) {
+        for r in asked {
+            let m = c.answer(*r).await;
+            assert!(m.get("done").is_some(), "{m}");
+        }
+    }
+    for (c, pen) in cs.iter_mut().zip(&pens) {
+        c.settle_into(|m| {
+            if m["text"] == json!(page) {
+                pen.take(&m["edit"]);
+            }
+        })
+        .await;
+    }
+    assert_eq!(pens[0].text(), pens[1].text());
+    let words: String = t.one(format!("select body from said where thing = {}", t.id(page).await)).await;
+    assert_eq!(words, pens[0].text());
+    assert!((0..30).all(|n| words.contains(&format!("[0:{n}]")) && words.contains(&format!("[1:{n}]"))) && words.contains("the end"), "{words}");
+
+    // An act that knows nothing of this is taken in as an edit too.
+    let [mut ada, mut bo] = cs;
+    ada.act("change", json!({"thing": page, "text": "all new"})).await;
+    let edit = pens[1].write(0, "bo: ");
+    bo.act("merge", json!({"thing": page, "edit": edit})).await;
+    for (c, pen) in [&mut ada, &mut bo].into_iter().zip(&pens) {
+        c.settle_into(|m| {
+            if m["text"] == json!(page) {
+                pen.take(&m["edit"]);
+            }
+        })
+        .await;
+    }
+    assert_eq!((pens[0].text(), pens[0].text().contains("bo: "), pens[0].text().contains("all new")), (pens[1].text(), true, true));
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_sent_in_pieces_and_seen_by_those_who_may() {
+    use sha2::{Digest, Sha256};
+    let t = Test::new("files").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    let (_, closed) = ada.community(&t, false).await;
+    bo.act("join_in", json!({"place": place})).await;
+    bo.open("place", json!({"place": room})).await;
+
+    let bytes: Vec<u8> = (0..300_000u32).map(|n| (n * 7 % 251) as u8).collect();
+    let hash: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let http = reqwest::Client::new();
+    let at = |path: &str| format!("http://{}{path}", s.addr);
+    let declared = json!({"hash": hash, "size": bytes.len(), "type": "image/png"});
+    assert_eq!(http.post(at("/files")).json(&declared).send().await.unwrap().status(), 401);
+    let r: Value = http.post(at("/files")).bearer_auth(&ada.who.token).json(&declared).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r, json!({"size": bytes.len(), "arrived": 0}));
+
+    // It's seen as something that's on its way before the bytes are here.
+    let picture = ada.make("add_media", json!({"file": hash, "width": 20, "height": 10})).await;
+    let post = ada.make("say", json!({"place": room, "text": "look", "with": [picture]})).await;
+    let m = bo.find("the post", |m| m["thing"] == json!(post)).await;
+    let media = &m["item"]["parts"][0]["item"]["is"]["media"];
+    assert_eq!((&media["width"], &media["size"], &media["arrived"]), (&json!(20), &json!(bytes.len()), &json!(0)), "{m}");
+
+    let send = async |from: usize, to: usize| {
+        let r = http.patch(at(&format!("/files/{hash}"))).bearer_auth(&ada.who.token).header("upload-offset", from).body(bytes[from..to].to_vec()).send().await.unwrap();
+        (r.status().as_u16(), r.headers()["upload-offset"].to_str().unwrap().parse::<usize>().unwrap())
+    };
+    assert_eq!(send(0, 100_000).await, (204, 100_000));
+    assert_eq!(send(0, 100_000).await, (409, 100_000), "it says where to go on");
+    assert_eq!(send(100_000, 300_000).await, (204, 300_000));
+    bo.find("that it's here", |m| m["thing"] == json!(picture) && m.pointer("/is/media/arrived") == Some(&json!(bytes.len()))).await;
+
+    let get = |token: &str, thing: Uuid| http.get(at(&format!("/media/{thing}"))).bearer_auth(token);
+    let r = get(&bo.who.token, picture).send().await.unwrap();
+    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap(), r.headers()["x-content-type-options"].to_str().unwrap()), (200, "image/png", "nosniff"));
+    assert_eq!(r.bytes().await.unwrap()[..], bytes[..]);
+    let r = get(&bo.who.token, picture).header("range", "bytes=10-19").send().await.unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.bytes().await.unwrap()[..], bytes[10..20]);
+    // The same bytes elsewhere are another thing.
+    let hidden = ada.make("add_media", json!({"file": hash})).await;
+    ada.make("say", json!({"place": closed, "text": "private", "with": [hidden]})).await;
+    ada.settle().await;
+    let mut cy = t.person(&s, "cy").await;
+    cy.settle().await;
+    assert_eq!(get(&cy.who.token, hidden).send().await.unwrap().status(), 404);
+
+    // Bytes that aren't what they were said to be are thrown away.
+    let other = json!({"hash": "0".repeat(64), "size": 3, "type": "text/plain"});
+    http.post(at("/files")).bearer_auth(&ada.who.token).json(&other).send().await.unwrap();
+    let r = http.patch(at(&format!("/files/{}", "0".repeat(64)))).bearer_auth(&ada.who.token).header("upload-offset", 0).body("abc").send().await.unwrap();
+    assert_eq!(r.status(), 422);
+    s.stop().await;
+}

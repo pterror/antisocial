@@ -238,6 +238,13 @@ impl Client {
         all.iter().for_each(&mut take);
     }
 
+    /// Waits until the server has passed on all that happened before now.
+    pub async fn settle_keeping(&mut self) {
+        let r = self.ask("set_mine", json!({"key": "settle", "value": Uuid::now_v7()})).await;
+        self.answer(r).await;
+        self.find("shown", |m| m["shown"] == json!(r)).await;
+    }
+
     /// Everything that comes before the server has passed on all that happened before now, and wasn't asked for.
     pub async fn settle(&mut self) -> Vec<Value> {
         let r = self.ask("set_mine", json!({"key": "settle", "value": Uuid::now_v7()})).await;

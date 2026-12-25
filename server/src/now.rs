@@ -172,7 +172,8 @@ pub struct Now {
     asking: bool,
     /// Asked about while a rule changed, so to be asked again.
     stale: FxHashSet<i64>,
-    changed: FxHashSet<(Spot, i64)>,
+    /// Whom something is to be told of, with their key: once they're gone, nothing else here may know it.
+    changed: FxHashMap<(Spot, i64), Uuid>,
     due: BinaryHeap<std::cmp::Reverse<(Instant, i64)>>,
 }
 
@@ -342,8 +343,8 @@ impl Now {
                     let Some(old) = self.notice.remove(&z) else { continue };
                     self.particular.remove(&z);
                     self.before.entry(z).or_insert(old);
-                    let spots: Vec<Spot> = self.rooms.keys().copied().filter(|s| self.there(*s, z).is_some()).collect();
-                    self.changed.extend(spots.into_iter().map(|s| (s, z)));
+                    let spots: Vec<(Spot, Uuid)> = self.rooms.keys().filter_map(|s| Some((*s, self.everyone(*s).find(|t| t.who.0 == z)?.who.1))).collect();
+                    self.changed.extend(spots.into_iter().map(|(s, key)| ((s, z), key)));
                 }
             }
             Cmd::Died(server) => self.died(&server),
@@ -356,16 +357,16 @@ impl Now {
                 for (spot, found) in spots {
                     let Some(r) = self.rooms.get_mut(&spot) else { continue };
                     let went = std::mem::take(&mut r.went);
-                    let before: Vec<i64> = r.others.values().map(|t| t.who.0).collect();
+                    let before: Vec<(i64, Uuid)> = r.others.values().map(|t| t.who).collect();
                     // What was heard is newer than what was read.
                     let mut now: FxHashMap<Uuid, There> = found.into_iter().filter(|t| !went.contains(&t.conn)).map(|t| (t.conn, t)).collect();
                     if !r.ready {
                         now.extend(std::mem::take(&mut r.others));
                     }
-                    let after: Vec<i64> = now.values().map(|t| t.who.0).collect();
+                    let after: Vec<(i64, Uuid)> = now.values().map(|t| t.who).collect();
                     r.others = now;
                     r.ready = true;
-                    self.changed.extend(before.into_iter().chain(after).map(|z| (spot, z)));
+                    self.changed.extend(before.into_iter().chain(after).map(|(z, key)| ((spot, z), key)));
                 }
             }
             Cmd::Verdicts { got } => {
@@ -410,11 +411,11 @@ impl Now {
                 if *t.server == *self.world.server {
                     return;
                 }
-                let who = t.who.0;
+                let who = t.who;
                 if let Some(r) = self.rooms.get_mut(&spot) {
                     r.went.remove(&t.conn);
                     r.others.insert(t.conn, t);
-                    self.changed.insert((spot, who));
+                    self.changed.insert((spot, who.0), who.1);
                 }
             }
             Ok(Message::Went(spot, conn, who)) => {
@@ -422,8 +423,8 @@ impl Now {
                     if !r.ready {
                         r.went.insert(conn);
                     }
-                    if r.others.remove(&conn).is_some() {
-                        self.changed.insert((spot, who));
+                    if let Some(t) = r.others.remove(&conn) {
+                        self.changed.insert((spot, who), t.who.1);
                     }
                 }
             }
@@ -440,9 +441,9 @@ impl Now {
 
     fn died(&mut self, server: &str) {
         for (spot, r) in &mut self.rooms {
-            let gone: Vec<i64> = r.others.values().filter(|t| *t.server == *server).map(|t| t.who.0).collect();
+            let gone: Vec<(i64, Uuid)> = r.others.values().filter(|t| *t.server == *server).map(|t| t.who).collect();
             r.others.retain(|_, t| *t.server != *server);
-            self.changed.extend(gone.into_iter().map(|z| (*spot, z)));
+            self.changed.extend(gone.into_iter().map(|(z, key)| ((*spot, z), key)));
         }
     }
 
@@ -451,7 +452,7 @@ impl Now {
         let since = if let Spot::Place(p) = spot { c.at.get(&p).map_or(c.since, |a| a.since) } else { c.since };
         let t = There { conn: c.id, server: self.world.server.clone(), who: c.who, doing: c.doing.clone(), since };
         self.here.entry(spot).or_default().insert(c.id, t.clone());
-        self.changed.insert((spot, t.who.0));
+        self.changed.insert((spot, t.who.0), t.who.1);
         let _ = self.write.send(Write::Came(spot, t, new));
     }
     fn go(&mut self, conn: usize, spot: Spot) {
@@ -462,7 +463,7 @@ impl Now {
                 self.here.remove(&spot);
             }
         }
-        self.changed.insert((spot, c.who.0));
+        self.changed.insert((spot, c.who.0), c.who.1);
         let _ = self.write.send(Write::Went(spot, c.id, c.who.0));
     }
     fn no_longer(&mut self, conn: usize, spots: &[Spot]) {
@@ -611,8 +612,8 @@ impl Now {
         });
         self.opening = opening;
 
-        let mut by_spot: FxHashMap<Spot, Vec<i64>> = FxHashMap::default();
-        self.changed.retain(|(spot, z)| {
+        let mut by_spot: FxHashMap<Spot, Vec<(i64, Uuid)>> = FxHashMap::default();
+        self.changed.retain(|(spot, z), key| {
             let Some(r) = self.rooms.get(spot) else { return false };
             let mut known = r.ready;
             // Many coming at once are told of together.
@@ -634,7 +635,7 @@ impl Now {
                 }
             }
             if known {
-                by_spot.entry(*spot).or_default().push(*z);
+                by_spot.entry(*spot).or_default().push((*z, *key));
             }
             !known
         });
@@ -644,13 +645,13 @@ impl Now {
             let mut all = if people.len() > 8 { self.all(spot) } else { Default::default() };
             let few = people.len() <= 8;
             let (mut join, mut left, mut apart) = (vec![], vec![], vec![]);
-            for z in people {
+            for (z, key) in people {
                 let v = if few { self.there(spot, z) } else { all.remove(&z) };
                 let same = matches!((&self.notice[&z], self.before.get(&z)), (Notice::Everyone(true), None | Some(Notice::Everyone(true))));
                 match v {
-                    _ if !same => apart.push((z, v)),
+                    _ if !same => apart.push((z, key, v)),
                     Some(v) => join.push(v),
-                    None => left.extend(self.world.keys.cached(z)),
+                    None => left.push(key),
                 }
             }
             let message = |join: &[Value], left: &[Uuid]| -> Vec<Utf8Bytes> {
@@ -676,8 +677,7 @@ impl Now {
                     sends.extend(r.watchers.values().filter(|w| w.told && w.tell).map(|w| (w.out.clone(), m.clone())));
                 }
             }
-            for (z, v) in apart {
-                let Some(key) = self.world.keys.cached(z) else { continue };
+            for (z, key, v) in apart {
                 for w in r.watchers.values().filter(|w| w.told && w.tell) {
                     let may_now = may(&self.notice, z, w.person) == Some(true);
                     let could = match self.before.get(&z) {
@@ -694,7 +694,7 @@ impl Now {
             }
         }
         // Once everyone it matters to has been told, what was before is of no use.
-        let waiting: FxHashSet<i64> = self.changed.iter().map(|c| c.1).collect();
+        let waiting: FxHashSet<i64> = self.changed.keys().map(|c| c.1).collect();
         self.before.retain(|z, _| waiting.contains(z));
         for (out, m) in sends {
             // One that's too far behind is closed by the hub, and starts anew.

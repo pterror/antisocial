@@ -43,9 +43,9 @@ pub struct Acts {
 }
 
 /// The line an act waits in: that of the place it goes to, or of whoever does it. One that runs somebody's own code can
-/// take long, so nobody else waits behind it.
+/// take long, so nobody else waits behind it. Nor behind one that isn't known here yet, which is such a one.
 pub fn line(world: &World, person: Uuid, act: &str, args: &Value, request: Uuid) -> Uuid {
-    if world.catalog.load().acts.get(act).is_some_and(|a| a.theirs) {
+    if act != "merge" && world.catalog.load().acts.get(act).is_none_or(|a| a.theirs) {
         return request;
     }
     let on = if act == "merge" { "thing" } else { "place" };

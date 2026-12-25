@@ -595,7 +595,11 @@ impl Hub {
                 }
             }
             Cmd::Acted { conn, request, lsn } => self.acted.push(std::cmp::Reverse((lsn, conn, request))),
-            Cmd::Rows(rows) => self.pending.extend(rows.into_iter().map(|row| Work { xid: 0, row, only: None })),
+            Cmd::Rows(rows) => {
+                self.seq += 1;
+                self.pending.extend(rows.iter().map(|row| Work { xid: 0, row: row.clone(), only: None }));
+                self.recent.push_back(Recent { seq: self.seq, at: Instant::now(), xid: 0, rows });
+            }
             Cmd::Loaded { view, gen_, got } => {
                 if self.views.get(view).is_some_and(|v| v.gen_ == gen_) {
                     self.loaded(view, got);
@@ -748,6 +752,7 @@ impl Hub {
             }
         };
         let conn = self.views[view].conn;
+        let since = self.views[view].loading.unwrap_or(0);
         self.stop_loading(view);
         if !got.part {
             self.unwatch(view);
@@ -811,7 +816,8 @@ impl Hub {
         let (n, seen) = (self.views[view].n, got.seen);
         // What it was worked out from may be from before something that was passed on since. If that took a right away,
         // this is not theirs to see any more.
-        let missed = |r: &Recent| r.xid != 0 && !seen.has(r.xid);
+        // What ended by itself is in no transaction: it was seen if it ended before this was asked.
+        let missed = |r: &Recent| if r.xid == 0 { r.seq > since } else { !seen.has(r.xid) };
         let mut plan = Plan::default();
         let only = Some(Arc::new(FxHashSet::from_iter([view])));
         for r in self.recent.iter().filter(|r| missed(r)) {
@@ -1412,7 +1418,7 @@ impl Hub {
                 found.extend(self.views.iter().map(|v| (*xid, v.0, false)));
             }
             let views = self.above.get(thing).into_iter().flat_map(|v| v.iter());
-            found.extend(views.filter(|v| *sees || self.views[*v].asked.query.live == Live::Again)  .map(|v| (*xid, v, false)));
+            found.extend(views.filter(|v| *sees || self.views[*v].asked.query.live == Live::Again).map(|v| (*xid, v, false)));
         }
         for (xid, thing) in &plan.moved {
             found.extend(self.above.get(thing).into_iter().flat_map(|v| v.iter()).map(|v| (*xid, v, false)));
@@ -1832,14 +1838,17 @@ impl Hub {
         plan.texts.retain(|t| self.things.contains_key(&t.0) || self.above.contains_key(&t.0));
         if !plan.texts.is_empty() {
             let (things, versions): (Vec<i64>, Vec<i32>) = plan.texts.iter().copied().unzip();
-            // What an edit says never changes, so when it's read doesn't matter.
-            facts.edits = sqlx::query_as(
-                "select e.thing, e.version, encode(e.edit, 'base64') from said_edit e join unnest($1::bigint[], $2::int[]) x(thing, version) using (thing, version) order by 1, 2",
-            )
-            .bind(things)
-            .bind(versions)
-            .fetch_all(db)
-            .await?;
+            let sql = format!(
+                "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
+                   (select jsonb_agg(jsonb_build_array(e.thing, e.version, translate(encode(e.edit, 'base64'), E'\\n', '')) order by e.thing, e.version)
+                    from said_edit e join unnest($1::bigint[], $2::int[]) x(thing, version) using (thing, version)) as edits"
+            );
+            let (_, edits) = after!(xids, {
+                let r = crate::db::sql(&sql).bind(&things).bind(&versions).fetch_one(db).await?;
+                (Seen::parse(r.get("snapshot"), r.get("lsn")), r.get::<Option<Value>, _>("edits"))
+            });
+            // What an edit says never changes, so having read past these transactions doesn't matter.
+            facts.edits = edits.map(serde_json::from_value).transpose().map_err(|e| sqlx::Error::Decode(e.into()))?.unwrap_or_default();
         }
         Ok(facts)
     }
@@ -1910,8 +1919,9 @@ impl Hub {
         }
         for thing in &plan.gone {
             let holders = self.holders(*thing);
-            if let Some(key) = self.world.keys.cached(*thing) {
-                self.each_once(holders, &json!({"gone": key}).to_string().into());
+            match self.world.keys.cached(*thing) {
+                Some(key) => self.each_once(holders, &json!({"gone": key}).to_string().into()),
+                None => self.look_again(holders),
             }
             for p in self.tail_of.get(thing).cloned().unwrap_or_default() {
                 if let Some(place) = self.places.get_mut(&p) {
@@ -1947,11 +1957,19 @@ impl Hub {
         }
     }
 
+    /// Nobody here knows any more by which key these have something that went, so they get what they have now instead.
+    fn look_again(&mut self, views: FxHashSet<usize>) {
+        for v in views {
+            self.set_aside(v);
+            self.load(v);
+        }
+    }
+
     /// Something came to be in a place, or is there in another way than before, or not any more.
     fn arrive(&mut self, (thing, place): (i64, i64), a: Arrival, to: To) {
         let Some(p) = self.places.get(&place) else { return };
-        let (Some(key), Some(place_key)) = (self.world.keys.cached(thing), self.world.keys.cached(place)) else { return };
         let holders = self.holders(thing);
+        let (Some(key), Some(place_key)) = (self.world.keys.cached(thing), self.world.keys.cached(place)) else { return self.look_again(holders) };
         let item = a.row.as_ref().and_then(|r| r.item.as_ref());
         let author = item.and_then(|i| i.author);
         let ranked = a.row.as_ref().is_some_and(|r| r.rest.get("rank").is_some_and(|r| !r.is_null()));
