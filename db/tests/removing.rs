@@ -12,6 +12,7 @@ struct Pond {
     bo: i64,
     cy: i64,
     general: i64,
+    server: i64,
 }
 
 async fn pond(db: PgPool) -> Pond {
@@ -31,6 +32,7 @@ async fn pond(db: PgPool) -> Pond {
         bo,
         cy,
         general,
+        server,
     }
 }
 
@@ -123,6 +125,24 @@ async fn a_thread_outlives_what_it_was_about(db: PgPool) {
         w.try_act(ada, "remove", json!({"thing": m})).await,
         Err("AN409".into())
     );
+    // It's nobody's to say anything with, or to put anywhere, also for those who may change what's there.
+    let other = w
+        .make(
+            ada,
+            "create_channel",
+            json!({"place": p.server, "name": "other"}),
+        )
+        .await;
+    for (act, args) in [
+        ("put", json!({"thing": m, "place": other})),
+        ("move", json!({"thing": m, "from": p.general, "to": other})),
+        ("change", json!({"thing": m, "text": "not what they said"})),
+        ("copy", json!({"thing": m, "place": other})),
+    ] {
+        let r = w.try_act(ada, act, args).await;
+        assert!(r.is_err(), "{act}: {r:?}");
+    }
+    assert!(p.empty(m).await);
     // The last of the thread takes the place that was kept for it along.
     w.act(ada, "remove", json!({"thing": thread})).await;
     assert!(!p.there(m).await && !p.there(words).await);
@@ -140,6 +160,10 @@ async fn answers_keep_what_they_answer(db: PgPool) {
     // One that nothing hangs from goes altogether.
     w.act(cy, "remove", json!({"thing": aside})).await;
     assert!(!p.there(aside).await);
+    // Which says nothing about the tables, or every server would read them again.
+    let shaped =
+        "select count(*) from shaped s where s.xid in (select g.xmin::text::xid8 from gone g)";
+    assert_eq!(w.one(shaped).await, 0);
     w.act(cy, "remove", json!({"thing": first})).await;
     w.act(ada, "remove", json!({"thing": second, "why": "rude"}))
         .await;
