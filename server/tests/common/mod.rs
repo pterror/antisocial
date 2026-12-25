@@ -134,7 +134,7 @@ pub struct Client {
     pub waiting: VecDeque<Value>,
     /// Everything that ever came.
     pub log: Vec<Value>,
-    n: i64,
+    pub n: i64,
 }
 
 impl Client {

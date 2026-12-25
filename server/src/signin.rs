@@ -1,100 +1,110 @@
-//! Ways to sign in. This is where they plug in: a way is a few routes that end by calling `signed_in` with the account
-//! somebody has proved is theirs, or that `new_account` made. Nothing else in the server knows how anyone did it.
+//! Ways to sign in, and whatever else an account can do here that stands by itself. This is where they plug in: each
+//! is a module in `signin/` with its own options, tables, routes and settings, and a line in each of the three lists
+//! below. They don't know of each other, and nothing else in the server knows which there are.
+
+pub mod apps;
+#[cfg(debug_assertions)]
+mod dev;
+pub mod device_key;
+pub mod email;
+pub mod oidc;
+pub mod passkey;
+pub mod recovery;
 
 use crate::World;
-use crate::live::Fault;
-use crate::session;
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use crate::accounts::No;
+use crate::accounts::keepers::Change;
+use crate::config::Config;
+use axum::routing::get;
 use axum::{Json, Router};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, ready};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
-use uuid::Uuid;
 
-/// Every way there is, by name, with its routes under `/sign-in/`.
-fn ways(world: &World) -> Vec<(&'static str, Router<Arc<World>>)> {
+/// What whoever runs the server can set of each.
+#[derive(clap::Args, Clone, Debug)]
+pub struct Options {
+    #[command(flatten)]
+    pub email: email::EmailOptions,
+    #[command(flatten)]
+    pub oidc: oidc::OidcOptions,
+    #[command(flatten)]
+    pub apps: apps::AppOptions,
+}
+
+pub fn parts(config: &Config) -> Result<Vec<Arc<dyn Part>>, crate::Error> {
     #[allow(unused_mut)]
-    let mut ways = vec![];
+    let mut parts: Vec<Arc<dyn Part>> = vec![
+        Arc::new(passkey::Passkeys::new(config)),
+        Arc::new(device_key::DeviceKeys),
+        Arc::new(recovery::Recovery),
+        Arc::new(email::Email::new(config)?),
+        Arc::new(oidc::Oidc::new(config)?),
+        Arc::new(apps::Apps::new(config)?),
+    ];
     #[cfg(debug_assertions)]
-    if world.config.dev_sign_in() {
-        ways.push(("dev", dev::routes()));
+    if config.dev_sign_in() {
+        parts.push(Arc::new(dev::Dev));
     }
-    let _ = world;
-    ways
+    Ok(parts)
+}
+
+pub type Said<'a, T> = BoxFuture<'a, Result<T, No>>;
+fn nothing<'a, T: Default + Send + 'a>() -> Said<'a, T> {
+    ready(Ok(T::default())).boxed()
+}
+
+/// One of them. A way into an account proves whose it is and then calls `accounts::enter`; the `kind` it gives there
+/// is its name here.
+pub trait Part: Send + Sync {
+    fn name(&self) -> &'static str;
+    /// Whether it's a way to sign in, to be listed as one.
+    fn way(&self) -> bool {
+        true
+    }
+    /// Routes under `/account/api`, which take JSON from our own pages and from programs, only so often each.
+    fn api(self: Arc<Self>) -> Router<Arc<World>> {
+        Router::new()
+    }
+    /// Routes with addresses of their own, which nothing looks at first.
+    fn outside(self: Arc<Self>) -> Router<Arc<World>> {
+        Router::new()
+    }
+    /// What anyone may know about it before signing in, for the sign-in page.
+    fn offers<'a>(&'a self, _: &'a World) -> Said<'a, Map<String, Value>> {
+        nothing()
+    }
+    /// SQL that gives, of the account `$1`, the id of each way of this kind and an object with what its owner is shown of it.
+    fn details(&self) -> Option<&'static str> {
+        None
+    }
+    /// What the settings page shows of it. Secrets never are: only whether there is one.
+    fn settings<'a>(&'a self, _: &'a World) -> Said<'a, Map<String, Value>> {
+        nothing()
+    }
+    /// Makes a change to its settings and says what came of it; `None` if the change isn't about it.
+    fn change<'a>(&'a self, _: &'a World, _: &'a Change) -> Said<'a, Option<Map<String, Value>>> {
+        nothing()
+    }
+    /// Its tables whose rows are of no use after their `until`.
+    fn passing(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 pub fn router(world: &World) -> Router<Arc<World>> {
-    let ways = ways(world);
-    let names: Vec<&str> = ways.iter().map(|w| w.0).collect();
-    let names = json!({"ways": names});
-    let all = Router::new().route("/sign-in", get(move || async move { Json(names) })).route("/sign-out", post(sign_out));
-    ways.into_iter().fold(all, |r, w| r.nest(&format!("/sign-in/{}", w.0), w.1))
+    let names = json!({"ways": world.parts.iter().filter(|p| p.way()).map(|p| p.name()).collect::<Vec<_>>()});
+    let all = Router::new().route("/sign-in", get(async move || Json(names)));
+    world.parts.iter().fold(all, |r, p| r.merge(p.clone().outside()))
 }
 
-#[derive(Deserialize, Default)]
-pub struct How {
-    /// Wants the token itself, to send as `Authorization: Bearer`, since it isn't a browser and has no cookies.
-    #[serde(default)]
-    pub token: bool,
-}
-
-pub async fn signed_in(world: &World, account: Uuid, how: &How) -> Result<Response, Fault> {
-    let token = session::new(world, account).await?;
-    if how.token {
-        return Ok(Json(json!({"account": account, "token": token})).into_response());
+/// Clears away what's of no use anymore.
+pub async fn sweep(world: &World) -> sqlx::Result<()> {
+    sqlx::query("delete from server.session where until < now()").execute(&world.reads).await?;
+    sqlx::query("delete from server.tried where whole_at < now()").execute(&world.reads).await?;
+    for table in world.parts.iter().flat_map(|p| p.passing()) {
+        crate::db::sql(&format!("delete from {table} where until < now()")).execute(&world.reads).await?;
     }
-    Ok(([(header::SET_COOKIE, session::cookie(world, &token, world.config.session_days))], Json(json!({"account": account}))).into_response())
-}
-
-pub async fn new_account(world: &World) -> sqlx::Result<Uuid> {
-    sqlx::query_scalar("insert into account default values returning id").fetch_one(&world.reads).await
-}
-
-#[derive(Deserialize)]
-struct Which {
-    /// Every session of the account, and not only this one.
-    #[serde(default)]
-    everywhere: bool,
-}
-
-async fn sign_out(State(world): State<Arc<World>>, Query(which): Query<Which>, headers: HeaderMap) -> Result<Response, Fault> {
-    if let Some(s) = session::find(&world, &headers).await? {
-        sqlx::query("delete from server.session where token = $1 or ($2 and account = $3)")
-            .bind(&s.token)
-            .bind(which.everywhere)
-            .bind(s.account)
-            .execute(&world.reads)
-            .await?;
-    }
-    Ok((StatusCode::OK, [(header::SET_COOKIE, session::cookie(&world, "", 0))], Json(Value::Null)).into_response())
-}
-
-/// Being anybody, for working on the app. It isn't in a release build at all, has to be asked for, and the server
-/// refuses to start with it on an address that others can reach.
-#[cfg(debug_assertions)]
-mod dev {
-    use super::*;
-
-    #[derive(Deserialize)]
-    struct Who {
-        account: Option<Uuid>,
-    }
-
-    pub fn routes() -> Router<Arc<World>> {
-        Router::new().route("/", post(sign_in))
-    }
-
-    async fn sign_in(State(world): State<Arc<World>>, Query(how): Query<How>, Json(who): Json<Who>) -> Result<Response, Fault> {
-        let account = match who.account {
-            Some(a) => {
-                sqlx::query("insert into account values ($1) on conflict do nothing").bind(a).execute(&world.reads).await?;
-                a
-            }
-            None => new_account(&world).await?,
-        };
-        signed_in(&world, account, &how).await
-    }
+    Ok(())
 }

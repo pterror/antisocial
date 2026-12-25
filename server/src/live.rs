@@ -1,6 +1,7 @@
 //! What people reach: the WebSocket each of them has open, and the few plain requests beside it.
 
 use crate::World;
+use crate::accounts;
 use crate::acts::{self, Done, Job};
 use crate::query::{Asked, Refusal, RowId};
 use crate::session::{self, Session};
@@ -63,6 +64,7 @@ pub fn router(world: Arc<World>) -> Router {
         .merge(files::router())
         .merge(preview::router())
         .fallback(pages::serve)
+        .merge(accounts::router(&world))
         .merge(signin::router(&world))
         .with_state(world)
 }
@@ -72,9 +74,9 @@ async fn me(State(world): State<Arc<World>>, headers: HeaderMap) -> Result<Respo
     let Some(s) = session::find(&world, &headers).await? else { return Ok(Json(Value::Null).into_response()) };
     let people: Vec<(Uuid, Option<String>, Option<Uuid>)> = sqlx::query_as(
         "select t.key, n.name, (select p.key from pictured v join thing p on p.id = v.picture where v.thing = t.id and v.use = 'avatar')
-         from acts_as a join thing t on t.id = a.person left join named n on n.thing = t.id where a.account = $1 order by t.id",
+         from server.people_of($1) a (person) join thing t on t.id = a.person left join named n on n.thing = t.id order by t.id",
     )
-    .bind(s.account)
+    .bind(&s.token)
     .fetch_all(&world.reads)
     .await?;
     let people: Vec<Value> = people.into_iter().map(|p| json!({"person": p.0, "name": p.1, "picture": p.2})).collect();
@@ -90,7 +92,10 @@ struct NewPerson {
 }
 
 async fn new_person(State(world): State<Arc<World>>, headers: HeaderMap, Json(p): Json<NewPerson>) -> Result<Response, Fault> {
-    let s = session::find(&world, &headers).await?.ok_or(Fault(StatusCode::UNAUTHORIZED, "AN403", "nobody is signed in".into()))?;
+    let s = session::find(&world, &headers).await?.ok_or_else(nobody)?;
+    if s.limited {
+        return Err(Fault(StatusCode::FORBIDDEN, "AN403", "this token is only for some of the people the account is".into()));
+    }
     let made = sqlx::query("select create_person($1, $2, $3, $4)").bind(&p.name).bind(&p.handle).bind(s.account).bind(p.key).execute(&world.acts_db).await;
     if let Err(e) = made {
         let theirs: bool = sqlx::query_scalar("select exists (select 1 from acts_as a join thing t on t.id = a.person where a.account = $1 and t.key = $2)")
@@ -105,6 +110,10 @@ async fn new_person(State(world): State<Arc<World>>, headers: HeaderMap, Json(p)
     Ok(Json(json!({"person": p.key})).into_response())
 }
 
+fn nobody() -> Fault {
+    Fault(StatusCode::UNAUTHORIZED, "AN403", "nobody is signed in".into())
+}
+
 #[derive(Deserialize)]
 struct As {
     r#as: Option<Uuid>,
@@ -112,10 +121,13 @@ struct As {
 
 /// Somebody's session and which person they are by it, if they may be.
 async fn who(world: &World, headers: &HeaderMap, person: Option<Uuid>) -> Result<Option<(Session, i64, Uuid)>, Fault> {
-    let Some(s) = session::find(world, headers).await? else { return Ok(None) };
+    let Some(s) = session::find(world, headers).await? else {
+        // Whoever says who they are isn't to be taken for a visitor when their session is over.
+        return if person.is_some() { Err(nobody()) } else { Ok(None) };
+    };
     let people: Vec<(i64, Uuid)> =
-        sqlx::query_as("select t.id, t.key from acts_as a join thing t on t.id = a.person where a.account = $1 and ($2::uuid is null or t.key = $2) limit 2")
-            .bind(s.account)
+        sqlx::query_as("select t.id, t.key from server.people_of($1) a (person) join thing t on t.id = a.person where $2::uuid is null or t.key = $2 limit 2")
+            .bind(&s.token)
             .bind(person)
             .fetch_all(&world.reads)
             .await?;
@@ -130,10 +142,10 @@ async fn who(world: &World, headers: &HeaderMap, person: Option<Uuid>) -> Result
 }
 
 /// Browsers send the cookie from any page that asks, and say which page that is. Programs that aren't browsers don't.
-fn from_here(world: &World, headers: &HeaderMap) -> bool {
+pub fn from_here(world: &World, headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else { return true };
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    origin.split_once("://").is_some_and(|o| o.1 == host) || world.config.origins.iter().any(|o| o == origin)
+    origin.split_once("://").is_some_and(|o| o.1 == host) || origin == world.origin || world.config.origins.iter().any(|o| o == origin)
 }
 
 async fn open(State(world): State<Arc<World>>, Query(q): Query<As>, headers: HeaderMap, ws: WebSocketUpgrade) -> Result<Response, Fault> {
@@ -141,7 +153,7 @@ async fn open(State(world): State<Arc<World>>, Query(q): Query<As>, headers: Hea
         return Err(Fault(StatusCode::FORBIDDEN, "AN403", "this page may not".into()));
     }
     if who(&world, &headers, q.r#as).await?.is_none() && !world.config.signed_out {
-        return Err(Fault(StatusCode::UNAUTHORIZED, "AN403", "nobody is signed in".into()));
+        return Err(nobody());
     }
     // The defaults are for few connections with much to say: 128 KiB for reading alone.
     let ws = ws.read_buffer_size(4096).write_buffer_size(0).max_message_size(world.config.max_message).max_frame_size(world.config.max_message);

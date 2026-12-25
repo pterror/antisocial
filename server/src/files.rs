@@ -149,18 +149,18 @@ struct By {
 /// A media thing's bytes, for whoever may see it, or what it's the picture of, as any of the people they are, or has an
 /// invitation there.
 async fn read(State(world): State<Arc<World>>, Path(thing): Path<Uuid>, Query(by): Query<By>, request: Request) -> Result<Response, Fault> {
-    let account = session::find(&world, request.headers()).await?.map(|s| s.account);
+    let session = session::find(&world, request.headers()).await?.map(|s| s.token);
     let nothing = || Fault(StatusCode::NOT_FOUND, "AN404", "there is nothing here".into());
-    if account.is_none() && !world.config.signed_out {
+    if session.is_none() && !world.config.signed_out {
         return Err(nothing());
     }
     let found: Option<(Vec<u8>, String)> = sqlx::query_as(
         "select f.hash, f.type from thing t join media m on m.thing = t.id join file f on f.hash = m.file
-         where t.key = $1 and (case when $2::uuid is null then may_look(null, t.id) else exists (select 1 from acts_as a where a.account = $2 and may_look(a.person, t.id)) end
+         where t.key = $1 and (case when $2::bytea is null then may_look(null, t.id) else exists (select 1 from server.people_of($2) p (id) where may_look(p.id, t.id)) end
            or exists (select 1 from invite i join pictured p on p.thing = i.\"to\" where i.code = $3 and p.picture = t.id and (i.until is null or i.until > now()) and i.uses_left is distinct from 0))",
     )
     .bind(thing)
-    .bind(account)
+    .bind(session)
     .bind(by.invite)
     .fetch_optional(&world.reads)
     .await?;
