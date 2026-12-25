@@ -33,7 +33,7 @@ export function provenance(o: ProvenanceOptions, n: ProvenanceNeeds) {
                 </span>
               </Show>
               <span class="provenance-from">
-                <Show when={from().source}>{(name) => <span class="provenance-label">{String(name())}</span>}</Show>
+                <Show when={typeof from().source === "string" ? (from().source as string) : null}>{(name) => <span class="provenance-label">{name()}</span>}</Show>
                 <Show when={at()}>
                   {(t) => (
                     <time class="provenance-time" datetime={new Date(t()).toISOString()}>

@@ -45,9 +45,10 @@ export interface Setting {
 /** What's searched for in the view. */
 export interface Query {
   text: string;
+  /** Only what they said. */
   by: Key | null;
-  /** In what's shown only, rather than the whole space. */
-  here: boolean;
+  /** In these places of the space only; null for all of them. */
+  in: readonly Key[] | null;
 }
 
 /** What the app has for a space's wiring: the client as the viewer, the space, the route, and the view's own state. */
