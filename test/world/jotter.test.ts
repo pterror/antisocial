@@ -52,10 +52,30 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await page.goto(`${base}/https/jotter.notes/${demo.places[place] ?? place}`);
     return page;
   };
+  const middle = async (page: Page, word: string) => (await page.evaluate(`(() => { const r = all(".document-body .cm-line").findLast((l) => l.textContent.includes(${JSON.stringify(word)})).getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`)) as [number, number];
+  /** Drags the block under another. */
+  const drag = async (page: Page, word: string, under: string) => {
+    // While one page is becoming another, what's under the mouse isn't the page: it goes on moving until it is.
+    for (let i = 0; ; i++) {
+      const [x, y] = await middle(page, word);
+      await page.mouse.move(x + (i % 20), y);
+      if (await page.evaluate(`(() => { const h = space().querySelector(".block-handle"); const r = h.getBoundingClientRect(); return h.dataset.state === "shown" && Math.abs(r.top + r.height / 2 - ${String(y)}) < 26; })()`)) break;
+      if (i > 100) throw new Error(`no handle at ${word}`);
+      await Bun.sleep(50);
+    }
+    const grip = (await page.evaluate(`(() => { const r = space().querySelector(".block-handle-grip").getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()`)) as [number, number];
+    await page.mouse.move(...grip);
+    await page.mouse.down();
+    const [, to] = await middle(page, under);
+    await page.mouse.move(grip[0], grip[1] + 10, { steps: 4 });
+    await page.mouse.move(grip[0], to + 8, { steps: 6 });
+    await Bun.sleep(100);
+    await page.mouse.up();
+  };
   /** Waits until what's written here is so in the page. */
   const so = async (page: Page, test: string, timeout = 10_000): Promise<void> => {
     await page.waitForFunction(test, { timeout }).catch(async (e: unknown) => {
-      throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate("[title(), lines(), text('.problem')]"))}`, { cause: e });
+      throw new Error(`never so: ${test}\n${JSON.stringify(await page.evaluate("[title(), lines(), text('.problem'), document.querySelector('.unsent')?.textContent, document.querySelector('.toast')?.textContent, world.waiting]"))}`, { cause: e });
     });
   };
   const lines = (page: Page): Promise<string[]> => page.evaluate("lines()") as Promise<string[]>;
@@ -361,21 +381,6 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     const four = (page: Page) => page.evaluate(`lines().map((l) => l.replace(/^[^:]*: /, "")).slice(-4)`) as Promise<string[]>;
     const end = (page: Page, ...want: string[]) => so(page, `JSON.stringify(lines().map((l) => l.replace(/^[^:]*: /, "")).slice(-4)) === ${JSON.stringify(JSON.stringify(want))}`);
     await end(tomek, "alder", "birch", "cedar", "dogwood");
-    const middle = async (page: Page, word: string) => (await page.evaluate(`(() => { const r = all(".document-body .cm-line").findLast((l) => l.textContent.startsWith(${JSON.stringify(word)})).getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`)) as [number, number];
-    /** Drags the block under another. */
-    const drag = async (page: Page, word: string, under: string) => {
-      const [x, y] = await middle(page, word);
-      for (let i = 0; i < 20; i++) await page.mouse.move(x + i, y);
-      await so(page, `(() => { const h = space().querySelector(".block-handle"); const r = h.getBoundingClientRect(); return h.dataset.state === "shown" && Math.abs(r.top + r.height / 2 - ${String(y)}) < 14; })()`);
-      const grip = (await page.evaluate(`(() => { const r = space().querySelector(".block-handle-grip").getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()`)) as [number, number];
-      await page.mouse.move(...grip);
-      await page.mouse.down();
-      const [, to] = await middle(page, under);
-      await page.mouse.move(grip[0], grip[1] + 10, { steps: 4 });
-      await page.mouse.move(grip[0], to + 8, { steps: 6 });
-      await Bun.sleep(100);
-      await page.mouse.up();
-    };
     // While he goes on writing in it.
     await cursor(tomek, "birch");
     const writes = tomek.keyboard.type(" by the pond, where the frogs are", { delay: 25 });
@@ -458,6 +463,233 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
       await done(...both);
     });
   }
+
+  /** From the next page on, what the server says waits while `holds` finds something in it. */
+  const holding = (page: Page, holds: string) => page.evaluateOnNewDocument(`{
+    const held = []; let holds = ${holds};
+    window.release = () => { holds = () => false; for (const f of held.splice(0)) f(); };
+    window.WebSocket = class extends WebSocket {
+      constructor(...a) {
+        super(...a);
+        this.addEventListener("message", (e) => { if (holds(e.data)) { e.stopImmediatePropagation(); held.push(() => this.dispatchEvent(new MessageEvent("message", { data: e.data }))); } });
+      }
+    };
+  }`);
+  /** What says whether somebody may write, and what came of what they did. */
+  const RIGHTS = `(m) => m.includes('"write"') || m.startsWith('{"done"') || m.startsWith('{"refused"') || m.includes('"refused":"')`;
+  const allow = (page: Page, place: string, act: string, yes = true) => page.evaluate(async (args) => { const o = await (window as unknown as { world: { act: (a: string, x: unknown) => { done: Promise<{ ok: boolean; why?: string }> } } }).world.act("allow", args).done; if (!o.ok) throw new Error(o.why); }, { thing: place, act, stand: "self", who: demo.people.tomek, yes });
+  const unsent = (page: Page) => page.evaluate(`[...document.querySelectorAll(".unsent-page")].map((p) => p.querySelector("p").textContent + " / " + (p.querySelector(".unsent-words")?.textContent ?? ""))`) as Promise<string[]>;
+
+  test("on a first visit to another's page one writes at once, and it's sent when the server says they may", async () => {
+    const [priya, tomek] = await Promise.all([as(0), as(1)]);
+    const place = await fresh(priya, "first visit");
+    await priya.keyboard.type("one");
+    for (const act of ["see", "write"]) await allow(priya, place, act);
+    await saved(priya);
+    await holding(tomek, RIGHTS);
+    await tomek.goto(`${base}/https/jotter.notes/${place}`);
+    await are(tomek, "text: one");
+    await cursor(tomek, "one");
+    await tomek.keyboard.type(" and two");
+    await are(tomek, "text: one and two");
+    await tomek.evaluate("release()");
+    for (const p of [priya, tomek]) await are(p, "text: one and two");
+    await saved(tomek);
+    expect(await unsent(tomek)).toEqual([]);
+    await done(priya, tomek);
+  });
+
+  test("who writes on a first visit and may not is told, keeps the words over a reload, and sees the page as it is", async () => {
+    const [priya, tomek] = await Promise.all([as(0), as(1)]);
+    const place = await fresh(priya, "only to read");
+    await priya.keyboard.type("one");
+    await keys(priya, "Enter");
+    await priya.keyboard.type("three");
+    await allow(priya, place, "see");
+    await saved(priya);
+    await holding(tomek, RIGHTS);
+    await tomek.goto(`${base}/https/jotter.notes/${place}`);
+    await are(tomek, "text: one", "text: three");
+    await cursor(tomek, "one");
+    await keys(tomek, "Enter");
+    await tomek.keyboard.type("[] two of my own");
+    await tomek.evaluate(`(() => { const t = space().querySelector(".page-title"); t.focus(); t.select(); })()`);
+    await tomek.keyboard.type("a better title");
+    await keys(tomek, "Enter");
+    await are(tomek, "text: one", "to-do: two of my own", "text: three");
+    await tomek.evaluate("release()");
+    await are(tomek, "text: one", "text: three");
+    await so(tomek, `title() === "only to read" && space().querySelector(".page-title").readOnly && space().querySelector(".cm-content").contentEditable === "false"`);
+    const kept = ["What you wrote on “only to read” wasn't added. You may not write there. / a better title\ntwo of my own"];
+    await so(tomek, `document.querySelector(".unsent-words")?.textContent.includes("two of my own") && document.querySelector(".unsent-words").textContent.includes("a better title")`);
+    expect(await unsent(tomek)).toEqual(kept);
+    // Kept over a reload, also on another site, until it's put somewhere.
+    await tomek.goto(`${base}/https/quipline.social/`);
+    await so(tomek, `document.querySelector(".unsent-words")?.textContent.includes("two of my own")`);
+    expect(await unsent(tomek)).toEqual(kept);
+    await tomek.goto(`${base}/https/jotter.notes/`);
+    await tomek.evaluate("release()");
+    await so(tomek, `[...document.querySelectorAll(".unsent button")].map((b) => b.textContent).join() === "Copy,Put on a page of mine,Discard"`);
+    await tomek.evaluate(`[...document.querySelectorAll(".unsent button")][1].click()`);
+    await so(tomek, `document.querySelector(".unsent") === null && link("a better title") !== undefined`);
+    await tomek.evaluate(`link("a better title").click()`);
+    await are(tomek, "to-do: two of my own");
+    await saved(tomek);
+    await tomek.reload();
+    await tomek.evaluate("release()");
+    await are(tomek, "to-do: two of my own");
+    expect(await unsent(tomek)).toEqual([]);
+    expect(await lines(priya)).toEqual(["text: one", "text: three"]);
+    await done(priya, tomek);
+  });
+
+  for (const [what, acts] of [["to write", ["write"]], ["to see it at all", ["write", "see"]]] as const) {
+    for (const reload of [false, true]) {
+      test(`who had the right ${what} taken away while offline keeps what they wrote${reload ? ", also closed meanwhile" : ""}`, async () => {
+        const [priya, tomek] = await Promise.all([as(0), as(1)]);
+        const place = await fresh(priya, "taken away");
+        await priya.keyboard.type("one");
+        for (const act of ["see", "write"]) await allow(priya, place, act);
+        await saved(priya);
+        await tomek.goto(`${base}/https/jotter.notes/${place}`);
+        await are(tomek, "text: one");
+        await so(tomek, `space().querySelector(".cm-content").contentEditable === "true"`);
+        await Bun.sleep(1500);
+        await tomek.setOfflineMode(true);
+        await so(tomek, `document.querySelector("[data-offline]") !== null`);
+        await cursor(tomek, "one");
+        await tomek.keyboard.type(" on the train");
+        await keys(tomek, "Enter");
+        await tomek.keyboard.type("two");
+        await so(tomek, `world.waiting > 0 && world.unstored === null`);
+        for (const act of acts) await allow(priya, place, act, false);
+        await cursor(priya, "one", 0);
+        await priya.keyboard.type("still ");
+        await saved(priya);
+        if (reload) {
+          await tomek.goto("about:blank");
+          await tomek.setOfflineMode(false);
+          await tomek.goto(`${base}/https/quipline.social/`);
+        } else await tomek.setOfflineMode(false);
+        // What she wrote before it was refused may be in the paragraph already.
+        await so(tomek, `/^(still )?one on the train\\ntwo$/.test(document.querySelector(".unsent-words")?.textContent ?? "")`);
+        expect((await unsent(tomek)).map((l) => l.replace("still ", ""))).toEqual([`What you wrote on “taken away” wasn't added. ${what === "to write" ? "You may not write there." : "It's gone, or not yours to see any more."} / one on the train\ntwo`]);
+        if (reload) await tomek.goto(`${base}/https/jotter.notes/${place}`);
+        if (what === "to write") {
+          await are(tomek, "text: still one");
+          await so(tomek, `space().querySelector(".cm-content").contentEditable === "false"`);
+        } else await so(tomek, `lines().length === 0`);
+        await tomek.evaluate(`[...document.querySelectorAll(".unsent button")].at(-1).click()`);
+        await so(tomek, `document.querySelector(".unsent") === null`);
+        await are(priya, "text: still one");
+        await done(priya, tomek);
+      });
+    }
+  }
+
+  test("the browser is asked to keep what's stored once something waits for a connection; what it can't store is said while it's on the screen", async () => {
+    const priya = await as(0);
+    await priya.evaluateOnNewDocument(`window.asked = 0; if (navigator.storage !== undefined) { navigator.storage.persisted = () => Promise.resolve(false); navigator.storage.persist = () => { asked++; return Promise.resolve(true); }; }
+      window.full = false;
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...a) { if (full) throw new DOMException("no room", "QuotaExceededError"); return put.apply(this, a); };`);
+    await priya.reload();
+    await fresh(priya, "no room");
+    await priya.keyboard.type("before");
+    await saved(priya);
+    const said = `document.querySelector("[data-risk]")?.textContent ?? ""`;
+    await priya.setOfflineMode(true);
+    await so(priya, `document.querySelector("[data-offline]") !== null`);
+    expect(await priya.evaluate("asked")).toBe(0);
+    await priya.keyboard.type(" and");
+    await so(priya, "asked === 1 && world.unstored === null");
+    expect(await priya.evaluate(said)).toBe("");
+    await priya.evaluate("full = true");
+    await priya.keyboard.type(" after");
+    await so(priya, `(${said}).startsWith("You're offline. There's no room on this device to keep what you just did.")`);
+    await are(priya, "text: before and after");
+    // Leaving would lose it, so the browser is to ask first.
+    expect(await priya.evaluate(`!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`)).toBe(true);
+    // Once there's room, it's stored without anything more being written.
+    await priya.evaluate("full = false");
+    await so(priya, `world.unstored === null && (${said}) === ""`);
+    await priya.goto("about:blank");
+    await priya.setOfflineMode(false);
+    await priya.goBack();
+    await are(priya, "text: before and after");
+    await saved(priya);
+    await done(priya);
+  });
+
+  test("blocks, what's said of them and moved ones are the same after the server wrote the text's edits as one, for one who was away meanwhile, and in a copy", async () => {
+    const [priya, tomek] = await Promise.all([as(0), as(1)]);
+    const place = await fresh(priya, "settled");
+    const rows = ["# ash", "[] birch", "- cedar", "dogwood"];
+    for (const [i, r] of rows.entries()) {
+      if (i > 0) await keys(priya, "Enter");
+      // A new one after a to-do or a list item is of the same type, until it's emptied.
+      if (i > 1) await keys(priya, "Backspace");
+      await priya.keyboard.type(r);
+    }
+    await are(priya, "heading-1: ash", "to-do: birch", "bulleted: cedar", "text: dogwood");
+    await cursor(priya, "birch");
+    await priya.keyboard.down("Control");
+    await keys(priya, "Enter");
+    await priya.keyboard.up("Control");
+    await are(priya, "heading-1: ash", "to-do x: birch", "bulleted: cedar", "text: dogwood");
+    await drag(priya, "ash", "cedar");
+    await are(priya, "to-do x: birch", "bulleted: cedar", "heading-1: ash", "text: dogwood");
+    for (const act of ["see", "write"]) await allow(priya, place, act);
+    await saved(priya);
+    await tomek.goto(`${base}/https/jotter.notes/${place}`);
+    await are(tomek, ...(await lines(priya)));
+    await so(tomek, `space().querySelector(".cm-content").contentEditable === "true"`);
+    await Bun.sleep(1500);
+    await tomek.setOfflineMode(true);
+    await so(tomek, `document.querySelector("[data-offline]") !== null`);
+    // Away, he writes in one that was moved and moves another.
+    await cursor(tomek, "cedar");
+    await tomek.keyboard.type(" on the train");
+    await drag(tomek, "birch", "dogwood");
+    await are(tomek, "bulleted: cedar on the train", "heading-1: ash", "text: dogwood", "to-do x: birch");
+    const settled = async () => Number((await Bun.$`psql -XAtd ${server.database} -c ${"select count(*) from said_edit e join refers r on r.target = e.thing join thing t on t.id = r.thing where e.whole and t.key = '" + place + "'"}`.text()).trim());
+    // Until what's written since is as long as all there is, and it's written down as one.
+    await cursor(priya, "birch");
+    for (let i = 0; i < 40 && (await settled()) === 0; i++) {
+      await priya.keyboard.type(" and so on");
+      await Bun.sleep(300);
+    }
+    expect(await settled()).toBe(1);
+    const birch = (await lines(priya)).find((l) => l.includes("birch")) ?? "";
+    const want = ["bulleted: cedar on the train", "heading-1: ash", "text: dogwood", birch];
+    await tomek.setOfflineMode(false);
+    for (const p of [priya, tomek]) await are(p, ...want);
+    await saved(tomek);
+    // One who has nothing of it, and one who comes back to it.
+    const other = await as(0, place);
+    await are(other, ...want);
+    await tomek.reload();
+    await are(tomek, ...want);
+    // What was moved is still one that can be moved, and what's done goes on being one's own to take back.
+    await drag(priya, "cedar", "ash");
+    const moved = ["heading-1: ash", "bulleted: cedar on the train", "text: dogwood", birch];
+    for (const p of [priya, tomek, other]) await are(p, ...moved);
+    await saved(priya);
+    await other.evaluate(`press(".page-actions-open")`);
+    await other.evaluate(`press("[data-menu=duplicate]", "Duplicate")`);
+    await so(other, `!location.href.endsWith(${JSON.stringify(place)})`);
+    await are(other, ...moved);
+    await drag(other, "ash", "dogwood");
+    const again = ["bulleted: cedar on the train", "text: dogwood", "heading-1: ash", birch];
+    await are(other, ...again);
+    await cursor(other, "dogwood");
+    await other.keyboard.type(" copied");
+    await saved(other);
+    await other.reload();
+    await are(other, ...again.with(1, "text: dogwood copied"));
+    for (const p of [priya, tomek]) await are(p, ...moved);
+    await done(priya, tomek, other);
+  });
 
   test("a visitor is asked to sign in, and one without a notebook is told", async () => {
     const [nobody, dae] = await Promise.all([as(null), as(2)]);

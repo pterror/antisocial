@@ -6,11 +6,11 @@ import { addPage, copyPage, shownAs } from "../parts/notebook.ts";
 export default module({
   decode: none,
   about: { label: "Page actions", description: "A menu for the page shown: a page inside it, a copy of it.", places: "layout", fields: {} },
-  make: (o, app, of) => pageActions(o, {
+  make: (o, app) => pageActions(o, {
     page: () => shownAs(app, PAGE)?.thing ?? null,
     addInside: (page) => addPage(app, page, "Untitled"),
     duplicate: async (page) => {
-      const done = await copyPage(app, of)(page);
+      const done = await copyPage(app, page);
       if (done.page !== undefined) app.go(app.links.sub(done.page));
       return done;
     },

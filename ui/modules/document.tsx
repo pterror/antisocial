@@ -7,7 +7,7 @@
  * number); its text holds only its words. Markdown is an input shortcut: typing a type's shortcut at
  * a block's start turns the block into that type and isn't kept.
  */
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Range } from "@codemirror/state";
@@ -108,7 +108,7 @@ export interface DocumentPage {
   name: string;
   /** Whether it's a day's page in a journal. */
   daily: boolean;
-  /** Whether the viewer may change its title and write on it. */
+  /** Whether the viewer may change its title and write on it, as far as is known: also while it isn't. */
   writable: boolean;
 }
 
@@ -120,6 +120,8 @@ export interface Writing {
   /** Why the words can't be read, or the last of what was written couldn't be taken. */
   readonly refusal: { why: string } | null;
   onRefusal: (fn: () => void) => () => void;
+  /** Settled once what was written here won't be on the page, which is then to be opened again to show it as it is. */
+  readonly over: Promise<void>;
   /** Tells right before what others wrote is put in. */
   onComing: (fn: () => void) => () => void;
   close: () => void;
@@ -165,16 +167,8 @@ function Document(props: { o: DocumentOptions; n: DocumentNeeds }) {
     setDrawn(next);
     last?.writing.close();
   };
-  createEffect(on(() => n.page()?.id ?? null, (id) => {
-    if (id !== null && (id === drawn()?.id || id === coming?.id)) {
-      if (id === drawn()?.id) drop();
-      return;
-    }
+  const open = (id: string) => {
     drop();
-    if (id === null) {
-      show(null, false);
-      return;
-    }
     const writing = n.open(id);
     const refused = () => {
       if (writing.refusal === null || coming?.writing !== writing) return;
@@ -188,7 +182,15 @@ function Document(props: { o: DocumentOptions; n: DocumentNeeds }) {
       coming.stop();
       coming = null;
       show({ id, writing }, false);
+      void writing.over.then(() => { if (drawn()?.writing === writing && coming === null) untrack(() => { open(id); }); });
     });
+  };
+  createEffect(on(() => n.page()?.id ?? null, (id) => {
+    if (id !== null && id === drawn()?.id) drop();
+    else if (id === null) {
+      drop();
+      show(null, false);
+    } else if (id !== coming?.id) open(id);
   }));
   onCleanup(() => {
     drop();
@@ -327,7 +329,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
   let last: DocumentPage = { id, name: "", daily: false, writable: false };
   const page = (): DocumentPage => {
     const p = n.page();
-    if (p?.id === id) last = { id, name: p.name, daily: p.daily, writable: p.writable };
+    // What's written after something was refused would go the same way.
+    if (p?.id === id) last = { id, name: p.name, daily: p.daily, writable: p.writable && refused() === null };
     return last;
   };
   // Only when it's another name, as it's put in the field over what's being typed there.

@@ -1,9 +1,9 @@
 import { addBlocks } from "../blocks/blocks.ts";
-import { DAY, JOURNAL, PAGE } from "../blocks/pages.ts";
-import { module } from "../compose.tsx";
+import { DAY, JOURNAL, PAGE, wordsOf } from "../blocks/pages.ts";
+import { answered, module } from "../compose.tsx";
 import { called, facts } from "../item.ts";
 import { document, documentCommands, documentOptions } from "../modules/document.tsx";
-import { mayWrite, openWords, pagesLike, shownAs } from "../parts/notebook.ts";
+import { mayWrite, meantFor, openWords, pagesLike, shownAs } from "../parts/notebook.ts";
 import { suggestIn } from "../parts/suggest.ts";
 import type { Turning } from "../../public/space/block-handle.tsx";
 
@@ -24,10 +24,11 @@ export default module({
     return document(o, {
       page: () => {
         const p = shownAs(app, PAGE, JOURNAL);
-        return p === null ? null : { id: p.thing, name: called(p.item), daily: facts(p.item, "detail").some((d) => d.label === DAY), writable: writable() };
+        // Where nothing was ever written, whether they may begin has to be known.
+        return p === null || (writable() === null && wordsOf(p.item) === null) ? null : { id: p.thing, name: called(p.item), daily: facts(p.item, "detail").some((d) => d.label === DAY), writable: writable() !== false };
       },
       open: (page) => open(page, writable()),
-      rename: (page, name) => app.act("rename", { thing: page, name }),
+      rename: (page, name) => answered(app.client.act("rename", { thing: page, name }, { note: meantFor(page, called(shownAs(app, PAGE, JOURNAL)?.item)) })),
       editor: app.editor,
       suggest: suggestIn(app, of),
       turnings: () => of.lent("turnings", app).flat(),

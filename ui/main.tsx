@@ -20,6 +20,7 @@ import { createPeople } from "./people.ts";
 import { createSettings } from "./settings.ts";
 import { FirstPerson, SignIn } from "./sign-in.tsx";
 import { siteInfoCommands } from "./site-info.tsx";
+import { Unsent } from "./unsent.tsx";
 
 const commands = commandSet([...browserCommands, ...siteInfoCommands, ...keyCommands, ...Object.values(modules).flatMap((m) => m.commands ?? []), ...editorCommands]);
 const ask: Ask = (path, init) => fetch(path, init);
@@ -132,7 +133,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
       if (s === "ended") props.over();
     }),
     // What was done here says so where it was done, once it has heard. What was waiting from before a reload, or nothing speaks for, is said here.
-    client.onRefused((r) => { setTimeout(() => { if (!isSaid(r.why)) announce(r.why); }); }),
+    client.onRefused((r) => { setTimeout(() => { if (!r.kept && !isSaid(r.why)) announce(r.why); }); }),
     people.stop,
   ];
   const back = () => { client.wake(); };
@@ -174,9 +175,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
         signOut={() => void client.forget().then(() => signOut(ask)).then(props.over, () => { announce("You can't sign out without a connection."); })}
       />
       <KeyOverlays commands={commands} />
-      <Show when={away()}>
-        <div class="toast" data-offline role="status">You're offline. What you do is kept, and sent when you're back.</div>
-      </Show>
+      <Unsent client={client} settings={settings} announce={announce} away={away()} />
     </>
   );
 }
