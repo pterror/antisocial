@@ -41,6 +41,9 @@ export async function attempt<T extends Answered>(key: string, run: Promise<T>):
   return out;
 }
 
+/** Whether a failure is being said beside what caused it. */
+export const isSaid = (reason: string): boolean => [...failures].some(([k, r]) => r === reason && listeners.has(k));
+
 export interface Failure {
   failed: Accessor<string | null>;
   attempt: <T extends Answered>(run: Promise<T>) => Promise<T | { ok: false; reason: string }>;

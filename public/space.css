@@ -1049,7 +1049,7 @@ button.edited:hover { text-decoration: underline; }
 
 /* An item by someone muted is left out where nothing folds it, and folded where `muted` does. */
 .item[data-muted]:not(:has(.muted)) { display: none; }
-.item[data-muted]:has(.muted:not([data-shown])) > [data-region]:not(:has(.muted)) { display: none; }
+.item[data-muted]:has(.muted:not([data-shown])) [data-region]:not(:has(.muted)) { display: none; }
 .item[data-muted]:has(.muted:not([data-shown])) [data-region]:has(> .muted) > :not(.muted) { display: none; }
 .muted { display: flex; align-items: center; gap: calc(8px * var(--density)); margin: 0; padding: calc(4px * var(--density)) 0; color: var(--text-quiet); font-size: .9em; }
 .muted-show { border: 0; padding: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; }

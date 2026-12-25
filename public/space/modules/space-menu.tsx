@@ -43,7 +43,7 @@ function Menu(props: { n: SpaceMenuNeeds }) {
       <Show when={open()}>
         <menu ref={(el) => { menuInPlace(el, button, () => setOpen(false)); }} class="space-menu-list" role="menu" aria-label={titleOf(n.space())} data-surface="menu" data-state="open">
           <Show when={n.owns()}>{entry("settings", "Server settings", "settings", n.settings)}</Show>
-          <Show when={n.invite()}>{(invite) => entry("invite", "Invite people", "user-plus", invite())}</Show>
+          <Show when={n.invite()}>{(invite) => entry("invite", "Invite people", "invite", invite())}</Show>
           <Show when={n.removePeople()}>{(remove) => entry("remove-people", "Remove people", "members", remove())}</Show>
           <Show when={n.profile()}>{(edit) => entry("profile", "Edit your profile here", "settings", edit())}</Show>
           <Show when={n.createChannel()}>{(create) => entry("create-channel", "Create Channel", "add", create())}</Show>

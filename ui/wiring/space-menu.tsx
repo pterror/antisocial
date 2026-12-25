@@ -18,7 +18,7 @@ declare module "../compose.tsx" {
 
 const ENTRIES = [
   { lends: "spaceSettings", what: "settings", label: "Server settings", icon: "settings" },
-  { lends: "invitePeople", what: "invite", label: "Invite people", icon: "user-plus" },
+  { lends: "invitePeople", what: "invite", label: "Invite people", icon: "invite" },
   { lends: "removePeople", what: "remove-people", label: "Remove people", icon: "members" },
   { lends: "spaceProfile", what: "profile", label: "Edit your profile here", icon: "settings" },
   { lends: "addChannel", what: "create-channel", label: "Create Channel", icon: "add" },

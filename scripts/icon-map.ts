@@ -21,6 +21,7 @@ export const MAP: Readonly<Record<string, Partial<Record<SetName, Source>>>> = {
   post: { lucide: "feather", tabler: "outline/feather", phosphor: "regular/feather", material: "edit_square", remix: "quill-pen-line" },
   settings: { lucide: "settings", tabler: "outline/settings", phosphor: "regular/gear", material: "settings", remix: "settings-3-line" },
   members: { lucide: "users", tabler: "outline/users", phosphor: "regular/users", material: "group", remix: "group-line" },
+  invite: { lucide: "user-plus", tabler: "outline/user-plus", phosphor: "regular/user-plus", material: "person_add", remix: "user-add-line" },
   pin: { lucide: "pin", tabler: "outline/pin", phosphor: "regular/push-pin", material: "keep", remix: "pushpin-line" },
   threads: { lucide: "messages-square", tabler: "outline/messages", phosphor: "regular/chats", material: "forum", remix: "chat-thread-line" },
   forum: { lucide: "message-square-text", tabler: "outline/message-2", phosphor: "regular/chat-text", material: "chat", remix: "discuss-line" },

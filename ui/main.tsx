@@ -5,6 +5,7 @@ import modules from "ui:modules";
 import { browserStore, Client, memoryStore, NOBODY, type Key, type Socket, type Status, type Store } from "../client/index.ts";
 import { me, signOut, type Account, type Ask } from "../client/session.ts";
 import { commandSet } from "../public/commands.ts";
+import { isSaid } from "../public/failure.tsx";
 import { Skeleton } from "../public/common.tsx";
 import { KeyOverlays, keyCommands } from "../public/keyui.tsx";
 import { speak } from "../public/live.ts";
@@ -130,7 +131,8 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
       setStatus(s);
       if (s === "ended") props.over();
     }),
-    client.onRefused((r) => { if (r.act !== "say") announce(r.why); }),
+    // What was done here says so where it was done, once it has heard. What was waiting from before a reload, or nothing speaks for, is said here.
+    client.onRefused((r) => { setTimeout(() => { if (!isSaid(r.why)) announce(r.why); }); }),
     people.stop,
   ];
   const back = () => { client.wake(); };

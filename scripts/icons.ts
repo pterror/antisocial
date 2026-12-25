@@ -84,7 +84,7 @@ const NAMED = /\bicon:\s*["']([a-z][a-z0-9-]*)["']/g;
 /** Every meaning named at a call site in the UI's sources. */
 export function usedMeanings(): string[] {
   const used = new Set<string>();
-  for (const f of [...files(join(ROOT, "public")), join(ROOT, "src/composition.ts")]) {
+  for (const f of [...files(join(ROOT, "public")), ...files(join(ROOT, "ui")), join(ROOT, "src/composition.ts")]) {
     if (!/\.tsx?$/.test(f) || f.endsWith(".gen.ts")) continue;
     const text = readFileSync(f, "utf8");
     for (const m of [...text.matchAll(CALL), ...text.matchAll(NAMED)]) if (m[1] !== undefined) used.add(m[1]);
