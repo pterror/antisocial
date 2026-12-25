@@ -1,0 +1,19 @@
+/* What only the pages over the new server draw outside a space. */
+.signin {
+  max-inline-size: 24rem;
+  margin: 12vh auto;
+  padding: 1.5rem;
+}
+
+.signin ul {
+  list-style: none;
+  padding: 0;
+}
+
+.signin button {
+  margin-block: 0.25rem;
+}
+
+.toast[data-offline] {
+  inset-block-end: 1rem;
+}

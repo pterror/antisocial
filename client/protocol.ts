@@ -3,6 +3,8 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 /** Of a thing or a person: a UUID that never changes. */
 export type Key = string;
+/** The key of the world itself, what's said about everything is about (`db/migrations/0001_things.sql`). */
+export const WORLD: Key = "00000000-0000-0000-0000-000000000001";
 export type Args = Readonly<Record<string, Json | undefined>>;
 
 /** What someone has said about a thing themselves; the fact's other columns come with it (`emoji`, `value`). */

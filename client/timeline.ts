@@ -36,6 +36,11 @@ export class Timeline {
     return this.newest.refusal;
   }
 
+  /** Whether the server has said what's newest now. */
+  get current(): boolean {
+    return this.newest.current;
+  }
+
   /** Every row held, newest first. */
   rows(): readonly Row[] {
     if (this.list !== null) return this.list;

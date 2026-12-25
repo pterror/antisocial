@@ -2,6 +2,7 @@
  * What each act is expected to do, so it shows at once. An act without an entry shows when the
  * server has done it. `Client.expect` adds entries for acts somebody else brings.
  */
+import { WORLD } from "./protocol.ts";
 import type { Args, Item, Json, Key, Mark, Row } from "./protocol.ts";
 import { marked, type Expected, type Fields } from "./view.ts";
 
@@ -156,10 +157,8 @@ export const EXPECTED: Record<string, Expect> = {
     },
   }],
   set_mine: (args) => {
-    const about = str(args.about);
+    const about = str(args.about) ?? WORLD;
     const value = args.value ?? null;
-    // Without `about` it's of the world, whose key nothing says.
-    if (about === null) return [];
     return [{
       view: "mine",
       where: (v) => v.of === "setting",

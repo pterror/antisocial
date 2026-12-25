@@ -1,0 +1,175 @@
+/** One page of a site: its space found, its composition drawn in the space's frame, and the tools for a look and a layout beside it. */
+import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack, type JSX } from "solid-js";
+import modules from "ui:modules";
+import type { Client, Json, Key, Row } from "../client/index.ts";
+import type { Commands } from "../public/commands.ts";
+import { Closed, Ready, Skeleton } from "../public/common.tsx";
+import type { IconElementFn, IconFn } from "../public/icons/icons.tsx";
+import { editorKeys } from "../public/keys.ts";
+import { LayoutEditor } from "../public/layout/editor.tsx";
+import { Logo } from "../public/logos.tsx";
+import type { Described } from "../public/space/catalog.ts";
+import { Frame, setTheme } from "../public/space/frame.tsx";
+import { createSettled } from "../public/space/read.ts";
+import { LookEditor } from "../public/style/index.ts";
+import { useTitle } from "../public/title.ts";
+import { decodeComposition, encodeComposition, withInner, type Composition } from "../src/composition.ts";
+import { Composed, load, type App } from "./compose.tsx";
+import { between, called } from "./item.ts";
+import { createThing, loadedOf } from "./live.ts";
+import type { People } from "./people.ts";
+import type { Settings } from "./settings.ts";
+import { createUnheard } from "./parts/unheard.ts";
+import type { Plan, Site } from "./site.ts";
+
+export interface PageProps {
+  client: Client;
+  people: People;
+  settings: Settings;
+  commands: Commands;
+  site: Site;
+  plan: Plan;
+  here: App["here"];
+  icon: IconFn;
+  /** The same icons as DOM elements, for the editor's toolbar (CodeMirror draws outside Solid). */
+  iconElement: IconElementFn;
+  /** The viewer is editing their own theme, opened from the browser. */
+  editingTheme: boolean;
+  onThemeClose: () => void;
+  /** The viewer is arranging the page for themselves, opened from the browser's site information. */
+  editingLayout: boolean;
+  onLayout: (editing: boolean) => void;
+}
+
+const CATALOG: Readonly<Record<string, Described>> = Object.fromEntries(Object.entries(modules).flatMap(([name, m]) => (m.about === undefined ? [] : [[name, m.about]])));
+
+const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+interface Drawing {
+  plan: Plan;
+  space: Row;
+  shown: Row | null;
+}
+
+export function Page(props: PageProps) {
+  const spaceId = createMemo(() => (props.plan.space === "me" ? props.client.person : props.plan.space));
+  const space = createThing(props.client, spaceId);
+  const first = createMemo(() => {
+    const { first, shown } = props.plan;
+    return shown !== null || first === undefined ? null : first(spaceId(), { client: props.client, setting: (key, about) => props.settings.of(key, about).get() });
+  });
+  /** Undefined while it isn't known yet. */
+  const shownId = createMemo((): Key | null | undefined => props.plan.shown ?? (first() === null ? null : first()?.()));
+  const shown = createThing(props.client, () => shownId() ?? null);
+  const settled = (v: { refused: () => unknown; ready: () => boolean }) => v.ready() || v.refused() !== null;
+  const next = createMemo<Drawing | null>(() => {
+    const s = space.thing();
+    const id = shownId();
+    if (s?.item === undefined || id === undefined || !props.settings.ready()) return null;
+    if (id === null) return { plan: props.plan, space: s, shown: null };
+    if (!settled(shown.live)) return null;
+    // One that's refused, or that isn't there, is drawn around: its parts say it's closed.
+    return { plan: props.plan, space: s, shown: shown.thing() ?? { thing: id, pos: 0 } };
+  });
+  // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
+  const drawn = createSettled(next);
+  return (
+    <Switch fallback={<Skeleton />}>
+      <Match when={next() === null && settled(space.live) && space.thing()?.item === undefined}>
+        <Ready load={loadedOf(space.live, () => null)}>{() => <Closed what="space" />}</Ready>
+      </Match>
+      <Match when={drawn()?.space.thing} keyed>
+        <Hosted {...props} drawing={drawn() as Drawing} latest={() => drawn()} />
+      </Match>
+    </Switch>
+  );
+}
+
+function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | null }) {
+  const now = () => props.latest() ?? props.drawing;
+  const plan = () => now().plan;
+  const space = () => now().space;
+  const shown = () => now().shown;
+  const nameOf = (r: Row | null): string => {
+    if (r === null) return "";
+    const name = called(r.item);
+    return name !== "" ? name : between(r.item).filter((p) => p !== props.client.person).map((p) => props.people.who(p).name).join(", ");
+  };
+  useTitle(() => plan().title(nameOf(space()), nameOf(shown())));
+  const [root, setRoot] = createSignal<ShadowRoot | null>(null);
+  const [draft, setDraft] = createSignal<Composition | null>(null);
+  const own = () => props.settings.of(`layout.${plan().preset}`, space().thing);
+  const resolved = createMemo(() => decodeComposition(own().get() ?? undefined) ?? { value: plan().composition, problems: [] }, undefined, { equals: sameJson });
+  const composition = createMemo(() => {
+    const c = draft() ?? resolved().value;
+    const s = shown();
+    const inner = s === null ? null : (plan().inner?.(s) ?? null);
+    return inner === null ? c : withInner(c, inner);
+  }, undefined, { equals: sameJson });
+  const unheard = createUnheard(props.client);
+  const plain = () => props.settings.plain().includes(props.site.host);
+  const logo = (): JSX.Element => <Logo mark={props.site.mark} size={30} mono />;
+  const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c) as Json));
+  createEffect(() => { if (!props.editingLayout) untrack(() => setDraft(null)); });
+  return (
+    <div class="hosted" data-editing={props.editingTheme ? "theme" : undefined}>
+      <div class="hosted-body">
+        <Frame site={props.site.mark} styles={[]} plain={plain()} onRoot={setRoot}>
+          <Composed
+            table={modules}
+            client={props.client}
+            people={props.people}
+            commands={props.commands}
+            space={space()}
+            shown={shown()}
+            composition={composition()}
+            focus={plan().focus}
+            links={plan().links}
+            setting={props.settings.of}
+            flags={props.settings.flags()}
+            here={props.here}
+            arrange={() => { props.onLayout(true); }}
+            icon={props.icon}
+            iconElement={props.iconElement}
+            logo={logo}
+            page={plan().page}
+            muted={(r) => r.item?.author != null && unheard().has(r.item.author)}
+            marks={props.editingLayout}
+          />
+        </Frame>
+        <Show when={props.editingTheme ? root() : null}>
+          {(r) => (
+            <LookEditor
+              sheet="theme"
+              commands={editorKeys(props.commands, props.iconElement)}
+              root={r()}
+              published={props.settings.theme()}
+              draftKey={`theme:${props.client.person}`}
+              preview={(css) => { setTheme(css ?? props.settings.theme()); }}
+              title="Your theme"
+              publish={(css) => props.settings.of("theme").set(css)}
+              onClose={props.onThemeClose}
+            />
+          )}
+        </Show>
+        <Show when={props.editingLayout ? root() : null}>
+          {(r) => (
+            <LayoutEditor
+              root={r()}
+              initial={resolved().value}
+              check={(c) => [...resolved().problems.map((message) => ({ entry: null, message })), ...load(modules, c).problems]}
+              catalog={CATALOG}
+              modes={["mine"]}
+              title={`Layout of ${nameOf(space()) || "this page"}`}
+              preview={setDraft}
+              save={(_mode, c) => save(c)}
+              reset={own().get() === undefined ? null : () => save(null)}
+              icon={props.icon}
+              onClose={() => { props.onLayout(false); }}
+            />
+          )}
+        </Show>
+      </div>
+    </div>
+  );
+}

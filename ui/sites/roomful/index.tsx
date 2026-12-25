@@ -1,0 +1,54 @@
+/** Roomful: servers with channels, and conversations. */
+import type { Key } from "../../../client/index.ts";
+import { styleOf } from "../../item.ts";
+import { createView } from "../../live.ts";
+import type { Links, Plan, Site } from "../../site.ts";
+import { INNER, SERVER, TALKS } from "./presets.ts";
+
+const HOST = "roomful.chat";
+const seg = encodeURIComponent;
+const inServer = (server: Key, channel?: Key): string => `https://${HOST}/channels/${seg(server)}${channel === undefined ? "" : `/${seg(channel)}`}`;
+const inTalk = (talk?: Key): string => `https://${HOST}/channels/@me${talk === undefined ? "" : `/${seg(talk)}`}`;
+
+const page = (me: Key, sub: (id: Key) => string, up: string): Links => ({
+  space: (id) => (id === me ? inTalk() : inServer(id)),
+  sub,
+  // A message is shown where it's said, by its key after the channel's.
+  focus: (item) => `${up}?message=${seg(item)}`,
+  up: () => up,
+  person: () => null,
+  named: (name) => (name === "home" ? inTalk() : null),
+});
+
+const site: Site = {
+  host: HOST,
+  name: "Roomful",
+  mark: "roomful",
+  rank: 2,
+  at(url, me): Plan | null {
+    const [first, space, sub, ...rest] = url.pathname.split("/").filter((p) => p !== "").map(decodeURIComponent);
+    if (rest.length > 0 || (first !== undefined && first !== "channels")) return null;
+    const shown = sub ?? null;
+    const focus = url.searchParams.get("message");
+    if (space === undefined || space === "@me") {
+      return { preset: "dms", composition: TALKS, space: "me", shown, focus, page: "home", links: page(me, inTalk, inTalk(shown ?? undefined)), title: () => "Direct messages | Roomful" };
+    }
+    return {
+      preset: "server",
+      composition: SERVER,
+      space,
+      shown,
+      first: (server, { client }) => {
+        const inside = createView<{ thing: Key }>(client, () => ({ view: "holds", args: { place: server } }));
+        return () => (inside.ready() ? (inside.rows()[0]?.thing ?? null) : inside.refused() === null ? undefined : null);
+      },
+      inner: (c) => INNER[styleOf(c.item)] ?? null,
+      focus,
+      page: null,
+      links: page(me, (id) => inServer(space, id), inServer(space, shown ?? undefined)),
+      title: (server) => `${server} | Roomful`,
+    };
+  },
+};
+
+export default site;

@@ -435,7 +435,8 @@ export class Client {
     }
   }
 
-  private async save(): Promise<void> {
+  /** Writes down what's held now rather than in a moment: for a page that's closing. */
+  async save(): Promise<void> {
     clearTimeout(this.saving);
     this.saving = undefined;
     const at = Date.now();
@@ -472,6 +473,10 @@ export class Client {
   }
   onPeople(fn: (changed: ReadonlySet<Key>) => void): () => void {
     return this.names.watch(fn);
+  }
+  /** Tells it who somebody is, as heard elsewhere: the account's own people. */
+  introduce(people: readonly Person[]): void {
+    this.learn(people, true);
   }
   /** `old`: from the store, which says nothing against what's known already. */
   private learn(people: readonly Person[], old = false): void {
