@@ -85,7 +85,9 @@ test("a poll's part: in a dialog it asks its own question and posts itself; in p
   const post = () => host.ownerDocument.querySelector<HTMLButtonElement>(".poll-post");
   expect(post()?.disabled).toBe(true);
   await fill(document, ".poll-question-input", "bring what?");
-  const fields = [...document.querySelectorAll<HTMLInputElement>(".poll-answer-input")];
+  // Other test files may have left theirs in the document.
+  const dialog = post()?.closest(".poll-make") ?? null;
+  const fields = [...(dialog?.querySelectorAll<HTMLInputElement>(".poll-answer-input") ?? [])];
   for (const [i, value] of ["thermos", "biscuits"].entries()) {
     const field = fields[i];
     if (field === undefined) throw new Error("no field");
@@ -93,7 +95,7 @@ test("a poll's part: in a dialog it asks its own question and posts itself; in p
     field.dispatchEvent(new window.Event("input", { bubbles: true }));
   }
   await settled();
-  expect(document.querySelector(".poll-answer-input")).toBe(fields[0] ?? null);
+  expect(dialog?.querySelector(".poll-answer-input") ?? null).toBe(fields[0] ?? null);
   const before = Date.now();
   post()?.click();
   await settled();
