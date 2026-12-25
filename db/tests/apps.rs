@@ -517,7 +517,7 @@ async fn a_layout_is_the_places_and_mine(db: PgPool) {
             .await,
         Err("AN403".into())
     );
-    assert_eq!(modules(&layout(b).await).contains(&"people".into()), false);
+    assert!(!modules(&layout(b).await).contains(&"people".into()));
     assert_eq!(layout(a).await.len(), 3);
     // Published again with their ids, others' changes stay.
     w.act(a, "set_layout", json!({"place": place, "parts": [{"id": row, "module": "column", "parts": [{"id": people, "module": "people"}, {"id": chat, "module": "chat"}]}]}))

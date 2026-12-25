@@ -10,15 +10,16 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 
 **A thing is a row in `thing`, and everything else is said about it in other tables.** A post is a thing with a row in `said`; give it a row in `poll` and it's a poll as well. A place is any thing with others placed in it. So a like, a rule or a price can be about anything, and there is one foreign key target. A like, a vote or a membership is a row and not a thing: it has no page of its own, no rules and no history.
 
-**`id` is this database's number and `key` is the thing's name everywhere.** Clients make the key, so they can make things while disconnected and send them twice.
+**`id` is this database's number and `key` is the thing's name everywhere.** Clients make the key, so they can make things while disconnected and send them twice. It never changes, and what someone may not see is never pointed at by key or id. People are the exception: whoever said, did or was called to something one may see is named.
 
-**Being somewhere is a row in `placed`.** `shares` says whether being there also opens the thing to whoever sees the place. A repost, a bookmark and a tag are placements that don't. `pos` is when it arrived, by the clock of whoever decides for the place. It only goes up, and a transaction holds its place's lock until it ends, so nobody's read position can pass something that was still on its way. `made_at` and `dated` are what the author's side says, and order nothing.
+**Being somewhere is a row in `placed`.** `shares` says whether being there also opens the thing to whoever sees the place. A repost, a bookmark and a tag are placements that don't, and those of something the asker may not see are left out, except for whoever put them there. `pos` is when it arrived, by the clock of whoever decides for the place. It only goes up, and a transaction holds its place's lock until it ends, so nobody's read position can pass something that was still on its way. `made_at` and `dated` are what the author's side says, and order nothing.
 
 **Who may do what is rows in `may`**: whoever *stands* so to something may, or may not, do an *act* to a thing, to what's inside it, or both. `can()` starts at the thing and goes up through the places that share it.
 
 - The nearest place that says anything decides. Among one place's rules the heaviest (`weight`) decide, and among equals yes beats no. "Everyone may, but not the muted" is a no with more weight.
 - What's said about one person by name comes before what's said about groups, at any height. A ban from a server reaches its channels.
-- `refuses` comes first of all: what someone may not do to anything a person made, wherever it is. `shared` false lets them go on seeing it in places both are in.
+- `refuses` comes first of all: what someone may not do to anything a person made, wherever it is. `shared` false lets them go on seeing it in places both are in. A block is between two people, so it says nothing about a place with members that the one who blocks happened to make, nor about its roles, labels and emoji (`kind.shared`). It isn't asked about in conversations of two, which nobody made: leave one or mute it.
+- `allow` is the latest word: it takes the place of an earlier rule about the same act and the same people as far as its `reach` goes. "Nobody may notice me" is `allow` with `yes` false, and taking that back is `allow` with `yes` true.
 - `through` says otherwise for one rule: true makes a rule about a group hold at any height, false makes one about a person give way to something nearer.
 - Rules say `manage`, `enter` and `react`, and `implies` says what those include. `write` is not included in `manage`: running a place doesn't let you put words in someone's mouth.
 
@@ -66,7 +67,9 @@ Whoever runs a place can change its rules, so `oversee` with no keeps out only a
 | `add_fact` | deleted with what it's about, shown on the card as what I said |
 | `counts`, `tells`, `remembers` | counts, notices, history |
 | `add_standing` | rules can say "whoever has cooked this may comment" |
-| `add_act`, `add_ranking` | something people can do by name, an order places can keep |
+| `holds_thing` | a column that holds a thing, or a list of them, is known to |
+| `shared_kind` | a block doesn't hide it in a place with others in it |
+| `add_act`, `add_ranking` | something people can do by name, an order places can keep. `gives_` says whether the number an act answers with is a thing |
 | `add_read` | something people can ask by name, with `read_as` |
 | `add_column`, `drop_column`, `add_index`, `add_check`, `drop_table` | changes after it's registered |
 
@@ -85,7 +88,10 @@ The tables in `migrations/0006_social.sql` are registered by the same calls. `ex
 
 ## What the server has to do
 
-- Log in as a role in `world_server`, not as a superuser, and act only through `perform_as(person, act, args, request)`. A request sent twice is done once.
+- Log in as a role in `world_server`, not as a superuser, and act only through `perform_as(person, act, args, request)`. A request sent twice is done once, also when both arrive at the same moment: the second waits for the first's answer.
+- That role needs two things of its own, since neither comes with being in another: `create role world_login login replication in role world_server`. And its connections begin with `set role world_server`, so that whatever they make belongs to the server and not to one login.
+- Read `holds_things` for which columns hold things, and `act.gives` for whether an act's number is one (null: its maker didn't say).
+- Set `enable_seqscan` off on the connections that ask the queries. A connection keeps the plans it made, also those from when a table was nearly empty and reading all of it was quickest. `can`, `allowed` and `perform_as` see to that themselves.
 - Follow the publication `world` for changes. Each transaction arrives whole and in order, tables added later included.
 - Run `run_later()` when the earliest row in `later` is due, and again until it returns 0. Run `rank_again()` every so often, until it returns 0 too, and delete old rows from `done`.
 - Run `forget_old()` until it returns true, every so often. It is what makes `keep_for` happen: until then, old rows are still there.

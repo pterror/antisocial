@@ -23,9 +23,11 @@ near as (
         and not exists (select 1 from told where told.item = c.thing) and not exists (select 1 from called where called.thing = c.thing) order by c.pos desc limit $3) p
   where h.person = $1 and h.why = 'in' and h.yes and (h.until is null or h.until > now())
     and (not h.followed or exists (select 1 from follow f where f.person = $1 and f.place = p.actor))
-    and not exists (select 1 from mute m where m.person = $1 and m.who in (h.place, p.actor) and (m.until is null or m.until > now())))
-select x.*, a.name as by_name, i.name, s.body
-from (select * from told union all select * from called union all select * from near order by 1 desc limit $3) x(at, why, actor, about, item)
+    and not exists (select 1 from mute m where m.person = $1 and m.who in (h.place, p.actor) and (m.until is null or m.until > now()))),
+page(at, why, actor, about, item) as materialized (select * from told union all select * from called union all select * from near order by 1 desc limit $3)
+select x.at, x.why, x.actor, case when x.item is null or x.why = 'mention' or x.about in (select y from allowed($1, 'see', array(select about from page)) y) then x.about end as about,
+  x.item, a.name as by_name, i.name, s.body
+from page x
   left join named a on a.thing = x.actor
   left join named i on i.thing = coalesce(x.item, x.about)
   left join said s on s.thing = coalesce(x.item, x.about)
