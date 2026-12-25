@@ -565,3 +565,29 @@ async fn someone_restricted_is_heard_once_agreed_to(db: PgPool) {
         .await;
     assert_eq!(seen(dae).await, [hers, his]);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn people_write_their_own_name_and_nobody_elses(db: PgPool) {
+    let w = World::new(db);
+    let (priya, tomek) = (w.person("priya").await, w.person("tomek").await);
+    w.act(priya, "rename", json!({"thing": priya, "name": "Priya R"}))
+        .await;
+    w.act(priya, "change", json!({"thing": priya, "text": "potter"}))
+        .await;
+    let post = w.say(priya, priya, "mine").await;
+    let answer = w.say(tomek, post, "hello").await;
+    for (by, act, args) in [
+        (tomek, "rename", json!({"thing": priya, "name": "x"})),
+        (tomek, "change", json!({"thing": priya, "text": "x"})),
+        (priya, "change", json!({"thing": answer, "text": "x"})),
+    ] {
+        assert_eq!(w.try_act(by, act, args).await, Err("AN403".to_owned()));
+    }
+    assert_eq!(
+        w.one(format!(
+            "select to_jsonb(name) from named where thing = {priya}"
+        ))
+        .await,
+        json!("Priya R")
+    );
+}
