@@ -36,11 +36,11 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 | whether my words stay when I go | me | `delete_me`, `words_stay` | they stay, with no name |
 | who runs a group chat | its people | `start_group`, `run_by`, then `allow` and `no_rule` | everyone in it |
 
-`remove_mine` erases what I wrote, in one place or everywhere, without my leaving. A post with others' replies in it stays as an empty one, and a place with others in it stays. It goes before a place's `keep_for`: a place can't hold on to what its author erased.
+`remove_mine` erases what I wrote, in one place or everywhere, without my leaving. A post with others' replies in it stays as an empty one, and a place with others in it stays. With `delete_me` nobody is there under that name any more, and nobody can act as them, once it returns. Either does its first portion then, and `run_later` the rest. It goes before a place's `keep_for`: a place can't hold on to what its author erased.
 
 Whoever runs a place can change its rules, so `oversee` with no keeps out only an owner who agrees to it. Changing it is in `deeds`.
 
-**Filters** (`add_filter`) refuse, hold or tell of words in a place, at any depth and of any kind, edits and names included. **"When this happens, do that"** (`when_then`) waits for a row of any registered fact to come or go, and does any act, as the person whose rule it is and with their rights at that moment. It happens in `run_later`, so whoever set it off doesn't wait. **A profile** (`create_profile`, `appear_as`) is a thing whose members can appear as it, in one place or everywhere. It doesn't hide who wrote what: `author` is still the person.
+**Filters** (`add_filter`) refuse, hold or tell of words in a place, at any depth and of any kind, edits and names included. A place without any above it does nothing for those elsewhere: `attended` has the places that have or had a filter, a rule or a time to keep things, and whoever acts looks up from where they are. The world is a place too, and a filter there is everyone's. **"When this happens, do that"** (`when_then`) waits for a row of any registered fact to come or go, and does any act, as the person whose rule it is and with their rights at that moment. It happens in `run_later`, so whoever set it off doesn't wait. **A profile** (`create_profile`, `appear_as`) is a thing whose members can appear as it, in one place or everywhere. It doesn't hide who wrote what: `author` is still the person.
 
 **Errors.** `AN400` bad arguments, `AN403` not allowed, `AN404` nothing there (or nothing you may know of), `AN307` decided elsewhere, `AN409` taken or changed since, `AN410` over.
 
@@ -69,15 +69,16 @@ The tables in `migrations/0006_social.sql` are registered by the same calls. `ex
 - Their code runs as them wherever it runs. A function of theirs is made `security definer` whether they say so or not.
 - Dropping a column with something in it leaves it there, no longer required. Dropping a table with rows about others' things is refused.
 
-**Limits are rows in `bound`**, for everyone or for one person: seconds, disk, tables, connections, rules, runs an hour, steps in a chain. `delete from bound` and there are none. Out of room means a maker's tables take no new rows; people can still read and delete.
+**Limits are rows in `bound`**, for everyone or for one person: seconds, disk, tables, connections, rules, runs an hour, steps in a chain, seconds a portion. `delete from bound` and there are none. Out of room means a maker's tables take no new rows; people can still read and delete.
 
 ## What the server has to do
 
 - Log in as a role in `world_server`, not as a superuser, and act only through `perform_as(person, act, args, request)`. A request sent twice is done once.
 - Follow the publication `world` for changes. Each transaction arrives whole and in order, tables added later included.
-- Run `run_later()` when the earliest row in `later` is due, and again until it returns 0. Run `rank_again()` every so often, and delete old rows from `done`.
-- Run `forget_old()` until it returns true, every so often. It is what makes `keep_for` happen: until a round is through, old rows are still there.
-- Run `mind_makers()` every second or so and `measure_makers()` every minute or so, each on a connection of its own. Without the first, makers' code has no time limit; without the second, no disk limit.
+- Run `run_later()` when the earliest row in `later` is due, and again until it returns 0. Run `rank_again()` every so often, until it returns 0 too, and delete old rows from `done`.
+- Run `forget_old()` until it returns true, every so often. It is what makes `keep_for` happen: until then, old rows are still there.
+- **Each call of those in a transaction of its own.** One does a portion (0.05 s, a limit in `bound`) and goes a little over it, by the last thing it did. What it has locked is free again once it commits. Several connections may call them at once, and take different work.
+- Run `mind_makers()` every second or so and `measure_makers()` every minute or so, each on a connection of its own. `measure_makers()` does a portion too, the makers not measured for longest first. Without the first, makers' code has no time limit; without the second, no disk limit.
 - Ask makers' reads with `read_as` in a transaction of their own, and roll it back.
 - Keep `connection` and `here` for the connections it holds, and clear its own at start. They're unlogged, so not in the publication: it announces presence itself. Cursors and typing go between connections and never reach a table.
 - Store file bytes by hash.
@@ -124,7 +125,29 @@ A feed costs about 5 µs for each place followed, plus the page. Unread costs ab
 
 One post is about 0.7 ms of work, and the rest is the disk. **One place takes one transaction at a time**, so posting into a single channel is as fast as the disk confirms: put several posts in one transaction when a channel is that busy.
 
-These were measured before migrations 0012 to 0014. Measured since on the same data, taking turns between the old and the new permission functions, with the new `card` in both: no median moved by more than about 5%, except `unread` in every channel, which swings by more than that from run to run. The list of who is in a place of 21,000 went from 152 to 164 ms. Posts and likes, not waiting for the disk, are the same within the noise, which was up to 30%. Once anyone has a filter or a `when_then` for posts, posting on a page went from 18,000 to 13,000 a second and posting in one channel from 2,600 to 1,200: each post then looks for the places above it.
+These were measured before migrations 0012 to 0014. Measured since on the same data, taking turns between the old and the new permission functions, with the new `card` in both: no median moved by more than about 5%, with two exceptions. `unread` in every channel swings by more than that from run to run, and a forum by score went from 3.83 to 4.53 ms. The list of who is in a place of 21,000 went from 152 to 164 ms. After migration 0015, on 2 million things, the medians of feeds, unread and search are 4 to 16% higher than before it (six rounds, taking turns), which is less than they swing by. They read as many pages as before.
+
+**You pay for what's above you.** A post, a like or an edit looks up for filters, rules and times to keep things from where it is, about 7 µs a look, however many there are in the world. Processor time for one act in a place without any, before and after migration 0015 (`bench/elsewhere.sql`, 2 million things, median µs):
+
+| filters and rules elsewhere | post, before | after | like, before | after | edit, before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | 759 | 794 | 661 | 693 | 647 | 707 |
+| in one place | 1,173 | 720 | 758 | 602 | 837 | 685 |
+| in 100,000 places | 11,891 | 491 | 12,647 | 444 | 4,677 | 542 |
+
+The machine was busy with other programs, so the same thing measured twice differs by up to a third: read a column for whether it goes up. In a channel with filters and rules of its own, a post takes 0.7 to 1 ms more, with one of each or with 100. With 1,000 of each it takes 4 ms more.
+
+**What takes long is done in portions** of about 0.05 s, so nobody waits for it. `bench/meanwhile.sh`: eight others post beside, like and answer the same person's posts while it runs, not waiting for the disk.
+
+| while this runs | before: took, longest anyone waited | after: took, longest portion, longest anyone waited |
+| --- | --- | --- |
+| `remove_mine`, 200,000 posts | 89 s, 80 s | 397 s, 0.24 s, 0.19 s |
+| `delete_me` with the words, 200,000 posts | 64 s, 56 s | 142 s, 0.24 s, 0.24 s |
+| `forget_old`, 3.3 million rows of history, 180,000 due in one server | 812 s, 0.5 s | 49 s, 0.15 s, 0.11 s |
+| `forget_old` with nothing due | all of it again | 4 ms |
+| 10,000 people's rules about one post | 141 s in one transaction | 11.5 s, 0.07 s |
+
+Others' median stayed where it was, 0.5 to 1.2 ms. A removal takes longer from start to end than it did, and the person doesn't wait for it.
 
 **`card` has to keep to few joins.** With more tables in a query than `join_collapse_limit` (8), Postgres stops looking for the order that starts with the few rows wanted. Two more joins in `card` took a search from 0.3 to 12 seconds.
 
@@ -242,10 +265,12 @@ From the survey. *Gone* means the schema can't have it. *Server* or *app* means 
 
 **Growth**
 
-- Every fact table has foreign keys to `thing`, so deleting a thing looks in every table there is, and adding a table takes a short lock on `thing`. With 300 added kinds and 300 added facts, deleting something nobody touched took 65 ms.
+- Every fact table has foreign keys to `thing`, so deleting a thing looks in every table there is, and adding a table takes a short lock on `thing`. That is the one cost I know of that still grows with the world and not with what is touched: about 25 to 40 µs a table for each thing deleted, 24 ms with 600 tables added. Only whoever deletes pays. Keeping a list of which tables have something about which thing would end it, but then triggers would have to promise what foreign keys do now.
+- Registering a fact or a standing writes `stands`, `marks_of` and `marks` again, which takes longer the more there are, and every connection reads them again once.
+- 4,096 locks are shared by all places, so two busy places can share one and wait for each other. More of them would let a big import fill the lock table.
 - The person in the largest measured case has 1,000 channels with 20,000 unread, and counting them takes 66 ms. Do it once when they connect, and then add what the publication brings.
 - `history` keeps every edit and removal unless a place says otherwise, and `notice` never shrinks. `said_edit` isn't shortened by `keep_for`, since the merging library needs it whole.
-- `remove_mine` and `delete_me` take as long as there is to remove. For someone with a lot, call `remove_mine` with `up_to` until it returns 0, and then `delete_me`.
+- Erasing 200,000 posts takes minutes, a portion at a time. Until it's through, the last of them can still be read, though the person is gone. A person's removal goes on in one connection at a time.
 - Words are matched as written, without stems, and languages that don't put spaces between words need another Postgres parser.
 
 **Things people do that the rules don't have a good answer for yet**

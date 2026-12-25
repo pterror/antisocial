@@ -527,9 +527,9 @@ async fn a_ranking_that_fails_fails_alone(db: PgPool) {
     w.one("select rank_again()").await;
     assert_eq!(
         w.one(format!(
-            "select jsonb_agg(ranking) from ranked where thing = {open}"
+            "select jsonb_agg(ranking order by score) from ranked where thing = {open}"
         ))
         .await,
-        json!(["liked"])
+        json!(["kitchen.bad", "liked"])
     );
 }
