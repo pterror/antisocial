@@ -26,13 +26,16 @@ near as (
         and (not h.followed or exists (select 1 from follow f where f.person = $1 and f.place = c.actor))
         and not exists (select 1 from mute m where m.person = $1 and m.who = c.actor and (m.until is null or m.until > now())) order by c.pos desc limit $3) p
   where h.place in (select x from allowed($1, 'see', array(select place from heard), true) x) order by p.pos desc limit $3),
-page(at, why, actor, about, item) as materialized (select * from told union all select * from called union all select * from near order by 1 desc limit $3)
+page(at, why, actor, about, item) as materialized (select * from told union all select * from called union all select * from near order by 1 desc limit $3),
+-- Where those are, and what that's in, asked about all at once.
+at(place) as materialized (select distinct p.place from page g join placed p on p.thing = coalesce(g.item, g.about) and p.shares),
+open(place) as materialized (select x from allowed($1, 'see', array(select place from at union select p.place from at join placed p on p.thing = at.place and p.shares)) x)
 select x.at, x.why, x.actor, case when x.item is null or x.why = 'mention' or x.about in (select y from allowed($1, 'see', array(select about from page)) y) then x.about end as about,
   x.item, a.name as by_name, i.name, s.body, w.place, (select o.name from named o where o.thing = w.place) as place_name, v.place as within, (select o.name from named o where o.thing = v.place) as within_name
 from page x
   -- Where it happened, and what that's in: a channel and its community.
-  left join lateral (select p.place from placed p where p.thing = coalesce(x.item, x.about) and p.shares and can($1, 'see', p.place) order by p.pos limit 1) w on true
-  left join lateral (select p.place from placed p where p.thing = w.place and p.shares and can($1, 'see', p.place) order by p.pos limit 1) v on true
+  left join lateral (select p.place from placed p where p.thing = coalesce(x.item, x.about) and p.shares and p.place in (select o.place from open o) order by p.pos limit 1) w on true
+  left join lateral (select p.place from placed p where p.thing = w.place and p.shares and p.place in (select o.place from open o) order by p.pos limit 1) v on true
   left join named a on a.thing = x.actor
   left join named i on i.thing = coalesce(x.item, x.about)
   left join said s on s.thing = coalesce(x.item, x.about)
