@@ -96,10 +96,10 @@ pub struct Query {
     pub pieces: &'static str,
 }
 
-/// What's only pointed at is there for whoever may see it by what becomes of it elsewhere. So it's followed there: what they
-/// have, and what's kept from them among it.
+/// What's only pointed at is there for whoever may see it by what becomes of it elsewhere, and so is what has rules of its
+/// own and is in several places. So it's followed there: what they have, and what's kept from them among it.
 macro_rules! pointed {
-    ($place:literal, $where:literal, $count:literal) => {
+    ($place:literal, $places:literal, $where:literal, $count:literal) => {
         concat!(
             "array(select q.thing from q_ q where not q.shares) || array(select p.thing from placed p where ",
             $place,
@@ -108,21 +108,39 @@ macro_rules! pointed {
             " and not exists (select 1 from q_ q where q.thing = p.thing)",
             " and p.pos >= (select case when count(*) < ",
             $count,
-            " then 0 else min(q.pos) end from q_ q))"
+            " then 0 else min(q.pos) end from q_ q)) || ",
+            ruled!($places, $where)
+        )
+    };
+}
+/// What has rules of its own in one of these places and is somewhere else too. Each is looked up by itself, or Postgres may
+/// go through all of a place for them.
+macro_rules! ruled {
+    ($places:literal, $where:literal) => {
+        concat!(
+            "array(select x.thing from unnest(",
+            $places,
+            ") l(place) join apart_in a on a.place = l.place cross join lateral (select p.thing from placed p where p.place = a.place and p.thing = a.thing",
+            " and p.shares and ",
+            $where,
+            " and exists (select 1 from placed e where e.thing = p.thing and e.place <> p.place and e.shares offset 0)",
+            " and exists (select 1 from may m where m.thing = p.thing offset 0) offset 0) x)"
         )
     };
 }
 const IN_PLACE: &str = "array[$2::bigint] || array(select q.thing from q_ q where not q.shares)";
-const NEWEST: &str = concat!("array[$2::bigint] || ", pointed!("p.place = $2", "p.pos < coalesce($3, 9223372036854775807)", "$4"));
+const NEWEST: &str = concat!("array[$2::bigint] || ", pointed!("p.place = $2", "array[$2::bigint]", "p.pos < coalesce($3, 9223372036854775807)", "$4"));
 const FROM: &str = concat!(
     "array[$2::bigint] || array(select q.thing from q_ q where not q.shares) || array(select p.thing from placed p where p.place = $2 and not p.shares",
     " and p.actor is distinct from $1 and p.pos >= $3 and p.pos <= (select case when count(*) < $4 then 9223372036854775807 else max(q.pos) end from q_ q)",
-    " and not exists (select 1 from q_ q where q.thing = p.thing))"
+    " and not exists (select 1 from q_ q where q.thing = p.thing)) || ",
+    ruled!("array[$2::bigint]", "p.pos >= $3")
 );
 const ARRANGED: &str = concat!(
     "array[$2::bigint] || array(select q.thing from q_ q where not q.shares) || array(select p.thing from placed p where p.place = $2 and not p.shares",
     " and p.actor is distinct from $1 and p.rank > coalesce($3, '') and (select count(*) < $4 or p.rank <= max(q.rank) from q_ q)",
-    " and not exists (select 1 from q_ q where q.thing = p.thing))"
+    " and not exists (select 1 from q_ q where q.thing = p.thing)) || ",
+    ruled!("array[$2::bigint]", "p.rank > coalesce($3, '')")
 );
 /// With those that are kept from them, by rules of their own or because they're elsewhere.
 const PAGES: &str = "$2::bigint || array(select q.thing from q_ q)
@@ -131,14 +149,27 @@ const PAGES: &str = "$2::bigint || array(select q.thing from q_ q)
 const HOLDS: &str = "array[$2::bigint] || array(select p.thing from placed p where p.place = $2 and not p.shares and is_holding(p.thing))";
 const FEED: &str = concat!(
     "array(select f.place from follow f where f.person = $1) || array_remove(array[$1::bigint], null) || ",
-    pointed!("p.place in (select f.place from follow f where f.person = $1)", "p.pos <= coalesce($2, 9223372036854775807)", "$4")
+    pointed!(
+        "p.place in (select f.place from follow f where f.person = $1)",
+        "array(select f.place from follow f where f.person = $1)",
+        "p.pos <= coalesce($2, 9223372036854775807)",
+        "$4"
+    )
 );
 const FEED_OF: &str = concat!(
     "array(select l.thing from placed l where l.place = $5) || $5 || ",
-    pointed!("p.place in (select l.thing from placed l where l.place = $5)", "p.pos <= coalesce($2, 9223372036854775807)", "$4")
+    pointed!(
+        "p.place in (select l.thing from placed l where l.place = $5)",
+        "array(select l.thing from placed l where l.place = $5)",
+        "p.pos <= coalesce($2, 9223372036854775807)",
+        "$4"
+    )
 );
-const UNREAD: &str = "$2::bigint[] || array(select x.thing from unnest($2::bigint[]) w(place) left join seen s on s.person = $1 and s.place = w.place,
-  lateral (select p.thing from placed p where p.place = w.place and not p.shares and p.pos > coalesce(s.upto, 0) order by p.pos limit $3) x)";
+const UNREAD: &str = concat!(
+    "$2::bigint[] || array(select x.thing from unnest($2::bigint[]) w(place) left join seen s on s.person = $1 and s.place = w.place,
+  lateral (select p.thing from placed p where p.place = w.place and not p.shares and p.pos > coalesce(s.upto, 0) order by p.pos limit $3) x) || ",
+    ruled!("$2::bigint[]", "p.pos > coalesce((select s.upto from seen s where s.person = $1 and s.place = p.place), 0)")
+);
 const ARG: &str = "array[$2::bigint]";
 const ALL: &str = "array(select q.thing from q_ q)";
 const ALL_AND_ARG: &str = "$2::bigint || array(select q.thing from q_ q)";
@@ -147,7 +178,7 @@ const NOTHING: &str = "'{}'::bigint[]";
 /// With what a placement says besides that it's there: whether that's for everyone, and until when.
 fn placed(sql: &str, place: &str, also: &str) -> String {
     format!(
-        "select x.*, {also}, p.plain, p.quiet, p.held, p.until from (select row_number() over () as o_, y.* from ({sql}\n) y) x join placed p on p.thing = x.thing and p.place = {place} order by x.o_"
+        "select x.*, {also}, p.plain, p.quiet, p.held, nullif(p.until, '-infinity') as until from (select row_number() over () as o_, y.* from ({sql}\n) y) x join placed p on p.thing = x.thing and p.place = {place} order by x.o_"
     )
 }
 
@@ -205,9 +236,9 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
     use Side::*;
     let count = ("count", Count, false);
     let all = vec![
-        query("place", placed(db::PLACE, "$2", "p.rank"), &[("place", Thing, true), ("before", Int, false), count, ("has", Texts, false)], Live::Tail)
+        query("place", placed(db::PLACE, "$2", "p.rank"), &[("place", Thing, true), ("before", Int, false), count, ("has", Texts, false), ("removed", Also, false)], Live::Tail)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(NEWEST),
-        query("from", placed(db::PLACE_FROM, "$2", "p.rank"), &[("place", Thing, true), ("from", Int, true), count], Live::Tail)
+        query("from", placed(db::PLACE_FROM, "$2", "p.rank"), &[("place", Thing, true), ("from", Int, true), count, ("removed", Also, false)], Live::Tail)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(FROM),
         query("arranged", placed(db::ARRANGED, "$2", "p.pos"), &[("place", Thing, true), ("after", Text, false), count], Live::In)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(ARRANGED),
@@ -286,7 +317,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .above("$2::bigint[] || array(select q.thing from q_ q) || array(select a.thing from apart_in a join event e on e.thing = a.thing where a.place = any ($2))")
             .when(&[("placed.place", Arg(0)), ("event.thing", Row("thing"))]),
         query("layout", db::LAYOUT, &[("place", Thing, true)], Live::Again)
-            .ids(&["id"]).right("see", 0, false).above(ARG)
+            .ids(&["layout", "key", "mine"]).right("see", 0, false).above(ARG)
             .when(&[("part.place", Arg(0)), ("part_mine.person", Me)]),
         query("may", db::MAY, &[("thing", Thing, true), ("acts", Texts, true)], Live::Again)
             .ids(&["act"]).above(ARG),
@@ -402,7 +433,7 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
     ("known_detail", "known_detail", "person", &["place", "label"]),
     ("ignored", "ignored", "person", &["who"]),
     ("later", "later", "person", &["id"]),
-    ("part_mine", "part_mine", "person", &["part"]),
+    ("part_mine", "part_mine", "person", &["place", "layout", "key"]),
     ("amount", "amount", "holder", &["unit"]),
 ];
 
@@ -641,6 +672,10 @@ impl Asked {
             Some(Val::Texts(t)) => t,
             _ => &[],
         }
+    }
+    /// Whether it shows what was removed and keeps its place.
+    pub fn removed(&self) -> bool {
+        self.query.args.iter().position(|a| a.0 == "removed").is_some_and(|n| matches!(self.vals[n], Val::Yes(true)))
     }
     pub fn count(&self) -> i64 {
         let n = self.query.args.iter().position(|a| a.1 == Kind::Count);
@@ -908,6 +943,7 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
   (select jsonb_agg(jsonb_build_array(r.thing, r.kind, r.row_)) from a_, rows_of(a_.a) r) as kinds,
   (select jsonb_agg(jsonb_build_array(f.thing, f.fact, f.row_)) from a_, facts_of(a_.a) f) as facts,
   (select jsonb_agg(jsonb_build_array(c.thing, h.author, c.actor, c.at)) from a_, copied c join thing h on h.id = c.thing where c.thing = any (a_.a)) as copied,
+  (select jsonb_agg(jsonb_build_array(g.thing, jsonb_build_object('at', g.at, 'by', case when g.own then 'author' else 'other' end))) from a_, gone g where g.thing = any (a_.a)) as removed,
   (select jsonb_agg(jsonb_build_array(r.thing, r.how, r.target) order by r.how, r.target) from a_, refers r where r.thing = any (a_.a)) as refers,
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
@@ -1063,6 +1099,11 @@ impl Asker<'_> {
                 if let Some(i) = r[0].as_i64().and_then(|id| items.get_mut(&id)) {
                     i.owner = r[1].as_i64();
                     i.value.insert("copied".into(), json!({"by": r[2], "at": r[3]}));
+                }
+            }
+            for r in list("removed")? {
+                if let Some(i) = r[0].as_i64().and_then(|id| items.get_mut(&id)) {
+                    i.value.insert("removed".into(), r[1].clone());
                 }
             }
             for id in ids("ruled")? {

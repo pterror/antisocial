@@ -20,7 +20,10 @@ pub fn options(url: &str) -> sqlx::Result<PgConnectOptions> {
         .application_name("world-server")
         // `world_server` may pass by row security, which is an attribute of the role itself: being in it isn't enough.
         // A plan kept from when a table was nearly empty would go on reading all of it.
-        .options([("role", "world_server"), ("timezone", "UTC"), ("jit", "off"), ("enable_seqscan", "off")]))
+        .options([("role", "world_server"), ("timezone", "UTC"), ("jit", "off"), ("enable_seqscan", "off")])
+        // Else code of others that catches being canceled goes on for good once the server that would stop it has died,
+        // and no server in the whole cluster can start following its log for as long.
+        .options([("client_connection_check_interval", "5s")]))
 }
 
 pub fn pool(options: PgConnectOptions, size: u32, statement: Option<Duration>) -> PgPool {

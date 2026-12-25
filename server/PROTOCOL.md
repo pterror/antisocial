@@ -120,6 +120,7 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
 - `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that. When a table is changed while people have its rows open (`holds_thing`, a column more or less), `is` comes again for what they have open, as the table is now.
 - `has` says what's in it, to choose by: `link`, `file`, `image`, `video`, `sound`, `poll` and so on, as for `search`. It isn't there if it's only words, or if they may not see what's in it.
 - `copied` is there when it was copied and still says what it did: `author` and `made_at` are then those of the words, `by` is who copied it and whose it is now. Once its words change, `copied` is gone and `author` is whoever copied it.
+- `removed`, `{"by": "author" | "other", "at"}`, is there when it was removed and only its place is kept, because something of others' hangs from it: an answer, a thread, a comment. It has no words, no name and no author then. `place` and `from` have it only with `removed: true`; `replies` has it wherever there are answers under it; and `thing` has it for whoever asks by its key, such as the one an answer answers. It's gone once the last that hangs from it is.
 - What's empty isn't there: no `counts` means none.
 - What it points at (in `refers`, or an event's `place_in`) and they may not see is left out, or `null`. People are always named. Live, the item comes without it for everyone, and whoever may see it is told right after with `{"thing": key, "refers", "is"}`.
 - What's only pointed at from a place (`"shares": false`) and they may not see isn't in the place's rows, unless they put it there themselves.
@@ -138,10 +139,10 @@ These say what happened to a thing or a place, not in which view. **Apply each t
 
 | message | |
 | --- | --- |
-| `{"in": place, "thing", "pos", …, "item", "people"?}` | It's now in this place, with this row; it may have been before. Put it in every view of the place: in `place` and `from` if `tail` is true or it's there already, in `arranged` if it has a `rank`, in `holds` if it's a place, and in a `feed` whose `places` has this one. In a view with `has`, only if `item.has` fits that. If it no longer fits a view that has it, take it out of that one |
+| `{"in": place, "thing", "pos", …, "item", "people"?}` | It's now in this place, with this row; it may have been before. Put it in every view of the place: in `place` and `from` if `tail` is true or it's there already, in `arranged` if it has a `rank`, in `holds` if it's a place, and in a `feed` whose `places` has this one. In a view with `has`, only if `item.has` fits that, and with `item.removed`, only in one with `removed: true`. If it no longer fits a view that has it, take it out of that one |
 | `{"out": place, "thing"}` | not there any more, or not for them |
 | `{"gone": thing}` | nowhere any more. Take out every row of it |
-| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `has`, `sealed`, `author`, `made_at`, `copied` replace what's there; one that is empty isn't there any more. Of these, `parts` is only for where it's a row itself |
+| `{"thing": key, …}` | It's different. Wherever it's shown, also as a part of another: `is` has only the kinds that changed (`null`: it isn't one any more); `counts`, `refers`, `parts`, `has`, `sealed`, `author`, `made_at`, `copied`, `removed` replace what's there; one that is empty isn't there any more. Of these, `parts` and `has` are only for where it's a row itself |
 | `{"mine": thing, "marks": […]}` | what they have said about it themselves; replaces `mine` |
 | `{"people": […]}` | they're called something else now |
 | `{"new": place, "thing", "pos", "actor", "quiet", "refers"?}` | for `unread`: there's something new |
@@ -191,8 +192,8 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 
 | view | arguments | |
 | --- | --- | --- |
-| `place` | `place, before?, count?, has?` | newest first: a channel, a thread, someone's page, a list. `before` is a `pos`. `has` is as for `search`: only what has all of this, found without looking through the rest |
-| `from` | `place, from, count?` | from a `pos` on, oldest first: from the first unread, a link, a date |
+| `place` | `place, before?, count?, has?, removed?` | newest first: a channel, a thread, someone's page, a list. `before` is a `pos`. `has` is as for `search`: only what has all of this, found without looking through the rest. With `removed: true`, also what was removed and keeps its place (`item.removed`): what a list of comments wants, and a feed or a chat doesn't |
+| `from` | `place, from, count?, removed?` | from a `pos` on, oldest first: from the first unread, a link, a date |
 | `arranged` | `place, after?, count?` | by rank: pinned things, a page's blocks |
 | `holds` | `place` | the places in a place: a community's channels |
 | `counts` | `places, among?` | how much is in each of these places for them: rows `{place, n, of, about}`. `n` leaves out what was put there quietly. `of` says how many there are that have exactly this, `[[["file", "image"], 12], [["link"], 3]]`: for all with a picture, add up those with `image`. It's exact and takes no longer in a large place; only if there are more than `among` that not everybody sees, those are guessed and `about` is true. It follows along |
@@ -203,7 +204,7 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 | `pages` | `place, styles?, after?, count?, pointed?` | the places in a place at any depth, by when they were made: a notebook's pages, a server's channels and threads. `place` in a row is what each is directly in; `styles` is a list, for only those; `after` is the last one there is, for more. With `pointed: true` also those from elsewhere that something in here only points at, at any depth: each row then has `pointed`, a list of `{place, rank, pos, actor}` that says from where, and `place` is null if it's in none of them. What's in such a page isn't among them; ask for its own `pages`. It follows along |
 | `text` | `thing` or `page`, `after?` | edits of a text written together; see below |
 | `thing` | `things` | these, as items |
-| `notices` | `before?, count?` | what concerns them; `place` is where it was, `page` whether that's somebody's page, `within` what it's in. `why` is `reply`, `mention`, `liked`, `follow` and so on, `repost` when somebody has it on their own page, `let_in` when somebody lets them follow a private page |
+| `notices` | `before?, count?` | what concerns them; `place` is where it was, `page` whether that's somebody's page, `within` what it's in. `why` is `reply`, `mention`, `liked`, `follow` and so on, `repost` when somebody has it on their own page, `let_in` when somebody lets them follow a private page, `removed` when somebody else removed something of theirs: `about` is where it was, `name` what it was called, and `item` is there while its place is kept. What the reason was isn't told, since that's written for those who keep order |
 | `my_places` | | the communities, groups and conversations they're in, with their `style` and `pictures` |
 | `members` | `place, after?, after_person?, count?` | with `handle` and `details` as in `people`, their highest `role` that's shown apart, and whether each `moderates` there, by whatever rule |
 | `person` | `person, place?` | the page above someone's posts. `posts` is how many are on it, `joined` when they came. `private`: what's on it is only for those they let in, and `i_let_in` says whether one did that. `approved_me` and `i_approved` are about being friends |
@@ -212,8 +213,8 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 | `backlinks` | `thing, before?, count?` | what refers to it |
 | `poll` | `poll` | a row for each answer, with how many chose it. `hidden`: `chosen` is null until one has voted, or the poll is over |
 | `events` | `places, from, count?` | |
-| `layout` | `place` | |
-| `may` | `thing, acts` | which of these acts they may do with it, to show only those |
+| `layout` | `place` | the place's parts with one's own changes over them, each with its `key`. Then one's changes to parts that the place has no rows for, with `id` and `module` null: they go over what the site itself draws. `inside` and `after` are the keys of the part it's in for them and of the one before it, `""` for the outermost and for the first; `hidden` that they took it out; and an option that's null in `options` is taken away |
+| `may` | `thing, acts` | which of these acts they may do with it, to show only those. `vote {"value": -1}`, an act and what it would be done with, asks only whether that's ruled out there (`allow_with`); ask for `react` beside it |
 | `have` | | things and amounts that are theirs |
 | `held` | `place` | waiting to be let in |
 | `copying` | `count?` | their own copies that are being made, only asked about, or done in the last day; see [Copying](#copying) |
@@ -222,7 +223,7 @@ A copy that isn't small is made a portion at a time, and the act is answered aft
 | `deeds` | `place, before?, count?` | what was done by those who keep order, in its channels too: `place` is where, at any depth, `other` what it was done with (a role given), and of what's gone `thing_name` and `whose` |
 | `filters` | `place` | |
 | `whenevers` | `place?` | "when this happens, do that" |
-| `versions` | `thing` | what it was before |
+| `versions` | `thing` | what it was before. Of what was removed, only for whoever wrote it and those who may remove things there |
 | `who` | `thing, fact, count?` | who said this about it: `liked`, `reaction`, `kitchen.cooked`; `chose` about one answer of a poll. Nobody is told that of a secret poll, and of a hidden one only those who voted |
 | `facts` | `thing, fact, count?` | rows of a fact that isn't anybody's |
 | `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `known_detail`, `ignored`, `later`, `part_mine`, `amount` |
@@ -456,15 +457,20 @@ What differs from the pages' old server: `me` has no `custody` and no `session.i
 
 Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine`, `delete_me` and `copy` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
 
+- `remove` takes along what's only its author's in it. What others said about it, in it or in answer to it stays, and then its place is kept (`item.removed`). What was removed can be answered, and not put anywhere else, copied or changed (`AN409`).
+- `allow_with` says what an act may not be done with in a place and everything in it: `{"thing": <a community>, "act": "vote", "given": "$.value < 0"}` is no votes against. `given` is a jsonpath on the act's arguments, with things by their keys. It's for `anyone` unless `stand` says otherwise, and `yes: true` spares some of what the same place refuses. Doing it anyway is refused with `AN403`.
+- A part in `set_layout` can have a `key`, by which it's the same part when the layout is set again. `my_part` changes one by that, also where the place has no rows.
+
 ```
 add_block(place thing, text? text, type? text, checked? boolean, rank? text, key? uuid)
 add_emoji(place thing, name text, picture thing)
 add_filter(place thing, what text, does? text, how? text, why? text, spares? text)
 add_label(place thing, name text, emoji? text, background? text, color? text, rank? text, key? uuid)
 add_media(file text, width? number, height? number, seconds? number, key? uuid, name? text, alt? text, poster? thing, waveform? number[])
-add_part(place thing, module text, within? number, rank? text, options? json, layout? text, mine? boolean)
+add_part(place thing, module text, within? number, rank? text, options? json, layout? text, mine? boolean, key? text)
 agree(place thing)
 allow(thing thing, act text, stand text, who? thing, yes? boolean, reach? text, until? time, weight? number)
+allow_with(thing thing, act text, given text, stand? text, who? thing, yes? boolean, reach? text, until? time, weight? number)
 appear_as(profile thing, place? thing)
 approve(person thing, yes? boolean, friend? boolean)
 ask_in(place thing, words? text)
@@ -524,9 +530,10 @@ make_invite(place thing, code text, until? time, uses? number, roles? things)
 mint(name text, key? uuid)
 move(thing thing, from thing, to thing, rank? text)
 mute(who thing, yes? boolean, until? time)
-my_part(part number, hidden? boolean, within? number, rank? text, options? json)
+my_part(part? number, hidden? boolean, within? number, rank? text, options? json, place? thing, key? text, layout? text, inside? text, after? text)
 no_filter(id number)
 no_rule(thing thing, act text, stand text, who? thing, reach? text)
+no_rule_with(thing thing, act text, given text, stand? text, who? thing, reach? text)
 no_when(id number)
 open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things, dated? time, hidden? boolean)
 oversee(place thing, yes boolean)

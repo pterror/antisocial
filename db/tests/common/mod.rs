@@ -93,6 +93,11 @@ impl World {
             || query == world_db::queries::FEED_OF && args.len() == 5
         {
             args.push(NoTexts);
+        }
+        if query == world_db::queries::PLACE && args.len() == 5
+            || query == world_db::queries::PLACE_FROM && args.len() == 4
+        {
+            args.push(Yes(false));
         } else if query == world_db::queries::RANKED && args.len() == 7 {
             args.push(Count(1000));
         } else if query == world_db::queries::PAGES && args.len() == 5 {

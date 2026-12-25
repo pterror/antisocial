@@ -13,7 +13,9 @@ struct Shared {
     things: Vec<Uuid>,
 }
 
-const VIEWS: usize = 9;
+const VIEWS: usize = 10;
+/// The one with what was removed and keeps its place.
+const REMOVED: usize = 9;
 
 fn views(place: Uuid, rooms: &[Uuid]) -> Vec<(&'static str, Value, Option<Uuid>)> {
     vec![
@@ -26,6 +28,7 @@ fn views(place: Uuid, rooms: &[Uuid]) -> Vec<(&'static str, Value, Option<Uuid>)
         ("place", json!({"place": rooms[0], "count": 1000, "has": ["link|image"]}), Some(rooms[0])),
         ("feed", json!({"count": 1000, "has": ["image"]}), None),
         ("unread", json!({"places": rooms}), None),
+        ("place", json!({"place": rooms[0], "count": 1000, "removed": true}), Some(rooms[0])),
     ]
 }
 /// What the view of this number takes, if not everything.
@@ -65,6 +68,7 @@ impl Someone {
             let versions = old.as_ref().map(|o| json!(o.versions)).unwrap_or(Value::Null);
             let n = self.c.begin_open(view, args, versions).await;
             self.m.open(n, on, only(i), old);
+            self.m.views.get_mut(&n).unwrap().removed = i == REMOVED;
             self.open.push(n);
         }
         while self.open.iter().any(|n| !self.m.views[n].ready) {
@@ -83,11 +87,13 @@ impl Someone {
 async fn everybody_ends_up_with_what_is_so() {
     let seed: u64 = std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
     let steps: usize = std::env::var("STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
-    println!("SEED={seed} STEPS={steps}");
+    let rights: u32 = std::env::var("RIGHTS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    println!("SEED={seed} STEPS={steps} RIGHTS={rights}");
     let t = Test::new(&format!("converge_{seed}")).await;
     let mut config = t.config();
     config.keep = 5000;
     config.max_rows = 5000;
+    config.queue = 20000;
     let s = Arc::new(world_server::start(config).await.unwrap());
     let mut ada = t.person(&s, "ada").await;
     let (place, room) = ada.community(&t, true).await;
@@ -123,7 +129,9 @@ async fn everybody_ends_up_with_what_is_so() {
                 let yes = rng.random_bool(0.5);
                 let any = thing.unwrap_or(on);
                 let key = Uuid::now_v7();
-                let (act, args) = match rng.random_range(0..100) {
+                // `RIGHTS=70`: that many in a hundred are about who may see what, which is where the races are.
+                let nth = if rng.random_range(0..100) < rights { rng.random_range(76..96) } else { rng.random_range(0..100) };
+                let (act, args) = match nth {
                     0..30 => ("say", json!({"place": on, "text": format!("{i} {step}"), "key": key, "reply_to": thing.filter(|_| yes)})),
                     30..32 => ("say", json!({"place": on, "text": "with things", "with": [any], "key": key})),
                     32..35 => {
@@ -139,7 +147,7 @@ async fn everybody_ends_up_with_what_is_so() {
                         ("say", json!({"place": on, "text": "a picture", "with": with, "key": key}))
                     }
                     35..37 => ("copy", json!({"thing": any, "place": on, "key": key})),
-                    37..38 => ("say", json!({"place": w.key, "text": "on my page", "key": key})),
+                    37..38 => ("say", json!({"place": if yes { any } else { w.key }, "text": "on a page, or about something", "key": key})),
                     38..45 => ("change", json!({"thing": any, "text": if yes { format!("changed {i} {step}") } else { format!("look: https://example.org/{step}") }})),
                     45..47 => ("read_to", json!({"place": on, "pos": std::time::UNIX_EPOCH.elapsed().unwrap().as_micros() as i64 - rng.random_range(0..2_000_000)})),
                     47..57 => ("like", json!({"thing": any, "yes": yes})),
@@ -235,16 +243,30 @@ async fn everybody_ends_up_with_what_is_so() {
                             .map(|m| m.to_string())
                             .filter(|m| m.contains(&key) || m.contains("\"view\""))
                             .map(|m| {
-                                if m.contains("\"view\"") {
-                                    format!("{} ... has it: {}", m.chars().take(60).collect::<String>(), m.contains(&format!("[\"{key}\"")))
-                                } else {
-                                    m
+                                let v: Value = serde_json::from_str(&m).unwrap();
+                                if v.get("view").is_none() {
+                                    return m;
                                 }
+                                let row = v["rows"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .find(|r| r[0] == *key)
+                                    .map(|r| if v["view"] == n { r[2].clone() } else { json!(true) });
+                                let gone = v["gone"].as_array().is_some_and(|g| g.contains(&json!(key)));
+                                format!(
+                                    "view {}{}: whole {}, gone {gone}, refused {}, {}",
+                                    v["view"],
+                                    if v["view"] == n { " (this)" } else { "" },
+                                    v["whole"],
+                                    v["refused"],
+                                    json!(row)
+                                )
                             })
                             .collect();
                     let id: i64 = t.one(format!("select coalesce((select id from thing where key = '{key}'), 0)")).await;
                     let who = t.id(me.c.key()).await;
-                    let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}), 'at', (select jsonb_agg(jsonb_build_object('key', x.key, 'id', x.id, 'by', x.author, 'may', can({who}, 'see', x.id), 'placed', (select jsonb_agg(p) from placed p where p.thing = x.id), 'rules', (select jsonb_agg(m) from may m where m.thing = x.id), 'pointed', (select jsonb_agg(p) from pointed_at({who}, array[{id}::bigint], array[x.id]) p))) from refers f join thing x on x.id = f.target where f.thing = {id}))")).await;
+                    let why: Value = t.one(format!("select jsonb_build_object('thing', {id}, 'who', {who}, 'placed', (select jsonb_agg(p) from placed p where thing = {id}), 'may', (select jsonb_agg(m) from may m where thing = {id}), 'refuses', (select jsonb_agg(r) from refuses r where r.who = {who}), 'up', (select jsonb_agg(m) from may m where m.thing <> 1 and m.thing <> {id} and m.thing = any (above({id}))), 'done', (select jsonb_agg(jsonb_build_array(d.did, d.at, d.place, d.who) order by d.id) from deed d where d.thing = {who}), 'member', (select jsonb_agg(m) from member m where m.person = {who}), 'at', (select jsonb_agg(jsonb_build_object('key', x.key, 'id', x.id, 'by', x.author, 'may', can({who}, 'see', x.id), 'placed', (select jsonb_agg(p) from placed p where p.thing = x.id), 'rules', (select jsonb_agg(m) from may m where m.thing = x.id), 'pointed', (select jsonb_agg(p) from pointed_at({who}, array[{id}::bigint], array[x.id]) p))) from refers f join thing x on x.id = f.target where f.thing = {id}))")).await;
                     wrong.push(format!("{} {view} {args}\n  {d}\n  {why}\n    {}", me.c.who.name, of.join("\n    ")));
                     break;
                 }
@@ -254,5 +276,5 @@ async fn everybody_ends_up_with_what_is_so() {
     }
     assert!(wrong.is_empty(), "SEED={seed}\n{}", wrong.join("\n"));
     let rows: usize = everyone.iter().flat_map(|e| e.m.views.values()).map(|v| v.rows.len()).sum();
-    assert!(rows > 100, "there is something to compare: {rows}");
+    assert!(rows > if rights > 0 { 0 } else { 100 }, "there is something to compare: {rows}");
 }

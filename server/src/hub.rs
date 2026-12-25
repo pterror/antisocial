@@ -251,6 +251,8 @@ struct Viewer {
     tail: bool,
     /// Wants to know that there's something new, not what.
     counts: bool,
+    /// Shows what was removed and keeps its place.
+    removed: bool,
     only: Only,
 }
 
@@ -474,7 +476,7 @@ pub struct Hub {
 static SHARED: LazyLock<Query> = LazyLock::new(|| {
     Query {
     name: "shared".into(),
-    sql: "select x.thing, x.place, p.pos, p.rank, p.actor, p.shares, p.quiet, p.plain, p.held, p.until, p.thing is not null as there, c.*
+    sql: "select x.thing, x.place, p.pos, p.rank, p.actor, p.shares, p.quiet, p.plain, p.held, nullif(p.until, '-infinity') as until, p.thing is not null as there, c.*
           from unnest($2::bigint[], $3::bigint[]) x(thing, place) left join placed p on p.thing = x.thing and p.place = x.place, lateral card($1, x.thing, x.place) c"
         .into(),
     args: vec![("things", Kind::Things, true), ("places", Kind::Things, true)],
@@ -497,7 +499,7 @@ static CHOOSY: LazyLock<Query> = LazyLock::new(|| {
     q.args.push(("viewers", Kind::Things, true));
     q.when = vec![
         ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v, placed p where p.thing = ($2::bigint[])[1] and p.place = ($3::bigint[])[1]
-            and (p.plain or ((not p.held or p.actor = nullif(v, 0)) and (p.until is null or p.until > now()))) and (not p.shares and p.actor = nullif(v, 0) or can(nullif(v, 0), 'see', p.thing)))")),
+            and (p.plain or ((not p.held or p.actor = nullif(v, 0)) and (p.until is null or p.until > now() or p.until = '-infinity'))) and (not p.shares and p.actor = nullif(v, 0) or can(nullif(v, 0), 'see', p.thing)))")),
         ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v where can(nullif(v, 0), 'see', ($2::bigint[])[1]))")),
         ("".into(), Side::Sql("array(select v from unnest($4::bigint[]) v where can(nullif(v, 0), 'see', ($2::bigint[])[1], true))")),
     ];
@@ -1030,6 +1032,7 @@ impl Hub {
         v.owed.clear();
         let kind = v.asked.query.live;
         let (mut message, mut same) = (got.message, got.same);
+        let more = v.counted.values().any(|c| c.more);
         if kind == Live::Unread {
             let had = |c: &Count| got.had.iter().any(|h| h.0 == c.id && h.1 == c.version);
             let new: Vec<String> = got
@@ -1087,7 +1090,14 @@ impl Hub {
                 _ => Only::All,
             };
             for p in &v.places {
-                let viewer = Viewer { conn, floor: v.floor, tail: v.tail || kind == Live::In, counts: kind == Live::Unread, only: only.clone() };
+                let viewer = Viewer {
+                    conn,
+                    floor: v.floor,
+                    tail: v.tail || kind == Live::In,
+                    counts: kind == Live::Unread,
+                    removed: v.asked.removed(),
+                    only: only.clone(),
+                };
                 self.places.entry(*p).or_default().viewers.insert(view, viewer);
             }
             // What's among a place's newest is kept once for all who have it open.
@@ -1132,6 +1142,10 @@ impl Hub {
         }
         if unsure || self.concerned(&plan).iter().any(|v| v.1 == view) {
             self.views[view].has = got.had;
+            // What they've counted on by themselves since they were told isn't what they were told.
+            if more {
+                self.views[view].has.iter_mut().for_each(|h| h.1 = 0);
+            }
             self.views[view].known = got.whole;
             return self.load(view);
         }
@@ -1584,12 +1598,18 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
     if some.is_none() {
         return load(world, me, n, asked, has, false).await;
     }
-    let catalog = world.catalog.load_full();
+    let mut catalog = world.catalog.load_full();
     let mut asked = asked.clone();
     let some = some.unwrap_or_default();
     asked.vals[0] = Val::Things(some.clone());
-    // It has nothing that goes by which tables there are.
-    let a = asker(world, &catalog, &world.reads).ask(me, &asked).await?;
+    // It has nothing that goes by which tables there are, but doesn't answer either while they're others than was thought.
+    let a = loop {
+        let a = asker(world, &catalog, &world.reads).ask(me, &asked).await?;
+        if !a.stale {
+            break a;
+        }
+        catalog = fresher(world).await?;
+    };
     let still: FxHashSet<i64> = a.rows.iter().filter_map(|r| r.place).collect();
     let lost: Vec<i64> = some.into_iter().filter(|p| !still.contains(p)).collect();
     let gone: Vec<Value> = lost.iter().filter_map(|p| world.keys.cached(*p)).map(|k| json!(k)).collect();
@@ -1770,6 +1790,8 @@ impl Hub {
                     plan.rules.push((xid, thing, has(&catalog.sees)));
                 }
             }
+            // It says nothing about what may be seen.
+            "may_with" => plan.rules.extend(r.thing("thing").map(|t| (xid, t, false))),
             "refuses" => {
                 if let Some(who) = r.thing("who").filter(|w| connected(*w)) {
                     plan.persons.push((xid, who));
@@ -2232,6 +2254,30 @@ impl Hub {
             }
         }
 
+        // Being somewhere else too may show something, where it was already, to those it was kept from there: by a rule of its
+        // own, or because its author refuses them, which goes by both being in the same places.
+        let elsewhere: Vec<i64> = plan.turned.0.keys().filter(|t| !plan.born.to_all(**t)).copied().collect();
+        if !elsewhere.is_empty() {
+            let refusing: Vec<i64> = self.refused.keys().copied().collect();
+            let sql = format!(
+                "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
+                   (select jsonb_agg(jsonb_build_array(p.thing, p.place)) from placed p join thing t on t.id = p.thing where p.thing = any ($1) and p.shares
+                     and (exists (select 1 from may m where m.thing = p.thing) or t.author = any ($2))) as places"
+            );
+            let (seen, r) = after!(xids, {
+                let r = crate::db::sql(&sql).bind(&elsewhere).bind(&refusing).fetch_one(db).await?;
+                (Seen::parse(r.get("snapshot"), r.get("lsn")), r)
+            });
+            saw(&seen);
+            for p in r.get::<Option<Value>, _>("places").iter().filter_map(Value::as_array).flatten() {
+                let (Some(thing), Some(place)) = (p[0].as_i64(), p[1].as_i64()) else { continue };
+                if self.places.contains_key(&place) {
+                    let to = plan.turned.0[&thing].clone();
+                    plan.arrivals.entry((thing, place)).or_insert_with(|| to.clone()).add(to);
+                }
+            }
+        }
+
         // Of whatever has a row in a table that's another now, nobody has it as it is.
         for (table, to) in std::mem::take(&mut plan.reshaped) {
             let Some(about) = table.about.as_ref().filter(|_| table.kind || table.shown || table.mark) else { continue };
@@ -2685,6 +2731,7 @@ impl Hub {
         let (author, owner) = (item.and_then(|i| i.author), item.and_then(|i| i.owner));
         let ranked = a.row.as_ref().is_some_and(|r| r.rest.get("rank").is_some_and(|r| !r.is_null()));
         let holds = item.is_some_and(|i| i.holds);
+        let removed = item.is_some_and(|i| i.value.contains_key("removed"));
         let within = |i: &Item| i.fuller.iter().filter(|f| f.within && f.thing == thing).map(|f| f.rest.clone()).next();
         let whole = item.and_then(within);
         let pieces = whole.is_some() || item.is_some_and(|i| i.value.contains_key("parts") || i.value.contains_key("has"));
@@ -2714,6 +2761,7 @@ impl Hub {
             };
             let there = a.row.is_some()
                 && is
+                && (!removed || v.removed)
                 && a.who.as_ref().is_none_or(|w| w[0].contains(&person))
                 && (!self.refused(v.conn, [owner, author]) || a.spared.contains(&person));
             if v.counts {
@@ -2742,6 +2790,11 @@ impl Hub {
                     _ => full.push(*view),
                 }
             }
+        }
+        if removed && !out.is_empty() {
+            // Whoever has it in another view hears how it is now, and takes it out of this one by that.
+            let still: FxHashSet<usize> = [&full, &outside, &bare].into_iter().flatten().map(|v| self.views[*v].conn).collect();
+            anew.extend(out.extract_if(.., |v| still.contains(&self.views[*v].conn)).map(|v| (v, None)));
         }
         if let Some(r) = a.row {
             let mut m = r.rest;
@@ -2903,7 +2956,7 @@ impl Hub {
             holders.iter().for_each(|v| self.again(*v, None));
         }
         // So may what it has be.
-        let apart = aspects.has && (item.ruled && !item.holds || item.fuller.iter().any(|f| f.within));
+        let apart = aspects.has && (item.ruled || item.fuller.iter().any(|f| f.within));
         if apart {
             holders.iter().for_each(|v| self.again(*v, None));
         }
@@ -2926,6 +2979,7 @@ impl Hub {
             m.insert("author".into(), item.value["author"].clone());
             m.insert("made_at".into(), item.value["made_at"].clone());
             m.insert("copied".into(), get("copied").unwrap_or_else(|| json!({})));
+            m.insert("removed".into(), get("removed").unwrap_or(Value::Null));
             if !people.is_empty() {
                 m.insert("people".into(), Value::Array(people.to_vec()));
             }

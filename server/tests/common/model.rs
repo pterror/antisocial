@@ -21,6 +21,8 @@ pub struct View {
     pub ready: bool,
     /// For a view of only some of a place.
     pub only: Option<fn(&serde_json::Map<String, Value>) -> bool>,
+    /// It shows what was removed and keeps its place.
+    pub removed: bool,
 }
 
 impl View {
@@ -41,10 +43,19 @@ impl View {
 impl Model {
     /// `old` is what was kept of it from before, whose versions it was opened with.
     pub fn open(&mut self, n: i64, place: Option<Uuid>, only: Option<fn(&serde_json::Map<String, Value>) -> bool>, old: Option<View>) {
-        let old = old.unwrap_or(View { place, places: None, rows: Default::default(), versions: Default::default(), refused: false, ready: false, only });
+        let old = old.unwrap_or(View {
+            place,
+            places: None,
+            rows: Default::default(),
+            versions: Default::default(),
+            refused: false,
+            ready: false,
+            only,
+            removed: false,
+        });
         // What has no version wasn't said to be had, so if it's still there it comes again.
         let rows = old.rows.into_iter().filter(|r| old.versions.contains_key(&r.0)).collect();
-        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, ready: false, only });
+        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, ready: false, only, removed: false });
     }
 
     pub fn take(&mut self, m: &Value) {
@@ -85,7 +96,7 @@ impl Model {
                 if feed {
                     row.insert("place".into(), p.clone());
                 }
-                if v.only.is_some_and(|only| !only(&row)) {
+                if v.only.is_some_and(|only| !only(&row)) || !v.removed && row.get("item").is_some_and(|i| i.get("removed").is_some()) {
                     v.rows.remove(&id);
                     v.versions.remove(&id);
                     continue;
@@ -112,8 +123,8 @@ impl Model {
                 for (k, v) in m.as_object().unwrap() {
                     match &**k {
                         "thing" | "people" => {}
-                        // What's in a thing is only shown where the thing is a row.
-                        "parts" if part => {}
+                        // What's in a thing, and what there is of that, is only shown where the thing is a row.
+                        "parts" | "has" if part => {}
                         "is" => {
                             for (kind, row) in v.as_object().unwrap() {
                                 if row.is_null() {
@@ -166,7 +177,7 @@ impl Model {
 }
 
 fn put(item: &mut Value, k: &str, v: &Value) {
-    let empty = v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(|o| o.is_empty());
+    let empty = k == "removed" && v.is_null() || v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(|o| o.is_empty());
     if empty {
         item.as_object_mut().unwrap().remove(k);
     } else {
