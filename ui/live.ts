@@ -41,14 +41,17 @@ const put = (set: SetStoreFunction<Held>, held: Held, id: string, row: Fields | 
 export function createView<T = Row>(client: Client, ask: () => Ask | null, o: { hold?: boolean } = {}): Live<T> {
   const [held, setHeld] = createStore<Held>({});
   const [ids, setIds] = createSignal<readonly string[]>([]);
-  const [state, setState] = createSignal<{ ready: boolean; current: boolean; refused: Refusal | null }>({ ready: false, current: false, refused: null }, { equals: (a, b) => a.ready === b.ready && a.current === b.current && a.refused === b.refused });
   const question = createMemo(ask, null, { equals: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) });
+  /** How the view of the question `of` stands. */
+  const [state, setState] = createSignal<{ of: Ask | null; ready: boolean; current: boolean; refused: Refusal | null }>({ of: null, ready: false, current: false, refused: null }, { equals: (a, b) => a.of === b.of && a.ready === b.ready && a.current === b.current && a.refused === b.refused });
+  // Whoever looks between a question's change and its view's opening is told of no view yet, not of the last one.
+  const now = () => { const s = state(); return o.hold === true || s.of === question() ? s : null; };
   createComputed(() => {
     const q = question();
     const view = q === null ? null : client.open(q.view, q.args);
     /** Whether what's held is still the last question's. */
     let holding = o.hold === true && view?.state === "waiting";
-    const how = () => { setState(view === null ? { ready: false, current: false, refused: null } : { ready: view.state === "ready", current: view.current, refused: view.refusal }); };
+    const how = () => { setState(view === null ? { of: q, ready: false, current: false, refused: null } : { of: q, ready: view.state === "ready", current: view.current, refused: view.refusal }); };
     const all = () => {
       batch(() => {
         for (const id of Object.keys(held)) if (view?.rows.has(id) !== true) put(setHeld, held, id, undefined);
@@ -78,9 +81,9 @@ export function createView<T = Row>(client: Client, ask: () => Ask | null, o: { 
     rows: createMemo(() => ids().flatMap((id) => (held[id] === undefined ? [] : [held[id] as T]))),
     ids,
     row: (id) => held[id] as T | undefined,
-    ready: () => state().ready,
-    current: () => state().current,
-    refused: () => state().refused,
+    ready: () => now()?.ready === true,
+    current: () => now()?.current === true,
+    refused: () => now()?.refused ?? null,
   };
 }
 

@@ -55,7 +55,7 @@ export async function servePages(o: { port: number; world: string; minify?: bool
       const headers = new Headers(req.headers);
       headers.set("host", new URL(o.world).host);
       if (headers.has("origin")) headers.set("origin", o.world);
-      return fetch(`${o.world}${url.pathname}${url.search}`, { method: req.method, headers, body: req.body, redirect: "manual", decompress: false } as RequestInit);
+      return fetch(`${o.world}${url.pathname}${url.search}`, { method: req.method, headers, body: req.body, redirect: "manual", decompress: false } as RequestInit).catch(() => new Response("the world is not there", { status: 502 }));
     },
     websocket: {
       // The browser and the world both ping by themselves and close what's dead.

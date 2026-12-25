@@ -228,7 +228,9 @@ describe.skipIf(!canRun)("the client", () => {
     const one = b.open("unread", { places: [at] });
     const other = ben.client();
     const two = other.open("unread", { places: [at] });
-    await until(() => one.current && two.current, "open");
+    // The server doesn't say that something's new where it gives the thing itself.
+    const list = other.open("place", { place: at });
+    await until(() => one.current && two.current && list.current, "open");
     const n = (v: Opened) => [v.rows.get(at)?.n ?? 0, v.rows.get(at)?.mentions ?? 0];
     await ok(a, "say", { place: at, text: "a", key: newKey() });
     await ok(a, "say", { place: at, text: "@Ben b", mentions: [ben.person], key: newKey() });
@@ -241,6 +243,7 @@ describe.skipIf(!canRun)("the client", () => {
     await until(() => JSON.stringify(n(two)) === "[0,0]", "the other screen too");
     one.close();
     two.close();
+    list.close();
     await other.close();
   });
 

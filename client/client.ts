@@ -264,6 +264,8 @@ export class Client {
       return;
     }
     const change = m as unknown as Change;
+    // Whoever gets the thing itself isn't told besides that there's something new.
+    if ("in" in change) this.count({ new: change.in, thing: change.thing, pos: change.pos, actor: change.actor ?? null, quiet: change.quiet === true, refers: change.item?.refers });
     for (const h of this.held.values()) {
       if (!h.view.change(change)) continue;
       const out = h.view.trim(Math.max(this.hello?.keep ?? 0, Number(h.view.args.count ?? 0)));
