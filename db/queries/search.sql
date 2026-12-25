@@ -54,9 +54,9 @@ rest as materialized (
       order by t.id desc)
   ) x order by x.thing desc),
 hits as (
-  (select a.thing from allowed($1, 'see', array(select thing from found)) a(thing) order by a.thing desc limit $6)
+  (select a.thing from allowed($1, 'see', array(select thing from found)) a(thing) where ($7::text[] is null or sees_it_has($1, a.thing, $7)) order by a.thing desc limit $6)
   union all
-  select thing from rest where can($1, 'see', thing)
+  select thing from rest where can($1, 'see', thing) and ($7::text[] is null or sees_it_has($1, thing, $7))
   limit $6)
 select h.thing, c.*, (select array_agg(p.place) from placed p where p.thing = h.thing and p.shares and can($1, 'see', p.place)) as places
 from hits h, lateral card($1, h.thing, null) c order by h.thing desc

@@ -77,9 +77,9 @@ rest as materialized (
       group by n.thing order by n.thing desc)
   ) x group by x.thing order by x.thing desc),
 hits as (
-  (select a.thing from allowed($1, 'see', array(select thing from found)) a(thing) order by a.thing desc limit $6)
+  (select a.thing from allowed($1, 'see', array(select thing from found)) a(thing) where ($7::text[] is null or sees_it_has($1, a.thing, $7)) order by a.thing desc limit $6)
   union all
-  select thing from rest where can($1, 'see', thing)
+  select thing from rest where can($1, 'see', thing) and ($7::text[] is null or sees_it_has($1, thing, $7))
   limit $6)
 select h.thing, w.place, w.pos, c.* from hits h, lateral card($1, h.thing, null) c,
   lateral (select p.place, p.pos from placed p where p.thing = h.thing and p.place = any ((select places from mine)::bigint[])
