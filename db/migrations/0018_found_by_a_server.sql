@@ -35,7 +35,7 @@ begin
 end $$;
 
 -- As in 0012, and two copies of one request at the same moment get the same answer.
-create or replace function perform_as(person_ bigint, act_ text, args_ jsonb default '{}'::jsonb, request_ uuid default NULL::uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp set enable_seqscan = off set enable_hashjoin = off set enable_mergejoin = off as $$
+create or replace function perform_as(person_ bigint, act_ text, args_ jsonb default '{}'::jsonb, request_ uuid default NULL::uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp set enable_seqscan = off as $$
 declare p record; c record; sql text; out_ jsonb; d done;
 begin
   if request_ is not null then
@@ -551,10 +551,10 @@ end $$;
 
 -- A connection keeps the plans it made, also those from when a table had ten rows and reading all of it was quickest, until the
 -- next automatic analyze. Everything on the way of an act or a permission looks up a few rows by an index, so it's told to: in a
--- world that grew from nothing to 6,000 things, `can` took 1.6 ms before and 0.4 ms after. Hash and merge joins read a whole index likewise.
+-- world that grew from nothing to 6,000 things, `can` took 1.6 ms before and 0.4 ms after.
 do $$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('can', 'allowed', 'is_attended', 'ours', 'wants', 'rank_again', 'rank_of') loop
-    execute format('alter function %s set enable_seqscan = off set enable_hashjoin = off set enable_mergejoin = off', f);
+    execute format('alter function %s set enable_seqscan = off', f);
   end loop;
 end $$;
 

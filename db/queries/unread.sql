@@ -2,7 +2,10 @@
 -- and where the first of it is. A place they've never read is new since they joined what they came by, or wholly.
 -- `last` is where the newest is, as far as this counted: whatever comes after is new to the count too.
 -- $1 me, $2 places, $3 stop counting at (null: count all; a caller showing "99+" needs no more)
-select w.place, u.n, u.mentions, u.first, (select c.pos from shown($1, w.place) c order by c.pos desc limit 1) as last
+select w.place, u.n, u.mentions, u.first,
+  (select case when p.plain and p.shares and not exists (select 1 from may m where m.thing = p.thing) then p.pos
+      else (select c.pos from shown($1, w.place) c order by c.pos desc limit 1) end
+    from placed p where p.place = w.place order by p.pos desc limit 1) as last
 from allowed($1, 'see', $2, true) w(place)
   left join seen s on s.person = $1 and s.place = w.place
   left join lateral (select (extract(epoch from m.since) * 1000000)::bigint as since from member m
