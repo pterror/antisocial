@@ -67,6 +67,14 @@ impl Keys {
         Ok(found)
     }
 
+    /// The oldest thing this one points at as what it says (`how` is `text`).
+    pub async fn said_by(&self, page: i64) -> sqlx::Result<Option<i64>> {
+        sqlx::query_scalar("select t.id from refers r join thing t on t.id = r.target where r.thing = $1 and r.how = 'text' order by t.key limit 1")
+            .bind(page)
+            .fetch_optional(&self.db)
+            .await
+    }
+
     pub async fn id(&self, key: Uuid) -> sqlx::Result<Option<i64>> {
         Ok(self.ids(&[key]).await?.get(&key).copied())
     }

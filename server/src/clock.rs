@@ -225,9 +225,14 @@ pub async fn sweep(world: Arc<World>) {
         if let Err(e) = dead(&world).await {
             tracing::warn!("looking for servers that died: {e}");
         }
+        // Those that others are about to settle are left to them.
+        if let Err(e) = crate::text::left_behind(&world, if n == 0 { Duration::ZERO } else { Duration::from_secs(60) }).await {
+            tracing::warn!("looking for texts to settle: {e}");
+        }
         if n.is_multiple_of(hour) {
             let old = async {
                 sqlx::query("delete from done where at < now() - make_interval(days => $1)").bind(world.config.request_days).execute(&world.reads).await?;
+                crate::wal::sweep(&world.reads).await?;
                 crate::signin::sweep(&world).await
             };
             if let Err(e) = old.await {

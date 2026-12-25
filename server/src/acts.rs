@@ -28,8 +28,13 @@ pub struct Done {
     pub request: Uuid,
     /// The log has it by here.
     pub lsn: u64,
+    /// Its transaction, as the log names it. 0 if nothing was written.
+    pub xid: u32,
     pub got: Result<Answer, (String, String)>,
 }
+
+/// What an act returned, and its transaction.
+pub type Got = Result<(Value, u32), Refusal>;
 
 #[derive(Default)]
 pub struct Answer {
@@ -129,22 +134,24 @@ async fn prepare(world: &World, job: &mut Job) -> Result<(), Refusal> {
     Ok(())
 }
 
-async fn perform(db: &mut PgConnection, job: &Job) -> sqlx::Result<Value> {
-    sqlx::query_scalar::<_, Option<Value>>("select perform_as($1, $2, $3, $4)")
+async fn perform(db: &mut PgConnection, job: &Job) -> sqlx::Result<(Value, u32)> {
+    let r = sqlx::query("select did, pg_current_xact_id_if_assigned()::text from (select perform_as($1, $2, $3, $4) as did offset 0) d")
         .bind(job.person)
         .bind(&job.act)
         .bind(&job.args)
         .bind(job.request)
         .fetch_one(db)
-        .await
-        .map(Option::unwrap_or_default)
+        .await?;
+    // The log has the lower half of it.
+    let xid = r.get::<Option<String>, _>(1).and_then(|x| x.parse::<u64>().ok()).map_or(0, |x| x as u32);
+    Ok((r.get::<Option<Value>, _>(0).unwrap_or_default(), xid))
 }
 
 async fn all(world: &World, jobs: Vec<Job>) {
     if jobs.is_empty() {
         return;
     }
-    let mut got: Vec<Option<Result<Value, Refusal>>> = jobs.iter().map(|_| None).collect();
+    let mut got: Vec<Option<Got>> = jobs.iter().map(|_| None).collect();
     if jobs.len() > 1
         && let Err(e) = together(world, &jobs, &mut got).await
     {
@@ -159,7 +166,7 @@ async fn all(world: &World, jobs: Vec<Job>) {
     finish(world, jobs.into_iter().zip(got.into_iter().flatten()).collect()).await;
 }
 
-async fn together(world: &World, jobs: &[Job], got: &mut [Option<Result<Value, Refusal>>]) -> sqlx::Result<()> {
+async fn together(world: &World, jobs: &[Job], got: &mut [Option<Got>]) -> sqlx::Result<()> {
     let mut db = world.acts_db.acquire().await?;
     let mut t = db.begin().await?;
     for (job, got) in jobs.iter().zip(got) {
@@ -178,7 +185,7 @@ async fn together(world: &World, jobs: &[Job], got: &mut [Option<Result<Value, R
 }
 
 /// One act by itself, again as long as what stopped it was only somebody else at the same moment.
-pub async fn alone(world: &World, job: &Job) -> Result<Value, Refusal> {
+pub async fn alone(world: &World, job: &Job) -> Got {
     let mut tries = 0;
     loop {
         let theirs = world.catalog.load().acts.get(&job.act).is_some_and(|a| a.theirs);
@@ -227,7 +234,7 @@ pub fn refusal(e: sqlx::Error) -> Refusal {
     }
 }
 
-async fn finish(world: &World, jobs: Vec<(Job, Result<Value, Refusal>)>) {
+async fn finish(world: &World, jobs: Vec<(Job, Got)>) {
     let lsn = if jobs.iter().any(|j| j.1.is_ok()) {
         let sql = format!("select {}::text", world.about.lsn);
         crate::db::sql(&sql).fetch_one(&world.reads).await.map_or(0, |r| crate::db::parse_lsn(r.get(0)))
@@ -236,14 +243,15 @@ async fn finish(world: &World, jobs: Vec<(Job, Result<Value, Refusal>)>) {
     };
     let catalog = world.catalog.load();
     for (job, got) in jobs {
+        let xid = got.as_ref().map_or(0, |g| g.1);
         let got = match got {
-            Ok(value) => Ok(answer(world, &catalog, &job, value).await),
+            Ok((value, _)) => Ok(answer(world, &catalog, &job, value).await),
             Err(e) => {
                 let (code, why) = e.words();
                 Err((code.to_owned(), why))
             }
         };
-        let _ = job.done.send(Done { request: job.request, lsn, got });
+        let _ = job.done.send(Done { request: job.request, lsn, xid, got });
     }
 }
 

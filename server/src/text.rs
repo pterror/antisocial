@@ -3,27 +3,46 @@
 //!
 //! The words are also changed by acts that know nothing of this (`change`). What such an act did is found by
 //! comparing, and goes in as an edit of its own before the next one.
+//!
+//! What an edit costs goes by its own size. It's only added to the others (`said_edit`), and what the words are now is
+//! written down a while later, the longer the text the later (`settle`). When the edits since the last time have grown as
+//! long as all that was before them, one with everything in it takes their place. A client that was away for however
+//! long can still go on from any of them: Yjs remembers of what was deleted that it was there.
 
 use crate::World;
-use crate::acts::Job;
+use crate::acts::{Got, Job};
 use crate::query::{Refusal, bad, nothing};
 use base64::Engine;
 use quick_cache::sync::Cache;
+use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
+use sqlx::Row;
+use std::convert::Infallible;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::time::Duration;
+use tokio::sync::{Mutex, Notify};
+use tokio::time::{Instant, sleep_until};
 use yrs::updates::decoder::Decode;
 use yrs::{Doc, GetString, OffsetKind, Options, ReadTxn, Text, TextRef, Transact, Update};
 
-pub struct Texts(Cache<i64, Arc<Mutex<Merged>>>);
+pub struct Texts {
+    merged: Cache<i64, Arc<Mutex<Merged>>>,
+    /// When to write down what these say.
+    due: std::sync::Mutex<FxHashMap<i64, Instant>>,
+    wake: Notify,
+}
 
 /// A text as merged up to a version. Lost with the process, and made again from the edits.
 struct Merged {
+    /// The last edit it has. Below 0, not even the words that edits begin with.
     version: i32,
     doc: Doc,
     text: TextRef,
     /// What each transaction changed, since it was last asked.
     changes: Changes,
+    /// How long the last edit is that has all before it, and those after it together.
+    whole: usize,
+    since: usize,
 }
 type Changes = Arc<std::sync::Mutex<Vec<Vec<u8>>>>;
 
@@ -34,7 +53,7 @@ impl Merged {
         let changes = Changes::default();
         let to = changes.clone();
         doc.observe_update_v1("changes", move |_, e| to.lock().unwrap().push(e.update.clone())).expect("nothing else has the document");
-        Merged { version: 0, doc, text, changes }
+        Merged { version: -1, doc, text, changes, whole: 0, since: 0 }
     }
     fn take(&self, edit: &[u8]) -> bool {
         let Ok(u) = Update::decode_v1(edit) else { return false };
@@ -76,13 +95,30 @@ impl Merged {
 
 impl Texts {
     pub fn new(size: usize) -> Self {
-        Texts(Cache::new(size))
+        Texts { merged: Cache::new(size), due: Default::default(), wake: Notify::new() }
+    }
+    fn of(&self, thing: i64) -> Arc<Mutex<Merged>> {
+        self.merged.get_or_insert_with(&thing, || Ok::<_, Infallible>(Arc::new(Mutex::new(Merged::new())))).unwrap_or_else(|e| match e {})
+    }
+    fn due(&self, thing: i64, after: Duration) {
+        self.due.lock().unwrap().entry(thing).or_insert_with(|| Instant::now() + after);
+        self.wake.notify_one();
+    }
+    /// One that's due, or when the next one is.
+    fn next(&self) -> Result<i64, Option<Instant>> {
+        let mut due = self.due.lock().unwrap();
+        let (thing, at) = due.iter().min_by_key(|d| d.1).map(|d| (*d.0, *d.1)).ok_or(None)?;
+        if at > Instant::now() {
+            return Err(Some(at));
+        }
+        due.remove(&thing);
+        Ok(thing)
     }
 }
 
 /// `{"thing": key, "edit": base64}`, where the edit is a Yjs update (v1) of a document whose text is `body`. Without
 /// an edit, it makes sure the edits say what the words are, which is where a client starts from.
-pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
+pub async fn merge(world: &World, job: &Job) -> Got {
     let key = job.args.get("thing").and_then(crate::query::uuid).ok_or_else(|| bad("merge needs \"thing\""))?;
     let edit = match job.args.get("edit") {
         None | Some(Value::Null) => None,
@@ -95,7 +131,7 @@ pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
     if may != Some(true) {
         return Err(if sees == Some(true) { Refusal::No("AN403", "you may not write this".into()) } else { nothing() });
     }
-    let slot = world.texts.0.get_or_insert_with(&thing, || Ok::<_, Refusal>(Arc::new(Mutex::new(Merged::new()))))?;
+    let slot = world.texts.of(thing);
     let mut m = slot.lock().await;
     let mut tries = 0;
     loop {
@@ -112,52 +148,133 @@ pub async fn merge(world: &World, job: &Job) -> Result<Value, Refusal> {
     }
 }
 
-async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Option<&[u8]>) -> Result<Value, Refusal> {
+/// What a text is by now, besides what's in `Merged`.
+struct Now {
+    /// How many edits the words that are written down have.
+    settled: i32,
+    /// Something reads the words before they count.
+    attended: bool,
+}
+
+/// Takes in what was written since. What an act did that knows nothing of edits is there as changes that aren't one yet.
+async fn catch_up(world: &World, thing: i64, m: &mut Merged) -> Result<Now, Refusal> {
     // One statement, so that the words and the edits are of one moment.
-    let rows: Vec<(String, i32, Option<i32>, Option<Vec<u8>>)> = sqlx::query_as(
-        "select s.body, s.version, e.version, e.edit from said s left join said_edit e on e.thing = s.thing and e.version > $2 and e.format = 'yjs' where s.thing = $1 order by e.version",
+    let rows = sqlx::query(
+        "select s.version as settled, (select is_attended($1)) as attended,
+           case when s.version > $2 and s.version > coalesce((select max(x.version) from said_edit x where x.thing = $1), -1) then s.body end as body,
+           e.version, e.edit, e.whole
+         from said s left join said_edit e on e.thing = s.thing and e.version > $2 and e.format = 'yjs' where s.thing = $1 order by e.version",
     )
     .bind(thing)
     .bind(m.version)
     .fetch_all(&world.reads)
     .await?;
-    let Some((body, version)) = rows.first().map(|r| (r.0.clone(), r.1)) else {
-        return Err(Refusal::No("AN404", "there are no words in it".into()));
-    };
+    let Some(first) = rows.first() else { return Err(Refusal::No("AN404", "there are no words in it".into())) };
+    let now = Now { settled: first.get("settled"), attended: first.get("attended") };
     for r in &rows {
-        if let (Some(v), Some(e)) = (r.2, &r.3) {
-            if !m.take(e) {
-                tracing::error!("an edit of a text can't be read");
-            }
-            m.version = v;
+        let (Some(version), Some(edit)) = (r.get::<Option<i32>, _>("version"), r.get::<Option<Vec<u8>>, _>("edit")) else { continue };
+        if !m.take(&edit) {
+            tracing::error!("an edit of a text can't be read");
         }
+        m.version = version;
+        (m.whole, m.since) = if r.get("whole") { (edit.len(), 0) } else { (m.whole, m.since + edit.len()) };
     }
     m.changes.lock().unwrap().clear();
-    m.become_(&body);
+    if let Some(body) = first.get::<Option<String>, _>("body") {
+        m.become_(&body);
+    }
+    Ok(now)
+}
+
+async fn write(world: &World, job: &Job, thing: i64, m: &mut Merged, edit: Option<&[u8]>) -> Got {
+    let now = catch_up(world, thing, m).await?;
     if let Some(e) = edit
         && !m.take(e)
     {
         return Err(bad("\"edit\" is not a Yjs update, or goes on from one that never came"));
     }
+    let last = m.version.max(now.settled);
     let changes = std::mem::take(&mut *m.changes.lock().unwrap());
     let new = match &changes[..] {
         // All of it was there already.
-        [] => return Ok(Value::Null),
+        [] => {
+            m.version = last;
+            return Ok((Value::Null, 0));
+        }
         [one] => one.clone(),
         more => yrs::merge_updates_v1(more).map_err(|_| bad("\"edit\" is not a Yjs update"))?,
     };
-    let body = m.body();
     let hex: String = new.iter().fold("\\x".to_owned(), |mut s, b| {
         use std::fmt::Write;
         let _ = write!(s, "{b:02x}");
         s
     });
-    let args = json!({"thing": thing, "version": version + 1, "format": "yjs", "edit": hex, "body": body});
+    let body = now.attended.then(|| m.body());
+    let args = json!({"thing": thing, "version": last + 1, "format": "yjs", "edit": hex, "body": body});
     let (done, _) = tokio::sync::mpsc::unbounded_channel();
     let take = Job { person: job.person, act: "take_edit".into(), args, request: job.request, done };
-    crate::acts::alone(world, &take).await?;
-    m.version = version + 1;
-    Ok(Value::Null)
+    let did = crate::acts::alone(world, &take).await?;
+    m.version = last + 1;
+    m.since += new.len();
+    let long = m.text.len(&m.doc.transact());
+    world.texts.due(thing, world.config.text_every + Duration::from_secs_f64(f64::from(long) / world.config.text_rate));
+    Ok(did)
+}
+
+/// Writes down what a text says, and one edit in place of many when that's worth it.
+async fn settle(world: &World, thing: i64) -> Result<(), Refusal> {
+    let slot = world.texts.of(thing);
+    let mut m = slot.lock().await;
+    let now = catch_up(world, thing, &mut m).await?;
+    if now.settled > m.version {
+        // An act has written the words since, which is no edit yet.
+        *m = Merged::new();
+        return Ok(());
+    }
+    let all = (m.since > m.whole).then(|| m.doc.transact().encode_state_as_update_v1(&Default::default()));
+    sqlx::query("select settle_text($1, $2, $3, 'yjs', $4)").bind(thing).bind(m.version).bind(m.body()).bind(&all).execute(&world.reads).await?;
+    if let Some(all) = all {
+        (m.whole, m.since) = (all.len(), 0);
+    }
+    Ok(())
+}
+
+/// Settles texts when they're due.
+pub async fn settling(world: Arc<World>) {
+    loop {
+        match world.texts.next() {
+            Ok(thing) => {
+                if let Err(e) = settle(&world, thing).await {
+                    // It's still in `text_due`, and found there later.
+                    tracing::warn!("writing down what a text says: {}", e.words().1);
+                }
+            }
+            Err(at) => tokio::select! {
+                _ = world.texts.wake.notified() => {}
+                _ = sleep_until(at.unwrap_or_else(Instant::now)), if at.is_some() => {}
+            },
+        }
+    }
+}
+
+/// Looks for texts that a server that's gone left behind.
+pub async fn left_behind(world: &World, since: Duration) -> sqlx::Result<()> {
+    let things: Vec<i64> = sqlx::query_scalar("select thing from text_due where since < now() - make_interval(secs => $1) order by since limit 1000")
+        .bind(since.as_secs_f64())
+        .fetch_all(&world.reads)
+        .await?;
+    things.into_iter().for_each(|t| world.texts.due(t, Duration::ZERO));
+    Ok(())
+}
+
+/// Settles all that's still to be, before the server ends.
+pub async fn settle_all(world: &World) {
+    let due: Vec<i64> = world.texts.due.lock().unwrap().drain().map(|d| d.0).collect();
+    for thing in due {
+        if let Err(e) = settle(world, thing).await {
+            tracing::warn!("writing down what a text says: {}", e.words().1);
+        }
+    }
 }
 
 #[test]

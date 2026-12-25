@@ -110,7 +110,8 @@ async fn everybody_ends_up_with_what_is_so() {
                 let (act, args) = match rng.random_range(0..100) {
                     0..30 => ("say", json!({"place": on, "text": format!("{i} {step}"), "key": key, "reply_to": thing.filter(|_| yes)})),
                     30..35 => ("say", json!({"place": on, "text": "with things", "with": [any], "key": key})),
-                    35..38 => ("say", json!({"place": w.key, "text": "on my page", "key": key})),
+                    35..37 => ("copy", json!({"thing": any, "place": on, "key": key})),
+                    37..38 => ("say", json!({"place": w.key, "text": "on my page", "key": key})),
                     38..45 => ("change", json!({"thing": any, "text": format!("changed {i} {step}")})),
                     45..57 => ("like", json!({"thing": any, "yes": yes})),
                     57..64 => ("emoji", json!({"thing": any, "emoji": "+", "yes": yes})),
@@ -138,7 +139,7 @@ async fn everybody_ends_up_with_what_is_so() {
                         continue;
                     }
                 };
-                let made = act == "say";
+                let made = act == "say" || act == "copy";
                 let r = me.c.try_act(act, args).await;
                 if made && r.get("done").is_some() {
                     shared.lock().unwrap().things.push(key);

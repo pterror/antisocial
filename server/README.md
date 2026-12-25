@@ -116,4 +116,4 @@ So 64 is the default now. With it and 60,000 connected, 1,000 acts a second reac
 - Limit how fast one person acts, beyond how many acts may wait.
 - Delete the bytes of files that nothing points at any more.
 - Say which database something is in. `AN307` is in the schema and nothing here uses it.
-- Start while a transaction of somebody's is still open: Postgres only gives out its log once those that were there have ended. It gives up after 30 s.
+- Start for the first time while a transaction of somebody's is still open: Postgres only gives out its log once those that were there have ended. It gives up after 30 s. After that, a server goes on from where the last one was in the log, however it ended, and starts at once. For that Postgres has to keep the log until then, so it's only done where `max_slot_wal_keep_size` or `idle_replication_slot_timeout` puts an end to that, or `--keep-slot true` says so. A server that never comes back then leaves a slot, which another deletes after an hour; if there is none, `select pg_drop_replication_slot(slot_name) from pg_replication_slots` does.

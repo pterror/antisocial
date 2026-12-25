@@ -36,6 +36,8 @@ impl Test {
             let admin = admin.clone();
             async move { sqlx::raw_sql(AssertSqlSafe(sql)).execute(&admin).await }
         };
+        // A test that failed may have left one, which keeps the database from being deleted.
+        run(format!("select pg_drop_replication_slot(slot_name) from pg_replication_slots where database = '{name}' and not active")).await.unwrap();
         run(format!("drop database if exists {name} with (force)")).await.unwrap();
         run(format!("create database {name}")).await.unwrap();
         let owner = with(&url, &name, "postgres");

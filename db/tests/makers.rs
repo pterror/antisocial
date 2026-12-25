@@ -131,7 +131,7 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
             .filter(|n| n["about"] == soup)
             .map(|n| n["why"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["kitchen.cooked", "reply", "reaction", "liked"]
+        ["kitchen.cooked", "repost", "reply", "reaction", "liked"]
     );
     // Ranked by an old ranking and by its own.
     w.run(format!(
@@ -161,6 +161,16 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
             (Some(soup), Some(score))
         );
     }
+    // It goes along with a copy, without anyone having said so.
+    let copy = w
+        .make(tomek, "copy", json!({"thing": soup, "place": tomek}))
+        .await;
+    w.finish_copying().await;
+    assert_eq!(
+        w.one(format!("select jsonb_build_array(r.steps, c.author) from kitchen.recipe r join copied c using (thing) where thing = {copy}")).await,
+        json!(["pick nettles, wear gloves", priya])
+    );
+    w.act(tomek, "remove", json!({"thing": copy})).await;
     // A way to stand to something, for rules anywhere: whoever cooked it may read the notes on it.
     let notes = w
         .make(
