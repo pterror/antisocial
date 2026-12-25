@@ -25,7 +25,7 @@ const chatItem = (threads: Node[]) => r("item", "column", [
   r("message", "row", [
     r("side", "column", [m("avatar", { grouped: "time" })], { size: 40 }),
     r("content", "column", [
-      r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview")]),
+      r("context", "row", [m("muted", { label: "Blocked message", show: "Show message", hide: "Hide message" }), m("reply-preview"), m("provenance")]),
       r("head", "row", [m("byline", { time: "day", avatar: false, heading: true })]),
       r("body", "column", [m("edit", { part: "mark", marker: "edited", enter: "submit" }), m("quote"), POLL, m("attachments"), m("video"), VOICE, m("events"), m("publish", { ask: "This message will be sent to every server following this channel. It can't be unpublished." })]),
       r("foot", "row", [REACTIONS, m("mentions")]),
