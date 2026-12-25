@@ -136,10 +136,16 @@ describe.skipIf(!canBrowse)("Quipline", () => {
 
   test("protected posts are seen by whoever is let in", async () => {
     const dae = await as(DAE, "settings");
-    await press(dae, ".space-audience input[type=checkbox]");
-    await Bun.sleep(300);
+    const box = `space()?.querySelector(".space-audience input[type=checkbox]")`;
+    // Closed before the server heard of it, which it does from the next page then: what's said there is what's so.
+    await so(dae, `${box} != null && !${box}.checked`);
+    await dae.evaluate(`WebSocket.prototype.send = () => undefined; ${box}.click()`);
+    await so(dae, `${box}.checked`);
+    await so(dae, "world.unstored === null");
     await dae.reload();
-    await so(dae, `space()?.querySelector(".space-audience input[type=checkbox]")?.checked === true`);
+    await so(dae, `${box}?.checked === true && world.waiting === 0`);
+    await dae.reload();
+    await so(dae, `${box}?.checked === true`);
     const gloria = await as(GLORIA, `@${id("dae")}`);
     await so(gloria, `find(".space-items", "These posts are protected") !== undefined`);
     await press(gloria, ".profile button", "Follow");
@@ -147,7 +153,7 @@ describe.skipIf(!canBrowse)("Quipline", () => {
     await so(dae, `find(".space-audience", "Gloria") !== undefined`);
     await press(dae, ".follow-requests-open");
     await press(dae, ".space-audience button", "Accept");
-    await gloria.reload();
+    // Without anything being loaded again.
     await so(gloria, `posts().length > 0 && find(".profile button", "Following") !== undefined`);
     // Those who followed before still do.
     const priya = await as(PRIYA, `@${id("dae")}`);

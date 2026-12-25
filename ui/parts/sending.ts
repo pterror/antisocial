@@ -1,7 +1,8 @@
 /** Acts that come to one thing for whoever does them, as a post and its pictures are: sent together, and given back together should it not be taken. */
+import { createSignal, onCleanup } from "solid-js";
 import { newKey, type ActOptions, type Client, type Key } from "../../client/index.ts";
 import type { Answered } from "../../public/failure.tsx";
-import { answered, type App } from "../compose.tsx";
+import { answered, shared, type App } from "../compose.tsx";
 
 /** What the acts carry, for giving back what they'd have come to. */
 export interface SentNote {
@@ -12,6 +13,18 @@ export interface SentNote {
 }
 
 type Done = Answered & { thing?: Key | null };
+
+/** Takes something back that hasn't been sent, while that can be; null when it can't. */
+export const takingBack = shared((app): ((thing: Key) => (() => void) | null) => {
+  const [waits, setWaits] = createSignal(0);
+  const again = () => { setWaits((x) => x + 1); };
+  onCleanup(app.client.onWaiting(again));
+  onCleanup(app.client.onStatus(again));
+  return (thing) => {
+    waits();
+    return app.client.isUnsent(thing) ? () => { app.client.discard(thing); } : null;
+  };
+});
 
 export interface Together {
   act: (act: string, args: Parameters<App["act"]>[1], o?: Pick<ActOptions, "whole">) => Promise<Done>;

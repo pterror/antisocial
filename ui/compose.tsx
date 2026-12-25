@@ -291,7 +291,8 @@ export function Composed(props: ComposedProps) {
   const loaded = createMemo(() => load(props.table, composition()));
 
   const [waits, setWaits] = createSignal(0);
-  onCleanup(props.client.onWaiting(() => { setWaits((x) => x + 1); }));
+  // What was on its way when the connection was lost can be taken back again.
+  for (const on of [props.client.onWaiting(() => { setWaits((x) => x + 1); }), props.client.onStatus(() => { setWaits((x) => x + 1); })]) onCleanup(on);
 
   const made = createMemo(() => {
     const { entries, of } = loaded();

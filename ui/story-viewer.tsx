@@ -34,6 +34,8 @@ export interface StoryGroup {
 
 export interface StoryNeeds {
   picture: (story: Row) => string | null;
+  /** Takes a story back that hasn't been sent, while that can be; null when it can't. */
+  takeBack?: (story: Row) => (() => void) | null;
   provide: Provide;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
@@ -64,16 +66,17 @@ export function StoryViewer(props: StoryViewerProps) {
   const [typing, setTyping] = createSignal(false);
   const g = () => props.groups[group()];
   const asked = new Map<number, Accessor<readonly Row[] | null>>();
-  /** A group's stories; one that ends meanwhile stays, for the others not to move under whoever looks. */
+  const [taken, setTaken] = createSignal<ReadonlySet<Key>>(new Set());
+  /** A group's stories; one that ends meanwhile stays, for the others not to move under whoever looks, but not one they took back. */
   const of = (i: number): Accessor<readonly Row[] | null> => {
     let a = asked.get(i);
     if (a === undefined) {
       a = runWithOwner(owner, () => untrack(() => {
         const now = props.groups[i]?.stories() ?? (() => []);
         return createMemo<readonly Row[] | null>((was) => {
-          const rows = now();
+          const rows = now()?.filter((r) => !taken().has(r.thing)) ?? null;
           if (rows === null || was === null) return rows;
-          return [...was.map((s) => rows.find((r) => r.thing === s.thing) ?? s), ...rows.filter((r) => !was.some((s) => s.thing === r.thing))];
+          return [...was.filter((s) => !taken().has(s.thing)).map((s) => rows.find((r) => r.thing === s.thing) ?? s), ...rows.filter((r) => !was.some((s) => s.thing === r.thing))];
         }, null);
       })) ?? (() => []);
       asked.set(i, a);
@@ -100,6 +103,13 @@ export function StoryViewer(props: StoryViewerProps) {
     const i = index();
     if (i !== null && i > 0) setIndex(i - 1);
     else if (group() > 0) enter(group() - 1, true);
+  };
+  /** On to the one after, which then stands where this did. */
+  const takeBack = (id: Key, back: () => void) => {
+    const last = (index() ?? 0) + 1 >= stories().length;
+    if (last) next();
+    setTaken(new Set([...taken(), id]));
+    back();
   };
   createEffect(() => {
     const all = of(group())();
@@ -184,6 +194,16 @@ export function StoryViewer(props: StoryViewerProps) {
                 <p class="story-text">{words(s()?.item)}</p>
               </Show>
             </div>
+            <Show when={(() => { const row = s(); return row === undefined ? null : n.takeBack?.(row); })()}>
+              {(back) => (
+                <p class="item-waiting story-waiting">
+                  Not sent yet{" "}
+                  <button type="button" class="item-take-back" onClick={() => { takeBack(id, back()); }}>
+                    Discard
+                  </button>
+                </p>
+              )}
+            </Show>
             <Show when={props.reply}>
               {(reply) => <Reply name={g()?.who.name ?? ""} label={props.replyLabel} reply={async (text) => { const row = s(); return row === undefined ? { ok: false, reason: "This story is gone." } : reply()(row, text); }} icon={n.icon} onTyping={setTyping} />}
             </Show>

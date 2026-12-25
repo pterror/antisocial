@@ -4,6 +4,7 @@ import { module } from "../compose.tsx";
 import type { Live } from "../live.ts";
 import { stories, storiesOptions } from "../modules/stories.tsx";
 import { whoIn } from "../parts/names.ts";
+import { takingBack } from "../parts/sending.ts";
 import { addStory, createStories, isSeen, pictureOfStory, replyToStory, storiesFollowed } from "../parts/stories.ts";
 import { storyViewerCommands } from "../story-viewer.tsx";
 
@@ -13,6 +14,7 @@ export default module({
   commands: storyViewerCommands,
   make: (o, app, of) => {
     const followed = storiesFollowed(app, of);
+    const takeBack = takingBack(app, of);
     const own = createStories(app, app.me);
     // Kept once looked at, as they say at once what has been seen; how the server counts it comes later.
     const owner = getOwner();
@@ -42,6 +44,7 @@ export default module({
       reply: replyToStory(app),
       add: addStory(app, of),
       picture: pictureOfStory,
+      takeBack: (story) => takeBack(story.thing),
       provide: app.provide,
       icon: app.icon,
     });

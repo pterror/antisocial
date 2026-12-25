@@ -32,7 +32,7 @@ describe.skipIf(!canBrowse)("files sent offline", () => {
   let files: string;
   beforeAll(async () => {
     files = mkdtempSync(join(tmpdir(), "offline-"));
-    for (let i = 0; i < 9; i++) await Bun.write(join(files, `o${String(i)}.svg`), picture(i * 40, "circle").replace("</svg>", `<!--${crypto.randomUUID()}--></svg>`));
+    for (let i = 0; i < 12; i++) await Bun.write(join(files, `o${String(i)}.svg`), picture(i * 40, "circle").replace("</svg>", `<!--${crypto.randomUUID()}--></svg>`));
   });
   afterAll(() => { rmSync(files, { recursive: true, force: true }); });
 
@@ -128,6 +128,23 @@ describe.skipIf(!canBrowse)("files sent offline", () => {
       await open(priya, own, "no signal here");
       await so(priya, `find(".story-card", "no signal here") !== undefined && fromHere(space().querySelector(".story-image"))`);
       await press(priya, ".story-close");
+      // Another, taken back from where it's looked at.
+      await priya.evaluate(`space().querySelector(".story-add").click()`);
+      await choose(priya, ".story-new input[type=file]", "o9.svg");
+      await type(priya, ".story-new-text", "not this one");
+      await press(priya, ".story-new-share");
+      await so(priya, `space().querySelector(".story-new") === null`);
+      await open(priya, own, "not this one");
+      await so(priya, `find(".story-card", "not this one")?.querySelector(".item-take-back") != null`);
+      await press(priya, ".story-pause");
+      await press(priya, ".story-card .item-take-back", "Discard");
+      await so(priya, `find(".story-card", "not this one") === undefined`);
+      await priya.keyboard.press("Escape");
+      await so(priya, `space().querySelector(".story-viewer") === null`);
+      await priya.evaluate(`${own}.click()`);
+      await so(priya, `space().querySelector(".story-card") !== null`);
+      expect(await priya.evaluate(`find(".story-card", "not this one") === undefined`)).toBe(true);
+      await priya.keyboard.press("Escape");
     });
     await settled(priya);
     await so(tomek, `world.who("${here.demo.people["priya" as keyof typeof here.demo.people]}")?.picture !== ${JSON.stringify(before)}`);
@@ -241,6 +258,109 @@ describe.skipIf(!canBrowse)("files sent offline", () => {
     await priya.evaluate(`[...${notice}.querySelectorAll("button")].at(-1).click()`);
     await so(priya, `${notice} === null`);
     await settled(priya);
+    await done(priya, tomek);
+  });
+
+  test("a post that's deleted while its picture is on its way is gone with it, and has one way out at a time", async () => {
+    const [priya, tomek] = await Promise.all([roomful(PRIYA), roomful(TOMEK)]);
+    for (const p of [priya, tomek]) await so(p, `words().length > 0`);
+    // The bytes never arrive.
+    await priya.evaluate(`{ const real = window.fetch; window.pieces = 0; window.fetch = (at, init) => { if (init?.method !== "PATCH") return real(at, init); pieces++; return new Promise((_, no) => { init.signal?.addEventListener("abort", () => { pieces--; no(new DOMException("aborted", "AbortError")); }); }); }; }`);
+    await choose(priya, ".composer input[type=file]", "o10.svg");
+    await so(priya, `space().querySelector(".attach-file[data-state=chosen] img") !== null && loaded(space().querySelector(".attach-file[data-state=chosen] img"))`);
+    await type(priya, ".composer .cm-content", "half of it");
+    await Bun.sleep(300);
+    await priya.keyboard.press("Enter");
+    await so(priya, `fromHere(item("half of it")?.querySelector(".attachment-image")) && item("half of it").dataset.waiting === undefined && world.waiting === 0 && pieces === 1`);
+    await so(tomek, `item("half of it") !== undefined`);
+    const picture = (await priya.evaluate(`[...item("half of it").querySelectorAll("[data-thing], .attachment")].map((x) => x.dataset.thing ?? x.dataset.id).find((x) => x) ?? null`)) as string | null;
+    const ways = async () => {
+      await priya.evaluate(`item("half of it").querySelector(".person-actions-open").click()`);
+      await so(priya, `all(".person-actions-menu:popover-open .person-action").length > 0`);
+      return priya.evaluate(`[item("half of it").querySelector(".item-take-back") !== null, all(".person-actions-menu:popover-open .person-action").some((x) => x.textContent.includes("Delete Message"))]`);
+    };
+    expect(await ways()).toEqual([false, true]);
+    await press(priya, ".person-actions-menu:popover-open .person-action", "Delete Message");
+    await press(priya, ".confirm-yes");
+    for (const p of [priya, tomek]) await so(p, `item("half of it") === undefined`);
+    await so(priya, "pieces === 0");
+    await settled(priya);
+    await priya.reload();
+    await so(priya, `words().length > 0 && item("half of it") === undefined && document.querySelector(".unsent") === null`);
+    if (picture !== null) expect(await priya.evaluate(`fetch("/media/${picture}").then((r) => r.status)`)).toBe(404);
+    await done(priya, tomek);
+  });
+
+  test("words refused in a page and a picture refused in a chat are in one notice, each there again after a reload and let go by itself, also in another tab", async () => {
+    const [priya, tomek] = await Promise.all([here.as(PRIYA, "jotter.notes/"), roomful(TOMEK)]);
+    await so(priya, `all(".tree-new").length === 1 && all(".tree-link").length > 0`);
+    await priya.evaluate(`all(".tree-new")[0].click()`);
+    await so(priya, `space().querySelector(".page-title")?.value === "Untitled" || space().querySelector(".page-title")?.textContent === "Untitled"`);
+    await priya.evaluate(`space().querySelector(".page-title").select()`);
+    await priya.keyboard.type("shared for a bit");
+    await priya.keyboard.press("Enter");
+    await priya.keyboard.type("one");
+    await so(priya, "world.waiting === 0");
+    const page = priya.url().split("/").at(-1) ?? "";
+    const act = (p: Page, name: string, args: unknown) => p.evaluate(`world.act(${JSON.stringify(name)}, ${JSON.stringify(args)}).done.then((o) => { if (!o.ok) throw new Error(o.why); return o.thing; })`);
+    for (const may of ["see", "write"]) await act(priya, "allow", { thing: page, act: may, stand: "self", who: here.demo.people["tomek" as keyof typeof here.demo.people] });
+    const thread = crypto.randomUUID();
+    await act(priya, "start_thread", { on: place("general"), name: "not for long", key: thread });
+
+    const base = new URL(tomek.url()).origin;
+    await tomek.goto(`${base}/https/jotter.notes/${page}`);
+    const line = `space()?.querySelector(".cm-content")`;
+    await so(tomek, `${line}?.textContent.includes("one") && ${line}.contentEditable === "true"`);
+    const chat = `${base}/https/roomful.chat/channels/${place("pond")}/${thread}`;
+    await Bun.sleep(1500);
+    await tomek.evaluate(`WebSocket.prototype.send = () => undefined`);
+    await tomek.evaluate(`(() => { const c = ${line}; c.focus(); getSelection().selectAllChildren(c); getSelection().collapseToEnd(); })()`);
+    await tomek.keyboard.press("End");
+    await tomek.keyboard.type(" on the train");
+    await so(tomek, "world.waiting > 0 && world.unstored === null");
+    // Nothing of it reached the server yet, and nothing does from the next page either.
+    await tomek.evaluateOnNewDocument(`{ const { send } = WebSocket.prototype; window.mute = sessionStorage.mute === "yes"; WebSocket.prototype.send = function (m) { if (window.mute && String(m).startsWith('{"act"')) return; send.call(this, m); }; }`);
+    await tomek.evaluate(`sessionStorage.mute = "yes"`);
+    await tomek.goto(chat);
+    await choose(tomek, ".composer input[type=file]", "o11.svg");
+    await so(tomek, `loaded(space().querySelector(".attach-file[data-state=chosen] img"))`);
+    await type(tomek, ".composer .cm-content", "in the tunnel");
+    await Bun.sleep(300);
+    await tomek.keyboard.press("Enter");
+    await so(tomek, `fromHere(item("in the tunnel")?.querySelector(".attachment-image"))`);
+    await so(tomek, "world.unstored === null");
+    for (const may of ["write", "see"]) await act(priya, "allow", { thing: page, act: may, stand: "self", who: here.demo.people["tomek" as keyof typeof here.demo.people], yes: false });
+    await act(priya, "remove", { thing: thread });
+    await tomek.evaluate(`sessionStorage.mute = "no"`);
+    await tomek.goto(`${base}/https/quipline.social/`);
+
+    const parts = `[...document.querySelectorAll(".unsent-page")].map((p) => [p.querySelector("strong").textContent, p.querySelector(".unsent-words")?.textContent ?? "", p.querySelectorAll(".unsent-files img").length])`;
+    const both = [[`Your message wasn't added.`, "in the tunnel", 1], ["What you wrote on “shared for a bit” wasn't added.", "one on the train", 0]];
+    // One behind the other isn't asked, as it draws nothing.
+    const like = async (p: Page, want: unknown[][]) => {
+      await p.bringToFront();
+      await so(p, `JSON.stringify((${parts}).map(([, w, n]) => [w, n])) === ${JSON.stringify(JSON.stringify(want.map(([, w, n]) => [w, n])))}`, 25_000);
+    };
+    await like(tomek, both);
+    await tomek.reload();
+    await like(tomek, both);
+    await so(tomek, `loaded(document.querySelector(".unsent-files img"))`);
+    const other = await tomek.browserContext().newPage();
+    await other.goto(`${base}/https/quipline.social/`);
+    await like(other, both);
+    // Let go in one tab it's gone in the other, and what's left is as it was.
+    const letGo = (p: Page, words: string) => p.evaluate(`[...document.querySelectorAll(".unsent-page")].find((x) => x.textContent.includes(${JSON.stringify(words)})).querySelector(".unsent-choices button:last-child").click()`);
+    await letGo(other, "in the tunnel");
+    for (const p of [tomek, other]) await like(p, both.slice(1));
+    await tomek.reload();
+    await like(tomek, both.slice(1));
+    await letGo(tomek, "on the train");
+    for (const p of [other, tomek]) await like(p, []);
+    await so(tomek, `document.querySelector(".unsent") === null`);
+    await tomek.reload();
+    await so(tomek, `all("article.item").length > 0`);
+    await settled(tomek);
+    expect(await tomek.evaluate(`document.querySelector(".unsent") === null`)).toBe(true);
     await done(priya, tomek);
   });
 });
