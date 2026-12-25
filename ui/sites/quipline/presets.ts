@@ -29,7 +29,7 @@ const POST: Region = r("item", "column", [
     r("side", "column", [m("avatar")], { size: 40 }),
     r("content", "column", [
       r("head", "row", [m("byline", { handle: true, time: "ago", avatar: false }), m("edit", { part: "tool", within: 60, times: 5 }), m("person-actions", { label: "More", actions: PERSON })]),
-      r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("attachments", { layout: "grid", altBadge: true, twiceLikes: true }), m("video", { autoplay: true }), POLL, m("quote"), m("mentions", { roles: false, broadcast: [] })]),
+      r("body", "column", [m("edit", { part: "mark", marker: "last-edited", history: true }), m("attachments", { layout: "grid", altBadge: true, twiceLikes: true }), m("video", { autoplay: true }), POLL, m("link-preview", { max: 1, pick: "last", layout: "large", withMedia: false }), m("quote"), m("mentions", { roles: false, broadcast: [] })]),
       r("foot", "row", [m("thread", { depth: 1 }), m("repost", { quote: true }), m("reactions", { say: "like" }), m("saved")]),
     ]),
   ]),
@@ -156,7 +156,7 @@ export const MESSAGES: Composition = {
   ]),
   item: r("item", "column", [
     r("head", "row", [m("byline", { time: "ago", avatar: true, heading: true })]),
-    r("body", "column", [m("attachments", { layout: "grid" }), m("video"), m("voice"), m("mentions", { roles: false, broadcast: [] })]),
+    r("body", "column", [m("attachments", { layout: "grid" }), m("video"), m("voice"), m("link-preview", { max: 1 }), m("mentions", { roles: false, broadcast: [] })]),
     r("foot", "row", [m("reactions", { say: "emoji", values: ["😂", "😲", "😢", "🔥", "👍", "👎"], open: true, any: true })]),
   ]),
 };
