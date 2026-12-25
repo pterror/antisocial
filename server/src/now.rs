@@ -911,7 +911,8 @@ async fn writer(world: Arc<World>, mut writes: mpsc::UnboundedReceiver<Write>, h
             let n = rest.iter().take_while(|w| sort(w) == sort(first)).count();
             let (now, later) = rest.split_at(n);
             rest = later;
-            if sort(first) < 4 && let Err(e) = write(&world, now).await {
+            // Once it's stopping, all it wrote is deleted at once.
+            if sort(first) < 4 && !world.stop.is_cancelled() && let Err(e) = write(&world, now).await {
                 tracing::warn!("writing down who is here: {e}");
             }
         }

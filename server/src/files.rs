@@ -58,7 +58,8 @@ async fn declare(State(world): State<Arc<World>>, headers: HeaderMap, Json(d): J
     if HeaderValue::from_str(&d.r#type).is_err() {
         return Err(Fault(StatusCode::BAD_REQUEST, "AN400", "\"type\" is a media type".into()));
     }
-    sqlx::query("insert into file (hash, size, type) values ($1, $2, $3) on conflict do nothing").bind(&h[..]).bind(d.size).bind(&d.r#type).execute(&world.reads).await?;
+    // Whoever says it first may be wrong about it. That's settled once bytes with this hash have been that many.
+    sqlx::query("insert into file (hash, size, type) values ($1, $2, $3) on conflict (hash) do update set size = excluded.size, type = excluded.type where file.arrived < file.size and file.size <> excluded.size").bind(&h[..]).bind(d.size).bind(&d.r#type).execute(&world.reads).await?;
     let size: i64 = sqlx::query_scalar("select size from file where hash = $1").bind(&h[..]).fetch_one(&world.reads).await?;
     let arrived = arrived(&world, &h).await.unwrap_or(0);
     Ok(Json(json!({"size": size, "arrived": arrived})).into_response())
@@ -99,6 +100,11 @@ async fn append(State(world): State<Arc<World>>, Path(h): Path<String>, headers:
     }
     let mut file = tokio::fs::File::from_std(file);
     let mut at = file.metadata().await?.len() as i64;
+    if at > size {
+        // Of what somebody was wrong about.
+        file.set_len(0).await?;
+        at = 0;
+    }
     if at != from {
         return Ok(told(at, StatusCode::CONFLICT));
     }
