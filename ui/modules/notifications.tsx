@@ -71,7 +71,7 @@ const WORDS: Record<string, string> = {
 
 export const notificationsOptions = options({
   title: opt.text("Notifications"),
-  /** Each `{ label, why }`, the reasons whose rows it shows (`*` for all), or `{ label, list }`. */
+  /** Each `{ label, why }`, the reasons whose rows it shows (`*` for all), or `{ label, list }`. What was said is there once, for the first of the reasons it's there for. */
   tabs: opt.json<Tab[]>([{ label: "All", why: ["*"], list: null }, { label: "Mentions", why: ["mention"], list: null }], tabsOf),
   /** What each reason is called; `mention` stands for those under it that have no words of their own. */
   words: opt.json(WORDS, (v) => ({ ...WORDS, ...wordsOf(v) })),
@@ -129,6 +129,14 @@ export function sectioned<R extends { notices: readonly Notice[] }>(sections: re
   return out.filter((s) => s.rows.length > 0);
 }
 
+/** The notices a tab shows: of what somebody said, only that of the first of the tab's reasons. */
+export function under(why: readonly Why[], list: readonly Notice[]): Notice[] {
+  const first = new Map<Key, number>();
+  const rank = (x: Notice): number => why.findIndex((w) => among(x.why, [w]));
+  for (const x of list) if (x.item !== null && rank(x) >= 0) first.set(x.item, Math.min(first.get(x.item) ?? Infinity, rank(x)));
+  return list.filter((x) => rank(x) >= 0 && (x.item === null || first.get(x.item) === rank(x)));
+}
+
 /** Notices as rows: those of a grouped reason about the same thing become one row, newest first. */
 export function rowsOf(o: Pick<NotificationsOptions, "grouped">, list: readonly Notice[]): { key: string; notices: Notice[] }[] {
   const rows = new Map<string, { key: string; notices: Notice[] }>();
@@ -173,7 +181,7 @@ function Notifications(props: { o: NotificationsOptions; n: NotificationsNeeds }
   const rows = createMemo<ReturnType<typeof rowsOf>>((was) => {
     const why = tabs[tab()]?.why ?? ["*"];
     const held = new Map(was.map((r) => [r.key, r]));
-    return rowsOf(o, n.notices().filter((x) => among(x.why, why))).map((r) => {
+    return rowsOf(o, under(why, n.notices())).map((r) => {
       const h = held.get(r.key);
       return h !== undefined && same(h.notices, r.notices) ? h : r;
     });

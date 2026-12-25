@@ -13,9 +13,9 @@ export default module({
   about: { label: "Start a thread", description: "Starting a thread from a message or from nothing, or a forum post: a name, labels, a first message.", places: "layout", fields: threadStartOptions.fields },
   lends: {
     startThread: (o, app) => (o.collapsed === null ? () => { opener(app, START)(""); } : null),
-    threadOn: (_o, app) => (message) => {
+    threadOn: (_o, app, of) => (message) => {
       const item = app.client.item(message);
-      const has = item === undefined ? null : threadOf({ thing: message, pos: 0, item });
+      const has = item === undefined ? null : threadOf(app, of)({ thing: message, pos: 0, item });
       if (has === null) opener(app, START)(message);
       else app.panel.set(has.thing);
     },
@@ -30,7 +30,7 @@ export default module({
         const made = await app.act("start_thread", { key: t.key, on, name: t.name, ...(t.idle === 0 ? {} : { idle: `${String(t.idle)} minutes` }) });
         return !made.ok || t.labels.length === 0 ? made : app.act("label_it", { thing: t.key, labels: [...t.labels] });
       },
-      say: (place, text) => app.act("say", { place, text, mentions: mentionedIn(app, of)(text) }),
+      say: async (place, text) => app.act("say", { place, text, ...(await mentionedIn(app, of)(text)) }),
       message: (id) => createThing(app.client, () => id).thing,
       editor: app.editor,
       suggest: suggestIn(app, of),

@@ -83,7 +83,7 @@ const bell = (space: string, mute: { shown: string; space: string }) =>
 
 /** Discord's audit log: each kind of deed as Discord words it. */
 const AUDIT: Obj[] = [
-  { action: "server-update", label: "Update Server", did: ["renamed"], on: "space", text: "{by} updated the server", detail: "Renamed it from {why} to {thing}" },
+  { action: "server-update", label: "Update Server", did: ["renamed"], on: "space", text: "{by} updated the server", detail: "Its name was {why}" },
   { action: "server-update", label: "Update Server", did: ["changed what it is for"], on: "space", text: "{by} updated the server", detail: "Changed its description" },
   { action: "server-update", label: "Update Server", did: ["changed a picture"], on: "space", text: "{by} updated the server", detail: "Changed its {why}" },
   { action: "server-update", label: "Update Server", did: ["changed how it looks", "changed the layout", "changed the welcome"], text: "{by} updated the server" },

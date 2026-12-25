@@ -9,8 +9,8 @@ import { For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Key, Row } from "../../client/index.ts";
 import { Avatar, Time } from "../../public/common.tsx";
 import { opt, options } from "../../public/space/options.ts";
-import { called, isThread, words } from "../item.ts";
-import { lastSaid, threadOf, type Inside } from "../parts/threads.ts";
+import { isThread, words } from "../item.ts";
+import { lastSaid, type Inside, type Started } from "../parts/threads.ts";
 
 const PARTS = ["started", "name", "count", "latest", "first", "picture", "activity"] as const;
 type Part = (typeof PARTS)[number];
@@ -27,6 +27,8 @@ export const threadSummaryOptions = options({
 export type ThreadSummaryOptions = ReturnType<typeof threadSummaryOptions.decode>;
 
 export interface ThreadSummaryNeeds {
+  /** The thread an item stands for: itself, or one started from it. */
+  thread: (item: Row) => Started | null;
   /** Opens a thread beside the list. */
   open: (thread: Key) => void;
   /** Its newest messages, asked for where a part shows something of them. */
@@ -42,19 +44,19 @@ export interface ThreadSummaryNeeds {
 export function threadSummary(o: ThreadSummaryOptions, n: ThreadSummaryNeeds) {
   return {
     item: (row: Row, depth: number) => (
-      <Show when={depth > 0 ? null : threadOf(row)?.thing} keyed>
-        {(id) => <Summary o={o} n={n} own={isThread(row.item)} id={id} thread={threadOf(row) ?? row} row={row} />}
+      <Show when={depth > 0 ? null : n.thread(row)}>
+        {(t) => <Show when={t().thing} keyed>{(id) => <Summary o={o} n={n} own={isThread(row.item)} id={id} thread={t()} />}</Show>}
       </Show>
     ),
   };
 }
 
-function Summary(props: { o: ThreadSummaryOptions; n: ThreadSummaryNeeds; row: Row; id: Key; thread: Row; own: boolean }) {
+function Summary(props: { o: ThreadSummaryOptions; n: ThreadSummaryNeeds; id: Key; thread: Started; own: boolean }) {
   const { o, n } = props;
   const open = () => { n.open(props.id); };
   const part = (p: Part): JSX.Element => {
-    if (p === "started") return <Show when={props.own}><Started n={n} thread={props.thread} open={open} /></Show>;
-    if (p === "name") return <button type="button" class="thread-summary-name" onClick={open}>{called(props.thread.item)}</button>;
+    if (p === "started") return <Show when={props.own}><StartedBy n={n} thread={props.thread} open={open} /></Show>;
+    if (p === "name") return <button type="button" class="thread-summary-name" onClick={open}>{props.thread.name}</button>;
     return <Said p={p} o={o} n={n} id={props.id} thread={props.thread} open={open} />;
   };
   return (
@@ -64,17 +66,17 @@ function Summary(props: { o: ThreadSummaryOptions; n: ThreadSummaryNeeds; row: R
   );
 }
 
-function Started(props: { n: ThreadSummaryNeeds; thread: Row; open: () => void }) {
+function StartedBy(props: { n: ThreadSummaryNeeds; thread: Started; open: () => void }) {
   return (
     <p class="thread-started">
       {props.n.icon("threads")}
-      <b>{props.n.nameOf(props.thread.item?.author ?? "")}</b> started a thread: <button type="button" class="thread-started-name" onClick={() => { props.open(); }}>{called(props.thread.item)}</button>.
+      <b>{props.n.nameOf(props.thread.by ?? "")}</b> started a thread: <button type="button" class="thread-started-name" onClick={() => { props.open(); }}>{props.thread.name}</button>.
     </p>
   );
 }
 
 /** A part that shows something of what was said in it. */
-function Said(props: { p: Part; o: ThreadSummaryOptions; n: ThreadSummaryNeeds; id: Key; thread: Row; open: () => void }) {
+function Said(props: { p: Part; o: ThreadSummaryOptions; n: ThreadSummaryNeeds; id: Key; thread: Started; open: () => void }) {
   const { o, n } = props;
   const inside = n.inside(() => props.id);
   const count = () => Math.max(0, inside.messages().length - o.uncounted);
@@ -95,7 +97,7 @@ function Said(props: { p: Part; o: ThreadSummaryOptions; n: ThreadSummaryNeeds; 
                 <Avatar id={m().item?.author ?? ""} name={name(m())} size={16} />
                 <b>{name(m())}</b>
                 <span class="thread-summary-text">{words(m().item)}</span>
-                <Time at={lastSaid(props.thread, inside)} as="ago" />
+                <Time at={lastSaid(props.thread.at, inside)} as="ago" />
               </span>
             )}
           </Show>
@@ -124,7 +126,7 @@ function Said(props: { p: Part; o: ThreadSummaryOptions; n: ThreadSummaryNeeds; 
         </Match>
         <Match when={props.p === "activity"}>
           <span class="thread-summary-activity">
-            <Time at={lastSaid(props.thread, inside)} as="ago" />
+            <Time at={lastSaid(props.thread.at, inside)} as="ago" />
           </span>
         </Match>
       </Switch>

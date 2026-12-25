@@ -57,7 +57,8 @@ export function unreads(o: UnreadsOptions, n: UnreadsNeeds) {
   return {
     draw: () => <Bar o={o} n={n} />,
     item: (row: Row, depth: number) => (
-      <Show when={o.line !== "" && depth === 0 && n.opened()?.first === row.pos}>
+      // What's drawn outside its list has no position to be the first at.
+      <Show when={o.line !== "" && depth === 0 && n.opened() !== null && n.opened()?.first === row.pos}>
         <div class="unread-line" role="separator" aria-label={o.line}>
           <span class="unread-line-label">{o.line}</span>
         </div>

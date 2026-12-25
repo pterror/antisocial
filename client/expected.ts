@@ -65,7 +65,7 @@ const own = (of: string, id: Key[], row: Fields | null): Expected => ({
   },
 });
 const OWN: Readonly<Record<string, readonly string[]>> = {
-  setting: ["about", "key"], mute: ["who"], hears: ["place", "why"], follow: ["place"], approved: ["who"], refuses: ["who"], member: ["of"], seen: ["place"],
+  setting: ["about", "key"], mute: ["who"], hears: ["place", "why"], follow: ["place"], approved: ["who"], known_as: ["place"], refuses: ["who"], member: ["of"], seen: ["place"],
 };
 
 /** A new thing in a place, last until the server gives it its position. */
@@ -85,17 +85,38 @@ const arrives = (args: Args, a: Around, place: Key, is: Item["is"], more: Partia
 /** The rows of a fact that goes along with a thing, which stand where a kind's one row does. */
 const rowsOf = (...rows: Fields[]): Fields => rows as unknown as Fields;
 
-/** One of a place's own emoji, wherever they're listed; null takes it out. */
-const emojiRow = (emoji: Key, next: (row: Fields) => Fields | null): Expected => ({
-  view: "emojis",
+/** The rows of a view that say `value` in `column`, wherever they're listed; null takes one out. */
+const rowsWith = (view: string, column: string, value: Json, next: (row: Fields) => Fields | null, where?: (args: Args) => boolean): Expected => ({
+  view,
+  ...(where === undefined ? {} : { where }),
   edit: (rows) => {
     for (const id of [...rows.keys()]) {
       const r = rows.get(id);
-      if (r?.emoji !== emoji) continue;
+      if (r?.[column] !== value) continue;
       const now = next(r);
       if (now === null) rows.delete(id);
       else rows.set(id, now);
     }
+  },
+});
+const emojiRow = (emoji: Key, next: (row: Fields) => Fields | null): Expected => rowsWith("emojis", "emoji", emoji, next);
+/** Somebody's own page, wherever it's shown. */
+const personRow = (person: Key, next: (row: Fields) => Fields): Expected => rowsWith("person", "key", person, next);
+
+/** A list with the one `same` finds in place of what it was, or taken out where that's null. */
+const withOne = (list: Json | undefined, same: (x: Fields) => boolean, one: Fields | null): Fields[] => {
+  const rest = (Array.isArray(list) ? (list as unknown as Fields[]) : []).filter((x) => !same(x));
+  return one === null ? rest : [...rest, one];
+};
+
+/** Whom somebody refuses something: `openly` is all that a restriction refuses, and the rest come with a block. */
+const refuses = (who: Key, restriction: boolean, on: boolean, until: string | null): Expected => ({
+  view: "mine",
+  where: (args) => args.of === "refuses",
+  edit: (rows) => {
+    const theirs = [...rows.keys()].filter((id) => { const r = rows.get(id); return r?.who === who && (r.act === "openly") === restriction; });
+    if (!on) for (const id of theirs) rows.delete(id);
+    else if (theirs.length === 0) rows.set(JSON.stringify([who, restriction]), { who, act: restriction ? "openly" : "see", until });
   },
 });
 
@@ -120,9 +141,31 @@ export const EXPECTED: Record<string, Expect> = {
   create_channel: (args, a) => [
     arrives(args, a, key(args.place), { named: { name: key(args.name) }, channel: { topic: str(args.topic), style: str(args.style) ?? "chat" } }, {}, { quiet: true }),
   ],
-  change: (args, a) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, said: { ...item.is?.said, body: key(args.text), ...(item.is?.said === undefined ? {} : { edited_at: new Date(a.at).toISOString() }) } } }) }],
-  rename: (args) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, named: { ...item.is?.named, name: key(args.name) } } }) }],
-  remove: (args) => [{ gone: key(args.thing) }, emojiRow(key(args.thing), () => null)],
+  change: (args, a) => [personRow(key(args.thing), (r) => ({ ...r, about: key(args.text) })), { thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, said: { ...item.is?.said, body: key(args.text), ...(item.is?.said === undefined ? {} : { edited_at: new Date(a.at).toISOString() }) } } }) }],
+  rename: (args) => [
+    { thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, named: { ...item.is?.named, name: key(args.name) } } }) },
+    personRow(key(args.thing), (r) => ({ ...r, name: key(args.name) })),
+  ],
+  describe: (args) => [{
+    thing: key(args.place),
+    alter: (item) => (item.is?.community === undefined || args.about === undefined ? item : { ...item, is: { ...item.is, community: { ...item.is.community, about: args.about } } }),
+  }],
+  set_picture: (args) => {
+    const use = key(args.use);
+    const one = str(args.picture) === null ? null : { use, picture: key(args.picture) };
+    const next = (list: Json | undefined) => rowsOf(...withOne(list, (x) => x.use === use, one)) as unknown as Json;
+    return [
+      { thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, pictured: next(item.is?.pictured) as unknown as Fields } }) },
+      personRow(key(args.thing), (r) => ({ ...r, pictures: next(r.pictures) })),
+    ];
+  },
+  take_handle: (args) => (args.within === undefined ? [personRow(key(args.thing), (r) => ({ ...r, handle: key(args.name) }))] : []),
+  set_detail: (args) => {
+    const [label, value] = [key(args.label), str(args.value)];
+    return [personRow(key(args.thing), (r) => ({ ...r, details: withOne(r.details, (x) => x.label === label, value === null ? null : { label, value }) }))];
+  },
+  be_known_as: (args, a) => (args.person === undefined || args.person === a.me ? [own("known_as", [key(args.place)], { place: key(args.place), person: a.me, name: str(args.name), picture: str(args.picture), about: str(args.about) })] : []),
+  remove: (args) => [{ gone: key(args.thing) }, emojiRow(key(args.thing), () => null), rowsWith("roles", "role", key(args.thing), () => null)],
   take_out: (args) => [{ out: key(args.place), thing: key(args.thing) }],
   move: (args, a) => {
     const item = a.item(key(args.thing));
@@ -227,6 +270,8 @@ export const EXPECTED: Record<string, Expect> = {
     }];
   },
   mute: (args) => [own("mute", [key(args.who)], yes(args) ? { who: key(args.who), until: str(args.until) } : null)],
+  block: (args) => [refuses(key(args.who), false, yes(args), str(args.until))],
+  restrict: (args) => [refuses(key(args.who), true, yes(args), str(args.until))],
   hear: (args) => [own("hears", [key(args.place), key(args.why)], args.yes === null ? null : { place: key(args.place), why: key(args.why), yes: yes(args) })],
   follow: (args, a) => [
     own("follow", [key(args.place)], yes(args) ? { place: key(args.place), since: new Date(a.at).toISOString() } : null),
@@ -236,6 +281,25 @@ export const EXPECTED: Record<string, Expect> = {
     own("approved", [key(args.person)], yes(args) ? { who: key(args.person), since: new Date(a.at).toISOString() } : null),
     { view: "requests", edit: (rows) => { for (const id of [...rows.keys()]) if (rows.get(id)?.what === "friend" && rows.get(id)?.person === args.person) rows.delete(id); } },
   ],
+  ignore: (args) => (yes(args) ? [rowsWith("requests", "person", key(args.who), (r) => (r.what === "friend" || r.what === "follow" ? null : r))] : []),
+  change_role: (args) => [rowsWith("roles", "role", key(args.role), (r) => ({
+    ...r,
+    ...(str(args.name) === null ? {} : { name: key(args.name) }),
+    ...(str(args.color) === null ? {} : { color: args.color === "" ? null : key(args.color) }),
+    ...(typeof args.apart === "boolean" ? { apart: args.apart } : {}),
+    ...(typeof args.mentionable === "boolean" ? { mentionable: args.mentionable } : {}),
+    ...(typeof args.rank === "number" ? { rank: args.rank } : {}),
+  }))],
+  send_away: (args) => [rowsWith("members", "person", key(args.person), () => null, (v) => v.place === args.place)],
+  end_invite: (args) => [rowsWith("invites", "code", key(args.code), () => null)],
+  pause_invites: (args) => [{
+    view: "facts",
+    where: (v) => v.fact === "invites_paused" && v.thing === args.place,
+    edit: (rows) => {
+      for (const id of [...rows.keys()]) rows.delete(id);
+      if (yes(args)) rows.set(key(args.place), { place: key(args.place), until: str(args.until) });
+    },
+  }],
   give_role: (args) => [{
     view: "facts",
     where: (v) => v.fact === "member" && v.thing === args.role,

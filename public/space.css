@@ -946,14 +946,14 @@ li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
 .space-profile { display: grid; gap: var(--gap); min-inline-size: min(380px, 80vw); padding: calc(var(--gap) * 1.5); }
 .space-profile-space { color: var(--text-quiet); font-weight: 500; }
 .space-profile-note { color: var(--text-quiet); font-size: .9em; }
-:is(.invite-body, .remove-people-body) { position: relative; }
+:is(.invite-body, .remove-people-body, .space-profile) { position: relative; }
 .invite-body { display: grid; gap: 12px; padding: calc(var(--gap) * 1.5); }
 .invite-body h2 { margin: 0; padding-inline-end: 40px; }
 .invite-body .space-invite-row { display: flex; gap: 8px; }
 .invite-body .space-invite-link { flex: 1; min-inline-size: 0; }
 .invite-body .space-invite-note { margin: 0; color: var(--text-quiet); font-size: .9em; }
 .invite-body .primary, .accept-invite .primary { padding: 9px 18px; border: 0; border-radius: 6px; font-weight: 600; }
-:is(.invite-body, .remove-people-body) .close { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
+:is(.invite-body, .remove-people-body, .space-profile) > .close { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
 .remove-people-body { display: grid; gap: 10px; min-inline-size: min(420px, 80vw); padding: calc(var(--gap) * 1.5); }
 .remove-people-list { display: grid; gap: 6px; }
 .remove-people-list button { padding: 4px 12px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .6); background: var(--surface-2); }
