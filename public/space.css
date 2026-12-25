@@ -418,7 +418,7 @@ button.thread-link { color: var(--accent-ink); font-weight: 600; font-size: .9em
   .story-progress li[data-state="playing"] { animation: none; background: #fff; }
 }
 
-.quoted .item-foot { display: none; }
+.quoted :is(.item-foot, .person-actions) { display: none; }
 .cm-editor .cm-scroller { font-family: inherit; line-height: inherit; }
 .item:not(:hover, :focus-within) .reaction-open, .item:not(:hover, :focus-within) button.thread-link[data-count="0"] { opacity: 0; }
 
@@ -632,6 +632,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 .community-banner { block-size: 128px; background: var(--banner); border-radius: 0 0 0 0; }
 .space-community { align-items: end; gap: 16px; padding: 0 24px 16px; margin-block-start: -32px; }
 .community-header[data-parts="name"] { display: flex; flex: 1; align-items: end; gap: 16px; min-inline-size: 0; }
+.community-header[data-parts~="mod"] { display: flex; align-items: center; gap: 8px; }
 .community-icon .avatar { border: 4px solid var(--bg); box-sizing: content-box; }
 .community-name { flex: 1; font-size: 1.9em; }
 .space-community > .space-actions[data-region] { flex: 0 0 auto; align-items: center; gap: 8px; }
@@ -692,7 +693,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space[data-composition="forum"]) .item { margin-block-end: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
 :where(.space[data-composition="forum"]) .replies .item { margin: 0; border: 0; padding-inline-end: 0; }
 :where(.space[data-composition="forum"]) .space-aside { padding-block-start: 12px; }
-:where(.space[data-composition="forum"]) .about { inline-size: auto; }
+:where(.space[data-composition="forum"]) .about { inline-size: auto; margin: 0 16px 12px; }
 
 /* Photoloop: photos. A rail of pages, a narrow feed, the viewer and suggestions beside it. */
 :where(.space[data-composition="photos"]) { justify-content: center; gap: 32px; }
@@ -1264,6 +1265,7 @@ button.edited:hover { text-decoration: underline; }
 .channel[data-unread] { color: var(--text); }
 .channel[data-unread] .channel-name { font-weight: 700; }
 .spaces-mentions { position: absolute; inset-inline-end: -4px; inset-block-end: -4px; box-shadow: 0 0 0 3px var(--rail, var(--surface-2)); }
+:where(.space[data-composition="forum"]) .spaces-mentions { position: static; margin-inline-start: auto; box-shadow: none; }
 .spaces-item[data-unread]:not(:hover, [aria-current])::before { transform: scale(1, .2); }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .channel { position: relative; }
 :where(.space:is([data-composition="server"], [data-composition="dms"])) .channel[data-unread]::before { content: ""; position: absolute; inset-inline-start: -8px; inline-size: 4px; block-size: 8px; border-radius: 0 4px 4px 0; background: var(--text); }
