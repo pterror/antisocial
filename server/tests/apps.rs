@@ -18,7 +18,8 @@ async fn what_goes_along_with_a_thing_does() {
 
     bo.act("label_it", json!({"thing": post, "labels": [label]})).await;
     let m = ada.find("the label", |m| m["thing"] == json!(post) && m.get("is").is_some()).await;
-    assert_eq!(m["is"], json!({"labeled": [{"label": label}]}));
+    // The words come along where the server was still telling of those.
+    assert_eq!(m["is"]["labeled"], json!([{"label": label}]));
     let (_, m) = ada.open("labeled", json!({"place": room, "label": label})).await;
     assert_eq!(row(&m, post)["item"]["is"]["labeled"], json!([{"label": label}]), "{m}");
     bo.act("label_it", json!({"thing": post, "labels": []})).await;
@@ -183,5 +184,23 @@ async fn a_hidden_poll_says_nothing_until_one_has_voted() {
     // Once it's over, they're told without asking.
     let m = cy.find("the result", |m| m["view"] == n && m["rows"][0][2]["over"] == true).await;
     assert_eq!(m["rows"][0][2]["chosen"], 1, "{m}");
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_with_rules_of_its_own_is_still_one_when_it_is_put_somewhere() {
+    let t = Test::new("still").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let (place, room) = ada.community(&t, true).await;
+    let hidden = ada.make("create_channel", json!({"place": place, "name": "hidden"})).await;
+    ada.act("allow", json!({"thing": hidden, "act": "see", "stand": "anyone", "yes": false})).await;
+    ada.act("allow", json!({"thing": hidden, "act": "see", "stand": "self", "who": ada.key(), "yes": true})).await;
+    let (_, m) = ada.open("holds", json!({"place": place})).await;
+    assert_eq!(row(&m, hidden)["item"]["has"], json!(["channel"]), "{m}");
+    ada.act("put", json!({"thing": hidden, "place": room})).await;
+    ada.act("take_out", json!({"thing": hidden, "place": room})).await;
+    let heard = ada.settle().await;
+    assert!(!heard.iter().any(|m| m["thing"] == json!(hidden) && m["has"] == json!([])), "{heard:#?}");
     s.stop().await;
 }

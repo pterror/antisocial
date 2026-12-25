@@ -27,6 +27,12 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 
 **Kept answers.** Counts (`tally`), words, notices, scores and history are written by triggers in the transaction of the fact, so they're never behind it, except scores: those wait in `rank_due` for `rank_again()`. A count can have several rows, which readers add up, so that people liking the same post don't wait for each other.
 
+What's in a place is kept by what it has as well: `has_in` has a row for each thing and each of link, image, poll and so on, so three photos among a million posts are found at once, and `amount_of` how many there are with exactly which. Both are for whoever sees everything there. `apart_in` has the few things that have rules of their own, or something in them that has, and `counted_in` asks about only those, so what somebody is told is a count of what they see. A thing that's only words has no row in any of them.
+
+A deed is found from every place above where it was done (`deed_in`), written down as it's done, since a post can be gone by the time that somebody looks at what was removed from it.
+
+A place's scores are kept by the rankings that whoever arranges it chose (`rank_by`), and by those that somebody asked for, until nobody has for a week (`rank_asked`, `ranks_unasked`). Those that are there when it begins are scored a portion at a time, the newest first.
+
 **What's chosen, by whom.** Each is a row, and without one it's as in the last column.
 
 | choice | whose | act | otherwise |
@@ -37,9 +43,17 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 | whether my words stay when I go | me | `delete_me`, `words_stay` | they stay, with no name |
 | who runs a group chat | its people | `start_group`, `run_by`, then `allow` and `no_rule` | everyone in it |
 
-`remove_mine` erases what I wrote, in one place or everywhere, without my leaving. A post with others' replies in it stays as an empty one, and a place with others in it stays. With `delete_me` nobody is there under that name any more, and nobody can act as them, once it returns. Either does its first portion then, and `run_later` the rest. It goes before a place's `keep_for`: a place can't hold on to what its author erased.
+`remove_mine` erases what I wrote, in one place or everywhere, without my leaving. A post that others' replies hang from keeps its place, empty as below, and a place with others in it stays. With `delete_me` nobody is there under that name any more, and nobody can act as them, once it returns. Either does its first portion then, and `run_later` the rest. It goes before a place's `keep_for`: a place can't hold on to what its author erased.
 
 Whoever runs a place can change its rules, so `oversee` with no keeps out only an owner who agrees to it. Changing it is in `deeds`.
+
+**Removing** (`remove`). What's removed goes with what's only its author's in it. What somebody else said in it, in a thread about it or in answer to it stays, wherever it hangs. Then only the place is kept: no words, name or author, `until` is `-infinity`, so that no list has it but those that ask for it (`place` and `from`, and `replies`, which is a tree), and what's in it is under the same rules as before. It can be answered, and not put anywhere else, copied or said more with. `gone` has everything that was removed, by whom, and there until the last that hangs from it goes too (`goes_too`). So a thing is there, removed, or gone for good, and whether its place is kept is only a matter of what hangs from it. `keeps_place` has which ways of pointing at something count as hanging: an answer does, a quote doesn't, and that's a row. A picture or a poll's answers go with what they were said with, unless somebody commented on them.
+
+A place, such as a channel, goes with everything in it, whoever wrote it: outside of it those words would be under no rules but their authors'. Likes, votes and reactions are about the thing, and stay or go with it. A thread that's elsewhere too is only no longer `under` a channel that goes.
+
+**What an act may not be done with** (`allow_with`): votes against, one emoji, polls with ten answers. `may` says who may do an act, and `may_with` what it may not be done with, as a jsonpath on the act's arguments: `vote`, `$.value < 0`. Each place says it for all that's in it, for everyone or for some, and `yes` spares some of what the same place refuses. Unlike with `may`, nothing nearer loosens it, or an author could for their own post. It's looked at in `perform_as`, so it holds for whatever is asked by name, and not for what a maker's function calls directly.
+
+**A part of a layout is known by its `key`**, so people can change a page that has no rows here since its site draws it (`my_part` with `place`, `layout` and `key`). Whoever draws it puts the changes over what it has.
 
 **Filters** (`add_filter`) refuse, hold or tell of words in a place, at any depth and of any kind, edits and names included. A place without any above it does nothing for those elsewhere: `attended` has the places that have or had a filter, a rule or a time to keep things, and whoever acts looks up from where they are. The world is a place too, and a filter there is everyone's. **"When this happens, do that"** (`when_then`) waits for a row of any registered fact to come or go, and does any act, as the person whose rule it is and with their rights at that moment. It happens in `run_later`, so whoever set it off doesn't wait. **A profile** (`create_profile`, `appear_as`) is a thing whose members can appear as it, in one place or everywhere. It doesn't hide who wrote what: `author` is still the person. With `share_profile` somebody's own page becomes one too: those they ask can appear as it, say things there and change how it looks, and it stays theirs. Whoever leaves doesn't appear as it any more.
 

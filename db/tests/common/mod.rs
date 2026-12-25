@@ -17,10 +17,13 @@ pub enum Arg {
     Texts(Vec<&'static str>),
     NoId,
     NoText,
+    NoTexts,
     Time(&'static str),
     NoTime,
     Count(i32),
     Yes(bool),
+    Real(f64),
+    NoReal,
 }
 pub use Arg::*;
 
@@ -84,6 +87,26 @@ impl World {
         if args.len() == 10 && query.contains("$12") {
             args.extend([NoText, NoId]);
         }
+        // And lists of what's in a place, whatever it has.
+        if query == world_db::queries::PLACE && args.len() == 4
+            || query == world_db::queries::FEED && args.len() == 4
+            || query == world_db::queries::FEED_OF && args.len() == 5
+        {
+            args.push(NoTexts);
+        }
+        if query == world_db::queries::PLACE && args.len() == 5
+            || query == world_db::queries::PLACE_FROM && args.len() == 4
+        {
+            args.push(Yes(false));
+        } else if query == world_db::queries::RANKED && args.len() == 7 {
+            args.push(Count(1000));
+        } else if query == world_db::queries::PAGES && args.len() == 5 {
+            args.push(Yes(false));
+        } else if (query == world_db::queries::SEARCH || query == world_db::queries::SEARCH_IN)
+            && args.len() == 12
+        {
+            args.push(Count(0));
+        }
         let sql = format!("select to_jsonb(q) from ({}) q", query.trim());
         let mut q = sqlx::query_scalar::<_, Value>(AssertSqlSafe(sql));
         for a in args {
@@ -98,9 +121,12 @@ impl World {
                 ),
                 NoId => q.bind(None::<i64>),
                 NoText => q.bind(None::<String>),
+                NoTexts => q.bind(None::<Vec<String>>),
                 NoTime => q.bind(None::<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>>),
                 Count(v) => q.bind(v),
                 Yes(v) => q.bind(v),
+                Real(v) => q.bind(v),
+                NoReal => q.bind(None::<f64>),
             };
         }
         q.fetch_all(&self.db).await.unwrap()

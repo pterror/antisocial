@@ -111,10 +111,16 @@ pub async fn start(config: Config) -> Result<Running, Error> {
 
     let catalog = Arc::new(ArcSwap::from_pointee(catalog::Catalog::default()));
     let (wal_to, wal) = mpsc::channel(4096);
-    let (ready_to, ready) = oneshot::channel();
+    let (ready_to, mut ready) = oneshot::channel();
     let hub_db = db::pool(options.clone(), 4, None);
     let following = tokio::spawn(wal::follow(options.clone(), hub_db.clone(), config.keep_slot, catalog.clone(), wal_to, ready_to));
-    tokio::time::timeout(Duration::from_secs(30), ready).await.map_err(|_| "Postgres doesn't give out its log")??;
+    // It begins once whatever was open in Postgres has ended, which can take as long as somebody's import does.
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), &mut ready).await {
+            Ok(r) => break r.map_err(|_| "Postgres doesn't give out its log")?,
+            Err(_) => tracing::warn!("waiting for Postgres's log, which begins once every transaction that's open now has ended"),
+        }
+    }
 
     let (now_to, now_cmds) = mpsc::unbounded_channel();
     let (hub_to, hub_cmds) = mpsc::channel(4096);

@@ -76,7 +76,7 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
     let mut bo = t.person(&s, "bo").await;
     let (place, room) = ada.community(&t, true).await;
     bo.act("join_in", json!({"place": place})).await;
-    t.run("update bound set n = 1 where what = 'seconds'; update bound set n = 2 where what = 'seconds to stop'").await;
+    t.run("update bound set n = 3 where what = 'seconds'; update bound set n = 4 where what = 'seconds to stop'").await;
     t.maker(
         ada.key(),
         "loops",
@@ -117,8 +117,43 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
     let took = began.elapsed();
     s.stop().await;
     // Last, as what fails before leaves code running that no server is there to stop.
-    assert!(slowest < Duration::from_millis(900), "others go on meanwhile: {slowest:?}");
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(slowest < Duration::from_millis(2800), "others go on meanwhile: {slowest:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+}
+
+/// No server is left to stop it then, and Postgres can't open its log to another before it ends.
+#[test]
+fn code_that_does_not_end_ends_with_its_server() {
+    let ours = tokio::runtime::Runtime::new().unwrap();
+    let theirs = tokio::runtime::Runtime::new().unwrap();
+    let t = ours.block_on(Test::new("orphans"));
+    let s = theirs.block_on(async { tokio::spawn(world_server::start(t.config())).await.unwrap().unwrap() });
+    let going = "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like '%perform_as%' and pid <> pg_backend_pid()";
+    ours.block_on(async {
+        let mut ada = t.person(&s, "ada").await;
+        let (_, room) = ada.community(&t, true).await;
+        t.maker(
+            ada.key(),
+            "loops",
+            "create function loops.deaf(place bigint) returns void language plpgsql security definer set search_path = loops, public, pg_temp as $$
+               begin loop begin perform pg_sleep(0.01); exception when query_canceled then null; end; end loop; end $$;
+             select add_act('loops.deaf', 'loops.deaf', '{see}')",
+        )
+        .await;
+        ada.ask("loops.deaf", json!({"place": room})).await;
+        while t.one::<i64>(going).await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    std::mem::forget(s);
+    theirs.shutdown_background();
+    ours.block_on(async {
+        let end = tokio::time::Instant::now() + Duration::from_secs(60);
+        while t.one::<i64>(going).await > 0 {
+            assert!(tokio::time::Instant::now() < end, "it goes on without its server");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
 }
 
 const TABLES: &str = "

@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Model {
     pub views: BTreeMap<i64, View>,
+    /// Whose own aren't new to them.
+    pub me: Option<Uuid>,
 }
 pub struct View {
     /// The place it is of, or for a feed those it's from.
@@ -19,6 +21,8 @@ pub struct View {
     pub ready: bool,
     /// For a view of only some of a place.
     pub only: Option<fn(&serde_json::Map<String, Value>) -> bool>,
+    /// It shows what was removed and keeps its place.
+    pub removed: bool,
 }
 
 impl View {
@@ -39,10 +43,19 @@ impl View {
 impl Model {
     /// `old` is what was kept of it from before, whose versions it was opened with.
     pub fn open(&mut self, n: i64, place: Option<Uuid>, only: Option<fn(&serde_json::Map<String, Value>) -> bool>, old: Option<View>) {
-        let old = old.unwrap_or(View { place, places: None, rows: Default::default(), versions: Default::default(), refused: false, ready: false, only });
+        let old = old.unwrap_or(View {
+            place,
+            places: None,
+            rows: Default::default(),
+            versions: Default::default(),
+            refused: false,
+            ready: false,
+            only,
+            removed: false,
+        });
         // What has no version wasn't said to be had, so if it's still there it comes again.
         let rows = old.rows.into_iter().filter(|r| old.versions.contains_key(&r.0)).collect();
-        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, ready: false, only });
+        self.views.insert(n, View { place, places: old.places, rows, versions: old.versions, refused: false, ready: false, only, removed: false });
     }
 
     pub fn take(&mut self, m: &Value) {
@@ -70,7 +83,10 @@ impl Model {
                 v.rows.remove(g.as_str().unwrap());
                 v.versions.remove(g.as_str().unwrap());
             }
+        } else if let Some(p) = m.get("new") {
+            self.count(p, m);
         } else if let Some(p) = m.get("in") {
+            self.count(p, m);
             let mut row = m.as_object().unwrap().clone();
             row.remove("in");
             row.remove("people");
@@ -79,7 +95,10 @@ impl Model {
                 let mut row = row.clone();
                 if feed {
                     row.insert("place".into(), p.clone());
-                } else if v.only.is_some_and(|only| !only(&row)) {
+                }
+                if v.only.is_some_and(|only| !only(&row)) || !v.removed && row.get("item").is_some_and(|i| i.get("removed").is_some()) {
+                    v.rows.remove(&id);
+                    v.versions.remove(&id);
                     continue;
                 }
                 v.versions.remove(&id);
@@ -104,8 +123,8 @@ impl Model {
                 for (k, v) in m.as_object().unwrap() {
                     match &**k {
                         "thing" | "people" => {}
-                        // What's in a thing is only shown where the thing is a row.
-                        "parts" if part => {}
+                        // What's in a thing, and what there is of that, is only shown where the thing is a row.
+                        "parts" | "has" if part => {}
                         "is" => {
                             for (kind, row) in v.as_object().unwrap() {
                                 if row.is_null() {
@@ -119,6 +138,22 @@ impl Model {
                     }
                 }
             });
+        }
+    }
+
+    /// What's `unread` goes up by what comes after the last that was counted.
+    fn count(&mut self, place: &Value, m: &Value) {
+        for v in self.views.values_mut().filter(|v| v.ready) {
+            let id = place.as_str().unwrap();
+            let Some(row) = v.rows.get_mut(id).filter(|r| r.get("n").is_some()) else { continue };
+            if m["pos"].as_i64() <= row["last"].as_i64() {
+                continue;
+            }
+            row["last"] = m["pos"].clone();
+            if m["quiet"] != true && m["actor"] != json!(self.me) {
+                row["n"] = json!(row["n"].as_i64().unwrap() + 1);
+            }
+            v.versions.remove(id);
         }
     }
 
@@ -142,7 +177,7 @@ impl Model {
 }
 
 fn put(item: &mut Value, k: &str, v: &Value) {
-    let empty = v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(|o| o.is_empty());
+    let empty = k == "removed" && v.is_null() || v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(|o| o.is_empty());
     if empty {
         item.as_object_mut().unwrap().remove(k);
     } else {

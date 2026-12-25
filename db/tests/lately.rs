@@ -157,7 +157,7 @@ async fn letting_somebody_follow_asks_nothing_of_them(db: PgPool) {
     };
     w.act(b, "follow", json!({"place": a})).await;
     let p = page(b, a).await;
-    assert_eq!((&p["private"], &p["posts"]), (&json!(false), &Value::Null));
+    assert_eq!((&p["private"], &p["posts"]), (&json!(false), &json!(0)));
     assert!(p["joined"].is_string());
     let post = w.say(a, a, "one").await;
     w.act(a, "go_private", json!({})).await;

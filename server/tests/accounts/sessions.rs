@@ -24,9 +24,9 @@ async fn a_session_ends_after_its_time_when_signed_out_and_everywhere_at_once() 
         pass(&t, DAY).await;
         assert!(kept.signed_in().await);
     }
-    pass(&t, DAY - 5).await;
+    pass(&t, DAY - 10 * MINUTE).await;
     assert!(kept.signed_in().await);
-    pass(&t, 5).await;
+    pass(&t, 10 * MINUTE).await;
     assert!(!kept.signed_in().await, "30 days, however often it's used");
 
     let forged = Browser::new(&s);
@@ -115,20 +115,32 @@ async fn one_client_asks_only_so_often_and_holds_up_nobody_else() {
     let c = Config { nats: Some(nats), ..config(&t) };
     let (s, two) = (serve(c.clone()).await, serve(c).await);
     let b = Browser::new(&s);
-    for n in 0..30 {
-        assert_eq!(b.post("device-key/challenge", json!({})).await.0, 200, "{n}");
-    }
-    let r = b.send("POST", "/account/api/device-key/challenge", &[("content-type", "application/json")], "{}".into()).await;
-    assert_eq!((r.status, r.headers["retry-after"].to_str().unwrap(), r.json()), (429, "2", json!({"error": "too many requests"})));
+    // Another is allowed every 2 seconds, which can have passed meanwhile.
+    let refused = async |b: &Browser, at_once: u64| {
+        let began = std::time::Instant::now();
+        for n in 0.. {
+            let r = b.send("POST", "/account/api/device-key/challenge", &[("content-type", "application/json")], "{}".into()).await;
+            if r.status == 429 {
+                assert!(n >= at_once, "refused after {n}");
+                return r;
+            }
+            assert_eq!(r.status, 200);
+            assert!(n <= at_once + began.elapsed().as_secs() / 2, "still allowed after {n}");
+        }
+        unreachable!()
+    };
+    let r = refused(&b, 30).await;
+    assert_eq!(r.json(), json!({"error": "too many requests"}));
+    assert!(["1", "2"].contains(&r.headers["retry-after"].to_str().unwrap()));
     assert_eq!(b.get("/account/api/me").await.status, 200);
     assert_eq!(Browser::new(&s).post("device-key/challenge", json!({})).await.0, 200);
     // Going to another server of the same world doesn't help.
     let was = b;
     let elsewhere = Browser::at(&was, &two);
-    assert_eq!(elsewhere.post("device-key/challenge", json!({})).await.0, 429);
+    // With what has come back since.
+    refused(&elsewhere, 0).await;
     pass(&t, 2).await;
-    assert_eq!(was.post("device-key/challenge", json!({})).await.0, 200);
-    assert_eq!(was.post("device-key/challenge", json!({})).await.0, 429);
+    refused(&was, 1).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

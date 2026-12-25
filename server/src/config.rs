@@ -47,9 +47,10 @@ pub struct Config {
     /// Previews and their pictures kept in memory, in bytes
     #[arg(long, env = "PREVIEW_KEEP", default_value_t = 64 << 20)]
     pub preview_keep: u64,
-    /// Addresses on this machine that previews are fetched from all the same, for tests. Exists only in debug builds
+    /// Addresses in this network that previews are fetched from all the same, for tests, e.g. 127.0.0.1:8080. Exists only in
+    /// debug builds, and only together with --dev-sign-in
     #[cfg(debug_assertions)]
-    #[arg(skip)]
+    #[arg(long, env = "PREVIEW_ANYWAY", value_delimiter = ',')]
     pub preview_anyway: Vec<SocketAddr>,
 
     /// Where people reach this, e.g. https://example.org. Passkeys, links in mail and other apps are bound to it, and with
@@ -145,6 +146,10 @@ pub struct Config {
     /// How often rankings are brought up to date, in milliseconds
     #[arg(long, env = "RANK_MS", default_value = "500", value_parser = ms)]
     pub rank_every: Duration,
+    /// How many days a place's ranking is kept that somebody asked for and nobody arranging the place chose, since anybody
+    /// last did
+    #[arg(long, env = "RANK_DAYS", default_value_t = 7)]
+    pub rank_days: i32,
     /// How often a silent connection is asked if it's there, in milliseconds. After two it's gone
     #[arg(long, env = "PING_MS", default_value = "15000", value_parser = ms)]
     pub ping_every: Duration,

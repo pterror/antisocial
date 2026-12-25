@@ -591,3 +591,119 @@ async fn people_write_their_own_name_and_nobody_elses(db: PgPool) {
         json!("Priya R")
     );
 }
+
+/// What may not be done with an act is refused by whoever keeps order above, whatever anybody nearer says.
+#[sqlx::test(migrations = "./migrations")]
+async fn an_act_can_be_ruled_out_by_what_it_is_done_with(db: PgPool) {
+    let w = World::new(db);
+    let [ada, bo, cy] = [
+        w.person("ada").await,
+        w.person("bo").await,
+        w.person("cy").await,
+    ];
+    let (server, general) = w.community(ada, true).await;
+    let (other, _) = w.community(ada, true).await;
+    for p in [bo, cy] {
+        for s in [server, other] {
+            w.act(p, "join_in", json!({"place": s})).await;
+        }
+    }
+    let post = w.say(bo, general, "a post").await;
+    let no = || Err("AN403".to_owned());
+    let against = json!({"thing": server, "act": "vote", "given": "$.value < 0"});
+    assert_eq!(w.try_act(bo, "allow_with", against.clone()).await, no());
+    w.act(ada, "allow_with", against).await;
+    let vote = async |who, thing, value: Value| {
+        w.try_act(who, "vote", json!({"thing": thing, "value": value}))
+            .await
+    };
+    assert_eq!(vote(cy, post, json!(-1)).await, no());
+    // Nor as text, nor by whoever owns the place.
+    assert_eq!(vote(cy, post, json!("-7")).await, no());
+    assert_eq!(vote(ada, post, json!(-1)).await, no());
+    assert_eq!(vote(cy, post, json!(1)).await, Ok(Value::Null));
+    // What's elsewhere as well is ruled by those places too: it takes all of them.
+    let may = async |who, act: &'static str, thing| {
+        w.ask(MAY, vec![Id(who), Id(thing), Texts(vec![act])]).await[0]["yes"].clone()
+    };
+    assert_eq!(may(cy, "vote {\"value\": -1}", post).await, false);
+    assert_eq!(may(cy, "vote {\"value\": 1}", post).await, true);
+    assert_eq!(may(cy, "vote {oh", post).await, false);
+    w.act(ada, "put", json!({"thing": general, "place": other}))
+        .await;
+    assert_eq!(may(cy, "vote {\"value\": -1}", post).await, true);
+    w.act(ada, "take_out", json!({"thing": general, "place": other}))
+        .await;
+    // Its author has say over the post, and can only add to what's ruled out.
+    w.act(
+        bo,
+        "allow_with",
+        json!({"thing": post, "act": "vote", "given": "$.value < 0", "yes": true}),
+    )
+    .await;
+    w.act(
+        bo,
+        "allow_with",
+        json!({"thing": post, "act": "emoji", "given": "$.emoji == \"x\""}),
+    )
+    .await;
+    assert_eq!(vote(cy, post, json!(-1)).await, no());
+    assert_eq!(
+        w.try_act(cy, "emoji", json!({"thing": post, "emoji": "x"}))
+            .await,
+        no()
+    );
+    w.act(cy, "emoji", json!({"thing": post, "emoji": "y"}))
+        .await;
+    // Some can be spared, by the same place.
+    w.act(
+        ada,
+        "allow_with",
+        json!({"thing": server, "act": "vote", "given": "$.value < 0", "stand": "self", "who": cy, "yes": true}),
+    )
+    .await;
+    assert_eq!(vote(cy, post, json!(-1)).await, Ok(Value::Null));
+    assert_eq!(vote(bo, post, json!(-1)).await, no());
+    w.act(
+        ada,
+        "no_rule_with",
+        json!({"thing": server, "act": "vote", "given": "$.value < 0"}),
+    )
+    .await;
+    assert_eq!(vote(bo, post, json!(-1)).await, Ok(Value::Null));
+    // By the key of something, as it was sent, however it's written.
+    let key = w
+        .one(format!("select key from thing where id = {cy}"))
+        .await;
+    let key = key.as_str().unwrap();
+    w.act(
+        ada,
+        "allow_with",
+        json!({"thing": server, "act": "say", "given": format!("$.mentions[*] == \"{key}\"")}),
+    )
+    .await;
+    for k in [
+        key.to_owned(),
+        format!("{}{}", &key[..9], key[9..].to_uppercase()),
+    ] {
+        assert_eq!(
+            w.try_act(
+                bo,
+                "say",
+                json!({"place": general, "text": "hey", "mentions": [k]})
+            )
+            .await,
+            no()
+        );
+    }
+    w.act(bo, "say", json!({"place": general, "text": "hey"}))
+        .await;
+    for bad in ["$.value <", "", "value"] {
+        let args = json!({"thing": server, "act": "vote", "given": bad});
+        assert_eq!(
+            w.try_act(ada, "allow_with", args).await,
+            Err("AN400".into()),
+            "{bad}"
+        );
+    }
+}

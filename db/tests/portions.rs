@@ -6,7 +6,7 @@ use sqlx::PgPool;
 
 /// As small as they get.
 async fn tiny(w: &World) {
-    w.run("update bound set n = 0 where what = 'seconds a portion'")
+    w.run("update bound set n = 0 where what in ('seconds a portion', 'rows a portion')")
         .await;
 }
 async fn settle(w: &World) -> i64 {
