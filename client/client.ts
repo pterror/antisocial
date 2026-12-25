@@ -538,7 +538,8 @@ export class Client {
     for (const h of this.held.values()) {
       const again = h.refs > 0 && h.view.state === "ready" && this.writes - h.writtenAt >= REWRITE;
       if ((!h.dirty && !again) || !keeps(h.view.name, h.view.args)) continue;
-      if (h.view.state === "refused" && h.view.name === "text" && this.untold.has(text(h.view.args.thing))) continue;
+      // What they wrote there may be refused yet, or was: what the store has says where that stood.
+      if (h.view.state === "refused" && h.view.name === "text" && (this.untold.has(text(h.view.args.thing)) || this.pending.some((p) => p.act === "merge" && p.args.thing === h.view.args.thing))) continue;
       h.dirty = false;
       h.writtenAt = this.writes;
       written.push(h);

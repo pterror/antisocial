@@ -689,6 +689,35 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     }
   }
 
+  test("a page closed after it's said that it's out of reach, but before that what they wrote is refused, keeps what they wrote where it stood", async () => {
+    const [priya, tomek] = await Promise.all([as(0), as(1)]);
+    const place = await fresh(priya, "closed between");
+    await priya.keyboard.type("one");
+    for (const act of ["see", "write"]) await allow(priya, place, act);
+    await saved(priya);
+    await holding(tomek, `(m) => location.pathname.includes("jotter") && m.includes('"refused"') && !m.includes('"view"')`);
+    // Whether the server has said of the words that they aren't theirs to read.
+    await tomek.evaluateOnNewDocument(`window.WebSocket = class extends WebSocket { constructor(...a) { super(...a); this.addEventListener("message", (e) => { const m = JSON.parse(e.data); if ("view" in m && "refused" in m) window.outOfReach = true; }); } }`);
+    await tomek.goto(`${base}/https/jotter.notes/${place}`);
+    await are(tomek, "text: one");
+    await so(tomek, `space().querySelector(".cm-content").contentEditable === "true"`);
+    await Bun.sleep(1500);
+    await tomek.setOfflineMode(true);
+    await so(tomek, `document.querySelector("[data-offline]") !== null`);
+    await cursor(tomek, "one");
+    await tomek.keyboard.type(" on the train");
+    await so(tomek, `world.waiting > 0 && world.unstored === null`);
+    for (const act of ["see", "write"]) await allow(priya, place, act, false);
+    await saved(priya);
+    await tomek.setOfflineMode(false);
+    await so(tomek, `window.outOfReach === true`);
+    await Bun.sleep(1500);
+    expect(await tomek.evaluate("world.waiting")).toBeGreaterThan(0);
+    await tomek.goto(`${base}/https/quipline.social/`);
+    await so(tomek, `document.querySelector(".unsent-words")?.textContent === "one on the train"`);
+    await done(priya, tomek);
+  });
+
   test("the browser is asked to keep what's stored once something waits for a connection; what it can't store is said while it's on the screen", async () => {
     const priya = await as(0);
     await priya.evaluateOnNewDocument(`window.asked = 0; if (navigator.storage !== undefined) { navigator.storage.persisted = () => Promise.resolve(false); navigator.storage.persist = () => { asked++; return Promise.resolve(true); }; }
