@@ -178,7 +178,7 @@ fn say_now(room: Uuid, start: Instant) -> String {
 async fn until(what: &str, mut is: impl FnMut() -> bool) -> Duration {
     let at = Instant::now();
     while !is() {
-        assert!(at.elapsed() < Duration::from_secs(300), "{what} took too long");
+        assert!(at.elapsed() < Duration::from_secs(900), "{what} took too long");
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     at.elapsed()

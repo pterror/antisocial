@@ -78,3 +78,35 @@ fn no_ids(v: &Value) {
         _ => {}
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_appears_as_what_they_choose_to_be_in_a_place() {
+    let t = Test::new("profiles").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    let (_, elsewhere) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    ada.say(room, "it's me").await;
+    ada.say(elsewhere, "it's me").await;
+    let (_, m) = bo.open("place", json!({"place": room})).await;
+    assert_eq!(m["people"][0]["name"], "ada");
+
+    let fox = ada.make("create_profile", json!({"name": "the fox"})).await;
+    ada.act("appear_as", json!({"profile": fox, "place": room})).await;
+    let is = |m: &Value, name: &str| m.get("view").is_none() && m["people"].as_array().is_some_and(|p| p.iter().any(|p| p["person"] == json!(ada_key(m)) && p["name"] == name));
+    fn ada_key(m: &Value) -> Uuid {
+        key(&m["people"][0]["person"])
+    }
+    let m = bo.find("the fox", |m| is(m, "the fox")).await;
+    let entry = m["people"].as_array().unwrap().iter().find(|p| p["name"] == "the fox").unwrap();
+    assert_eq!((&entry["person"], &entry["place"], &entry["profile"]), (&json!(ada.key()), &json!(room), &json!(fox)));
+    ada.act("rename", json!({"thing": fox, "name": "the red fox"})).await;
+    bo.find("the fox's new name", |m| is(m, "the red fox")).await;
+
+    // Only there.
+    let (_, m) = bo.open("place", json!({"place": elsewhere})).await;
+    assert!(!m["people"].to_string().contains("fox"), "{m}");
+    s.stop().await;
+}

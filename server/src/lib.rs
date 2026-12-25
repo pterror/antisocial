@@ -37,6 +37,11 @@ pub struct World {
     pub about: db::About,
     pub acts_db: sqlx::PgPool,
     pub reads: sqlx::PgPool,
+    /// Turns at `reads` for working out views. Everyone can open theirs at the same moment, as after a restart: that
+    /// takes as long as it takes, and leaves some connections to what's quick, such as rights and signing in.
+    pub loads: tokio::sync::Semaphore,
+    /// The same at `makers_db`, for views that others' code answers.
+    pub maker_loads: tokio::sync::Semaphore,
     /// For the code that others added: however long it takes, it takes from nobody else.
     pub makers_db: sqlx::PgPool,
     /// The hub's own, so that it never waits behind what people ask for.
@@ -80,6 +85,10 @@ impl Running {
     }
 }
 
+fn most(connections: u32) -> tokio::sync::Semaphore {
+    tokio::sync::Semaphore::new((connections as usize * 3 / 4).max(1))
+}
+
 pub async fn start(config: Config) -> Result<Running, Error> {
     let options = db::options(&config.database_url)?;
     let reads = db::pool(options.clone(), config.read_connections, None);
@@ -108,6 +117,8 @@ pub async fn start(config: Config) -> Result<Running, Error> {
         makers_db: db::pool(options.clone(), config.maker_connections, None),
         acts_db: db::pool(options, config.act_connections, Some(config.act_time)),
         keys: keys::Keys::new(reads.clone(), config.known),
+        loads: most(config.read_connections),
+        maker_loads: most(config.maker_connections),
         reads,
         hub_db,
         catalog,

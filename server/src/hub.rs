@@ -704,9 +704,15 @@ impl Hub {
             _ => None,
         };
         let known = v.asked.query.live == Live::Unread && !first;
-        let (world, hub, me) = (self.world.clone(), self.me.clone(), self.conns[conn].person);
+        let (world, hub, me, out) = (self.world.clone(), self.me.clone(), self.conns[conn].person, self.conns[conn].out.clone());
         tokio::spawn(async move {
+            let turn = if asked.theirs { &world.maker_loads } else { &world.loads }.acquire().await;
+            // They may have left meanwhile, and the view with them.
+            if out.is_closed() {
+                return;
+            }
             let got = if known { recount(&world, me, n, &asked, has, some).await } else { load(&world, me, n, &asked, has, !first).await };
+            drop(turn);
             let _ = hub.send(Cmd::Loaded { view, gen_, got: got.map(Box::new) }).await;
         });
     }
