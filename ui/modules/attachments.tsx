@@ -18,6 +18,8 @@ export const attachmentsOptions = options({
   layout: opt.choice(["grid", "stack"] as const, "stack"),
   /** A mark on images and video that carry a description, opening it, as microblogs show "ALT". */
   altBadge: opt.bool(false),
+  /** Pressing a picture twice likes the item it's in. */
+  twiceLikes: opt.bool(false),
 });
 
 export type AttachmentsOptions = ReturnType<typeof attachmentsOptions.decode>;
@@ -64,6 +66,8 @@ export interface AttachmentsNeeds {
   players: readonly Player[];
   /** Places the pictures and videos; none: the options' layout. */
   slides: Slides | null;
+  /** Likes the item, if it isn't already; null where nothing here can. */
+  like: ((row: Row) => void) | null;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -118,8 +122,10 @@ function Attachments(props: { o: AttachmentsOptions; n: AttachmentsNeeds; row: R
   const media = createMemo(() => all().filter(visual).map((a) => a.id), [], { equals: same });
   const files = createMemo(() => all().filter((a) => !visual(a)).map((a) => a.id), [], { equals: same });
   const file = (id: Key) => () => all().find((a) => a.id === id);
+  const { like } = n;
+  const twice = props.o.twiceLikes && like !== null ? () => { like(props.row); } : undefined;
   const slides = (): Slide[] =>
-    all().filter(visual).map((a) => ({ key: a.id, width: a.width, height: a.height, video: a.type.startsWith("video/"), view: () => <Media o={props.o} n={n} a={file(a.id)} /> }));
+    all().filter(visual).map((a) => ({ key: a.id, width: a.width, height: a.height, video: a.type.startsWith("video/"), view: () => <Media o={props.o} n={n} a={file(a.id)} twice={twice} /> }));
   return (
     <Show when={all().length > 0}>
       <div class="attachments" data-layout={props.o.layout} data-count={media().length}>
@@ -128,7 +134,7 @@ function Attachments(props: { o: AttachmentsOptions; n: AttachmentsNeeds; row: R
             when={n.slides}
             fallback={
               <div class="attachments-media">
-                <For each={media()}>{(id) => <Media o={props.o} n={n} a={file(id)} />}</For>
+                <For each={media()}>{(id) => <Media o={props.o} n={n} a={file(id)} twice={twice} />}</For>
               </div>
             }
           >
@@ -147,7 +153,7 @@ function Attachments(props: { o: AttachmentsOptions; n: AttachmentsNeeds; row: R
 /** `a` reads the file as it is now; it's there for as long as the row is drawn. */
 type Current = () => File | undefined;
 
-function Media(props: { o: AttachmentsOptions; n: AttachmentsNeeds; a: Current }) {
+function Media(props: { o: AttachmentsOptions; n: AttachmentsNeeds; a: Current; twice: (() => void) | undefined }) {
   const { n } = props;
   return (
     <Show when={props.a()} keyed={false}>
@@ -160,7 +166,7 @@ function Media(props: { o: AttachmentsOptions; n: AttachmentsNeeds; a: Current }
                 (a().type.startsWith("video/") ? (
                   <video class="attachment-video" src={n.src(a().id)} poster={posterOf(n, a())} width={a().width ?? undefined} height={a().height ?? undefined} controls playsinline preload="metadata" aria-label={a().alt === "" ? a().name : a().alt} />
                 ) : (
-                  <img class="attachment-image" src={n.src(a().id)} alt={a().alt} width={a().width ?? undefined} height={a().height ?? undefined} loading="lazy" />
+                  <img class="attachment-image" src={n.src(a().id)} alt={a().alt} width={a().width ?? undefined} height={a().height ?? undefined} loading="lazy" onDblClick={() => props.twice?.()} />
                 )),
             )}
           </Show>

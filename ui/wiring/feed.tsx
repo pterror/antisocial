@@ -6,6 +6,7 @@ import { called, isThread, words } from "../item.ts";
 import { createThing, createTimeline, type PlaceList } from "../live.ts";
 import { feed, feedCommands, feedOptions } from "../modules/feed.tsx";
 import { FIRST } from "../parts/feeds.ts";
+import { likeIn } from "../parts/like.ts";
 import { whoIn } from "../parts/names.ts";
 import type { Reading } from "../parts/unread.ts";
 
@@ -43,8 +44,7 @@ export default module({
     const among = of.lent("among", app);
     const shown = o.shows === "threads" ? threads : said;
     const read = of.lent("reading", app)[0];
-    const reacting = of.lent("reacting", app)[0];
-    const [like] = reacting?.values ?? [];
+
     return feed(o, {
       list: only(source.list, (r) => shown(r) && among.every((a) => a()?.(r) !== false)),
       of: source.of,
@@ -58,7 +58,7 @@ export default module({
       me: app.me,
       focus: () => app.focus,
       at: () => app.at,
-      like: reacting === undefined ? null : (row) => { if (!reacting.has(row, like ?? "1")) reacting.toggle(row, like ?? "1"); },
+      like: likeIn(app, of),
       linkTo: (id) => app.links.focus(id),
       up: () => app.links.up(),
       drawItem: app.drawItem,
