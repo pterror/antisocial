@@ -55,7 +55,7 @@ pub struct Row {
 pub const TEXTS: &[(&str, &[&str])] = &[
     ("may", &["act", "stand"]),
     ("placed", &["shares", "quiet"]),
-    ("thing", &["key"]),
+    ("thing", &["key", "made_at"]),
     ("said_edit", &["version"]),
     ("implies", &["also"]),
     ("file", &["hash"]),
@@ -120,11 +120,16 @@ impl Relation {
             } else if let Some(Some(name)) = self.texts.get(i) {
                 row.texts.push((name, value.into()));
             } else if self.until == Some(i) {
-                row.until = sqlx::types::chrono::DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f%#z").ok().map(|t| t.timestamp_micros());
+                row.until = moment(value);
             }
         }
         Some(row)
     }
+}
+
+/// A time as the log has it, in the time zone of the database, in microseconds since 1970.
+pub fn moment(value: &str) -> Option<i64> {
+    sqlx::types::chrono::DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f%#z").ok().map(|t| t.timestamp_micros())
 }
 
 fn cstr(b: &mut Bytes) -> String {
@@ -265,7 +270,7 @@ async fn stream(
                 }
                 let (Some(d), Some(r)) = (&mut did, relations.get(&b.get_u32())) else { continue };
                 if let Some(t) = &r.table {
-                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies" | "travels");
+                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies" | "travels" | "points_at");
                 }
                 let mut before = None;
                 if what == b'U' && b[0] != b'N' {

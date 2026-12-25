@@ -189,15 +189,7 @@ pub async fn alone(world: &World, job: &Job) -> Result<Value, Refusal> {
             },
             Err(e) => e,
         };
-        // The same request may have been done at the same moment by another connection of theirs.
-        let done: Result<Option<Option<Value>>, _> = sqlx::query_scalar("select answer from done where request = $1 and person = $2")
-            .bind(job.request)
-            .bind(job.person)
-            .fetch_optional(&world.reads)
-            .await;
-        if let Ok(Some(v)) = done {
-            return Ok(v.unwrap_or_default());
-        }
+
         let again = match &e {
             // Deadlock, serialization, a lock not given.
             sqlx::Error::Database(d) => matches!(d.code().as_deref(), Some("40P01" | "40001" | "55P03")),

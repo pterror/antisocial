@@ -96,3 +96,63 @@ async fn a_places_lists_follow() {
     ada.find("who is out", |m| m["view"] == n && !m["rows"].as_array().unwrap().is_empty()).await;
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_thing_points_at_is_told_only_to_who_may_see_it() {
+    let t = Test::new("pointing").await;
+    let s = t.serve().await;
+    let (mut ada, mut bo, mut cy) = (t.person(&s, "ada").await, t.person(&s, "bo").await, t.person(&s, "cy").await);
+    let (place, room) = ada.community(&t, true).await;
+    let (closed, inner) = ada.community(&t, false).await;
+    for c in [&mut bo, &mut cy] {
+        c.act("join_in", json!({"place": place})).await;
+    }
+    ada.act("let_in", json!({"place": closed, "person": bo.key()})).await;
+    bo.act("join_in", json!({"place": closed})).await;
+    let secret = ada.say(inner, "between us").await;
+    for c in [&mut bo, &mut cy] {
+        c.open("place", json!({"place": room})).await;
+    }
+
+    // Live: everyone gets it, and those who may see what it quotes hear what that is.
+    let args = json!({"place": room, "text": "as said", "quotes": secret, "mentions": [cy.key()]});
+    let post = ada.make("say", args).await;
+    let (quote, mention) = (json!({"how": "quote", "to": secret}), json!({"how": "mention", "to": cy.key()}));
+    let has = |v: &Value, x: &Value| v.as_array().is_some_and(|a| a.contains(x));
+    let m = cy.find("the post", |m| m["in"] == json!(room) && m["thing"] == json!(post)).await;
+    assert_eq!(m["item"]["refers"], json!([mention]));
+    bo.find("the quote", |m| m["thing"] == json!(post) && has(&m["refers"], &quote)).await;
+
+    // Asked for, likewise.
+    for (c, sees) in [(&mut bo, true), (&mut cy, false)] {
+        let (_, m) = c.open("thing", json!({"things": [post]})).await;
+        let refers = &m["rows"][0][2]["item"]["refers"];
+        assert!(has(refers, &mention));
+        assert_eq!(has(refers, &quote), sees, "{m}");
+        assert_eq!(c.log.iter().any(|m| m.to_string().contains(&secret.to_string())), sees);
+    }
+
+    // An event in a place not all may see.
+    let args = json!({"place": room, "name": "walk", "starts": "2030-01-01T00:00:00Z", "place_in": inner});
+    let event = ada.make("create_event", args).await;
+    bo.find("where it is", |m| m["thing"] == json!(event) && m["is"]["event"]["place_in"] == json!(inner)).await;
+    let (_, m) = cy.open("thing", json!({"things": [event]})).await;
+    assert_eq!(m["rows"][0][2]["item"]["is"]["event"]["place_in"], Value::Null);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_went_is_gone_also_when_what_they_gave_stays() {
+    let t = Test::new("went").await;
+    let s = t.serve().await;
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let unit = ada.make("mint", json!({"name": "leaf"})).await;
+    ada.act("issue_it", json!({"unit": unit, "to": bo.key(), "n": 5})).await;
+    bo.act("give_it", json!({"unit": unit, "to": ada.key(), "n": 2})).await;
+    let b = bo.key();
+    ada.open("thing", json!({"things": [b]})).await;
+    ada.open("person", json!({"person": b})).await;
+    bo.ask("delete_me", json!({})).await;
+    ada.find("that they went", |m| m["gone"].as_array().is_some_and(|g| g.contains(&json!(b)))).await;
+    let (_, m) = ada.open("thing", json!({"things": [b]})).await;
+    assert_eq!(m["rows"], json!([]));
+}

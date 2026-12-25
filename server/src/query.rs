@@ -174,7 +174,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .when(&[("follow.person", Me), ("mute.person", Me),
                 ("", Sql("array(select a from allowed($1, 'see', array(select f.place from follow f where f.person = $1) || $1, true) a)"))]),
         query("unread", format!(
-                "select u.*, (select p.pos from placed p where p.place = u.place order by p.pos desc limit 1) as last from ({}\n) u", db::UNREAD),
+                "select u.* from ({}\n) u", db::UNREAD),
                 &[("places", Things, true), ("stop", Int, false)], Live::Unread)
             .ids(&["place"]).things(&["place"]).above("$2::bigint[]")
             .when(&[("seen.person", Me), ("mute.person", Me)]).unsorted(),
@@ -649,6 +649,8 @@ pub struct Item {
     pub value: Map<String, Value>,
     /// What's shown along with it.
     pub parts: Vec<(i64, Uuid)>,
+    /// When it points at things its asker may not see, which this leaves out: those, and its `refers` and `is` with them.
+    pub fuller: Option<(Vec<i64>, Map<String, Value>)>,
 }
 
 #[derive(Debug)]
@@ -872,6 +874,7 @@ impl Asker<'_> {
             for i in items.values_mut() {
                 self.each_thing(&mut i.value, &mut |v| wanted.extend(v.as_i64()));
             }
+            self.leave_out(me, &mut items).await?;
             for p in &people {
                 wanted.extend([&p[0], &p[1], &p[2]["picture"], &p[2]["profile"], &p[3]["picture"], &p[3]["profile"]].iter().filter_map(|v| v.as_i64()));
             }
@@ -896,6 +899,9 @@ impl Asker<'_> {
         let mut put = |v: &mut Value| *v = v.as_i64().and_then(|id| keys.get(&id)).map_or(Value::Null, |k| json!(k));
         for i in items.values_mut() {
             self.each_thing(&mut i.value, &mut put);
+            if let Some((_, whole)) = &mut i.fuller {
+                self.each_thing(whole, &mut put);
+            }
         }
         for p in &mut parts {
             let (parent, part) = (p["parent"].as_i64().unwrap_or(0), p["part"].as_i64().unwrap_or(0));
@@ -1006,25 +1012,63 @@ impl Asker<'_> {
         if !r["mine"].is_null() {
             value.insert("mine".into(), r["mine"].clone());
         }
-        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![] }
+        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![], fuller: None }
     }
 
+    /// Takes out of items what they point at that the asker may not see.
+    async fn leave_out(&self, me: Option<i64>, items: &mut FxHashMap<i64, Item>) -> sqlx::Result<()> {
+        let (mut from, mut to) = (vec![], vec![]);
+        for (id, i) in items.iter_mut() {
+            self.each_pointer(&mut i.value, &mut |v| {
+                if let Some(t) = v.as_i64() {
+                    from.push(*id);
+                    to.push(t);
+                }
+            });
+        }
+        if from.is_empty() {
+            return Ok(());
+        }
+        let hidden: Vec<(i64, i64)> =
+            sqlx::query_as("select \"from\", \"to\" from pointed_at($1, $2, $3) where not may").bind(me).bind(from).bind(to).fetch_all(self.db).await?;
+        for (id, _) in &hidden {
+            let Some(i) = items.get_mut(id).filter(|i| i.fuller.is_none()) else { continue };
+            let those: Vec<i64> = hidden.iter().filter(|h| h.0 == *id).map(|h| h.1).collect();
+            let whole = ["refers", "is"].iter().filter_map(|k| Some(((*k).to_owned(), i.value.get(*k)?.clone()))).collect();
+            self.each_pointer(&mut i.value, &mut |v| {
+                if v.as_i64().is_some_and(|t| those.contains(&t)) {
+                    *v = Value::Null;
+                }
+            });
+            if let Some(refers) = i.value.get_mut("refers").and_then(Value::as_array_mut) {
+                refers.retain(|r| !r["to"].is_null());
+                if refers.is_empty() {
+                    i.value.remove("refers");
+                }
+            }
+            i.fuller = Some((those, whole));
+        }
+        Ok(())
+    }
+
+    /// Everything an item says it points at.
+    fn each_pointer(&self, item: &mut Map<String, Value>, f: &mut dyn FnMut(&mut Value)) {
+        for r in item.get_mut("refers").and_then(Value::as_array_mut).into_iter().flatten() {
+            f(&mut r["to"]);
+        }
+        for (kind, row) in item.get_mut("is").and_then(Value::as_object_mut).into_iter().flatten() {
+            match row {
+                Value::Array(rows) => rows.iter_mut().for_each(|r| self.of_table(kind, r, f)),
+                row => self.of_table(kind, row, f),
+            }
+        }
+    }
     /// Everything in an item that is a thing.
     fn each_thing(&self, item: &mut Map<String, Value>, f: &mut dyn FnMut(&mut Value)) {
         if let Some(v) = item.get_mut("author") {
             f(v);
         }
-        for r in item.get_mut("refers").and_then(Value::as_array_mut).into_iter().flatten() {
-            f(&mut r["to"]);
-        }
-        if let Some(is) = item.get_mut("is").and_then(Value::as_object_mut) {
-            for (kind, row) in is {
-                match row {
-                    Value::Array(rows) => rows.iter_mut().for_each(|r| self.of_table(kind, r, f)),
-                    row => self.of_table(kind, row, f),
-                }
-            }
-        }
+        self.each_pointer(item, f);
         if let Some(m) = item.get_mut("mine") {
             self.marks(m, f);
         }

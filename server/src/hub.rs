@@ -315,8 +315,7 @@ struct Plan {
     /// Things with another name or picture than before, which people may appear as.
     renamed: FxHashSet<i64>,
     gone: FxHashSet<i64>,
-    /// Those of them that are only known by another key now.
-    rekeyed: FxHashSet<i64>,
+
     texts: Vec<(i64, i32)>,
     files: Vec<String>,
     /// Things whose rules about groups changed: whether for seeing, or only for something else.
@@ -1432,11 +1431,8 @@ impl Hub {
                         }
                     }
                     Op::Changed => {
-                        // Someone who went, of whom only what must add up is left: under another key, so not to be found.
-                        if let (Some(old), Some(new)) = (self.world.keys.cached(thing), r.text("key").and_then(|k| Uuid::parse_str(k).ok()))
-                            && old != new
-                        {
-                            plan.rekeyed.insert(thing);
+                        // Someone who went, of whom only a number is left, so that what they exchanged adds up.
+                        if r.text("made_at").and_then(crate::wal::moment) == Some(0) {
                             plan.gone.insert(thing);
                         }
                         dirty(plan, thing, Aspects { author: true, ..Default::default() });
@@ -1719,6 +1715,8 @@ impl Hub {
 struct Facts {
     arrivals: Vec<((i64, i64), Arrival)>,
     dirty: FxHashMap<i64, (Item, Vec<Value>)>,
+    /// Who may see all that a thing points at, where it was left out of what everyone gets.
+    fuller: FxHashMap<i64, FxHashSet<i64>>,
     mine: Vec<(i64, i64, Value)>,
     people: Vec<(i64, Option<i64>, Value)>,
     edits: Vec<(i64, i32, String)>,
@@ -1913,6 +1911,32 @@ impl Hub {
             }
         }
 
+        let mut pointing: Vec<(i64, Vec<i64>, FxHashSet<i64>)> = vec![];
+        let person = |v: &usize| self.person_of(*v);
+        for ((thing, place), a) in &facts.arrivals {
+            if let Some((those, _)) = a.row.as_ref().and_then(|r| r.item.as_ref()?.fuller.as_ref()) {
+                pointing.push((*thing, those.clone(), self.places[place].viewers.keys().map(person).collect()));
+            }
+        }
+        for (thing, (item, _)) in &facts.dirty {
+            if let Some((those, _)) = &item.fuller {
+                pointing.push((*thing, those.clone(), self.holders(*thing).iter().map(person).collect()));
+            }
+        }
+        for (thing, those, who) in pointing {
+            let sql = format!(
+                "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn,
+                   array(select v from unnest($1::bigint[]) v where not exists (select 1 from unnest($2::bigint[]) t where can(nullif(v, 0), 'see', t) is not true)) as who"
+            );
+            let who: Vec<i64> = who.into_iter().collect();
+            let (seen, who) = after!(xids, {
+                let r = crate::db::sql(&sql).bind(&who).bind(&those).fetch_one(db).await?;
+                (Seen::parse(r.get("snapshot"), r.get("lsn")), r.get::<Vec<i64>, _>("who"))
+            });
+            saw(&seen);
+            facts.fuller.entry(thing).or_default().extend(who);
+        }
+
         // Something that was there before may be something a person already said something about.
         let mut mine: FxHashSet<(i64, i64)> = plan.mine.clone();
         for ((thing, place), a) in &facts.arrivals {
@@ -2028,6 +2052,10 @@ fn broken(r: Refusal) -> sqlx::Error {
 
 /// Sending.
 impl Hub {
+    /// 0 for nobody signed in.
+    fn person_of(&self, view: usize) -> i64 {
+        self.conns[self.views[view].conn].person.unwrap_or(0)
+    }
     fn each_once(&mut self, views: impl IntoIterator<Item = usize>, m: &Utf8Bytes) {
         self.stamp += 1;
         let stamp = self.stamp;
@@ -2044,7 +2072,7 @@ impl Hub {
     fn deliver(&mut self, plan: Plan, facts: Facts) {
         for (pair, arrival) in facts.arrivals {
             let to = plan.arrivals.get(&pair).cloned().unwrap_or(To::All);
-            self.arrive(pair, arrival, to);
+            self.arrive(pair, arrival, to, facts.fuller.get(&pair.0));
         }
         for (thing, (aspects, to)) in &plan.dirty {
             let Some((item, people)) = facts.dirty.get(thing) else { continue };
@@ -2055,7 +2083,7 @@ impl Hub {
                     }
                 }
             }
-            self.changed(*thing, aspects, to, item, people);
+            self.changed(*thing, aspects, to, item, people, facts.fuller.get(thing));
         }
         for (person, thing, marks) in facts.mine {
             let holders = self.holders(thing);
@@ -2089,10 +2117,6 @@ impl Hub {
             }
             for v in self.things.remove(thing).into_iter().flat_map(|v| v.iter().collect::<Vec<_>>()) {
                 self.views[v].things.swap_remove(thing);
-            }
-            // Not when it's only gone: it may still have to be named to somebody who was set aside.
-            if plan.rekeyed.contains(thing) {
-                self.world.keys.forget(*thing);
             }
         }
         for (thing, version, edit) in facts.edits {
@@ -2131,7 +2155,7 @@ impl Hub {
     }
 
     /// Something came to be in a place, or is there in another way than before, or not any more.
-    fn arrive(&mut self, (thing, place): (i64, i64), a: Arrival, to: To) {
+    fn arrive(&mut self, (thing, place): (i64, i64), a: Arrival, to: To, fuller: Option<&FxHashSet<i64>>) {
         let Some(p) = self.places.get(&place) else { return };
         let holders = self.holders(thing);
         let (Some(key), Some(place_key)) = (self.world.keys.cached(thing), self.world.keys.cached(place)) else { return self.look_again(holders) };
@@ -2200,6 +2224,12 @@ impl Hub {
             let stamp = self.stamp;
             counts.retain(|v| self.conns[self.views[*v].conn].stamp != stamp);
             self.each_once(counts, &new.to_string().into());
+            if let (Some((_, all)), Some(who)) = (r.item.as_ref().and_then(|i| i.fuller.as_ref()), fuller) {
+                let mut all = all.clone();
+                all.insert("thing".into(), json!(key));
+                let views: Vec<usize> = full.iter().chain(&outside).copied().filter(|v| who.contains(&self.person_of(*v))).collect();
+                self.each_once(views, &Value::Object(all).to_string().into());
+            }
 
             let parts: Vec<i64> = r.item.as_ref().map(|i| i.parts.iter().map(|p| p.0).collect()).unwrap_or_default();
             let everyones = a.who.is_none();
@@ -2250,7 +2280,7 @@ impl Hub {
     }
 
     /// A thing that's there already is different from what it was.
-    fn changed(&mut self, thing: i64, aspects: &Aspects, to: &To, item: &Item, people: &[Value]) {
+    fn changed(&mut self, thing: i64, aspects: &Aspects, to: &To, item: &Item, people: &[Value], fuller: Option<&FxHashSet<i64>>) {
         let mut holders = self.holders(thing);
         holders.retain(|v| to.has(*v));
         if holders.is_empty() {
@@ -2291,8 +2321,18 @@ impl Hub {
             let is: Map<String, Value> = aspects.kinds.iter().map(|k| (k.to_string(), item.value["is"].get(&**k).cloned().unwrap_or(Value::Null))).collect();
             m.insert("is".into(), Value::Object(is));
         }
+        let views = holders.clone();
         if m.len() > 1 {
             self.each_once(holders, &Value::Object(m).to_string().into());
+        }
+        // Those who may see all it points at are told the rest after.
+        if let (Some((_, all)), Some(who)) = (&item.fuller, fuller)
+            && (aspects.refers || !aspects.kinds.is_empty())
+        {
+            let mut all = all.clone();
+            all.insert("thing".into(), json!(item.key));
+            let views: Vec<usize> = views.into_iter().filter(|v| who.contains(&self.person_of(*v))).collect();
+            self.each_once(views, &Value::Object(all).to_string().into());
         }
     }
 }

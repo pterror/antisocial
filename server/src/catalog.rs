@@ -5,27 +5,6 @@ use rustc_hash::FxHashMap;
 use sqlx::{PgPool, Row};
 use std::sync::Arc;
 
-/// Columns that hold a thing and have no foreign key saying so, because what they say outlives the thing.
-/// The schema has no other record of them.
-const UNDECLARED: &[(&str, &[&str])] = &[
-    ("thing", &["id"]),
-    ("placed", &["actor"]),
-    ("said_edit", &["actor"]),
-    ("notice", &["actor", "item"]),
-    ("history", &["thing", "actor"]),
-    ("deed", &["who", "thing", "place"]),
-    ("exchange", &["actor"]),
-    ("member", &["actor"]),
-    ("invited", &["actor"]),
-    ("invite", &["actor"]),
-    ("pinned", &["actor"]),
-    ("between_us", &["people"]),
-    ("connection", &["person"]),
-    ("here", &["place", "person"]),
-    ("rank_due", &["thing"]),
-    ("filter", &["actor"]),
-];
-
 #[derive(Debug, Default)]
 pub struct Table {
     pub oid: u32,
@@ -62,7 +41,7 @@ pub struct Act {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Answers {
     Thing,
-    /// By somebody else's code, so it might be.
+    /// Whoever made it didn't say.
     Maybe,
     Other,
 }
@@ -112,33 +91,8 @@ impl Catalog {
             }
             false
         };
-        for (table, cols) in UNDECLARED {
-            for c in *cols {
-                if let Some(oid) = names.get(*table) {
-                    add(*oid, (*c).into());
-                }
-            }
-        }
-        // A column holds a thing if it points at `thing`, or at a column that does.
-        let points: Vec<(sqlx::postgres::types::Oid, String, sqlx::postgres::types::Oid, String)> = sqlx::query_as(
-            "select c.conrelid, a.attname::text, c.confrelid, b.attname::text from pg_constraint c
-               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
-               join pg_attribute b on b.attrelid = c.confrelid and b.attnum = c.confkey[1]
-             where c.contype = 'f' and cardinality(c.conkey) = 1",
-        )
-        .fetch_all(&mut *t)
-        .await?;
-        let mut known: std::collections::HashSet<(u32, String)> = [(names["thing"], "id".to_owned())].into();
-        loop {
-            let before = known.len();
-            for (from, col, to, target) in &points {
-                if known.contains(&(to.0, target.clone())) && known.insert((from.0, col.clone())) {
-                    add(from.0, col.clone());
-                }
-            }
-            if known.len() == before {
-                break;
-            }
+        for (oid, col) in sqlx::query_as::<_, (sqlx::postgres::types::Oid, String)>("select tbl::oid, col::text from holds_things").fetch_all(&mut *t).await? {
+            add(oid.0, col);
         }
         // Who may read a table's rows is a policy on the table, `see`: whoever may see the thing in one column.
         for (oid, col) in sqlx::query_as::<_, (sqlx::postgres::types::Oid, String)>(
@@ -192,8 +146,8 @@ impl Catalog {
         }
         let mut acts = FxHashMap::default();
         for r in sqlx::query(
-            "select a.name, coalesce(f.proargnames[1:f.pronargs], '{}') as names, array(select t from unnest(f.proargtypes) with ordinality x(t, n) order by n) as types, f.prorettype = 'int8'::regtype as number,
-               r.rolsuper as ours, f.proowner = (select relowner from pg_class where oid = 'thing'::regclass) as owned
+            "select a.name, coalesce(f.proargnames[1:f.pronargs], '{}') as names, array(select t from unnest(f.proargtypes) with ordinality x(t, n) order by n) as types, f.prorettype = 'int8'::regtype as number, a.gives,
+               r.rolsuper as ours
              from act a join pg_proc f on f.oid = a.fn join pg_roles r on r.oid = f.proowner",
         )
         .fetch_all(&mut *t)
@@ -207,15 +161,11 @@ impl Catalog {
                 .map(|n| n.trim_end_matches('_').to_owned())
                 .zip(types.iter().map(|t| t.0))
                 .collect();
-            let answers = if !r.get::<bool, _>("number") {
-                Answers::Other
-            } else if args.iter().any(|a| a.0 == "key") || name == "use_invite" {
-                Answers::Thing
-            } else if r.get::<bool, _>("ours") || r.get::<bool, _>("owned") {
-                // An exchange's number, or that of something to be done later.
-                Answers::Other
-            } else {
-                Answers::Maybe
+            let answers = match r.get("gives") {
+                _ if !r.get::<bool, _>("number") => Answers::Other,
+                Some(true) => Answers::Thing,
+                Some(false) => Answers::Other,
+                None => Answers::Maybe,
             };
             acts.insert(name, Act { args, answers, theirs: !r.get::<bool, _>("ours") });
         }
