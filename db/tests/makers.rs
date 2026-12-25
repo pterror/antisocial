@@ -61,6 +61,10 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
                 NoId,
                 NoId,
                 Count(5),
+                Texts(vec![]),
+                NoId,
+                NoTime,
+                NoTime,
             ],
         )
         .await;
@@ -68,7 +72,18 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
     assert!(
         w.ask(
             SEARCH,
-            vec![Id(dae), Text("gloves"), NoId, NoId, NoId, Count(5)]
+            vec![
+                Id(dae),
+                Text("gloves"),
+                NoId,
+                NoId,
+                NoId,
+                Count(5),
+                Texts(vec![]),
+                NoId,
+                NoTime,
+                NoTime
+            ]
         )
         .await
         .is_empty()
@@ -181,7 +196,18 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
     assert!(
         w.ask(
             SEARCH,
-            vec![Id(tomek), Text("gloves"), NoId, NoId, NoId, Count(5)]
+            vec![
+                Id(tomek),
+                Text("gloves"),
+                NoId,
+                NoId,
+                NoId,
+                Count(5),
+                Texts(vec![]),
+                NoId,
+                NoTime,
+                NoTime
+            ]
         )
         .await
         .is_empty()
@@ -190,7 +216,18 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
         ids(
             &w.ask(
                 SEARCH,
-                vec![Id(tomek), Text("nettle"), NoId, NoId, NoId, Count(5)]
+                vec![
+                    Id(tomek),
+                    Text("nettle"),
+                    NoId,
+                    NoId,
+                    NoId,
+                    Count(5),
+                    Texts(vec![]),
+                    NoId,
+                    NoTime,
+                    NoTime
+                ]
             )
             .await,
             "thing"

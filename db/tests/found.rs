@@ -468,7 +468,23 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         ("requests", REQUESTS, ""),
         ("roles", ROLES, "T"),
         ("search", SEARCH, ""),
-        ("search_in", SEARCH_IN, "'frog', A, null, null, 50"),
+        (
+            "search_in",
+            SEARCH_IN,
+            "'frog', A, null, null, 50, null, null, null, null",
+        ),
+        (
+            "search_in all",
+            SEARCH_IN,
+            "null, A, null, null, 50, null, null, null, null",
+        ),
+        (
+            "search all",
+            SEARCH,
+            "null, null, null, null, 50, null, null, null, null",
+        ),
+        ("roles_of", ROLES_OF, "T, 3"),
+        ("invite", INVITE, "'nothing'"),
         ("stories", STORIES, ""),
         ("threads", THREADS, "T, true, 50"),
         ("trends", TRENDS, "T, '2020-01-01', 50"),
@@ -490,7 +506,7 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         .unwrap();
         for (name, sql, args) in &queries {
             let args = if *name == "search" {
-                "'frog', null, null, null, 50"
+                "'frog', null, null, null, 50, null, null, null, null"
             } else {
                 args
             };
