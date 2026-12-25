@@ -87,7 +87,7 @@ export interface App {
   setting: (key: string, about?: Key) => Setting;
   /** The people this account is, and being another of them. */
   here: { people: () => readonly { id: Key; name: string; picture: Key | null }[]; switchTo: (id: Key) => void };
-  /** Opens the editor of the page's arrangement, for the viewer. */
+  /** Opens the editor of the page's arrangement for everybody, for whoever may change that. */
   arrange: () => void;
   /** Opens the editor of how the space looks to everyone, for whoever may change that. */
   style: () => void;

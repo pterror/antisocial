@@ -143,16 +143,37 @@ const isFull = (e: unknown): boolean => e instanceof DOMException && e.name === 
 /** How many views are kept, the last written ones. */
 const VIEWS = 300;
 
+/** How often a page whose database doesn't open tells those before it, in ms. */
+const TELL_MS = 250;
+
+/**
+ * Lets the database open where a page before this one was still opening it when it was left. The
+ * browser freezes such a page to come back to it, and everybody else waits for the database as long
+ * as it's frozen (Chromium 157). It drops a frozen page that's sent a message, so each listens while
+ * it's opening and tells those before it. Gives what to call once it's open.
+ */
+function freeing(name: string): () => void {
+  const channel = new BroadcastChannel(`opening ${name}`);
+  channel.onmessage = () => undefined;
+  const tell = () => { channel.postMessage(null); };
+  tell();
+  const telling = setInterval(tell, TELL_MS);
+  return () => {
+    clearInterval(telling);
+    channel.close();
+  };
+}
+
 /**
  * In the browser's IndexedDB, shared by its tabs. It's there at once, and whatever is asked of it
- * waits for the database to open. That can take as long as another page keeps it: one that the
- * browser froze while it was opening it does so for as long as it's frozen (Chromium 157).
+ * waits for the database to open.
  */
 export function browserStore(name = "world"): Store {
   let opened: Promise<IDBDatabase> | null = null;
   /** Opens it again if it was closed: by the browser, when what it keeps is cleared, or for another tab. */
   const database = (): Promise<IDBDatabase> => {
     if (opened !== null) return opened;
+    const free = freeing(name);
     const open = indexedDB.open(name, 2);
     open.onupgradeneeded = (e) => {
       const db = open.result;
@@ -170,7 +191,7 @@ export function browserStore(name = "world"): Store {
       return db;
     });
     opened = mine;
-    mine.catch(() => { if (opened === mine) opened = null; });
+    mine.catch(() => { if (opened === mine) opened = null; }).finally(free);
     return mine;
   };
   const read = async <T>(store: string, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => asked(fn((await database()).transaction(store).objectStore(store)));
@@ -182,11 +203,17 @@ export function browserStore(name = "world"): Store {
     t.commit();
     return over;
   };
+  /** The texts that something they wrote is waiting for or was refused in: only these say where that stood. */
+  const needed = async (): Promise<Set<IDBValidKey>> => {
+    const acts = (await read("acts", (s) => s.getAll())) as Queued[];
+    return new Set(acts.flatMap((q) => (q.act === "merge" ? [`${q.person} text ${JSON.stringify({ thing: q.args.thing })}`] : [])));
+  };
   const prune = async (most = VIEWS) => {
     const extra = (await read("views", (s) => s.count())) - most;
     if (extra <= 0) return;
+    const stay = await needed();
     const keys = await read("views", (s) => s.index("at").getAllKeys(null, extra));
-    await write("views", (s) => { for (const k of keys) s("views").delete(k); });
+    await write("views", (s) => { for (const k of keys) if (!stay.has(k)) s("views").delete(k); });
   };
   void prune().catch(() => undefined);
   const others = new BroadcastChannel(name);
@@ -225,7 +252,9 @@ export function browserStore(name = "world"): Store {
         await save(list);
       } catch (e) {
         if (!isFull(e)) throw e;
-        await save(list.map(([k]) => [k, null]));
+        // An older one would be without what the acts did that go now, but for a text that's still needed that's better than none.
+        const stay = await needed();
+        await save(list.flatMap(([k, v]) => (v !== null && stay.has(k) ? [] : [[k, null] as const])));
       }
     },
     files: (person) => read("files", (s) => s.index("person").getAll(person)) as Promise<KeptFile[]>,

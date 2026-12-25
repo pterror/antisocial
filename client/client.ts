@@ -6,6 +6,7 @@
 import { Connection, type Socket, type Status } from "./connection.ts";
 import { EXPECTED_DETAILS } from "./expected-details.ts";
 import { EXPECTED_FILES, mediaItem } from "./expected-files.ts";
+import { EXPECTED_LAYOUT } from "./expected-layout.ts";
 import { EXPECTED_LISTS } from "./expected-lists.ts";
 import { EXPECTED, key, MAKES, peopleIn, str, type Expect } from "./expected.ts";
 import type { AskFile } from "./files.ts";
@@ -78,6 +79,8 @@ export interface Opened {
   readonly tail: boolean;
   readonly rows: ReadonlyMap<string, Fields>;
   readonly ids: readonly string[];
+  /** Settled once what the store has of it is known, however long that takes. */
+  readonly stored: Promise<void>;
   /** For a text that can't be read any more: its rows from when it could, while this runs. */
   readonly lastRead: readonly Fields[];
   watch(fn: Watcher): () => void;
@@ -97,8 +100,12 @@ interface Held {
   /** Told rows that the server no longer follows, as they leave. */
   trimmed: Set<(rows: readonly Row[]) => void>;
   closing: ReturnType<typeof setTimeout> | undefined;
+  /** Settled once what the store has of it is known. */
+  stored: Promise<void>;
   /** Something of it changed since it was last written to the store. */
   dirty: boolean;
+  /** How many views had been written there when it was. */
+  writtenAt: number;
 }
 
 export interface Said {
@@ -118,6 +125,8 @@ const MEET = 200;
 /** How many closed views' rows stay in memory. */
 const CLOSED = 60;
 const SAVE_MS = 1_000;
+/** After how many others were written to the store one that's open is written again. The store lets those go that were written longest ago, and a list of places seldom changes. */
+const REWRITE = 100;
 /** How often what's so for a while is said again, and how long what others said holds without that, in ms. */
 const AGAIN_MS = 3_000;
 const HOLDS_MS = 8_000;
@@ -174,7 +183,7 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS, ...EXPECTED_FILES }));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS, ...EXPECTED_FILES, ...EXPECTED_LAYOUT }));
   private readonly files: HeldFiles;
   private looking: ReturnType<typeof setTimeout> | undefined;
   /** Things as they were made here, while acts that are about them wait, for those done in a place that nobody has open. */
@@ -213,6 +222,10 @@ export class Client {
   private meeting: ReturnType<typeof setTimeout> | undefined;
   private doing = "here";
   private saving: ReturnType<typeof setTimeout> | undefined;
+  /** How many views were written to the store so far. */
+  private writes = 0;
+  /** Texts whose stored rows are still to tell what was refused of what they wrote in them, so they aren't forgotten yet. */
+  private readonly untold = new Set<Key>();
   private flushing = false;
   private readonly touched = new Set<Held>();
   /** The groups they're in and whom they don't hear, for counting what's new. */
@@ -243,8 +256,10 @@ export class Client {
         const gone = this.pending.filter((p) => t.requests.includes(p.request) && !p.sent && !p.settling);
         if (gone.length > 0) this.unsend(gone);
       }
-      if (this.turnedDown.every((q) => !t.requests.includes(q.request))) return;
-      this.turnedDown = this.turnedDown.filter((q) => !t.requests.includes(q.request));
+      const over = this.turnedDown.filter((q) => t.requests.includes(q.request));
+      if (over.length === 0) return;
+      this.turnedDown = this.turnedDown.filter((q) => !over.includes(q));
+      this.told(over);
       this.losses.tell();
     });
     const kept = this.store.files(this.person).catch((e: unknown) => {
@@ -257,6 +272,7 @@ export class Client {
       for (const q of all) if (q.refused !== undefined && MAKES.has(q.act) && typeof q.args.key === "string") this.unmade.set(q.args.key, q.refused);
       this.lastN = Math.max(this.lastN, ...all.map((q) => q.n));
       this.turnedDown = [...all.filter((q) => q.refused !== undefined), ...this.turnedDown];
+      for (const q of this.turnedDown) if (q.act === "merge") this.untold.add(text(q.args.thing));
       if (this.turnedDown.length > 0) this.losses.tell();
       const left = all.filter((q) => q.refused === undefined);
       this.pending = [...left.map((q) => ({ ...q, stored: true as const, draft: false, sent: false, tried: true, settling: false, settle: () => undefined })), ...this.pending];
@@ -426,6 +442,7 @@ export class Client {
       get tail() { return h.view.tail; },
       get rows() { return h.view.rows; },
       get ids() { return h.view.ids; },
+      get stored() { return h.stored; },
       get lastRead() { return h.view.lastRead; },
       watch: (fn) => {
         h.watchers.add(fn);
@@ -480,12 +497,13 @@ export class Client {
       this.held.set(key, h);
       return h;
     }
-    h = { n: this.next++, key, view: new View(name, args), refs: 0, asked: false, read: null, watchers: new Set(), trimmed: new Set(), closing: undefined, dirty: false };
+    h = { n: this.next++, key, view: new View(name, args), refs: 0, asked: false, read: null, watchers: new Set(), trimmed: new Set(), closing: undefined, stored: Promise.resolve(), dirty: false, writtenAt: this.writes };
     const made = h;
     this.held.set(key, h);
     this.numbers.set(h.n, h);
     if (keeps(name, args)) {
       const kept = Promise.all([this.store.view(key).catch(() => undefined), this.left]).then(([v]) => {
+        if (v !== undefined && made.view.state === "refused") made.view.lateRead(v);
         if (v === undefined || made.view.state !== "waiting") return;
         this.learn(v.people, true);
         // Asked for without these, the answer has all there is, and doesn't say which of them are gone.
@@ -493,9 +511,8 @@ export class Client {
         this.touch(made);
         this.flush();
       });
-      // Should what they wrote in a text be refused, the text as it was says what that is, and the server may not give it again.
-      const wrote = name === "text" && this.pending.some((p) => p.act === "merge" && p.args.thing === args.thing);
-      h.read = Promise.race([kept, new Promise<void>((yes) => { setTimeout(yes, wrote ? LEFT_MS : STORE_MS); })]).then(() => { made.read = null; });
+      h.stored = kept;
+      h.read = Promise.race([kept, new Promise<void>((yes) => { setTimeout(yes, STORE_MS); })]).then(() => { made.read = null; });
     }
     return h;
   }
@@ -592,8 +609,12 @@ export class Client {
     const { over } = this;
     this.over = [];
     for (const h of this.held.values()) {
-      if (!h.dirty || !keeps(h.view.name, h.view.args)) continue;
+      const again = h.refs > 0 && h.view.state === "ready" && this.writes - h.writtenAt >= REWRITE;
+      if ((!h.dirty && !again) || !keeps(h.view.name, h.view.args)) continue;
+      // What they wrote there may be refused yet, or was: what the store has says where that stood.
+      if (h.view.state === "refused" && h.view.name === "text" && (this.untold.has(text(h.view.args.thing)) || this.pending.some((p) => p.act === "merge" && p.args.thing === h.view.args.thing))) continue;
       h.dirty = false;
+      h.writtenAt = this.writes;
       written.push(h);
       if (h.view.state === "waiting") continue;
       if (h.view.state === "refused") {
@@ -613,6 +634,7 @@ export class Client {
       }
       out.push([h.key, { ...kept, people: [...people.values()] }]);
     }
+    this.writes += out.length;
     if (out.length === 0 && over.length === 0) return;
     await this.store.save(out, over).then(() => {
       if (over.length > 0) this.store.tell({ person: this.person, requests: over, undone: false });
@@ -875,7 +897,10 @@ export class Client {
   noteAgain(request: string, note: Json): void {
     this.turnedDown = this.turnedDown.map((q) => (q.request === request ? { ...q, note } : q));
     const q = this.turnedDown.find((x) => x.request === request);
-    if (q !== undefined) this.keepRefused(q);
+    if (q !== undefined) {
+      this.keepRefused(q);
+      this.needless(q.args.thing);
+    }
     this.losses.tell();
   }
   /** Forgets acts that were refused, which nothing brings back. */
@@ -883,6 +908,7 @@ export class Client {
     const gone = this.turnedDown.filter((q) => requests.includes(q.request));
     if (gone.length === 0) return;
     this.turnedDown = this.turnedDown.filter((q) => !gone.includes(q));
+    this.told(gone);
     this.release(gone);
     this.tidy();
     this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: false });
@@ -901,6 +927,17 @@ export class Client {
       this.act(q.act, q.args, { ...(q.note === undefined ? {} : { note: q.note }), ...(q.whole === undefined ? {} : { whole: q.whole }) });
     }
     this.letGo(requests);
+  }
+  /**
+   * What was refused of the writing in some texts is said or let go, so what the store has of how
+   * they stood is needed no more, unless there's other writing in them that's still to be told.
+   */
+  private told(acts: readonly Queued[]): void {
+    for (const q of acts) if (q.act === "merge" && !this.turnedDown.some((x) => !acts.includes(x) && x.act === "merge" && x.args.thing === q.args.thing)) this.needless(q.args.thing);
+  }
+  /** The store may forget how a text stood. */
+  private needless(thing: Json | undefined): void {
+    if (this.untold.delete(text(thing))) this.saving ??= setTimeout(() => { void this.save(); }, SAVE_MS);
   }
   private keepRefused(q: Queued): void {
     this.writing = Promise.all([this.writing, this.store.putAct(q, { firmly: true }).catch((e: unknown) => { console.warn("what was refused couldn't be written down:", e); })]);
@@ -995,6 +1032,7 @@ export class Client {
     else {
       const q: Queued = { ...queued(p), refused: r };
       this.turnedDown = [...this.turnedDown, q];
+      if (act === "merge") this.untold.add(text(args.thing));
       this.keepRefused(q);
     }
     this.waits.tell();

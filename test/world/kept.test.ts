@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { memoryStore, newKey, type Client, type Key, type Row, type Store } from "../../client/index.ts";
 import { openText, type Together } from "../../client/text.ts";
-import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
+import { CLEANUP_MS, canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 setDefaultTimeout(60_000);
 
@@ -64,7 +64,7 @@ describe.skipIf(!canRun)("what's kept here", () => {
   afterAll(async () => {
     await a.close();
     await server.close();
-  });
+  }, CLEANUP_MS);
 
   test("a page made and written on is all there after any end, with a connection or without, and is never shown with less", async () => {
     const seeds = Number(process.env.SEEDS ?? 12);
@@ -129,5 +129,26 @@ describe.skipIf(!canRun)("what's kept here", () => {
     const all = await Promise.allSettled(Array.from({ length: seeds }, (_, i) => one(i + 1)));
     const wrong = all.flatMap((x) => (x.status === "rejected" ? [String(x.reason)] : []));
     expect(wrong).toEqual([]);
+  });
+
+  test("what's open all along is written down again as others are, so that the store doesn't let it go for being old", async () => {
+    const on = memoryStore();
+    const at = new Map<string, number>();
+    let n = 0;
+    const store: Store = { ...on, save: (views, d) => { for (const [key, v] of views) if (v !== null) at.set(key, ++n); return on.save(views, d); } };
+    const c = ana.client({ store });
+    const list = c.open("holds", { place: room });
+    await until(() => list.current, "the list");
+    await c.save();
+    for (let i = 0; i < 6; i++) {
+      const others = Array.from({ length: 50 }, (_, j) => c.open("may", { thing: room, acts: ["write", `${String(i)} ${String(j)}`] }));
+      await until(() => others.every((v) => v.state !== "waiting"), "others", 15_000);
+      await c.save();
+      for (const v of others) v.close();
+    }
+    const [name] = [...at].filter(([key]) => key.includes(" holds "));
+    expect(n).toBeGreaterThan(300);
+    expect(n - (name?.[1] ?? 0)).toBeLessThan(200);
+    await c.close();
   });
 });

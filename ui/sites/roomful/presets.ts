@@ -99,6 +99,7 @@ const AUDIT: Obj[] = [
   { action: "invite-pause", label: "Update Invites", did: ["opened invitations"], text: "{by} resumed invites" },
   { action: "invite-delete", label: "Delete Invite", did: ["ended an invitation"], text: "{by} deleted an invite" },
   { action: "emoji-create", label: "Create Emoji", did: ["made an emoji"], text: "{by} created the emoji :{why}:" },
+  { action: "message-delete", label: "Delete Message", did: ["removed"], on: "channel", others: true, text: "{by} deleted a message in #{channel}" },
   { action: "message-pin", label: "Pin Message", did: ["pinned"], on: "channel", text: "{by} pinned a message in #{channel}" },
   { action: "message-unpin", label: "Unpin Message", did: ["unpinned"], on: "channel", text: "{by} unpinned a message in #{channel}" },
 ];
@@ -153,6 +154,7 @@ const overlay = r("overlay", "stack", [
     ],
   }),
   m("confirm"),
+  m("remove", { label: "Delete Message", what: "", title: "Delete Message", body: "Are you sure you want to delete this message?", thread: "The thread started from it goes too." }),
   m("emoji"),
   m("space-profile", { title: "Server profile" }),
   m("share-to", { label: "Forward", heading: "Forward To", note: "Add an optional message...", many: 5 }),
@@ -169,7 +171,7 @@ export const SERVER: Composition = {
     rail,
     r("side", "column", [m("space-menu"), m("events"), m("onboarding"), r("channels", "column", [m("channels", { of: "space", label: "Text channels", icons: [{ style: "forum", icon: "forum" }, { style: "announce", icon: "announce" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
     chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow-into", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
-    { ...overlay, children: [...overlay.children, m("create-channel", { types: CHANNEL_TYPES })] },
+    { ...overlay, children: [...overlay.children, m("appearance", { note: "How this server looks to everyone: a stylesheet, edited on the live page." }), m("appearance", { edits: "layout", title: "Developer", note: "What this server is made of: its parts and where each goes. Changing it changes the server for everyone.", open: "Edit the layout" }), m("create-channel", { types: CHANNEL_TYPES })] },
   ]),
   item: chatItem(THREADS),
 };

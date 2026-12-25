@@ -62,6 +62,9 @@ interface Drop {
 
 const placesIn = (d: Described | undefined, tree: TreeName) => d === undefined || d.places === "either" || (d.places === "layout") === (tree === "layout");
 
+/** A new part, told from the others however the tree changes afterwards. */
+const keyed = <N extends Node>(n: N): N => ({ ...n, key: crypto.getRandomValues(new Uint32Array(2)).join("-") });
+
 const area = (b: Box) => b.w * b.h;
 const inside = (b: Box, x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
 const parentText = (p: Path) => pathText({ tree: p.tree, at: p.at.slice(0, -1) });
@@ -360,7 +363,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
                 isRoot={path.at.length === 0}
                 onChange={(c) => { change(setRegion(now(), path, c)); }}
                 onAdd={() => { setPicking({ region: path, index: node.children.length }); }}
-                onAddRegion={() => { change(insert(now(), path, node.children.length, newRegion("region", node.dir === "row" ? "column" : "row"))); }}
+                onAddRegion={() => { change(insert(now(), path, node.children.length, keyed(newRegion("region", node.dir === "row" ? "column" : "row")))); }}
                 onRemove={() => { change(remove(now(), path)); setSelected(null); }}
                 icon={icon}
               />
@@ -387,7 +390,7 @@ export function LayoutEditor(props: LayoutEditorProps) {
             onPreview={(name) => { setPreviewing(name === null ? null : insert(now(), at.region, at.index, newEntry(name))); }}
             onPick={(name) => {
               setPreviewing(null);
-              change(insert(now(), at.region, at.index, newEntry(name)));
+              change(insert(now(), at.region, at.index, keyed(newEntry(name))));
               setSelected({ tree: at.region.tree, at: [...at.region.at, at.index] });
               setPicking(null);
             }}

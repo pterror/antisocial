@@ -37,6 +37,9 @@ const freePort = (): number => {
   return port ?? 0;
 };
 
+/** How long cleaning up may take, in ms: dropping a database writes out all of Postgres's memory first, which took 19 s on a busy disk. */
+export const CLEANUP_MS = 120_000;
+
 export async function startServer(o: { origins?: string[]; args?: string[] } = {}): Promise<Server> {
   if (url === undefined || binary === undefined) throw new Error("needs DATABASE_URL and a built server");
   const name = `ui_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;

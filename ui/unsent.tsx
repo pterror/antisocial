@@ -5,7 +5,7 @@
  */
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { mediaPath } from "../client/files.ts";
-import type { Client, FileState, Key, Queued } from "../client/index.ts";
+import type { Client, FileState, Json, Key, Queued } from "../client/index.ts";
 import { speak } from "../public/live.ts";
 import type { Block } from "./blocks/blocks.ts";
 import { makePage, NOTEBOOK } from "./blocks/pages.ts";
@@ -44,15 +44,21 @@ function createRefused(client: Client): () => readonly Lost[] {
     if (page !== undefined) return page;
     page = new Promise((yes) => {
       const view = client.open("text", { thing });
+      let read = false;
       const look = () => {
-        if (view.state === "waiting") return false;
+        // What the store has may come after the server said no, and only that has what was there.
+        if (!read || view.state === "waiting") return false;
         const rows = view.lastRead.length > 0 ? view.lastRead : [...view.rows.values()];
         const edits = strings(rows.filter((r) => typeof r.version === "number").map((r) => r.edit));
         yes(edits.length === 0 ? null : edits);
         view.close();
         return true;
       };
-      if (!look()) view.watch(() => { look(); });
+      view.watch(() => { look(); });
+      void view.stored.then(() => {
+        read = true;
+        look();
+      });
     });
     pages.set(thing, page);
     return page;
@@ -61,12 +67,17 @@ function createRefused(client: Client): () => readonly Lost[] {
   const work = async (thing: Key, acts: readonly Queued[]) => {
     const page = await pageOf(thing);
     const [first] = acts;
-    if (first === undefined || (page === null && noteOf(first).words !== undefined)) return;
+    if (first === undefined) return;
+    if (page === null && noteOf(first).words !== undefined) {
+      client.noteAgain(first.request, noteOf(first) as unknown as Json);
+      return;
+    }
     const words = wordsRefused(page, strings(acts.map((q) => q.args.edit)));
     client.noteAgain(first.request, { ...noteOf(first), words: words.map(({ text, type, checked }) => ({ text, type, checked })) });
   };
   let soon: ReturnType<typeof setTimeout> | undefined;
-  const known = new Map<Key, number>();
+  /** Which acts the words of each text were last worked out from. */
+  const known = new Map<Key, string>();
   const look = () => {
     setRefused(client.refused.filter((q) => sentOf(q) === null));
     clearTimeout(soon);
@@ -74,8 +85,9 @@ function createRefused(client: Client): () => readonly Lost[] {
       const texts = new Map<Key, Queued[]>();
       for (const q of client.refused) if (q.act === "merge" && typeof q.args.thing === "string") texts.set(q.args.thing, [...(texts.get(q.args.thing) ?? []), q]);
       for (const [thing, acts] of texts) {
-        if (known.get(thing) === acts.length) continue;
-        known.set(thing, acts.length);
+        const these = acts.map((q) => q.request).join();
+        if (known.get(thing) === these) continue;
+        known.set(thing, these);
         void work(thing, acts);
       }
     }, 30);

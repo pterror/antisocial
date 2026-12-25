@@ -1,21 +1,22 @@
 /** One page of a site: its space found, its composition drawn in the space's frame, and the tools for a look and a layout beside it. */
 import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack, type JSX } from "solid-js";
 import modules from "ui:modules";
-import { NOBODY, type Client, type Key, type Row } from "../client/index.ts";
+import { NOBODY, type Client, type Json, type Key, type Row } from "../client/index.ts";
 import type { Commands } from "../public/commands.ts";
 import { Closed, Empty, Ready, Skeleton } from "../public/common.tsx";
 import type { IconElementFn, IconFn } from "../public/icons/icons.tsx";
 import { editorKeys } from "../public/keys.ts";
-import { LayoutEditor } from "../public/layout/editor.tsx";
+import { LayoutEditor, type Mode } from "../public/layout/editor.tsx";
 import { Logo } from "../public/logos.tsx";
 import type { Described } from "../public/space/catalog.ts";
 import { Frame, setTheme } from "../public/space/frame.tsx";
 import { createSettled } from "../public/space/read.ts";
 import { LookEditor } from "../public/style/index.ts";
 import { useTitle } from "../public/title.ts";
-import { decodeComposition, encodeComposition, withInner, type Composition } from "../src/composition.ts";
-import { Composed, load, type App } from "./compose.tsx";
+import { withInner, type Composition, type Decoded } from "../src/composition.ts";
+import { answered, Composed, load, type App } from "./compose.tsx";
 import { between, called } from "./item.ts";
+import { changesBetween, changesIn, laidOut, partsOf, withChanges, type PartRow } from "./layout.ts";
 import { createThing, createView, loadedOf } from "./live.ts";
 import type { People } from "./people.ts";
 import type { Settings } from "./settings.ts";
@@ -49,6 +50,8 @@ const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(
 
 interface Drawing {
   plan: Plan;
+  /** The page as the space's owner has it for everybody. */
+  laid: Decoded<Composition>;
   space: Row;
   shown: Row | null;
 }
@@ -78,15 +81,18 @@ export function Page(props: PageProps) {
   /** Undefined while it isn't known yet. */
   const shownId = createMemo((): Key | null | undefined => props.plan.shown ?? (first() === null ? null : first()?.()));
   const shown = createThing(props.client, () => shownId() ?? null);
+  /** A page of the viewer's own (`me`) nobody else sees, so there's nothing of it for everybody. */
+  const layout = createView<PartRow>(props.client, () => { const place = spaceId(); return place == null || props.plan.space === "me" ? null : { view: "layout", args: { place } }; });
   const settled = (v: { refused: () => unknown; ready: () => boolean }) => v.ready() || v.refused() !== null;
   const next = createMemo<Drawing | null>(() => {
     const s = space.thing();
     const id = shownId();
-    if (s?.item === undefined || id === undefined || !props.settings.ready()) return null;
-    if (id === null) return { plan: props.plan, space: s, shown: null };
+    if (s?.item === undefined || id === undefined || !props.settings.ready() || (props.plan.space !== "me" && !settled(layout))) return null;
+    const laid = laidOut(props.plan.composition, layout.rows());
+    if (id === null) return { plan: props.plan, laid, space: s, shown: null };
     if (!settled(shown.live)) return null;
     // One that's refused, or that isn't there, is drawn around: its parts say it's closed.
-    return { plan: props.plan, space: s, shown: shown.thing() ?? { thing: id, pos: 0 } };
+    return { plan: props.plan, laid, space: s, shown: shown.thing() ?? { thing: id, pos: 0 } };
   });
   // While the next view loads, the one drawn before stays, whole, so no frame shows a blank or partial page.
   const drawn = createSettled(next);
@@ -127,7 +133,9 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
   const [root, setRoot] = createSignal<ShadowRoot | null>(null);
   const [draft, setDraft] = createSignal<Composition | null>(null);
   const own = () => props.settings.of(`layout.${plan().preset}`, space().thing);
-  const resolved = createMemo(() => decodeComposition(own().get() ?? undefined) ?? { value: plan().composition, problems: [] }, undefined, { equals: sameJson });
+  /** For everybody, and as the viewer has it. */
+  const laid = createMemo(() => now().laid, undefined, { equals: sameJson });
+  const resolved = createMemo(() => { const { value, problems } = withChanges(laid().value, changesIn(own().get(), plan().composition)); return { value, problems: [...laid().problems, ...problems] }; }, undefined, { equals: sameJson });
   const composition = createMemo(() => {
     const c = draft() ?? resolved().value;
     const s = shown();
@@ -143,8 +151,40 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
   const unheard = createUnheard(props.client);
   const plain = () => props.settings.plain().includes(props.site.host);
   const logo = (size?: number): JSX.Element => <Logo mark={props.site.mark} size={size ?? 30} mono={size === undefined} />;
-  const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c)));
-  createEffect(() => { if (!props.editingLayout) untrack(() => setDraft(null)); });
+  /** Whose arrangement the editor was opened for. */
+  const [arranging, setArranging] = createSignal<Mode>("mine");
+  createEffect(() => { if (!props.editingLayout) untrack(() => { setDraft(null); setArranging("mine"); }); });
+  const styler = createView<{ act: string; yes: boolean }>(props.client, () => (props.editingLayout && plan().space !== "me" ? { view: "may", args: { thing: space().thing, acts: ["style"] } } : null));
+  const modes = (): Mode[] => (arranging() === "everyone" ? ["everyone", "mine"] : styler.rows().some((r) => r.yes) ? ["mine", "everyone"] : ["mine"]);
+  /**
+   * The editor's work, kept for either: only what was changed in it since it was last kept there, so
+   * what the owner has for themselves alone isn't given to everybody along with it.
+   */
+  const editing = () => {
+    const opened = arranging() === "everyone" ? laid().value : resolved().value;
+    const kept: Record<Mode, Composition> = { everyone: opened, mine: opened };
+    return {
+      opened,
+      save: async (mode: Mode, c: Composition) => {
+        const edits = changesBetween(kept[mode], c);
+        const forAll = mode === "everyone" ? withChanges(laid().value, edits).value : laid().value;
+        // What they just made for everybody they see too, over what they had for themselves.
+        const theirs = mode === "mine" || own().get() !== undefined ? changesBetween(forAll, withChanges(resolved().value, edits).value) : [];
+        if (mode === "everyone") {
+          const done = await answered(props.client.act("set_layout", { place: space().thing, layout: plan().preset, parts: partsOf(forAll) }));
+          if (!done.ok) return done;
+        }
+        const done = mode === "mine" || own().get() !== undefined ? await own().set(theirs.length === 0 ? null : (theirs as unknown as Json)) : { ok: true as const };
+        if (done.ok) kept[mode] = c;
+        return done;
+      },
+      reset: async () => {
+        const done = await own().set(null);
+        if (done.ok) kept.mine = laid().value;
+        return done;
+      },
+    };
+  };
   return (
     <div class="hosted" data-editing={props.editingTheme ? "theme" : styling() ? "look" : undefined}>
       <div class="hosted-body">
@@ -163,7 +203,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
             setting={props.settings.of}
             flags={props.settings.flags()}
             here={props.here}
-            arrange={() => { props.onLayout(true); }}
+            arrange={() => { setArranging("everyone"); props.onLayout(true); }}
             style={() => { setStyling(true); }}
             icon={props.icon}
             iconElement={props.iconElement}
@@ -207,21 +247,21 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
           )}
         </Show>
         <Show when={props.editingLayout ? root() : null}>
-          {(r) => (
+          {(r) => { const edit = untrack(editing); return (
             <LayoutEditor
               root={r()}
-              initial={resolved().value}
+              initial={edit.opened}
               check={(c) => [...resolved().problems.map((message) => ({ entry: null, message })), ...load(modules, c).problems]}
               catalog={CATALOG}
-              modes={["mine"]}
+              modes={modes()}
               title={`Layout of ${nameOf(space()) || "this page"}`}
               preview={setDraft}
-              save={(_mode, c) => save(c)}
-              reset={own().get() === undefined ? null : () => save(null)}
+              save={edit.save}
+              reset={own().get() === undefined ? null : edit.reset}
               icon={props.icon}
               onClose={() => { props.onLayout(false); }}
             />
-          )}
+          ); }}
         </Show>
       </div>
     </div>

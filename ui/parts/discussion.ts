@@ -44,9 +44,12 @@ export const underOpened = shared((app): Under => {
   const all = createTimeline(app.client, () => { const r = root(); return r === null ? null : placeLine(r); }, FIRST);
   const answers = createMemo(() => {
     const by = new Map<Key, Row[]>();
+    const there = new Set<string>(all.whole() ? all.ids() : []);
     for (const r of all.rows()) {
       if (r.quiet === true) continue;
-      const to = refers(r.item, "reply")[0] ?? root();
+      const answered = refers(r.item, "reply")[0];
+      // An answer to what was removed stays, and answers nothing any more: the server forgets what it answered.
+      const to = answered === undefined || (all.whole() && !there.has(answered)) ? root() : answered;
       if (to === null) continue;
       const others = by.get(to);
       if (others === undefined) by.set(to, [r]);

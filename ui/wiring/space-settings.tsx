@@ -15,7 +15,7 @@ export default module({
   lends: {
     spaceSettings: (_o, app, of) => {
       const may = mayHere(app, of);
-      return () => (may("edit") || may("roles") || may("moderate") ? () => { opener(app, SETTINGS)(app.space.thing); } : null);
+      return () => (may("edit") || may("roles") || may("moderate") || may("style") ? () => { opener(app, SETTINGS)(app.space.thing); } : null);
     },
   },
   make: (o, app, of) => {

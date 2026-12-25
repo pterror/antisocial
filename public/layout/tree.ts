@@ -87,7 +87,7 @@ export function move(c: Composition, from: Path, to: Path, index: number): Compo
 }
 
 export function setOptions(c: Composition, p: Path, options: Record<string, Json>): Composition {
-  return update(c, p, (n) => (isRegion(n) ? n : { module: n.module, options }));
+  return update(c, p, (n) => (isRegion(n) ? n : { ...n, options }));
 }
 
 export function setRegion(c: Composition, p: Path, change: Partial<Pick<Region, "region" | "dir" | "size" | "toggle" | "hidden" | "label">>): Composition {

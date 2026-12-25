@@ -13,7 +13,7 @@ import { count, mine, total } from "../item.ts";
 export const reactionsOptions = options({
   /** What a press says: that they like it, an emoji of their choosing, or a vote up or down. */
   say: opt.choice(["emoji", "like", "vote"] as const, "emoji"),
-  /** The emoji offered first. */
+  /** The emoji offered first; the votes offered, of `1` and `-1`, with none said meaning both. */
   values: opt.texts([]),
   /** Whether emoji nobody chose yet are offered on a picker. */
   open: opt.bool(false),
@@ -81,7 +81,7 @@ function Reactions(props: { o: ReactionsOptions; n: ReactionsNeeds; row: Row }) 
   if (o.say === "vote") {
     return (
       <div class="reactions" data-show="score" role="group" aria-label="Votes">
-        <For each={["1", "-1"]}>
+        <For each={["1", "-1"].filter((v) => o.values.length === 0 || o.values.includes(v))}>
           {(v) => (
             <button type="button" class="reaction" data-value={v} aria-pressed={pressed(v)} data-celebrate={celebrated(v)} onAnimationEnd={ended(v)} onClick={() => { toggle(v); }}>
               {v === "1" ? n.icon("upvote", "Upvote") : n.icon("downvote", "Downvote")}

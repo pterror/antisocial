@@ -1,7 +1,10 @@
 /** Threadhouse's part of the demo world: a community with flair of its own, its posts, and what's said under them. */
 import { newKey, type Key } from "../../../client/index.ts";
 import { ART } from "../../../src/artwork.ts";
+import { mapEntries } from "../../../src/composition.ts";
 import { DAY, HOUR, type Demoing, type Person } from "../../demoing.ts";
+import { named, partsOf } from "../../layout.ts";
+import { FORUM } from "./presets.ts";
 
 export default async function threadhouse({ people: { priya, tomek, dae }, act, make, say, pictured }: Demoing): Promise<Record<string, Key>> {
   const frogposting = await make(priya, "create_community", { name: "frogposting", about: "for people who like frogs a normal amount. no frog slander", channels: [] });
@@ -10,6 +13,9 @@ export default async function threadhouse({ people: { priya, tomek, dae }, act, 
     const code = await act(priya, "make_invite", { place: frogposting, code: newKey(), uses: 1 });
     await act(p, "use_invite", { code: code.answer });
   }
+  // Upvotes only.
+  const upOnly = mapEntries(named(FORUM), (e) => (e.module === "reactions" ? { ...e, options: { ...e.options, values: ["1"] } } : e));
+  await act(priya, "set_layout", { place: frogposting, layout: FORUM.preset, parts: partsOf(upOnly) });
   await pictured(priya, frogposting, "icon", ART.frogpostingIcon, 256, 256);
   await pictured(priya, frogposting, "banner", ART.frogpostingBanner, 1500, 500);
   // Post flair the community offers, some in colors, and a member's own flair there.

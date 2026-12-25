@@ -20,6 +20,8 @@ type Obj = Record<string, Json>;
 
 /** One module in a composition: its name, and its options undecoded. */
 export interface Entry {
+  /** What tells it from the others through every change to the tree, where something keeps that (`$key` in JSON). */
+  key?: string;
   module: string;
   options: Obj;
 }
@@ -36,6 +38,8 @@ export type Landmark = (typeof LANDMARKS)[number];
  * takes what's left). `toggle` names a per-person setting that shows or hides it (shown by default).
  */
 export interface Region {
+  /** As an entry's. */
+  key?: string;
   region: string;
   dir: Direction;
   size: number | null;
@@ -81,13 +85,13 @@ function node(v: Json, where: string, problems: string[]): Node | null {
     problems.push(`${where} isn't an object`);
     return null;
   }
-  const { module, ...options } = v;
+  const { module, $key, ...options } = v;
   if (typeof module !== "string" && typeof v.region === "string") return region(v, where, problems);
   if (typeof module !== "string") {
     problems.push(`${where} names no module or region`);
     return null;
   }
-  return { module, options };
+  return { ...(typeof $key === "string" ? { key: $key } : {}), module, options };
 }
 
 function region(v: Obj, where: string, problems: string[]): Region {
@@ -113,7 +117,7 @@ function region(v: Obj, where: string, problems: string[]): Region {
     if (states !== null && held.length === states.length) when = Object.fromEntries(held);
     else problems.push(`${where} region ${name}: when must map item states to true or false`);
   }
-  return { region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(landmark === null ? {} : { landmark }), ...(when === null ? {} : { when }), ...item, children };
+  return { ...(typeof v.$key === "string" ? { key: v.$key } : {}), region: name, dir, size, toggle, ...(v.hidden === true ? { hidden: true } : {}), ...(label === null ? {} : { label }), ...(landmark === null ? {} : { landmark }), ...(when === null ? {} : { when }), ...item, children };
 }
 
 /**
@@ -187,8 +191,9 @@ export function decodeComposition(v: Json | undefined, place?: Place): Decoded<C
 }
 
 function encodeNode(n: Node): Json {
-  if (!isRegion(n)) return { ...n.options, module: n.module };
-  const out: Obj = { region: n.region, dir: n.dir, children: n.children.map(encodeNode) };
+  const key: Obj = n.key === undefined ? {} : { $key: n.key };
+  if (!isRegion(n)) return { ...n.options, ...key, module: n.module };
+  const out: Obj = { ...key, region: n.region, dir: n.dir, children: n.children.map(encodeNode) };
   if (n.size !== null) out.size = n.size;
   if (n.toggle !== null) out.toggle = n.toggle;
   if (n.hidden === true) out.hidden = true;

@@ -57,7 +57,7 @@ const PHOTO: Region = r("item", "column", [
   ]),
 ]);
 
-const overlay = (more: Node[] = []): Region => r("overlay", "stack", [m("post-modal"), CREATE, ...more, m("emoji", { most: 0 }), m("following", FOLLOWS), m("confirm")]);
+const overlay = (more: Node[] = []): Region => r("overlay", "stack", [m("post-modal"), CREATE, ...more, m("emoji", { most: 0 }), m("following", FOLLOWS), m("confirm"), m("remove", { answer: "comment", body: "Are you sure you want to delete this {what}?" })]);
 
 export const PHOTOS: Composition = {
   preset: "photos",

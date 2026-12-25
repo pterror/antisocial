@@ -24,12 +24,12 @@ const AUDIT: Obj[] = [
   { action: "removemoderator", label: "Remove moderator", did: ["took a role"], other: MODERATOR, text: "{by} removed u/{thing} as a moderator" },
   { action: "banuser", label: "Ban user", did: ["banned"], text: "{by} banned u/{thing}" },
   { action: "removecontributor", label: "Remove approved user", did: ["sent away"], text: "{by} removed u/{thing}" },
-  { action: "removelink", label: "Remove", did: ["removed"], text: "{by} removed {thing}" },
+  { action: "removelink", label: "Remove", did: ["removed"], others: true, text: "{by} removed {thing}" },
   { action: "sticky", label: "Sticky post", did: ["pinned"], text: "{by} stickied a post: {thing}" },
 ];
 
 const POST: Region = r("item", "row", [
-  r("side", "column", [m("reactions", { say: "vote" })], { size: 40 }),
+  r("side", "column", [m("reactions", { say: "vote", values: ["1", "-1"] })], { size: 40 }),
   r("content", "column", [
     r("head", "row", [
       m("byline", { time: "ago", avatar: true, prefix: "u/", flair: true }),
@@ -94,10 +94,12 @@ export const FORUM: Composition = {
       }),
       m("space-invites"),
       m("appearance", { note: "How this community looks to everyone: a stylesheet, edited on the live page." }),
+      m("appearance", { edits: "layout", title: "Developer", note: "What this community is made of: its parts and where each goes. Changing it changes the community for everyone.", open: "Edit the layout" }),
       m("audit-log", { title: "Mod log", rules: AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." }),
       m("invite"),
       m("share-to", { label: "Crosspost", crosspost: true }),
       m("confirm"),
+      m("remove", { theirs: "Remove", answer: "comment", body: "It's gone for everyone in the community, and can't be brought back." }),
     ]),
   ]),
   item: POST,
