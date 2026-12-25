@@ -111,6 +111,8 @@ export interface WindowedProps {
     /** The position the view starts at, if any (the first the viewer hasn't read); undefined while it isn't known, and until it is, nothing is `reached`. */
     first: () => number | null | undefined;
   } | null;
+  /** The item the view goes to and marks, as far back as it is; null for none. */
+  at: () => Key | null;
   /** Whether the viewer wrote an item: when one of theirs arrives as the newest, the list goes to it, as a chat does after you send. */
   own: (row: Item) => boolean;
   /** Told of each item someone else wrote that arrives as the newest while the list is drawn. */
@@ -125,6 +127,10 @@ const AT_END = 8;
 const START_MARGIN = 36;
 /** How long a list waits for the item it starts at to be drawn before it goes on without (ms). */
 const START_WAIT = 5000;
+/** How many are asked for at a time while looking for an item further back. */
+const LOOK = 200;
+/** How long an item gone to stays marked (ms). */
+const FLASH = 1600;
 /** How long the item a list starts at must stay put before the list counts as placed (ms). */
 const START_SETTLE = 300;
 
@@ -212,7 +218,7 @@ export function Windowed(props: WindowedProps) {
     let fromEndPx = 0;
     const { reading, own, arrived } = props;
     const newest = () => { const k = keys.keys()[0]; return k === undefined ? undefined : row(k); };
-    let started = reading === null;
+    let started = reading === null && props.at() === null;
     let newestSeen = newest()?.thing;
     /** Stops placing the list at the item it starts at. */
     let stopStart = (): void => undefined;
@@ -271,7 +277,7 @@ export function Windowed(props: WindowedProps) {
       seen();
       more();
     }));
-    if (reading !== null) {
+    {
       /** The item to start at, until it's drawn and placed at the top. */
       let pending: string | null = null;
       const begin = () => {
@@ -293,33 +299,60 @@ export function Windowed(props: WindowedProps) {
         if (Math.abs(scroller.scrollTop - before) >= 1) moved = Date.now();
         return Date.now() - moved >= START_SETTLE;
       };
-      createEffect(() => {
-        const first = reading.first();
-        if (first === undefined || started || !held.ready()) return;
-        untrack(() => { start(first); });
-      });
-      const start = (first: number | null) => {
-        if (first === null) {
-          begin();
-          return;
-        }
-        moved = Date.now();
-        const until = Date.now() + START_WAIT;
-        const step = () => {
-          if (live === null || started) return;
-          const all = keys.keys();
+      /** Where what's looked for is among those held, and whether that's all there is to look through. */
+      interface Goal { find: (all: readonly string[]) => { rank: number; sure: boolean }; more: number; then?: (key: string) => void }
+      const firstUnread = (first: number): Goal => ({
+        more: PAGE,
+        find: (all) => {
           // From the newest back: the last one that isn't before the first unread is it.
           let rank = -1;
           for (let i = 0; i < all.length; i++) if ((row(all[i] ?? "")?.pos ?? 0) >= first) rank = i; else break;
           const oldest = all.at(-1);
-          const reachedIt = untrack(held.whole) || (oldest !== undefined && (row(oldest)?.pos ?? 0) <= first);
-          if (!reachedIt) held.older(PAGE);
+          return { rank, sure: oldest !== undefined && (row(oldest)?.pos ?? 0) <= first };
+        },
+      });
+      const oneItem = (id: Key): Goal => ({
+        more: LOOK,
+        find: (all) => { const rank = all.indexOf(id); return { rank, sure: rank >= 0 }; },
+        then: (key) => {
+          const el = list.querySelector<HTMLElement>(`article.item[data-id="${CSS.escape(key)}"]`);
+          if (el === null) return;
+          el.dataset.flash = "";
+          setTimeout(() => { delete el.dataset.flash; }, FLASH);
+        },
+      });
+      createEffect(() => {
+        const id = props.at();
+        if (id === null || !held.ready()) return;
+        untrack(() => { stopStart(); started = false; start(oneItem(id)); });
+      });
+      createEffect(() => {
+        const first = reading?.first();
+        if (first === undefined || started || untrack(props.at) !== null || !held.ready()) return;
+        untrack(() => { if (first === null) begin(); else start(firstUnread(first)); });
+      });
+      const start = (goal: Goal) => {
+        moved = Date.now();
+        let until = Date.now() + START_WAIT;
+        let had = 0;
+        let stopped = false;
+        const step = () => {
+          if (live === null || started || stopped) return;
+          const all = keys.keys();
+          if (all.length > had) { had = all.length; until = Date.now() + START_WAIT; }
+          const { rank, sure } = goal.find(all);
+          const reachedIt = sure || untrack(held.whole);
+          if (!reachedIt) held.older(goal.more);
           else if (pending === null && rank >= 0) {
             // Placed where the layout estimates, which draws it, and then exactly.
             pending = all[rank] ?? null;
             scroller.scrollTop = fromEnd ? fromTop(layout, source.count).place(rank).y : layout.place(rank).y;
           }
-          if (reachedIt && (rank < 0 || place())) begin();
+          if (reachedIt && (rank < 0 || place())) {
+            const at = all[rank];
+            begin();
+            if (at !== undefined) goal.then?.(at);
+          }
           else if (Date.now() < until) requestAnimationFrame(step);
           else {
             // It couldn't be found or drawn: start where a list starts without one.
@@ -327,7 +360,7 @@ export function Windowed(props: WindowedProps) {
             begin();
           }
         };
-        stopStart = () => { pending = null; started = true; };
+        stopStart = () => { pending = null; started = true; stopped = true; };
         step();
       };
     }

@@ -71,20 +71,20 @@ function remove(e: Edit, id: string): boolean {
 
 /** `item` with what a message says of the thing. `part`: where it's shown in another, which doesn't show what's in it. */
 function changed(item: Item, m: object, part: boolean): Item {
-  const out: Record<string, unknown> = { ...item };
+  const out = new Map<string, unknown>(Object.entries(item));
   for (const [k, v] of Object.entries(m)) {
     if (k === "thing" || k === "people" || (k === "parts" && part)) continue;
     if (k === "is") {
-      const is = { ...item.is };
+      const is = new Map(Object.entries(item.is ?? {}));
       for (const [kind, row] of Object.entries(v as Record<string, Readonly<Record<string, Json>> | null>)) {
-        if (row === null) delete is[kind];
-        else is[kind] = row;
+        if (row === null) is.delete(kind);
+        else is.set(kind, row);
       }
-      out.is = is;
-    } else if (isEmpty(v)) delete out[k];
-    else out[k] = v;
+      out.set("is", Object.fromEntries(is));
+    } else if (isEmpty(v)) out.delete(k);
+    else out.set(k, v);
   }
-  return out as unknown as Item;
+  return Object.fromEntries(out) as unknown as Item;
 }
 
 export type State = "waiting" | "ready" | "refused";
@@ -100,16 +100,14 @@ export class View {
   places: ReadonlySet<Key> | null = null;
   /** What's shown, as of the last `show`: how it stood, and the server's rows with what's expected over them. */
   seen: { state: State; refusal: Refusal | null; current: boolean } = { state: "waiting", refusal: null, current: false };
-  rows: ReadonlyMap<string, Fields>;
-  ids: readonly string[];
+  rows: ReadonlyMap<string, Fields> = new Map();
+  ids: readonly string[] = [];
   private readonly base: Edit = { rows: new Map(), ids: [] };
   private readonly versions = new Map<string, string>();
   private readonly order: Order | undefined;
 
   constructor(readonly name: string, readonly args: Args) {
     this.order = ORDER[name];
-    this.rows = this.base.rows;
-    this.ids = this.base.ids;
   }
 
   get size(): number {
@@ -197,7 +195,7 @@ export class View {
     const rows = a.rows ?? [];
     if (this.name === "text") {
       // Edits only ever add, and only those after the last one held were asked for.
-      for (const [, , row] of rows) insert(e, String(row.version), row, undefined);
+      for (const [, , row] of rows) insert(e, JSON.stringify(row.version), row, undefined);
       return;
     }
     if (a.whole === true) {
@@ -250,8 +248,9 @@ export class View {
     if ("in" in m) {
       const id = this.rowId(m.in, m.thing);
       if (id === null) return false;
-      const { in: place, people: _, ...rest } = m as { in: Key; people?: unknown } & Row;
-      const row = this.places === null ? rest : { ...rest, place };
+      const { in: place, ...rest } = m as { in: Key; people?: unknown } & Row;
+      delete rest.people;
+      const row: Row = this.places === null ? rest : { ...rest, place };
       if (!this.belongs(e, id, row)) return remove(e, id);
       insert(e, id, asFields(row), this.order);
       touched(id);

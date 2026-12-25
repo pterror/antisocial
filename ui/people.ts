@@ -33,6 +33,7 @@ export function createPeople(client: Client): People & { stop: () => void } {
       }
       a.changed();
       const p = client.who(id, place);
+      if (p === undefined) client.meet(id);
       return { id, name: p?.name ?? "Someone", picture: pictureOf(p?.picture) };
     },
   };

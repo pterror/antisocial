@@ -147,7 +147,7 @@ export async function makeDemo(world: string): Promise<Demo> {
   await say(dae, general, 2 * HOUR, "drew a heron. be nice", { with: [heron] });
   const aloud = async (p: Person, place: Key, minutesAgo: number, sound: ReturnType<typeof voice>) => {
     const file = new File([Uint8Array.from(atob(sound.base64), (c) => c.charCodeAt(0))], "voice-message.wav", { type: "audio/wav" });
-    await say(p, place, minutesAgo, null, { with: [await media(p, file, { seconds: sound.duration, waveform: [...atob(sound.waveform)].map((c) => c.charCodeAt(0) / 255) })] });
+    await say(p, place, minutesAgo, null, { with: [await media(p, file, { seconds: sound.duration, waveform: Array.from(atob(sound.waveform), (c) => c.charCodeAt(0) / 255) })] });
   };
   await aloud(tomek, general, 2 * HOUR - 20, voice([[0.3, 150], [0.45, 180], [0.25, 140], [0.6, 200], [0.35, 160], [0.5, 130], [0.3, 170]]));
   await say(priya, news, 30 * HOUR, "the pond is officially open for the season 🐸 be kind to the frogs");

@@ -55,6 +55,7 @@ export default module({
       go: app.go,
       me: app.me,
       focus: () => app.focus,
+      at: () => app.at,
       like: reacting === undefined ? null : (row) => { if (!reacting.has(row, like ?? "1")) reacting.toggle(row, like ?? "1"); },
       linkTo: (id) => app.links.focus(id),
       up: () => app.links.up(),

@@ -1,9 +1,11 @@
 import { createMemo, type JSX } from "solid-js";
-import type { Key } from "../../client/index.ts";
+import type { Key, Row } from "../../client/index.ts";
 import { module } from "../compose.tsx";
 import { channelIcon, channels, channelsCommands, channelsOptions, type Channel } from "../modules/channels.tsx";
 import { createKnown } from "../parts/known.ts";
-import { channelsHere, isTalk, myPlaces, type Inner, type MyPlace } from "../parts/places.ts";
+import { called, picturedBy, styleOf } from "../item.ts";
+import { channelsHere, itemOf, myTalks, type MyPlace } from "../parts/places.ts";
+import { pictureOf } from "../people.ts";
 import { reading } from "../parts/unread.ts";
 
 declare module "../compose.tsx" {
@@ -28,25 +30,26 @@ export default module({
     const read = reading(app, of);
     const shown = () => app.shown?.thing ?? null;
     const drawn = new WeakMap<object, Channel>();
-    const kept = <T extends object>(row: T, make: () => Channel): Channel => {
+    const kept = (row: object, make: () => Channel): Channel => {
       let c = drawn.get(row);
       if (c === undefined) drawn.set(row, (c = make()));
       return c;
     };
-    const inner = (c: Inner) => kept(c, () => ({ id: c.thing, get name() { return c.name ?? ""; }, kind: "place.channel", get icon() { return channelIcon(o, c.style ?? ""); }, picture: null }));
+    const inner = (c: Row) => kept(c, () => ({ id: c.thing, get name() { return called(c.item); }, kind: "place.channel", get icon() { return channelIcon(o, styleOf(c.item)); }, picture: null }));
     const talk = (p: MyPlace) => kept(p, () => ({
       id: p.place,
-      get name() { return p.name ?? (p.people?.map((x) => app.people.who(x.person).name).join(", ") || "Just you"); },
+      get name() { return p.name ?? (p.people === null || p.people.length === 0 ? "Just you" : p.people.map((x) => app.people.who(x.person).name).join(", ")); },
       kind: "place.chat",
       icon: null,
-      get picture() { const [one] = p.people ?? []; return p.people?.length === 1 && one !== undefined ? app.people.who(one.person).picture : null; },
+      get picture() { const [one] = p.people ?? []; return p.people?.length === 1 && one !== undefined ? app.people.who(one.person).picture : pictureOf(picturedBy(item(p.place), "icon")); },
     }));
     const here = o.of === "space" ? channelsHere(app, of) : null;
-    const mine = o.of === "talks" ? myPlaces(app, of) : null;
+    const mine = o.of === "talks" ? myTalks(app, of) : null;
+    const item = itemOf(app, of);
     const hidden = of.lent("hiddenChannels", app);
     const list = createMemo(() => [
       ...(here?.rows().filter((c) => c.thing === shown() || !hidden.some((h) => h().has(c.thing))).map(inner) ?? []),
-      ...(mine?.rows().filter(isTalk).map(talk) ?? []),
+      ...(mine?.().map(talk) ?? []),
     ]);
     const add = of.lent("addChannel", app)[0];
     return channels(o, {

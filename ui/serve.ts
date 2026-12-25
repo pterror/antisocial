@@ -63,7 +63,7 @@ export async function servePages(o: { port: number; world: string; minify?: bool
       sendPings: false,
       open(ws: ServerWebSocket<Pair>) {
         const { to, early } = ws.data;
-        for (const m of early) ws.send(m as string);
+        for (const m of early) ws.send(m);
         to.onmessage = (e) => { ws.send(e.data as string); };
         to.onclose = (e) => { ws.close(e.code === 1005 || e.code === 1006 ? 1012 : e.code, e.reason); };
         if (to.readyState !== WebSocket.OPEN) ws.close(1012);

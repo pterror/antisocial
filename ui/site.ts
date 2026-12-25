@@ -10,6 +10,7 @@ import type { Composition } from "../src/composition.ts";
 export interface Links {
   space: (id: Key) => string;
   sub: (id: Key) => string;
+  /** Where an item is shown: on its own, or in the list it is in. */
   focus: (item: Key) => string;
   /** Back from an item opened on its own to the list it's in. */
   up: () => string;
@@ -24,15 +25,18 @@ export interface Plan {
   /** The name its arrangement is kept under, and stylesheets know it by. */
   preset: string;
   composition: Composition;
-  /** The space, or the viewer themselves. */
-  space: Key | "me";
+  /** The space, by its key, or `me` for the viewer themselves. */
+  space: string;
   /** What of it: a place in it, or the first that `first` finds; null shows none. */
   shown: Key | null;
   /** Chooses what's shown where the address says only the space, from the views' answers. Null while they're not in. */
   first?: (space: Key, ctx: { client: Client; setting: (key: string, about?: Key) => Json | undefined }) => () => Key | null | undefined;
   /** For what's shown being of a kind drawn its own way: a forum in a server. */
   inner?: (shown: Row) => Composition | null;
+  /** An item opened on its own, in place of the list. */
   focus: Key | null;
+  /** An item for the list to go to, and mark. */
+  at?: Key | null;
   page: string | null;
   links: Links;
   title: (space: string, shown: string) => string;

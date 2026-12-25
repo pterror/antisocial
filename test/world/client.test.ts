@@ -61,6 +61,19 @@ describe.skipIf(!canRun)("the client", () => {
     vb.close();
   });
 
+  test("a view opened after everything has gone quiet is told of its rows", async () => {
+    const at = await channel("quiet");
+    await b.act("say", { place: at, text: "before", key: newKey() }).done;
+    await Bun.sleep(200);
+    const v = a.open("place", { place: at });
+    let told = 0;
+    v.watch((rows, order) => { if (rows === null || rows.size > 0 || order) told++; });
+    await until(() => v.current, "it opens");
+    expect(told).toBeGreaterThan(0);
+    expect(shown(v)).toEqual(["before"]);
+    v.close();
+  });
+
   test("likes and reactions count once, at once and after", async () => {
     const at = await channel("likes");
     const thing = newKey();
@@ -219,13 +232,13 @@ describe.skipIf(!canRun)("the client", () => {
     const n = (v: Opened) => [v.rows.get(at)?.n ?? 0, v.rows.get(at)?.mentions ?? 0];
     await ok(a, "say", { place: at, text: "a", key: newKey() });
     await ok(a, "say", { place: at, text: "@Ben b", mentions: [ben.person], key: newKey() });
-    await until(() => String(n(one)) === "2,1" && String(n(two)) === "2,1", `counted, not ${String(n(one))}`);
+    await until(() => JSON.stringify(n(one)) === "[2,1]" && JSON.stringify(n(two)) === "[2,1]", `counted, not ${JSON.stringify(n(one))}`);
     await ok(b, "say", { place: at, text: "mine", key: newKey() });
     await Bun.sleep(200);
     const last = await a.once("place", { place: at });
     b.act("read_to", { place: at, pos: last.ok ? (last.rows[0]?.pos ?? 0) : 0 });
     expect(n(one)).toEqual([0, 0]);
-    await until(() => String(n(two)) === "0,0", "the other screen too");
+    await until(() => JSON.stringify(n(two)) === "[0,0]", "the other screen too");
     one.close();
     two.close();
     await other.close();
@@ -277,16 +290,16 @@ describe.skipIf(!canRun)("the client", () => {
     const ta = openText(a, doc, true);
     const tb = openText(c, doc, true);
     await Promise.all([ta.ready, tb.ready]);
-    expect(tb.body.toString()).toBe("start. ");
+    expect(tb.body.toJSON()).toBe("start. ");
     ta.body.insert(7, "ana ");
-    await until(() => tb.body.toString() === "start. ana ", "it arrives");
+    await until(() => tb.body.toJSON() === "start. ana ", "it arrives");
     wire.set(true);
     tb.body.insert(tb.body.length, "ben ");
     ta.body.insert(0, "* ");
     await Bun.sleep(100);
     wire.set(false);
     c.wake();
-    await until(() => ta.body.toString() === "* start. ana ben " && tb.body.toString() === ta.body.toString(), "both have both", 8000);
+    await until(() => ta.body.toJSON() === "* start. ana ben " && tb.body.toJSON() === ta.body.toJSON(), "both have both", 8000);
     ta.close();
     tb.close();
     await c.close();

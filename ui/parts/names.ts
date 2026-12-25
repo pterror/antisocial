@@ -1,7 +1,7 @@
 /** What people and places are called, and pictured by, where they're shown. */
 import type { Key, Row } from "../../client/index.ts";
 import type { App } from "../compose.tsx";
-import { between, called } from "../item.ts";
+import { between, called, kindOf } from "../item.ts";
 import type { Shown } from "../people.ts";
 
 /** Somebody as they're known in the space. */
@@ -14,6 +14,9 @@ export const nameOf = (app: App) => (place: Row): string => {
   const others = between(place.item).filter((p) => p !== app.me);
   return others.map((p) => app.people.who(p).name).join(", ") || "Just you";
 };
+
+/** The same, as it's written among words: a channel with its sign. */
+export const signedName = (app: App) => (place: Row): string => `${kindOf(place.item) === "place.channel" ? "#" : ""}${nameOf(app)(place)}`;
 
 /** The picture a place is known by: that of the one other person in it, where there's one. */
 export const pictureIn = (app: App) => (place: Row): string | null => {

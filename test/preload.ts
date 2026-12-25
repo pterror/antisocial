@@ -5,8 +5,10 @@
  */
 import { mock } from "bun:test";
 import { BROWSER, solidJsx } from "../src/solid-jsx.ts";
+import { uiListsHere } from "../ui/plugin.ts";
 
 void Bun.plugin(solidJsx);
+void Bun.plugin(uiListsHere);
 for (const [specifier, file] of Object.entries(BROWSER)) {
   const browser: unknown = await import(new URL(`../node_modules/solid-js/${file}`, import.meta.url).pathname);
   void mock.module(specifier, () => browser as Record<string, unknown>);

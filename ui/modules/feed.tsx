@@ -50,6 +50,8 @@ export interface FeedNeeds {
   go: (url: string) => void;
   me: Key;
   focus: () => Key | null;
+  /** The item to go to in the list. */
+  at: () => Key | null;
   /** What the like key does to the selected item, if anything. */
   like: ((row: Row) => void) | null;
   linkTo: (item: Key) => string;
@@ -86,7 +88,7 @@ function Feed(props: { o: FeedOptions; n: FeedNeeds }) {
       </Match>
       <Match when={windowed()} keyed>
         {(place) => (
-          <Windowed list={n.list} place={place} provide={n.provide} go={n.go} fromEnd={o.order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} reading={n.reading} own={(r) => r.item?.author === n.me} arrived={o.announce ? n.say : null} empty={<Empty>{o.empty}</Empty>} />
+          <Windowed list={n.list} place={place} provide={n.provide} go={n.go} fromEnd={o.order === "oldest"} label="Items" group={o.group} keys={o.keys} like={n.like} linkTo={n.linkTo} drawItem={n.drawItem} motion={n.motion} reading={n.reading} at={n.at} own={(r) => r.item?.author === n.me} arrived={o.announce ? n.say : null} empty={<Empty>{o.empty}</Empty>} />
         )}
       </Match>
     </Switch>

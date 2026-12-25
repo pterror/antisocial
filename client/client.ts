@@ -80,6 +80,8 @@ export interface Said {
 const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text"]);
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
 const LINGER_MS = 5_000;
+/** How many people are asked about at once. */
+const MEET = 200;
 /** How many closed views' rows stay in memory. */
 const CLOSED = 60;
 const SAVE_MS = 1_000;
@@ -90,6 +92,7 @@ const RETRY_MS = 2_000;
 /** How long the store may take before a view is asked for without what it has, in ms. */
 const STORE_MS = 60;
 
+const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
 const canonical = (v: Json | undefined): string =>
   v === undefined ? "null" : Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : typeof v === "object" && v !== null ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v);
 
@@ -136,6 +139,9 @@ export class Client {
   private readonly passing = listeners<[Key]>();
   private readonly telling = new Map<string, ReturnType<typeof setInterval>>();
   private readonly forgetting: ReturnType<typeof setInterval>;
+  /** Those to ask about, together. */
+  private readonly met = new Set<Key>();
+  private meeting: ReturnType<typeof setTimeout> | undefined;
   private doing = "here";
   private saving: ReturnType<typeof setTimeout> | undefined;
   private flushing = false;
@@ -186,6 +192,7 @@ export class Client {
   /** Ends it, writing down what's held first. */
   async close(): Promise<void> {
     clearInterval(this.forgetting);
+    clearTimeout(this.meeting);
     for (const t of this.telling.values()) clearInterval(t);
     this.connection.close();
     await this.writing;
@@ -246,7 +253,7 @@ export class Client {
     if ("text" in m) {
       for (const h of this.held.values()) {
         if (h.view.name !== "text" || h.view.args.thing !== m.text || !h.view.answered) continue;
-        h.view.put([[String(m.version), { version: m.version ?? 0, edit: m.edit ?? "" }]], [], false);
+        h.view.put([[JSON.stringify(m.version), { version: m.version ?? 0, edit: m.edit ?? "" }]], [], false);
         this.touch(h);
       }
       return;
@@ -479,6 +486,27 @@ export class Client {
   introduce(people: readonly Person[]): void {
     this.learn(people, true);
   }
+  /** Asks who somebody is whom nothing has said yet: a list of people by key alone. Told by `onPeople`. */
+  meet(person: Key): void {
+    if (this.known.has(person) || this.met.has(person)) return;
+    this.met.add(person);
+    this.meeting ??= setTimeout(() => {
+      this.meeting = undefined;
+      const things = [...this.met].filter((p) => !this.known.has(p));
+      this.met.clear();
+      for (let i = 0; i < things.length; i += MEET) {
+        void this.once("thing", { things: things.slice(i, i + MEET) }).then((r) => {
+          if (!r.ok) return;
+          this.learn((r.rows as unknown as Row[]).flatMap((x): Person[] => {
+            const { named, pictured } = x.item?.is ?? {};
+            if (typeof named?.name !== "string") return [];
+            const picture = (pictured as unknown as { use: string; picture: Key }[] | undefined)?.find((p) => p.use === "avatar")?.picture ?? null;
+            return [{ person: x.thing, name: named.name, picture }];
+          }), true);
+        });
+      }
+    }, 0);
+  }
   /** `old`: from the store, which says nothing against what's known already. */
   private learn(people: readonly Person[], old = false): void {
     const changed = new Set<Key>();
@@ -558,7 +586,7 @@ export class Client {
         }, RETRY_MS * (1 + Math.random()));
         return;
       }
-      this.refuse(p, { code: String(m.code), why: String(m.why) });
+      this.refuse(p, { code: text(m.code), why: text(m.why) });
       return;
     }
     p.settling = true;
@@ -681,7 +709,7 @@ export class Client {
   private takePassing(m: Record<string, Json>): void {
     const place = m.now as Key;
     let here = this.said.get(place);
-    if (here === undefined) this.said.set(place, (here = new Map()));
+    if (here === undefined) this.said.set(place, (here = new Map<string, Said & { what: string; at: number }>()));
     for (const [person, connection, what, value] of m.says as [Key, string, string, Json][]) {
       if (connection === this.hello?.connection) continue;
       const k = `${connection} ${what}`;

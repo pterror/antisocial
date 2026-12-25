@@ -1,7 +1,7 @@
 /** One page of a site: its space found, its composition drawn in the space's frame, and the tools for a look and a layout beside it. */
 import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack, type JSX } from "solid-js";
 import modules from "ui:modules";
-import type { Client, Json, Key, Row } from "../client/index.ts";
+import type { Client, Key, Row } from "../client/index.ts";
 import type { Commands } from "../public/commands.ts";
 import { Closed, Ready, Skeleton } from "../public/common.tsx";
 import type { IconElementFn, IconFn } from "../public/icons/icons.tsx";
@@ -79,7 +79,7 @@ export function Page(props: PageProps) {
         <Ready load={loadedOf(space.live, () => null)}>{() => <Closed what="space" />}</Ready>
       </Match>
       <Match when={drawn()?.space.thing} keyed>
-        <Hosted {...props} drawing={drawn() as Drawing} latest={() => drawn()} />
+        <Show when={untrack(drawn)}>{(first) => <Hosted {...props} drawing={first()} latest={() => drawn()} />}</Show>
       </Match>
     </Switch>
   );
@@ -109,7 +109,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
   const unheard = createUnheard(props.client);
   const plain = () => props.settings.plain().includes(props.site.host);
   const logo = (): JSX.Element => <Logo mark={props.site.mark} size={30} mono />;
-  const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c) as Json));
+  const save = (c: Composition | null) => own().set(c === null ? null : (encodeComposition(c)));
   createEffect(() => { if (!props.editingLayout) untrack(() => setDraft(null)); });
   return (
     <div class="hosted" data-editing={props.editingTheme ? "theme" : undefined}>
@@ -124,6 +124,7 @@ function Hosted(props: PageProps & { drawing: Drawing; latest: () => Drawing | n
             shown={shown()}
             composition={composition()}
             focus={plan().focus}
+            at={plan().at ?? null}
             links={plan().links}
             setting={props.settings.of}
             flags={props.settings.flags()}

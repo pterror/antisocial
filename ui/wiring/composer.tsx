@@ -3,7 +3,7 @@ import { module } from "../compose.tsx";
 import { createThing } from "../live.ts";
 import { composer, composerCommands, composerOptions, type ComposerPart } from "../modules/composer.tsx";
 import { makeMedia } from "../parts/files.ts";
-import { nameOf, whoIn } from "../parts/names.ts";
+import { signedName, whoIn } from "../parts/names.ts";
 import { mentionedIn, suggestIn } from "../parts/suggest.ts";
 import { openFor } from "../parts/surfaces.ts";
 
@@ -39,7 +39,7 @@ export default module({
       provide: app.provide,
       editor: app.editor,
       into: () => (o.into === "own" ? app.me : (app.shown?.thing ?? null)),
-      name: () => (app.shown === null ? "" : nameOf(app)(app.shown)),
+      name: () => (app.shown === null ? "" : signedName(app)(app.shown)),
       focused: () => app.focus !== null,
       keyed: true,
       replying: app.replying,

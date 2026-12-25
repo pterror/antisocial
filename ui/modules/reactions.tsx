@@ -39,7 +39,7 @@ export interface ReactionsNeeds {
 const markedAt = (row: Row) => `reactions:${row.thing}`;
 
 const has = (row: Row, o: ReactionsOptions, v: string): boolean =>
-  o.say === "like" ? mine(row.item, "liked").length > 0 : o.say === "vote" ? mine(row.item, "vote").some((m) => String(m.value) === v) : mine(row.item, "reaction").some((m) => m.emoji === v);
+  o.say === "like" ? mine(row.item, "liked").length > 0 : o.say === "vote" ? mine(row.item, "vote").some((m) => JSON.stringify(m.value) === v) : mine(row.item, "reaction").some((m) => m.emoji === v);
 
 /** Saying it about an item, or taking it back: for the reactions themselves and for others that offer reacting. */
 export function reacting(o: ReactionsOptions, n: Pick<ReactionsNeeds, "act">): { values: readonly string[]; any: boolean; has: (row: Row, v: string) => boolean; toggle: (row: Row, v: string) => void } {

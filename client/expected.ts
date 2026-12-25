@@ -30,7 +30,7 @@ const yes = (a: Args): boolean => a.yes !== false;
 const count = (item: Item, what: string, by: number, total = 0): Item => {
   const was = item.counts?.[what];
   const n = (typeof was === "number" ? was : (was?.[0] ?? 0)) + by;
-  const { [what]: _, ...rest } = item.counts ?? {};
+  const rest = Object.fromEntries(Object.entries(item.counts ?? {}).filter(([k]) => k !== what));
   if (n <= 0) return { ...item, counts: rest };
   return { ...item, counts: { ...rest, [what]: typeof was === "object" || total !== 0 ? [n, (typeof was === "object" ? was[1] : 0) + total] : n } };
 };
@@ -112,7 +112,7 @@ export const EXPECTED: Record<string, Expect> = {
     alter: (item) => {
       const was = item.mine?.find((m) => m.what === "going");
       if (was?.answer === args.answer) return item;
-      const less = was === undefined ? item : count(item, `going ${String(was.answer)}`, -1);
+      const less = was === undefined ? item : count(item, `going ${str(was.answer) ?? ""}`, -1);
       return count(marked(less, "going", () => true, { what: "going", answer: args.answer ?? "", at: new Date(a.at).toISOString() }), `going ${key(args.answer)}`, 1);
     },
   }],

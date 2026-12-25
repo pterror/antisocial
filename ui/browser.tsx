@@ -175,8 +175,8 @@ function Shown(props: { url: string; open: (url: string, opts?: GoOptions) => vo
       <Match when={site()} keyed>
         {(s) => {
           // The page outlives its address: it goes on being drawn, with the next plan, until the site is another.
-          const plan = createMemo<PageProps["plan"]>((was) => at()?.plan ?? was, untrack(() => at()?.plan) as PageProps["plan"]);
-          return <Page {...props.shell} site={s} plan={plan()} />;
+          const plan = createMemo<PageProps["plan"] | undefined>((was) => at()?.plan ?? was);
+          return <Show when={plan()}>{(p) => <Page {...props.shell} site={s} plan={p()} />}</Show>;
         }}
       </Match>
     </Switch>

@@ -1,5 +1,4 @@
 import type { Row } from "../../client/index.ts";
-import type { CustomEmoji } from "../../public/emoji/emoji.ts";
 import type { From } from "../../public/space/surface.tsx";
 import { module } from "../compose.tsx";
 import { reacting, reactions, reactionsOptions } from "../modules/reactions.tsx";

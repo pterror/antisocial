@@ -30,9 +30,10 @@ interface Kept {
   as: Key;
   browser: BrowserState;
 }
-function read<T>(from: Storage, key: string): T | null {
+/** What was kept, for whoever wrote it to say what it is. */
+function read(from: Storage, key: string): unknown {
   try {
-    return JSON.parse(from.getItem(key) ?? "null") as T | null;
+    return JSON.parse(from.getItem(key) ?? "null") as unknown;
   } catch {
     return null;
   }
@@ -57,7 +58,7 @@ function announce(text: string): void {
 
 function App(props: { store: Store }) {
   const [account, setAccount] = createSignal<Account | null | undefined>(undefined);
-  const [as, setAs] = createSignal<Key | null>(read<Kept>(sessionStorage, KEPT)?.as ?? read<Key>(localStorage, LAST));
+  const [as, setAs] = createSignal<Key | null>((read(sessionStorage, KEPT) as Kept | null)?.as ?? (read(localStorage, LAST) as Key | null));
   const load = async () => {
     try {
       const a = await me(ask);
@@ -65,7 +66,7 @@ function App(props: { store: Store }) {
       setAccount(a);
     } catch {
       // Without a network, whoever was signed in goes on with what's held here.
-      setAccount(read<Account>(localStorage, "antisocial:account"));
+      setAccount(read(localStorage, "antisocial:account") as Account | null);
       if (!navigator.onLine) return;
       setTimeout(() => void load(), 5000);
     }
@@ -90,7 +91,7 @@ function App(props: { store: Store }) {
           <FirstPerson ask={ask} made={() => void load()} />
         </Match>
         <Match when={person()} keyed>
-          {(p) => <Person person={p} account={account() as Account} store={props.store} switchTo={setAs} over={() => void load()} />}
+          {(p) => <Person person={p} account={account() ?? { account: "", people: [] }} store={props.store} switchTo={setAs} over={() => void load()} />}
         </Match>
       </Switch>
       <Show when={notice()}>{(n) => <div class="toast">{n()}</div>}</Show>
@@ -149,7 +150,7 @@ function Person(props: { person: Key; account: Account; store: Store; switchTo: 
     void client.close();
   });
 
-  const kept = read<Kept>(sessionStorage, KEPT);
+  const kept = read(sessionStorage, KEPT) as Kept | null;
   const [state, setState] = createSignal<BrowserState>(arrive(kept === null ? null : keptBrowser(kept.browser), realHistory(window).current(), addressOf(new URL(location.href)), browserAt, browserWith));
   createEffect(() => {
     write(sessionStorage, KEPT, { as: props.person, browser: state() } satisfies Kept);

@@ -29,9 +29,9 @@ const site: Site = {
     const [first, space, sub, ...rest] = url.pathname.split("/").filter((p) => p !== "").map(decodeURIComponent);
     if (rest.length > 0 || (first !== undefined && first !== "channels")) return null;
     const shown = sub ?? null;
-    const focus = url.searchParams.get("message");
+    const at = url.searchParams.get("message");
     if (space === undefined || space === "@me") {
-      return { preset: "dms", composition: TALKS, space: "me", shown, focus, page: "home", links: page(me, inTalk, inTalk(shown ?? undefined)), title: () => "Direct messages | Roomful" };
+      return { preset: "dms", composition: TALKS, space: "me", shown, focus: null, at, page: "home", links: page(me, inTalk, inTalk(shown ?? undefined)), title: () => "Direct messages | Roomful" };
     }
     return {
       preset: "server",
@@ -43,7 +43,8 @@ const site: Site = {
         return () => (inside.ready() ? (inside.rows()[0]?.thing ?? null) : inside.refused() === null ? undefined : null);
       },
       inner: (c) => INNER[styleOf(c.item)] ?? null,
-      focus,
+      focus: null,
+      at,
       page: null,
       links: page(me, (id) => inServer(space, id), inServer(space, shown ?? undefined)),
       title: (server) => `${server} | Roomful`,

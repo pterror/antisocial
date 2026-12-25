@@ -7,7 +7,7 @@ import type { Key } from "../../client/index.ts";
 import type { Answered } from "../../public/failure.tsx";
 import { shared } from "../compose.tsx";
 import { createView } from "../live.ts";
-import { channelsOfAll, isTalk, myPlaces } from "./places.ts";
+import { channelsOfAll, myTalks } from "./places.ts";
 
 /** As `unread` has it. Positions are microseconds since 1970. */
 export interface Unread {
@@ -44,9 +44,9 @@ export const sumOf = (r: Reading, places: readonly Key[]): { n: number; mentions
 };
 
 export const reading = shared((app, of): Reading => {
-  const mine = myPlaces(app, of);
+  const talks = myTalks(app, of);
   const channels = channelsOfAll(app, of);
-  const places = createMemo(() => [...new Set([...[...channels().values()].flatMap((c) => c.map((x) => x.thing)), ...mine.rows().filter(isTalk).map((p) => p.place), ...(app.shown === null ? [] : [app.shown.thing])])].sort(), [], { equals: (a, b) => a.join() === b.join() });
+  const places = createMemo(() => [...new Set([...[...channels().values()].flatMap((c) => c.map((x) => x.thing)), ...talks().map((p) => p.place), ...(app.shown === null ? [] : [app.shown.thing])])].sort(), [], { equals: (a, b) => a.join() === b.join() });
   const view = createView<Unread>(app.client, () => (places().length === 0 ? null : { view: "unread", args: { places: places(), stop: MANY } }), { hold: true });
   const at = () => app.shown?.thing ?? null;
   const [opened, setOpened] = createSignal<Unread | null>(null);

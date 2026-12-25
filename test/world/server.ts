@@ -121,7 +121,7 @@ export async function someone(server: Pick<Server, "url">, name: string, handle?
 /** Waits until something is so. */
 export async function until(is: () => unknown, why: string, ms = 5000): Promise<void> {
   const end = Date.now() + ms;
-  while (Boolean(is()) === false) {
+  while (!is()) {
     if (Date.now() > end) throw new Error(`never happened: ${why}`);
     await Bun.sleep(5);
   }

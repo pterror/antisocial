@@ -64,7 +64,10 @@ export interface App {
   space: Row;
   /** What's shown of it: a channel, a conversation, or the space itself; null where nothing is chosen. */
   shown: Row | null;
+  /** The item opened on its own, in place of the list. */
   focus: Key | null;
+  /** The item the list goes to and marks. */
+  at: Key | null;
   links: Links;
   /** The order chosen in this view, if one was. */
   order: Cell<string | null>;
@@ -181,7 +184,7 @@ export function module<O>(def: Def<O>): Def<O> & Wired {
 }
 
 /** A module that takes no options. */
-export const none = (): Record<never, never> => ({});
+export const none = (): null => null;
 
 /** A problem with one entry of a composition, for the editor to show where it is. */
 export interface Problem {
@@ -241,6 +244,7 @@ export interface ComposedProps {
   shown: Row | null;
   composition: Composition;
   focus: Key | null;
+  at: Key | null;
   links: Links;
   setting: App["setting"];
   /** The settings with text values, for stylesheets to key on. */
@@ -317,6 +321,7 @@ export function Composed(props: ComposedProps) {
         get space() { return props.space; },
         get shown() { return props.shown; },
         get focus() { return props.focus; },
+        get at() { return props.at; },
         get links() { return props.links; },
         ...cells,
         setting: (key, about) => props.setting(key, about),

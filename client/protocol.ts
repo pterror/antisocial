@@ -18,7 +18,7 @@ export interface Item {
   made_at: string;
   /** When its author says it's from, where that's another time. */
   dated?: string | null;
-  /** A row for each kind the thing is, by the kind's name. A kind may be one nobody here has heard of. */
+  /** A row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with it. A kind may be one nobody here has heard of. */
   is?: Readonly<Record<string, Readonly<Record<string, Json>>>>;
   counts?: Readonly<Record<string, number | readonly [number, number]>>;
   mine?: readonly Mark[];

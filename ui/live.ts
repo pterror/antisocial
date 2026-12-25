@@ -4,7 +4,7 @@
  */
 import { batch, createComputed, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import { Timeline, type Args, type Client, type Fields, type Key, type Opened, type Refusal, type Row } from "../client/index.ts";
+import { Timeline, type Args, type Client, type Fields, type Key, type Refusal, type Row } from "../client/index.ts";
 import type { Loaded } from "../public/space/read.ts";
 
 export interface Live<T> {
@@ -86,7 +86,7 @@ export function createView<T = Row>(client: Client, ask: () => Ask | null, o: { 
 
 /** One thing as the viewer sees it. */
 export function createThing(client: Client, id: () => Key | null): { thing: Accessor<Row | null>; live: Live<Row> } {
-  const live = createView<Row>(client, () => {
+  const live = createView(client, () => {
     const k = id();
     return k === null ? null : { view: "thing", args: { things: [k] } };
   });
