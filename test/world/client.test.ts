@@ -247,6 +247,30 @@ describe.skipIf(!canRun)("the client", () => {
     t.close();
   }, 60_000);
 
+  test("a list goes on to its start though some of what it has is deleted", async () => {
+    const at = await channel("deleted from");
+    const keys: Key[] = [];
+    for (let i = 0; i < 40; i++) { const key = newKey(); keys.push(key); await ok(a, "say", { place: at, text: String(i), key }); }
+    const t = new Timeline(b, placeLine(at), 10);
+    await until(() => t.settled && t.current, "open");
+    t.older(10);
+    await until(() => t.settled, "more");
+    // One further back than the newest, and one of those.
+    for (const i of [25, 35]) {
+      await ok(a, "remove", { thing: keys[i] ?? "" });
+      await until(() => !said(t).includes(String(i)), "gone");
+    }
+    expect(t.whole).toBe(false);
+    // And all that was last asked for.
+    t.older(5);
+    await until(() => t.settled && said(t).length === 23, "five more");
+    for (const i of [15, 16, 17, 18, 19]) await ok(a, "remove", { thing: keys[i] ?? "" });
+    await until(() => said(t).length === 18, "those gone");
+    for (let i = 0; i < 6 && !t.whole; i++) { t.older(10); await until(() => t.settled, "further"); }
+    expect(said(t)).toEqual(Array.from({ length: 40 }, (_, i) => String(39 - i)).filter((x) => !["15", "16", "17", "18", "19", "25", "35"].includes(x)));
+    t.close();
+  }, 30_000);
+
   test("neither does one of several people's, where a thing is there for each who passed it on", async () => {
     const cy = await someone(server, "Cy");
     const c = cy.client();

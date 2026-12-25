@@ -102,6 +102,10 @@ export class View {
   refusal: Refusal | null = null;
   /** For `place` and `from`: whether it's at the end of the place, and so gets what's new. */
   tail = false;
+  /** Where `count` were asked for: whether there were fewer, and so nothing after them. Rows that went since don't say so. */
+  ended = false;
+  /** The last row of the last answer, also once it's gone: what's asked for next comes after it. */
+  reached: Fields | undefined = undefined;
   /** For `text`: every edit up to this version is held, or one that stands for it. The versions between two edits held may be gone. */
   complete = 0;
   /** For `feed` and `feed_of`: whose arrivals belong in it. */
@@ -171,6 +175,7 @@ export class View {
     this.state = "ready";
     this.refusal = null;
     this.tail = true;
+    this.ended = true;
   }
 
   kept(at: number): Omit<KeptView, "people"> {
@@ -239,6 +244,8 @@ export class View {
       this.versions.delete(id);
     }
     for (const id of this.versions.keys()) if (!e.rows.has(id)) this.versions.delete(id);
+    this.ended = typeof this.args.count === "number" && e.ids.length < this.args.count;
+    this.reached = e.rows.get(e.ids.at(-1) ?? "");
     if (this.order === undefined) {
       if (a.order !== undefined) e.ids = a.order.filter((id) => e.rows.has(id));
       else if (a.whole === true) e.ids = rows.map((r) => r[0]);
@@ -278,6 +285,8 @@ export class View {
       if (this.name === "pages") return this.addPage(e, m);
       const id = this.rowId(m.in, m.thing);
       if (id === null) return false;
+      // One they made that the server has given is where the server says, not where it was expected.
+      if ("waiting" in m && m.waiting !== undefined && e.rows.has(id)) return false;
       const { in: place, ...rest } = m as { in: Key; people?: unknown } & Row;
       delete rest.people;
       const row: Row = this.places === null ? rest : { ...rest, place };

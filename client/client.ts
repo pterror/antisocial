@@ -77,6 +77,10 @@ export interface Opened {
   /** Whether the server has answered since the connection was made; until then these are the rows from before. */
   readonly current: boolean;
   readonly tail: boolean;
+  /** Whether there were fewer than the `count` asked for when it was answered, and so nothing after them. */
+  readonly ended: boolean;
+  /** The last row it was answered with, also once it's gone: what's asked for next comes after it. */
+  readonly reached: Fields | undefined;
   readonly rows: ReadonlyMap<string, Fields>;
   readonly ids: readonly string[];
   /** Settled once what the store has of it is known, however long that takes. */
@@ -462,6 +466,8 @@ export class Client {
       get refusal() { return h.view.seen.refusal; },
       get current() { return h.view.seen.current; },
       get tail() { return h.view.tail; },
+      get ended() { return h.view.ended; },
+      get reached() { return h.view.reached; },
       get rows() { return h.view.rows; },
       get ids() { return h.view.ids; },
       get stored() { return h.stored; },
@@ -575,14 +581,20 @@ export class Client {
    */
   private askLater(h: Held): void {
     clearTimeout(h.retry);
-    if (h.refs === 0) return;
+    h.retry = undefined;
+    if (h.refs === 0) {
+      // Whoever opens it next asks for it again.
+      h.asked = false;
+      return;
+    }
     h.every = Math.min(REFUSED_LONGEST_MS, h.every === 0 ? REFUSED_FIRST_MS : h.every * 2);
     h.retry = setTimeout(() => { this.askRefused(h); }, h.every);
   }
   private askRefused(h: Held): void {
     h.retry = undefined;
-    if (h.refs === 0 || h.view.state !== "refused" || this.connection.status !== "live") return;
+    if (h.view.state !== "refused" || this.connection.status !== "live") return;
     h.asked = false;
+    if (h.refs === 0) return;
     this.ask(h);
   }
   /** What they may see could be more now: by something that's said of what a refused view is about, or, with null, by what's their own, as the groups they're in. */

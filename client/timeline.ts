@@ -73,8 +73,8 @@ export class Timeline {
   /** Whether the first thing ever put there is among the rows. */
   get whole(): boolean {
     const last = this.pages.at(-1);
-    if (last === undefined) return this.newest.state === "refused" || (this.newest.state === "ready" && this.newest.current && this.newest.ids.length < this.count);
-    return last.view.state === "ready" && last.view.ids.length < last.count;
+    if (last === undefined) return this.newest.state === "refused" || (this.newest.state === "ready" && this.newest.current && this.newest.ended);
+    return last.view.state === "ready" && last.view.ended;
   }
 
   /** Whether everything asked for has been answered. */
@@ -84,8 +84,10 @@ export class Timeline {
 
   /** Asks for `count` more, further back. Nothing if there's nothing more, or some are on their way. */
   older(count: number): void {
-    if (this.whole || !this.settled || !this.newest.current) return;
-    const last = [...this.rows().values()].at(-1);
+    const end = this.pages.at(-1)?.view ?? this.newest;
+    // One that was refused is asked for again by the client, and what's after it can't be known before.
+    if (this.whole || !this.settled || !this.newest.current || end.state !== "ready") return;
+    const last = end.reached as unknown as Row | undefined;
     if (last === undefined) return;
     this.page(this.beyond(last), count, [], this.at(last), this.pages.length);
   }

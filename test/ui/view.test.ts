@@ -39,3 +39,11 @@ test("what a thing has is taken where it's a row, and not where it's a part of a
   expect((v.rows.get("card") as unknown as Row).item?.has).toEqual(["link"]);
   expect((v.rows.get("post") as unknown as Row).item?.parts?.[0]?.item?.has).toBeUndefined();
 });
+
+test("what they made is where the server says once it has, not where it was expected", () => {
+  const v = open();
+  arrive(v, "mine", 2, item());
+  arrive(v, "after", 3, item());
+  v.show([{ in: "pond", thing: "mine", pos: 9, actor: "priya", waiting: "request", item: item() }]);
+  expect(v.ids).toEqual(["after", "mine", "old"]);
+});
