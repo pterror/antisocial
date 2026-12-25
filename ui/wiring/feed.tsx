@@ -22,8 +22,8 @@ declare module "../compose.tsx" {
 /** How many are asked for at first: a screen or two. */
 const FIRST = 50;
 
-/** What arrives quietly is where it is for others to find: channels, roles, pictures of emoji. */
-const said = (r: Row) => r.quiet !== true;
+/** What arrives quietly is where it is for others to find: channels, roles, pictures of emoji. A thread started in it is part of what went on. */
+const said = (r: Row) => r.quiet !== true || isThread(r.item);
 const threads = (r: Row) => isThread(r.item);
 
 /** A list with only some of its rows. */

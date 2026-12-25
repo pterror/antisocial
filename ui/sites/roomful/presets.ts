@@ -6,9 +6,9 @@ import { m, r } from "../../arrange.ts";
 const HOUR = 60;
 const DAY = 24 * HOUR;
 
-/** Discord's poll: made in a dialog from the composer's "+", with its own question, one or many answers, a vote button, results on the side. */
+/** Discord's poll: made in a dialog from the composer's "+", with its own question, emoji on answers, one or many answers, a vote button, results on the side. */
 const POLL = m("poll", {
-  answers: 10, answerLength: 55, question: "Question", questionLength: 300, answersLabel: "Answers", multiple: "Allow Multiple Answers",
+  answers: 10, answerLength: 55, question: "Question", questionLength: 300, answersLabel: "Answers", emoji: true, multiple: "Allow Multiple Answers",
   length: [{ label: "Duration", choices: [{ label: "1 hour", minutes: HOUR }, { label: "4 hours", minutes: 4 * HOUR }, { label: "8 hours", minutes: 8 * HOUR }, { label: "24 hours", minutes: DAY }, { label: "3 days", minutes: 3 * DAY }, { label: "1 week", minutes: 7 * DAY }, { label: "2 weeks", minutes: 14 * DAY }], start: 3 }],
   surface: "dialog", start: "Create Poll", title: "Create a Poll", placeholder: "Type your answer", add: "Add another answer", post: "Post",
   vote: "Vote", change: "Remove Vote", peek: "Show results", back: "Go back to vote", end: "End Poll Now", voters: true, one: "Select one answer", many: "Select one or more answers", ended: "Poll closed", units: "narrow",
@@ -36,9 +36,9 @@ const chatItem = (threads: Node[]) => r("item", "column", [
 ]);
 
 /** Discord's threads: under the message one was started from, its name, count and latest message; opened in a panel beside the conversation. */
-const THREADS: Node[] = [m("thread-summary", { parts: ["name", "count", "latest"] })];
+const THREADS: Node[] = [m("thread-summary", { parts: ["started"] }), m("thread-summary", { parts: ["name", "count", "latest"] })];
 const THREAD_SIDE = r("thread", "column", [
-  r("thread-tools", "row", [m("thread-join")]),
+  r("thread-tools", "row", [m("thread-join"), m("thread-archive")]),
   m("thread-start", { title: "New Thread", name: "Thread Name", message: "Enter a message to start the conversation!" }),
   m("thread-view", { label: "Message {name}" }),
 ], { size: 420, landmark: "complementary", label: "Thread sidebar" });
@@ -52,15 +52,17 @@ const FORUM: Composition = {
   preset: "forum-channel",
   layout: r("conversation", "column", [
     r("forum-bar", "row", [
-      m("thread-start", { collapsed: "New Post", title: "New Post", nameLabel: "Post title", name: "Give your post a title", message: "Type something…", submit: "Post" }),
+      m("thread-start", { collapsed: "New Post", title: "New Post", nameLabel: "Post title", name: "Give your post a title", message: "Type something…", submit: "Post", labels: 5 }),
       m("sort", { choices: ["active", "newest"], names: { newest: "Date posted" }, label: "Sort by" }),
       m("choice", { setting: "roomful.forum-layout", label: "View as", choices: [{ value: "list", label: "List", icon: "list" }, { value: "gallery", label: "Gallery", icon: "grid" }] }),
     ]),
+    r("forum-tags", "row", [m("label-filter")]),
     r("items", "column", [m("feed", { shows: "threads", windowed: false, empty: "No posts yet. Start one with New Post." })]),
   ]),
   item: r("item", "row", [
     r("card", "column", [
       r("title", "row", [m("thread-summary", { parts: ["name"] })]),
+      r("tags", "row", [m("labels", { in: "shown", max: 5, choose: false, label: "Tag", title: "Forum tags", editable: true })]),
       r("first", "row", [m("thread-summary", { parts: ["first"] })]),
       r("foot", "row", [m("thread-summary", { parts: ["count", "activity"], uncounted: 1 })]),
     ]),
@@ -129,7 +131,7 @@ const chatMain = (header: Node[], members: "space" | "shown", beside: Node[], ho
 const INBOX_TOGGLE = m("toggle", { setting: "roomful.inbox", icon: "inbox", label: "Inbox", hidden: true });
 const inbox = r("inbox", "column", [m("notifications", {
   title: "Inbox",
-  tabs: [{ label: "For You", why: ["*"] }, { label: "Unreads", list: "unreads" }, { label: "Mentions", why: ["mention"] }],
+  tabs: [{ label: "For You", why: ["mention", "call", "reply", "quote", "reaction", "in"] }, { label: "Unreads", list: "unreads" }, { label: "Mentions", why: ["mention", "call"] }],
   empty: "You're all caught up. Mentions and replies show up here.",
 }), m("unread-places", { shows: 3, empty: "You're all caught up." })], { toggle: "roomful.inbox", hidden: true });
 
@@ -156,7 +158,7 @@ export const SERVER: Composition = {
   layout: r("space", "row", [
     rail,
     r("side", "column", [m("space-menu"), m("events"), r("channels", "column", [m("channels", { of: "space", label: "Text channels", icons: [{ style: "forum", icon: "forum" }, { style: "announce", icon: "announce" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
-    chatMain([m("title"), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
+    chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
     { ...overlay, children: [...overlay.children, m("create-channel", { types: CHANNEL_TYPES })] },
   ]),
   item: chatItem(THREADS),

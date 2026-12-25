@@ -23,7 +23,7 @@ export interface Around {
 export type Expect = (args: Args, a: Around) => Expected[];
 
 /** Those whose new thing is shown before the server has it, so its key has to be made on this side. */
-export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "open_poll", "forward"]);
+export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "start_thread", "open_poll", "forward"]);
 
 const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
 const key = (v: Json | undefined): Key => (typeof v === "string" ? v : "");
@@ -97,6 +97,12 @@ const emojiRow = (emoji: Key, next: (row: Fields) => Fields | null): Expected =>
       else rows.set(id, now);
     }
   },
+});
+
+/** Whether the viewer is in a thread, where threads are listed. */
+const inThread = (args: Args, mine: boolean): Expected => ({
+  view: "threads",
+  edit: (rows) => { const r = rows.get(key(args.place)); if (r !== undefined && r.mine !== mine) rows.set(key(args.place), { ...r, mine, people: Math.max(0, Number(r.people ?? 0) + (mine ? 1 : -1)) }); },
 });
 
 export const EXPECTED: Record<string, Expect> = {
@@ -238,7 +244,35 @@ export const EXPECTED: Record<string, Expect> = {
       if (!yes(args)) { if (found !== undefined) rows.delete(found); } else if (found === undefined) rows.set(key(args.person), { of: key(args.role), person: key(args.person) });
     },
   }],
+  /** The thread is in what was said about it, or in the channel; which channel a message is in isn't known here, so its list of threads has it only then. */
+  start_thread: (args, a) => {
+    const on = a.item(key(args.on));
+    const is = { named: { name: key(args.name) }, channel: { style: str(args.style) ?? "thread", joins: true } };
+    const more = { counts: { member: 1 } };
+    const part: Row = { thing: key(args.key), pos: a.at * 1000, item: { author: a.me, made_at: new Date(a.at).toISOString(), is, ...more } };
+    const inPlace = on?.is?.channel !== undefined || on?.is?.between_us !== undefined;
+    return [
+      ...(inPlace ? [arrives(args, a, key(args.on), is, more, { quiet: true })] : [{ thing: key(args.on), alter: (item: Item): Item => (item.parts?.some((p) => p.thing === part.thing) === true ? item : { ...item, parts: [...(item.parts ?? []), part] }) }]),
+      own("member", [part.thing], { of: part.thing, person: a.me, since: new Date(a.at).toISOString() }),
+      {
+        view: "threads",
+        where: (v) => inPlace && v.place === args.on,
+        edit: (rows) => { if (rows.get(part.thing) === undefined) rows.set(part.thing, { thing: part.thing, name: key(args.name), last: new Date(a.at).toISOString(), closed: false, actor: a.me, on: key(args.on), people: 1, mine: true }); },
+      },
+    ];
+  },
+  close_channel: (args) => [{
+    view: "threads",
+    edit: (rows) => { const r = rows.get(key(args.channel)); if (r !== undefined && r.closed !== yes(args)) rows.set(key(args.channel), { ...r, closed: yes(args) }); },
+  }],
+  label_it: (args) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, labeled: rowsOf(...keys(args.labels).map((label) => ({ label }))) } }) }],
+  join_in: (args, a) => [
+    own("member", [key(args.place)], { of: key(args.place), person: a.me, since: new Date(a.at).toISOString() }),
+    inThread(args, true),
+  ],
   leave: (args) => [
+    own("member", [key(args.place)], null),
+    inThread(args, false),
     { view: "my_places", edit: (rows) => { for (const id of [...rows.keys()]) if (rows.get(id)?.place === args.place) rows.delete(id); } },
   ],
 };

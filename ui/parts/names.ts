@@ -24,3 +24,6 @@ export const pictureIn = (app: App) => (place: Row): string | null => {
   const [other] = others;
   return others.length === 1 && other !== undefined ? app.people.who(other).picture : null;
 };
+
+/** A place's name with the space it's in, where it's a channel of one: "#general · pond people". */
+export const nameInSpace = (app: App) => (place: Row, space: string): string => `${signedName(app)(place)}${kindOf(place.item) === "place.channel" && space !== "" ? ` · ${space}` : ""}`;

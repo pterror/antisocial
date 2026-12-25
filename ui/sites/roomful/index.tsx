@@ -10,11 +10,14 @@ const seg = encodeURIComponent;
 const inServer = (server: Key, channel?: Key): string => `https://${HOST}/channels/${seg(server)}${channel === undefined ? "" : `/${seg(channel)}`}`;
 const inTalk = (talk?: Key): string => `https://${HOST}/channels/@me${talk === undefined ? "" : `/${seg(talk)}`}`;
 
+const withItem = (url: string, item: Key | undefined): string => (item === undefined ? url : `${url}?message=${seg(item)}`);
+
 const page = (me: Key, sub: (id: Key) => string, up: string): Links => ({
   space: (id) => (id === me ? inTalk() : inServer(id)),
   sub,
+  at: (space, sub, item) => withItem(space === me ? inTalk(sub) : inServer(space, sub), item),
   // A message is shown where it's said, by its key after the channel's.
-  focus: (item) => `${up}?message=${seg(item)}`,
+  focus: (item) => withItem(up, item),
   up: () => up,
   person: () => null,
   named: (name) => (name === "home" ? inTalk() : null),

@@ -10,6 +10,8 @@ import type { Composition } from "../src/composition.ts";
 export interface Links {
   space: (id: Key) => string;
   sub: (id: Key) => string;
+  /** A place in any space of the site, the viewer's own conversations being in the viewer, and an item to go to in it. */
+  at: (space: Key, sub: Key, item?: Key) => string;
   /** Where an item is shown: on its own, or in the list it is in. */
   focus: (item: Key) => string;
   /** Back from an item opened on its own to the list it's in. */
