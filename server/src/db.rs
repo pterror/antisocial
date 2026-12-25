@@ -64,6 +64,9 @@ pub async fn check(db: &PgPool, config: &Config) -> Result<About, Box<dyn std::e
     if config.dev_sign_in() && !config.listen.ip().is_loopback() {
         return Err("--dev-sign-in lets anybody be anybody, and works only on a loopback address".into());
     }
+    if !config.preview_anyway().is_empty() && !config.dev_sign_in() {
+        return Err("--preview-anyway lets previews reach into this network, and works only with --dev-sign-in".into());
+    }
     Ok(About {
         // Whatever is visible has been flushed, unless commits don't wait for that. What has been written
         // may be ahead of it by up to `wal_writer_delay`, which there's no need to wait for.

@@ -76,7 +76,7 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
     let mut bo = t.person(&s, "bo").await;
     let (place, room) = ada.community(&t, true).await;
     bo.act("join_in", json!({"place": place})).await;
-    t.run("update bound set n = 1 where what = 'seconds'; update bound set n = 2 where what = 'seconds to stop'").await;
+    t.run("update bound set n = 3 where what = 'seconds'; update bound set n = 4 where what = 'seconds to stop'").await;
     t.maker(
         ada.key(),
         "loops",
@@ -117,8 +117,8 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
     let took = began.elapsed();
     s.stop().await;
     // Last, as what fails before leaves code running that no server is there to stop.
-    assert!(slowest < Duration::from_millis(900), "others go on meanwhile: {slowest:?}");
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(slowest < Duration::from_millis(2800), "others go on meanwhile: {slowest:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
 }
 
 const TABLES: &str = "

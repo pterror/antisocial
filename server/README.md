@@ -32,6 +32,8 @@ Set `ORIGIN` to the address people use, `https://` anywhere but on this machine:
 
 How long everything lasts, and what says so, is in `accounts/lifetimes.rs`.
 
+A debug build can be told to fetch previews from this machine as well, so that they can be tested from end to end: `DEV_SIGN_IN=true PREVIEW_ANYWAY=127.0.0.1:8080`. It takes only these exact addresses, and links to them have to be written with the number, as `http://127.0.0.1:8080/page`. A release build has neither.
+
 `cargo test` needs the same `DATABASE_URL`, and `nats-server`, `dex`, `mailpit` and `openssl` (nixpkgs `nats-server`, `dex-oidc`, `mailpit`, `openssl`), which the tests run by themselves on free local ports. Each test makes a database of its own. Many at once are slow on a slow disk; `fsync = off` helps in a Postgres that has nothing else in it.
 
 ## How it's built

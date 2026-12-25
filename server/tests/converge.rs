@@ -13,7 +13,7 @@ struct Shared {
     things: Vec<Uuid>,
 }
 
-const VIEWS: usize = 6;
+const VIEWS: usize = 9;
 
 fn views(place: Uuid, rooms: &[Uuid]) -> Vec<(&'static str, Value, Option<Uuid>)> {
     vec![
@@ -23,7 +23,23 @@ fn views(place: Uuid, rooms: &[Uuid]) -> Vec<(&'static str, Value, Option<Uuid>)
         ("holds", json!({"place": place}), Some(place)),
         ("feed", json!({"count": 1000}), None),
         ("members", json!({"place": place}), None),
+        ("place", json!({"place": rooms[0], "count": 1000, "has": ["link|image"]}), Some(rooms[0])),
+        ("feed", json!({"count": 1000, "has": ["image"]}), None),
+        ("unread", json!({"places": rooms}), None),
     ]
+}
+/// What the view of this number takes, if not everything.
+fn only(view: usize) -> Option<fn(&serde_json::Map<String, Value>) -> bool> {
+    fn has(row: &serde_json::Map<String, Value>, some: &[&str]) -> bool {
+        let has = row.get("item").and_then(|i| i.get("has")).and_then(Value::as_array);
+        has.into_iter().flatten().any(|h| some.contains(&h.as_str().unwrap()))
+    }
+    match view {
+        3 => Some(holds),
+        6 => Some(|r| has(r, &["link", "image"])),
+        7 => Some(|r| has(r, &["image"])),
+        _ => None,
+    }
 }
 
 /// What `holds` is of: channels, here.
@@ -43,13 +59,12 @@ impl Someone {
     async fn open(&mut self, place: Uuid, rooms: &[Uuid], have: bool) {
         let old: Vec<Option<common::model::View>> = (0..VIEWS).map(|i| self.open.get(i).and_then(|n| self.m.views.remove(n))).collect();
         self.open.clear();
-        for ((view, args, on), old) in views(place, rooms).into_iter().zip(old) {
+        for (i, ((view, args, on), old)) in views(place, rooms).into_iter().zip(old).enumerate() {
             let old = old.filter(|_| have);
             // Only what a view's own answers said has a version, and a patch makes it not known.
             let versions = old.as_ref().map(|o| json!(o.versions)).unwrap_or(Value::Null);
             let n = self.c.begin_open(view, args, versions).await;
-            let only: Option<fn(&serde_json::Map<String, Value>) -> bool> = (view == "holds").then_some(holds);
-            self.m.open(n, on, only, old);
+            self.m.open(n, on, only(i), old);
             self.open.push(n);
         }
         while self.open.iter().any(|n| !self.m.views[n].ready) {
@@ -80,6 +95,7 @@ async fn everybody_ends_up_with_what_is_so() {
     let secret = ada.make("create_channel", json!({"place": place, "name": "secret", "only": role})).await;
     let other = ada.make("create_channel", json!({"place": place, "name": "other"})).await;
     let rooms = vec![room, secret, other];
+    t.run("insert into file values ('\\xab', 3, 'image/png', 3)").await;
     let mut whos = vec![ada.who.clone()];
     for n in 0..7 {
         let mut c = t.person(&s, &format!("p{n}")).await;
@@ -98,7 +114,7 @@ async fn everybody_ends_up_with_what_is_so() {
         let (s, rooms, whos, shared) = (s.clone(), rooms.clone(), whos.clone(), shared.clone());
         let mut rng = StdRng::seed_from_u64(seed * 1000 + i as u64);
         tasks.push(tokio::spawn(async move {
-            let mut me = Someone { c: w.connect(&s).await, m: Model::default(), open: vec![] };
+            let mut me = Someone { c: w.connect(&s).await, m: Model { me: Some(w.key), ..Default::default() }, open: vec![] };
             me.open(place, &rooms, false).await;
             for step in 0..steps {
                 let thing = shared.lock().unwrap().things.choose(&mut rng).copied();
@@ -109,11 +125,24 @@ async fn everybody_ends_up_with_what_is_so() {
                 let key = Uuid::now_v7();
                 let (act, args) = match rng.random_range(0..100) {
                     0..30 => ("say", json!({"place": on, "text": format!("{i} {step}"), "key": key, "reply_to": thing.filter(|_| yes)})),
-                    30..35 => ("say", json!({"place": on, "text": "with things", "with": [any], "key": key})),
+                    30..32 => ("say", json!({"place": on, "text": "with things", "with": [any], "key": key})),
+                    32..35 => {
+                        let (picture, other) = (Uuid::now_v7(), Uuid::now_v7());
+                        for k in [picture, other] {
+                            me.c.act("add_media", json!({"file": "ab", "key": k})).await;
+                        }
+                        shared.lock().unwrap().things.push(picture);
+                        if yes {
+                            me.c.try_act("allow", json!({"thing": picture, "act": "see", "stand": "anyone", "yes": false})).await;
+                        }
+                        let with = if rng.random_bool(0.3) { vec![picture, other] } else { vec![picture] };
+                        ("say", json!({"place": on, "text": "a picture", "with": with, "key": key}))
+                    }
                     35..37 => ("copy", json!({"thing": any, "place": on, "key": key})),
                     37..38 => ("say", json!({"place": w.key, "text": "on my page", "key": key})),
-                    38..45 => ("change", json!({"thing": any, "text": format!("changed {i} {step}")})),
-                    45..57 => ("like", json!({"thing": any, "yes": yes})),
+                    38..45 => ("change", json!({"thing": any, "text": if yes { format!("changed {i} {step}") } else { format!("look: https://example.org/{step}") }})),
+                    45..47 => ("read_to", json!({"place": on, "pos": std::time::UNIX_EPOCH.elapsed().unwrap().as_micros() as i64 - rng.random_range(0..2_000_000)})),
+                    47..57 => ("like", json!({"thing": any, "yes": yes})),
                     57..64 => ("emoji", json!({"thing": any, "emoji": "+", "yes": yes})),
                     64..68 => ("remove", json!({"thing": any})),
                     68..71 => ("put", json!({"thing": any, "place": on, "shares": yes})),
@@ -161,10 +190,20 @@ async fn everybody_ends_up_with_what_is_so() {
             let n = me.open[i];
             // Counts come up to `counts_every` late.
             let mut tries = 0;
+            let mut before = None;
             loop {
                 me.c.settle_into(|m| me.m.take(m)).await;
-                let (_, now) = fresh.open_with(view, args.clone(), Value::Null).await;
-                let v = &me.m.views[&n];
+                let (_, mut now) = fresh.open_with(view, args.clone(), Value::Null).await;
+                let v = me.m.views.get_mut(&n).unwrap();
+                if view == "unread" {
+                    // How many is what a client counts on by itself.
+                    let only = |r: &mut Value| *r = json!({"n": r["n"]});
+                    now["rows"].as_array_mut().unwrap().iter_mut().for_each(|r| only(&mut r[2]));
+                    let had = std::mem::take(&mut v.rows);
+                    v.rows = had.clone();
+                    v.rows.values_mut().for_each(only);
+                    before = Some(had);
+                }
                 let differs = if now.get("refused").is_some() {
                     (!v.rows.is_empty()).then(|| format!("sees {} rows of what it may not", v.rows.len()))
                 } else if v.refused {
@@ -181,6 +220,9 @@ async fn everybody_ends_up_with_what_is_so() {
                         .collect();
                     (!d.is_empty()).then(|| d.join("\n  "))
                 };
+                if let Some(rows) = before.take() {
+                    v.rows = rows;
+                }
                 let Some(d) = differs else { break };
                 tries += 1;
                 if tries == 20 {

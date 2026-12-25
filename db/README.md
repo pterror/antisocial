@@ -27,6 +27,12 @@ What isn't obvious from the SQL. The SQL is in `migrations/`, the reads in `quer
 
 **Kept answers.** Counts (`tally`), words, notices, scores and history are written by triggers in the transaction of the fact, so they're never behind it, except scores: those wait in `rank_due` for `rank_again()`. A count can have several rows, which readers add up, so that people liking the same post don't wait for each other.
 
+What's in a place is kept by what it has as well: `has_in` has a row for each thing and each of link, image, poll and so on, so three photos among a million posts are found at once, and `amount_of` how many there are with exactly which. Both are for whoever sees everything there. `apart_in` has the few things that have rules of their own, or something in them that has, and `counted_in` asks about only those, so what somebody is told is a count of what they see. A thing that's only words has no row in any of them.
+
+A deed is found from every place above where it was done (`deed_in`), written down as it's done, since a post can be gone by the time that somebody looks at what was removed from it.
+
+A place's scores are kept by the rankings that whoever arranges it chose (`rank_by`), and by those that somebody asked for, until nobody has for a week (`rank_asked`, `ranks_unasked`). Those that are there when it begins are scored a portion at a time, the newest first.
+
 **What's chosen, by whom.** Each is a row, and without one it's as in the last column.
 
 | choice | whose | act | otherwise |

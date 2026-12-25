@@ -258,3 +258,67 @@ async fn a_group_made_of_others_goes_by_who_is_in_those() {
     bo.find("that it's not for them", hides).await;
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_somebody_wrote_who_refuses_them_is_seen_only_where_both_are() {
+    let t = Test::new("both_there").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    let mut cy = t.person(&s, "cy").await;
+    for c in [&mut bo, &mut cy] {
+        c.act("join_in", json!({"place": place})).await;
+    }
+    let first = cy.say(room, "still here").await;
+    let said = ada.make("copy", json!({"thing": first, "place": room})).await;
+    ada.act("remove", json!({"thing": first})).await;
+    cy.act("block", json!({"who": bo.key(), "shared": false})).await;
+    cy.settle().await;
+    let (n, m) = bo.open("place", json!({"place": room})).await;
+    assert_eq!(ids(&m), [said], "{m}");
+    let has = |heard: &[Value], n: i64| heard.iter().rev().find(|m| m["view"] == n).map(|m| ids(m).contains(&said));
+    for there in [false, true] {
+        ada.settle().await;
+        if there {
+            cy.act("join_in", json!({"place": place})).await;
+        } else {
+            cy.act("leave", json!({"place": place})).await;
+        }
+        cy.settle().await;
+        let heard = bo.settle().await;
+        assert_eq!(has(&heard, n), Some(there), "{heard:#?}");
+    }
+    s.stop().await;
+}
+
+/// What was kept from somebody isn't in what they have, so nothing there says that it may be seen now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_kept_from_somebody_comes_to_every_list_it_belongs_in() {
+    let t = Test::new("kept_from").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let page = ada.make("create_channel", json!({"place": place, "name": "page", "style": "page"})).await;
+    let post = ada.say(room, "a heron").await;
+    ada.act("pin", json!({"thing": post, "place": room})).await;
+    let anyone = json!("00000000-0000-0000-0000-000000000001");
+    for x in [page, post] {
+        ada.act("allow", json!({"thing": x, "act": "see", "stand": "anyone", "who": anyone, "yes": false})).await;
+    }
+    let mut views = vec![];
+    for (view, args) in [("pages", json!({"place": place, "styles": ["page"]})), ("pins", json!({"place": room})), ("counts", json!({"places": [room]}))] {
+        let (n, m) = bo.open(view, args).await;
+        assert!(view == "counts" && row(&m, room)["n"] == 0 || ids(&m).is_empty(), "{m}");
+        views.push(n);
+    }
+    for x in [page, post] {
+        ada.act("no_rule", json!({"thing": x, "act": "see", "stand": "anyone"})).await;
+    }
+    for (n, id) in [(views[0], page), (views[1], post), (views[2], room)] {
+        bo.find("what may be seen now", |m| m["view"] == n && ids(m) == [id]).await;
+    }
+    s.stop().await;
+}

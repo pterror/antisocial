@@ -158,10 +158,15 @@ pub async fn follow(
 ) {
     let mut ready = Some(ready);
     let mut wait = Duration::from_millis(100);
+    let first = std::time::Instant::now();
     while !to.is_closed() {
         let began = std::time::Instant::now();
         if let Err(e) = stream(&options, &db, keep, &catalog, &to, &mut ready).await {
             tracing::warn!("lost the log: {e}");
+            // Whoever starts this is waiting, and hears that it's no use when `ready` is dropped.
+            if ready.is_some() && first.elapsed() > Duration::from_secs(30) {
+                return;
+            }
         }
         if began.elapsed() > Duration::from_secs(10) {
             wait = Duration::from_millis(100);

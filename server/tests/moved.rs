@@ -273,6 +273,11 @@ async fn links_are_shown_without_reaching_into_this_network() {
     static PRIVATE: AtomicUsize = AtomicUsize::new(0);
     let t = Test::new("moved_preview").await;
     let (open, private) = (site(&ASKED).await, site(&PRIVATE).await);
+    // Only a server that lets anybody be anybody can be told to reach into this network, for tests.
+    let mut config = t.config();
+    config.preview_anyway = vec![open];
+    config.dev_sign_in = false;
+    assert!(world_server::start(config).await.err().unwrap().to_string().contains("--dev-sign-in"));
     let mut config = t.config();
     config.preview_anyway = vec![open];
     (config.preview_time, config.preview_picture, config.preview_page) = (std::time::Duration::from_millis(1500), 4000, 4000);

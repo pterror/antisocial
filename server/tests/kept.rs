@@ -44,6 +44,19 @@ async fn what_is_new_is_told() {
     s.stop().await;
 }
 
+/// Somebody's import can take longer than anyone would wait for a server that doesn't start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_starts_once_what_was_open_has_ended() {
+    let t = Test::new("open_before").await;
+    let mut open = t.db.begin().await.unwrap();
+    sqlx::query("create table imported (n int)").execute(&mut *open).await.unwrap();
+    let starting = tokio::spawn(world_server::start(t.config()));
+    tokio::time::sleep(std::time::Duration::from_secs(32)).await;
+    assert!(!starting.is_finished());
+    open.commit().await.unwrap();
+    starting.await.unwrap().unwrap().stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn what_waits_for_a_time_happens_then() {
     let t = Test::new("time").await;

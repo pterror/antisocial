@@ -235,6 +235,12 @@ pub async fn sweep(world: Arc<World>) {
             let old = async {
                 sqlx::query("delete from done where at < now() - make_interval(days => $1)").bind(world.config.request_days).execute(&world.reads).await?;
                 crate::wal::sweep(&world.reads).await?;
+                while sqlx::query_scalar::<_, i64>("select ranks_unasked(make_interval(days => $1))")
+                    .bind(world.config.rank_days)
+                    .fetch_one(&world.reads)
+                    .await?
+                    > 0
+                {}
                 crate::signin::sweep(&world).await
             };
             if let Err(e) = old.await {
