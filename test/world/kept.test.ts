@@ -31,6 +31,13 @@ function slow(ms: () => number): () => Store & { end: () => void } {
     putAct: (q, o) => turn(() => on.putAct(q, o)),
     view: (k) => turn(() => on.view(k)),
     save: (v, d) => turn(() => on.save(v, d)),
+    files: (p) => turn(() => on.files(p)),
+    putFile: (f) => turn(() => on.putFile(f)),
+    dropFile: (p, h) => turn(() => on.dropFile(p, h)),
+    holdFile: (p, h) => on.holdFile(p, h),
+    isHeldElsewhere: (p, h) => on.isHeldElsewhere(p, h),
+    tell: (t) => { on.tell(t); },
+    onTold: (fn) => on.onTold(fn),
     forget: (p) => turn(() => on.forget(p)),
     end: () => { ended = true; },
   };

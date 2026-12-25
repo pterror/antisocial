@@ -336,7 +336,12 @@ export class View {
       let item: Item = row.item;
       if (row.thing === thing) item = fn(item, false);
       if (item.parts?.some((p) => p.thing === thing && p.item != null) === true) {
-        item = { ...item, parts: item.parts.map((p) => (p.thing === thing && p.item != null ? { ...p, item: fn(p.item, true) } : p)) };
+        const parts = item.parts.map((p) => {
+          if (p.thing !== thing || p.item == null) return p;
+          const now = fn(p.item, true);
+          return now === p.item ? p : { ...p, item: now };
+        });
+        if (parts.some((p, i) => p !== item.parts?.[i])) item = { ...item, parts };
       }
       if (item === row.item) continue;
       e.rows.set(id, asFields({ ...row, item }));

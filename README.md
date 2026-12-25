@@ -119,7 +119,7 @@ nix develop -c bun run scripts/bench-chat.ts --new URL --demo demo.json         
 nix develop -c bun run scripts/bench-notes.ts --new URL --demo demo.json          # the same for Jotter
 ```
 
-- `client/`: everything about the server and nothing about pages, for any program. `Client` holds the connection, open views as rows by key, acts (shown at once by `expected.ts`, settled by the answer, queued in `store.ts` over a reload), who's here, typing, files and shared text (`text.ts`, Yjs).
+- `client/`: everything about the server and nothing about pages, for any program. `Client` holds the connection, open views as rows by key, acts (shown at once by `expected.ts`, settled by the answer, queued in `store.ts` over a reload), who's here, typing, and shared text (`text.ts`, Yjs). Files to be sent are kept beside the acts that need them (`held-files.ts`) and shown from there until the server has all of them.
 - `ui/live.ts`: a view of the client as Solid state.
 - `ui/sites/<name>/index.tsx`: a site: its host, and the composition each of its addresses shows. `demo.ts` beside it is its part of the demo world.
 - `ui/modules/<name>.tsx`: a module, with its options and what it needs. It doesn't know the client's views or the app.

@@ -29,7 +29,7 @@ export const EXPECTED_LISTS: Record<string, Expect> = {
     const [thing, place] = [key(args.thing), key(args.place)];
     const item = a.item(thing);
     return [
-      ...(item === undefined ? [] : [{ in: place, thing, pos: Math.max(a.at * 1000, a.newest(place)) + a.nth, rank: str(args.rank), actor: a.me, shares: args.shares !== false, quiet: args.quiet === true, item }]),
+      ...(item === undefined ? [] : [{ in: place, thing, pos: Math.max(a.at * 1000, a.newest(place)) + a.nth, rank: str(args.rank), actor: a.me, shares: args.shares !== false, quiet: args.quiet === true, ...(str(args.until) === null ? {} : { until: str(args.until) }), item }]),
       kept(a, thing, place, true),
       listed(place, thing, true),
     ];

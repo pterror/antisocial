@@ -1,5 +1,5 @@
 /** Where a client keeps what has to outlive it: acts not yet answered, and rows to start from next time. */
-import type { Args, Json, Key, Person, Refusal } from "./protocol.ts";
+import type { Args, Item, Json, Key, Person, Refusal } from "./protocol.ts";
 
 /** An act as it was done, until the server has answered it, or for as long as what was refused is wanted. */
 export interface Queued {
@@ -15,6 +15,35 @@ export interface Queued {
   note?: Json;
   /** Why the server wouldn't. It's not sent again. */
   refused?: Refusal;
+  /** Things made of files here that the server is to have all of before this is sent, since whoever sees this would see them as broken. */
+  whole?: readonly Key[];
+  /** Takes back what may never have been done, so it's no matter if there's no such thing. */
+  unsure?: true;
+}
+
+/** A file that's to be sent, until the server has all of it. */
+export interface KeptFile {
+  person: Key;
+  /** What it's named by to the server. */
+  hash: string;
+  name: string;
+  size: number;
+  type: string;
+  /** Null where they couldn't be kept: then only the page it was chosen in has them. */
+  bytes: Blob | null;
+  why: "full" | "big" | "failed" | null;
+  /** The things made of it, as they're to come out. */
+  made: readonly (readonly [Key, Item])[];
+}
+
+/** A file that would take more of the room there is than is sensible. */
+export class TooBig extends Error {}
+
+/** What clients of one store tell each other: that somebody let go of acts, `undone` before they were sent. */
+export interface Told {
+  person: Key;
+  requests: readonly string[];
+  undone: boolean;
 }
 
 export interface KeptView {
@@ -37,6 +66,16 @@ export interface Store {
   view(key: string): Promise<KeptView | undefined>;
   /** Writes views down and forgets acts, both or neither: an act is only forgotten with what it changed written down. */
   save(views: readonly (readonly [string, KeptView | null])[], done: readonly string[]): Promise<void>;
+  files(person: Key): Promise<KeptFile[]>;
+  /** Writes a file down; throws `TooBig` or a `QuotaExceededError` if it can't keep it. */
+  putFile(f: KeptFile): Promise<void>;
+  dropFile(person: Key, hash: string): Promise<void>;
+  /** Says that this program has the bytes of a file that couldn't be kept, until what it gives is called, or it ends. */
+  holdFile(person: Key, hash: string): () => void;
+  isHeldElsewhere(person: Key, hash: string): Promise<boolean>;
+  /** Tells the other clients of this store. */
+  tell(t: Told): void;
+  onTold(fn: (t: Told) => void): () => void;
   /** Forgets everything of one person. */
   forget(person: Key): Promise<void>;
 }
@@ -45,6 +84,8 @@ export interface Store {
 export function memoryStore(): Store {
   const acts = new Map<string, Queued>();
   const views = new Map<string, KeptView>();
+  const files = new Map<string, KeptFile>();
+  const listening = new Set<(t: Told) => void>();
   return {
     acts: (person) => Promise.resolve([...acts.values()].filter((a) => a.person === person).sort((a, b) => a.n - b.n)),
     putAct: (q, o = {}) => {
@@ -61,7 +102,24 @@ export function memoryStore(): Store {
       }
       return Promise.resolve();
     },
+    files: (person) => Promise.resolve([...files.values()].filter((f) => f.person === person)),
+    putFile: (f) => {
+      files.set(`${f.person} ${f.hash}`, f);
+      return Promise.resolve();
+    },
+    dropFile: (person, hash) => {
+      files.delete(`${person} ${hash}`);
+      return Promise.resolve();
+    },
+    holdFile: () => () => undefined,
+    isHeldElsewhere: () => Promise.resolve(false),
+    tell: (t) => { for (const fn of [...listening]) fn(t); },
+    onTold: (fn) => {
+      listening.add(fn);
+      return () => { listening.delete(fn); };
+    },
     forget: (person) => {
+      for (const [k, f] of files) if (f.person === person) files.delete(k);
       for (const [k, a] of acts) if (a.person === person) acts.delete(k);
       for (const k of views.keys()) if (k.startsWith(`${person} `)) views.delete(k);
       return Promise.resolve();
@@ -95,10 +153,14 @@ export function browserStore(name = "world"): Store {
   /** Opens it again if it was closed: by the browser, when what it keeps is cleared, or for another tab. */
   const database = (): Promise<IDBDatabase> => {
     if (opened !== null) return opened;
-    const open = indexedDB.open(name, 1);
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
-      open.result.createObjectStore("views").createIndex("at", "at");
+    const open = indexedDB.open(name, 2);
+    open.onupgradeneeded = (e) => {
+      const db = open.result;
+      if (e.oldVersion < 1) {
+        db.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
+        db.createObjectStore("views").createIndex("at", "at");
+      }
+      if (e.oldVersion < 2) db.createObjectStore("files", { keyPath: ["person", "hash"] }).createIndex("person", "person");
     };
     const mine = asked(open).then((db) => {
       const closed = () => { if (opened === mine) opened = null; };
@@ -127,6 +189,13 @@ export function browserStore(name = "world"): Store {
     await write("views", (s) => { for (const k of keys) s("views").delete(k); });
   };
   void prune().catch(() => undefined);
+  const others = new BroadcastChannel(name);
+  // It would keep a program without pages from ending.
+  (others as { unref?: () => void }).unref?.();
+  const lock = (person: Key, hash: string) => `${name} ${person} ${hash}`;
+  /** Locks this page has, which `query` gives with everybody's. */
+  const held = new Set<string>();
+  const { locks, storage } = navigator as { locks?: LockManager; storage?: StorageManager };
   return {
     acts: async (person) => ((await read("acts", (s) => s.index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
     putAct: async (q, o = {}) => {
@@ -159,7 +228,50 @@ export function browserStore(name = "world"): Store {
         await save(list.map(([k]) => [k, null]));
       }
     },
+    files: (person) => read("files", (s) => s.index("person").getAll(person)) as Promise<KeptFile[]>,
+    putFile: async (f) => {
+      const room = async () => {
+        const { quota, usage } = (await storage?.estimate().catch(() => null)) ?? {};
+        return quota === undefined || usage === undefined ? Infinity : quota - usage;
+      };
+      // One that takes most of what's left would leave none for words, which matter more and take next to nothing.
+      if (f.bytes !== null && f.size > (await room()) / 2) throw new TooBig("the file is too big to keep");
+      const put = () => write("files", (s) => { s("files").put(f); });
+      try {
+        await put();
+      } catch (e) {
+        if (!isFull(e)) throw e;
+        await prune(0);
+        await put();
+      }
+    },
+    dropFile: (person, hash) => write("files", (s) => { s("files").delete([person, hash]); }),
+    holdFile: (person, hash) => {
+      const l = lock(person, hash);
+      let release: () => void = () => undefined;
+      const until = new Promise<void>((yes) => { release = yes; });
+      held.add(l);
+      // Shared, since each page that has them may say so.
+      void locks?.request(l, { mode: "shared" }, () => until).catch(() => undefined);
+      return () => {
+        held.delete(l);
+        release();
+      };
+    },
+    isHeldElsewhere: async (person, hash) => {
+      const l = lock(person, hash);
+      const all = ((await locks?.query())?.held ?? []).filter((h) => h.name === l).length;
+      return all > (held.has(l) ? 1 : 0);
+    },
+    tell: (t) => { others.postMessage(t); },
+    onTold: (fn) => {
+      const heard = (e: MessageEvent) => { fn(e.data as Told); };
+      others.addEventListener("message", heard);
+      return () => { others.removeEventListener("message", heard); };
+    },
     forget: async (person) => {
+      const files = await read("files", (s) => s.index("person").getAllKeys(person));
+      await write("files", (s) => { for (const k of files) s("files").delete(k); });
       await write("views", (s) => { s("views").delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
       const mine = await read("acts", (s) => s.index("person").getAllKeys(person));
       await write("acts", (s) => { for (const k of mine) s("acts").delete(k); });

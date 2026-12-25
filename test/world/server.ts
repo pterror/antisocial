@@ -115,7 +115,7 @@ export async function someone(server: Pick<Server, "url">, name: string, handle?
   const person = newKey();
   await makePerson(ask, { name, key: person, ...(handle === undefined ? {} : { handle }) });
   const wire = () => new Wire(`${server.url.replace("http", "ws")}/live?as=${person}`, token);
-  return { person, ask, wire, client: (o = {}) => new Client({ person, socket: wire().socket, ...o }) };
+  return { person, ask, wire, client: (o = {}) => new Client({ person, socket: wire().socket, ask, ...o }) };
 }
 
 /** Waits until something is so. */

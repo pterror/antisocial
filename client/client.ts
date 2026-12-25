@@ -5,8 +5,11 @@
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
 import { EXPECTED_DETAILS } from "./expected-details.ts";
+import { EXPECTED_FILES, mediaItem } from "./expected-files.ts";
 import { EXPECTED_LISTS } from "./expected-lists.ts";
-import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
+import { EXPECTED, key, MAKES, peopleIn, str, type Expect } from "./expected.ts";
+import type { AskFile } from "./files.ts";
+import { HeldFiles, type FileState } from "./held-files.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
 import { memoryStore, type KeptView, type Queued, type Store } from "./store.ts";
 import { View, type Expected, type Fields, type State } from "./view.ts";
@@ -17,6 +20,8 @@ export interface ClientOptions {
   socket: () => Socket;
   signedIn?: () => Promise<boolean>;
   store?: Store;
+  /** `fetch` to the server, as whoever is signed in: files go beside the connection. */
+  ask?: AskFile;
 }
 
 export type Outcome = { ok: true; thing: Key | null; answer: Json } | ({ ok: false } & Refusal);
@@ -35,8 +40,15 @@ export interface Act {
   done: Promise<Outcome>;
 }
 
-/** How acts that aren't answered yet are written down: `full` where there's no room for one, `failed` where it couldn't be or hasn't been so far. */
-export type Unstored = "full" | "failed" | null;
+/** How acts that aren't answered yet are written down: `full` where there's no room for one, `big` where it's a file that would take too much of it, `failed` where it couldn't be or hasn't been so far. */
+export type Unstored = "full" | "big" | "failed" | null;
+
+export interface ActOptions {
+  /** With one, it's kept among `refused` if the server won't. */
+  note?: Json;
+  /** Things made of files that the server is to have all of first. What else is about the same as this waits with it. */
+  whole?: readonly Key[];
+}
 
 interface Pending extends Queued {
   /** Whether it's written down as it is now; otherwise why it isn't. */
@@ -45,6 +57,8 @@ interface Pending extends Queued {
   draft: boolean;
   /** Sent on the connection there is now. */
   sent: boolean;
+  /** Sent before, so the server may have done it. */
+  tried: boolean;
   /** Done, and what it changed is still arriving. */
   settling: boolean;
   settle: (o: Outcome) => void;
@@ -94,7 +108,7 @@ export interface Said {
 }
 
 /** Views whose rows are kept in the store, to be there at once next time. Those that are only true for a moment aren't. */
-const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "ranked", "labels", "events", "may", "pages"]);
+const KEEP = new Set(["place", "from", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "ranked", "labels", "events", "may", "pages"]);
 /** Only the newest of a list is kept; of `pages` everything, since a notebook is there offline as a whole. */
 const keeps = (name: string, args: View["args"]): boolean => KEEP.has(name) && args.before === undefined && (args.after === undefined || name === "pages");
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
@@ -118,6 +132,11 @@ const STORE_MS = 60;
 const LEFT_MS = 5_000;
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
+/** Whether any of these is said anywhere in it. */
+const mentions = (v: Json | Args | undefined, any: ReadonlySet<string>): boolean => (typeof v === "string" ? any.has(v) : Array.isArray(v) ? v.some((x) => mentions(x, any)) : typeof v === "object" && v !== null && Object.values(v).some((x) => mentions(x, any)));
+const KEY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** The things an act is about. */
+const about = (args: Args): Key[] => Object.values(args).flat().filter((v): v is Key => typeof v === "string" && KEY.test(v));
 const canonical = (v: Json | undefined): string =>
   v === undefined ? "null" : Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : typeof v === "object" && v !== null ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v);
 
@@ -143,6 +162,9 @@ function listeners<T extends unknown[]>() {
   };
 }
 
+/** An act as it's written down. */
+const queued = ({ request, person, act, args, at, n, note, whole, unsure }: Pending): Queued => ({ request, person, act, args, at, n, ...(note === undefined ? {} : { note }), ...(whole === undefined ? {} : { whole }), ...(unsure === undefined ? {} : { unsure }) });
+
 export class Client {
   readonly person: Key;
   /** What the server said when it was last reached. */
@@ -152,7 +174,16 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS }));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS, ...EXPECTED_FILES }));
+  private readonly files: HeldFiles;
+  private looking: ReturnType<typeof setTimeout> | undefined;
+  /** Things as they were made here, while acts that are about them wait, for those done in a place that nobody has open. */
+  private readonly drafted = new Map<Key, Item>();
+  /** Why things that acts here were to make were never made. */
+  private readonly unmade = new Map<Key, Refusal>();
+  /** Who has another picture by an act that's still on its way. */
+  private pictures: ReadonlyMap<Key, Key | null> = new Map();
+  private readonly stopHearing: () => void;
   private pending: Pending[] = [];
   private next = 1;
   private lastN = 0;
@@ -191,13 +222,44 @@ export class Client {
   constructor(o: ClientOptions) {
     this.person = o.person ?? NOBODY;
     this.store = o.store ?? memoryStore();
+    this.files = new HeldFiles({
+      person: this.person,
+      store: this.store,
+      ask: o.ask ?? ((path, init) => fetch(path, init)),
+      live: () => this.connection.status === "live",
+      full: () => { for (const h of this.held.values()) this.touch(h); },
+      changed: () => {
+        this.looking ??= setTimeout(() => {
+          this.looking = undefined;
+          this.tidy();
+          this.waits.tell();
+          this.pump();
+        }, 0);
+      },
+    });
+    this.stopHearing = this.store.onTold((t) => {
+      if (t.person !== this.person) return;
+      if (t.undone) {
+        const gone = this.pending.filter((p) => t.requests.includes(p.request) && !p.sent && !p.settling);
+        if (gone.length > 0) this.unsend(gone);
+      }
+      if (this.turnedDown.every((q) => !t.requests.includes(q.request))) return;
+      this.turnedDown = this.turnedDown.filter((q) => !t.requests.includes(q.request));
+      this.losses.tell();
+    });
+    const kept = this.store.files(this.person).catch((e: unknown) => {
+      console.warn("the files that were waiting to be sent couldn't be read:", e);
+      return [];
+    });
     // What was still waiting comes before anything done now.
-    this.left = this.store.acts(this.person).then((all) => {
+    this.left = Promise.all([this.store.acts(this.person), kept]).then(([all, files]) => {
+      this.files.load(files, (hash) => all.some((q) => q.act === "add_media" && q.args.file === hash));
+      for (const q of all) if (q.refused !== undefined && MAKES.has(q.act) && typeof q.args.key === "string") this.unmade.set(q.args.key, q.refused);
       this.lastN = Math.max(this.lastN, ...all.map((q) => q.n));
       this.turnedDown = [...all.filter((q) => q.refused !== undefined), ...this.turnedDown];
       if (this.turnedDown.length > 0) this.losses.tell();
       const left = all.filter((q) => q.refused === undefined);
-      this.pending = [...left.map((q) => ({ ...q, stored: true as const, draft: false, sent: false, settling: false, settle: () => undefined })), ...this.pending];
+      this.pending = [...left.map((q) => ({ ...q, stored: true as const, draft: false, sent: false, tried: true, settling: false, settle: () => undefined })), ...this.pending];
       for (const h of this.held.values()) {
         if (h.refs === 0 || !this.making(h.view.args)) continue;
         h.asked = false;
@@ -205,6 +267,8 @@ export class Client {
       }
       this.expectAgain();
       this.flush();
+      this.files.resume();
+      this.tidy();
       if (this.begun) this.pump();
     }, (e: unknown) => { console.warn("what was waiting to be sent couldn't be read:", e); });
     this.writing = this.left;
@@ -245,9 +309,12 @@ export class Client {
     clearInterval(this.forgetting);
     clearTimeout(this.meeting);
     clearTimeout(this.restoring);
+    clearTimeout(this.looking);
+    this.stopHearing();
     for (const t of this.telling.values()) clearInterval(t);
     this.connection.close();
-    await this.writing;
+    this.files.close();
+    await Promise.all([this.writing, this.files.writing]);
     await this.save();
   }
   /** Forgets everything held of this person, on disk too: for signing out. */
@@ -257,6 +324,7 @@ export class Client {
     this.pending = [];
     this.over = [];
     this.turnedDown = [];
+    this.files.forget();
     await this.store.forget(this.person);
   }
 
@@ -269,6 +337,7 @@ export class Client {
     }
     for (const p of this.pending) p.sent = false;
     if (this.doing !== "here") this.connection.send({ doing: this.doing });
+    this.files.resume();
     // Acts first: what's asked for next then has them in it already, mostly.
     this.pump();
     // What they wrote while away is to be among the text's edits held here, also where nobody looks at it any more.
@@ -343,7 +412,8 @@ export class Client {
     clearTimeout(h.closing);
     h.closing = undefined;
     if (!h.asked) this.ask(h);
-    if (this.pending.length > 0) h.view.show(this.expected());
+    const expected = this.expected();
+    if (expected.length > 0) h.view.show(expected);
     if (name === "unread") this.own ??= { member: this.open("mine", { of: "member" }), mute: this.open("mine", { of: "mute" }) };
     const mine = new Set<Watcher>();
     let open = true;
@@ -544,7 +614,10 @@ export class Client {
       out.push([h.key, { ...kept, people: [...people.values()] }]);
     }
     if (out.length === 0 && over.length === 0) return;
-    await this.store.save(out, over).catch((e: unknown) => {
+    await this.store.save(out, over).then(() => {
+      if (over.length > 0) this.store.tell({ person: this.person, requests: over, undone: false });
+      this.tidy();
+    }, (e: unknown) => {
       console.warn("what's held couldn't be written down:", e);
       this.over.push(...over);
       for (const h of written) h.dirty = true;
@@ -555,7 +628,10 @@ export class Client {
 
   /** Who somebody is, as they're called in `place` if they have another name there. */
   who(person: Key, place: Key | null = null): Person | undefined {
-    return (place === null ? undefined : this.known.get(`${person} ${place}`)) ?? this.known.get(person);
+    const here = place === null ? undefined : this.known.get(`${person} ${place}`);
+    const who = here ?? this.known.get(person);
+    const picture = here === undefined ? this.pictures.get(person) : undefined;
+    return who === undefined || picture === undefined ? who : { ...who, picture };
   }
   onPeople(fn: (changed: ReadonlySet<Key>) => void): () => void {
     return this.names.watch(fn);
@@ -608,18 +684,110 @@ export class Client {
   /**
    * Does an act: shown at once as it's expected to come out, sent as soon as it can be, and once only
    * however often that takes. The `key` of a new thing that's shown at once is made here if the
-   * arguments have none. With a `note` it's kept among `refused` if the server won't.
+   * arguments have none. Taking away what hasn't been sent yet takes that act back instead. For
+   * `add_media`, `holdFile` comes first.
    */
-  act(act: string, args: Args = {}, o: { note?: Json } = {}): Act {
-    return this.begin(act, args, false, o.note).send();
+  act(act: string, args: Args = {}, o: ActOptions = {}): Act {
+    if (act === "remove" && typeof args.thing === "string" && this.unsent(args.thing) !== undefined) {
+      this.discard(args.thing);
+      return { request: "", done: Promise.resolve({ ok: true, thing: null, answer: null }) };
+    }
+    return this.begin(act, args, false, o).send();
+  }
+
+  /** Takes in a file that's to be sent, and says what `add_media` is to call it by. It's sent once a thing is made of it. */
+  holdFile(file: Blob): Promise<string> {
+    return this.files.add(file);
+  }
+  /** How the file is doing that a thing here was made of. Any change is told by `onWaiting`. */
+  file(thing: Key): FileState | undefined {
+    return this.files.of(thing);
+  }
+  /** Files of things that are there, whose rest isn't being sent. */
+  get unfinished(): readonly FileState[] {
+    // One that goes with something refused is given back with that.
+    return this.files.failed.filter((f) => !this.turnedDown.some((q) => mentions(q.args, new Set(f.things))));
+  }
+  sendFile(hash: string): void {
+    this.files.retry(hash);
+  }
+  /** Gives up on a file. What was made of it stays, without it. */
+  dropFile(hash: string): void {
+    this.files.drop(hash);
+    this.expectAgain();
+    this.flush();
+  }
+
+  /** Whether `discard` would take a thing back before anybody saw it. Any change is told by `onWaiting`. */
+  isUnsent(thing: Key): boolean {
+    return this.unsent(thing) !== undefined;
+  }
+  /** The act that's to make a thing, if it isn't on its way yet. */
+  private unsent(thing: Key): Pending | undefined {
+    return this.pending.find((p) => p.args.key === thing && MAKES.has(p.act) && !p.sent && !p.settling && !p.draft);
+  }
+
+  /**
+   * Takes back what was to make a thing, with what goes with it and what was done to it since. What
+   * they said about it has nothing to go to any more, and is among the refused then. If it's on its
+   * way already, the thing is removed.
+   */
+  discard(thing: Key): void {
+    const p = this.unsent(thing);
+    if (p === undefined) {
+      this.begin("remove", { thing }, false).send();
+      return;
+    }
+    const gone = [p];
+    const lost: Pending[] = [];
+    const of = new Set([thing]);
+    for (const q of this.pending) {
+      if (q === p || q.sent || q.settling || !mentions(q.args, of)) continue;
+      (q.note === undefined || canonical(q.note) === canonical(p.note) ? gone : lost).push(q);
+    }
+    this.unsend(gone);
+    this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: true });
+    void this.store.save([], gone.map((q) => q.request)).catch(() => undefined);
+    for (const q of lost) this.refuse(q, { code: "AN404", why: "What it was about was taken back." });
+    // The connection may have been lost before the server could say that it's done.
+    if (p.tried) this.begin("remove", { thing }, false, { unsure: true }).send();
+  }
+
+  /** Takes acts off the queue, and the files that were only for them. */
+  private unsend(acts: readonly Pending[]): void {
+    this.pending = this.pending.filter((p) => !acts.includes(p));
+    this.release(acts);
+    for (const p of acts) p.settle({ ok: false, code: "AN404", why: "It was taken back." });
+    this.waits.tell();
+    this.expectAgain();
+    this.flush();
+  }
+
+  /** Lets go of files that went with acts which are given up, and of what was to be made of them. */
+  private release(acts: readonly Queued[]): void {
+    const things = new Set(acts.flatMap((q) => [...about(q.args), ...about(q.args).flatMap((k) => str(this.files.item(k)?.is?.media?.poster) ?? [])]));
+    const others = [...this.pending, ...this.turnedDown].filter((q) => !acts.includes(q) && q.act !== "add_media");
+    const unwanted = [...things].filter((k) => this.files.of(k) !== undefined && !others.some((q) => mentions(q.args, new Set([k]))));
+    const makes = this.pending.filter((p) => p.act === "add_media" && !p.sent && !p.settling && unwanted.includes(key(p.args.key)));
+    this.pending = this.pending.filter((p) => !makes.includes(p));
+    if (makes.length > 0) {
+      const requests = makes.map((p) => p.request);
+      this.store.tell({ person: this.person, requests, undone: true });
+      void this.store.save([], requests).catch(() => undefined);
+    }
+    this.files.unmake(unwanted);
+  }
+
+  private tidy(): void {
+    this.files.tidy((of) => this.pending.some((p) => mentions(p.args, of)) || this.turnedDown.some((q) => mentions(q.args, of)));
   }
 
   /** The same for one that goes on for a moment, as writing does: each change is written down at once. */
   draft(act: string, args: Args, o: { note?: Json } = {}): Draft {
-    return this.begin(act, args, true, o.note);
+    return this.begin(act, args, true, o);
   }
 
-  private begin(act: string, args: Args, draft: boolean, note?: Json): Draft {
+  private begin(act: string, args: Args, draft: boolean, { note, whole, unsure }: ActOptions & { unsure?: true } = {}): Draft {
     if (this.person === NOBODY) {
       const r = { code: "AN403", why: "Sign in to do that." };
       this.refusals.tell({ ...r, act, args, kept: false });
@@ -627,10 +795,11 @@ export class Client {
     }
     const n = (this.lastN = Math.max(this.lastN + 1, Date.now()));
     const given: Args = MAKES.has(act) ? { key: newKey(), ...args } : args;
-    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)), at: Date.now(), n, ...(note === undefined ? {} : { note }) };
+    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)), at: Date.now(), n, ...(note === undefined ? {} : { note }), ...(whole === undefined ? {} : { whole }), ...(unsure === undefined ? {} : { unsure }) };
+    if (act === "add_media") this.files.make(text(q.args.file), key(q.args.key), text(q.args.name), (f) => mediaItem(q.args, this.person, q.at, f));
     let settle: (o: Outcome) => void = () => undefined;
     const done = new Promise<Outcome>((yes) => { settle = yes; });
-    const p: Pending = { ...q, stored: "failed", draft, sent: false, settling: false, settle };
+    const p: Pending = { ...q, stored: "failed", draft, sent: false, tried: false, settling: false, settle };
     this.pending.push(p);
     const said = (instead?: string) => {
       this.putDown(p, instead);
@@ -659,7 +828,7 @@ export class Client {
   }
 
   private putDown(p: Pending, instead?: string): void {
-    const { request, person, act, args, at, n, note } = p;
+    const { request, args } = p;
     // Where the server can't have it at once, it's to outlast more.
     const o = { firmly: this.connection.status !== "live", ...(instead === undefined ? {} : { instead }) };
     if (p.stored === true) p.stored = "failed";
@@ -669,7 +838,7 @@ export class Client {
       p.stored = stored;
       this.waits.tell();
     };
-    const put = this.store.putAct({ request, person, act, args, at, n, ...(note === undefined ? {} : { note }) }, o).then(() => { is(true); }, (e: unknown) => {
+    const put = this.store.putAct(queued(p), o).then(() => { is(true); }, (e: unknown) => {
       console.warn("an act couldn't be written down, and is lost if this closes before it's sent:", e);
       is(e instanceof Error && e.name === "QuotaExceededError" ? "full" : "failed");
       this.restoring ??= setTimeout(() => {
@@ -684,7 +853,11 @@ export class Client {
   /** Whether what waits for the server is written down here, and so outlives this page. */
   get unstored(): Unstored {
     const not = this.pending.filter((p) => p.stored !== true && !p.settling);
-    return not.length === 0 ? null : not.some((p) => p.stored === "full") ? "full" : "failed";
+    return not.some((p) => p.stored === "full") ? "full" : not.length > 0 ? "failed" : (this.files.unkept?.why ?? null);
+  }
+  /** The name of a file that `unstored` is about, if it's about one alone. */
+  get unstoredFile(): string | null {
+    return this.pending.some((p) => p.stored !== true && !p.settling) ? null : (this.files.unkept?.name ?? null);
   }
   /** Told whenever `waiting` or `unstored` may be different. */
   onWaiting(fn: () => void): () => void {
@@ -707,9 +880,27 @@ export class Client {
   }
   /** Forgets acts that were refused, which nothing brings back. */
   letGo(requests: readonly string[]): void {
-    this.turnedDown = this.turnedDown.filter((q) => !requests.includes(q.request));
-    void this.store.save([], requests).catch(() => undefined);
+    const gone = this.turnedDown.filter((q) => requests.includes(q.request));
+    if (gone.length === 0) return;
+    this.turnedDown = this.turnedDown.filter((q) => !gone.includes(q));
+    this.release(gone);
+    this.tidy();
+    this.store.tell({ person: this.person, requests: gone.map((q) => q.request), undone: false });
+    void this.store.save([], gone.map((q) => q.request)).catch(() => undefined);
     this.losses.tell();
+  }
+  /** Does acts that were refused again, in the order they were done. */
+  again(requests: readonly string[]): void {
+    const all = this.turnedDown.filter((q) => requests.includes(q.request));
+    for (const q of all) {
+      if (typeof q.args.key === "string") this.unmade.delete(q.args.key);
+      for (const k of q.whole ?? []) {
+        const f = this.files.of(k);
+        if (f !== undefined) this.files.retry(f.hash);
+      }
+      this.act(q.act, q.args, { ...(q.note === undefined ? {} : { note: q.note }), ...(q.whole === undefined ? {} : { whole: q.whole }) });
+    }
+    this.letGo(requests);
   }
   private keepRefused(q: Queued): void {
     this.writing = Promise.all([this.writing, this.store.putAct(q, { firmly: true }).catch((e: unknown) => { console.warn("what was refused couldn't be written down:", e); })]);
@@ -727,13 +918,43 @@ export class Client {
   private pump(): void {
     if (this.connection.status !== "live" || !this.begun) return;
     const oldest = Date.now() - (this.hello?.request_days ?? Infinity) * 86_400_000;
+    /** What acts are about that wait for a file while others go on. */
+    const held = new Set<string>();
+    const wait = (p: Pending) => { for (const k of about(p.args)) held.add(k); };
     for (const p of [...this.pending]) {
-      if (p.sent || p.settling || p.draft) continue;
+      // One that was refused may have taken others along.
+      if (p.sent || p.settling || p.draft || !this.pending.includes(p)) continue;
       if (p.at < oldest && !REPEATABLE.has(p.act)) {
         this.refuse(p, { code: "AN410", why: "This was waiting to be sent for too long, and may not be what you want any more." });
         continue;
       }
-      p.sent = this.connection.send({ act: p.act, args: p.args, request: p.request });
+      if (held.size > 0 && mentions(p.args, held)) {
+        wait(p);
+        continue;
+      }
+      if (p.act === "add_media") {
+        const stands = this.files.stands(text(p.args.file));
+        // The server is being told of the file, which takes a moment, and what comes after is to stay after.
+        if (stands === "soon") return;
+        if (stands === "later") {
+          wait(p);
+          continue;
+        }
+        if (stands !== "now") {
+          this.refuse(p, stands);
+          continue;
+        }
+      }
+      const never = p.whole?.map((k) => this.files.of(k)?.failed ?? null).find((why) => why !== null) ?? null;
+      if (never !== null) {
+        this.refuse(p, { code: "AN410", why: never });
+        continue;
+      }
+      if (p.whole?.every((k) => this.files.isWhole(k)) === false) {
+        wait(p);
+        continue;
+      }
+      p.sent = p.tried = this.connection.send({ act: p.act, args: p.args, request: p.request });
     }
   }
 
@@ -748,10 +969,20 @@ export class Client {
         }, RETRY_MS * (1 + Math.random()));
         return;
       }
-      this.refuse(p, { code: text(m.code), why: text(m.why) });
+      if (p.unsure === true && m.code === "AN404") {
+        this.finish([p]);
+        this.pending = this.pending.filter((x) => x !== p);
+        this.expectAgain();
+        this.flush();
+        return;
+      }
+      // About something that never came to be: why that didn't is what there is to say.
+      const never = m.code === "AN404" ? about(p.args).map((k) => this.unmade.get(k)).find((r) => r !== undefined) : undefined;
+      this.refuse(p, never ?? { code: text(m.code), why: text(m.why) });
       return;
     }
     p.settling = true;
+    if (p.act === "add_media") this.files.done(text(p.args.file));
     this.waits.tell();
     if (typeof p.args.key === "string") for (const h of this.held.values()) if (h.refs > 0 && !h.asked) this.ask(h);
     p.settle({ ok: true, thing: typeof m.thing === "string" ? m.thing : null, answer: m.answer ?? null });
@@ -759,10 +990,10 @@ export class Client {
 
   private refuse(p: Pending, r: Refusal): void {
     this.pending = this.pending.filter((x) => x !== p);
-    const { request, person, act, args, at, n, note } = p;
+    const { request, act, args, note } = p;
     if (note === undefined) void this.store.save([], [request]).catch(() => undefined);
     else {
-      const q: Queued = { request, person, act, args, at, n, note, refused: r };
+      const q: Queued = { ...queued(p), refused: r };
       this.turnedDown = [...this.turnedDown, q];
       this.keepRefused(q);
     }
@@ -773,6 +1004,12 @@ export class Client {
     p.settle({ ok: false, ...r });
     this.refusals.tell({ ...r, act, args, kept: note !== undefined });
     if (note !== undefined) this.losses.tell();
+    if (MAKES.has(act) && typeof args.key === "string") {
+      this.unmade.set(args.key, r);
+      const of = new Set([args.key]);
+      for (const q of [...this.pending]) if (!q.sent && !q.settling && !q.draft && this.pending.includes(q) && mentions(q.args, of)) this.refuse(q, r);
+    }
+    this.tidy();
   }
 
   /** Acts that are done and shown, or were done before the connection was lost, which say no more that they're shown: they are once everything open is answered. */
@@ -785,13 +1022,23 @@ export class Client {
   }
 
   private expected(): Expected[] {
-    const at = { me: this.person, item: (k: Key) => this.item(k), newest: (place: Key) => this.newest(place) };
-    return this.pending.flatMap((p, i) => this.expects.get(p.act)?.(p.args, { ...at, at: p.at, request: p.request, nth: i + 1 }) ?? []);
+    const at = { me: this.person, item: (k: Key) => this.item(k) ?? this.files.item(k) ?? this.drafted.get(k), newest: (place: Key) => this.newest(place) };
+    const all = this.pending.flatMap((p, i) => {
+      const out = this.expects.get(p.act)?.(p.args, { ...at, at: p.at, request: p.request, nth: i + 1 }) ?? [];
+      if (MAKES.has(p.act)) for (const x of out) if ("in" in x && x.item !== undefined && x.thing === p.args.key) this.drafted.set(x.thing, x.item);
+      return out;
+    });
+    for (const k of this.drafted.keys()) if (!this.pending.some((p) => mentions(p.args, new Set([k])))) this.drafted.delete(k);
+    return [...all, ...this.files.expected()];
   }
 
   /** What's expected is different now, so any view may be. */
   private expectAgain(): void {
     for (const h of this.held.values()) if (h.refs > 0) this.touched.add(h);
+    const was = this.pictures;
+    this.pictures = new Map(this.pending.flatMap((p) => (p.act === "set_picture" && p.args.use === "avatar" ? [[key(p.args.thing), str(p.args.picture)] as const] : [])));
+    const changed = new Set([...was.keys(), ...this.pictures.keys()].filter((k) => was.get(k) !== this.pictures.get(k)));
+    if (changed.size > 0) this.names.tell(changed);
   }
 
   /** A thing as any view that's open has it. */

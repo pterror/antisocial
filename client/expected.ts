@@ -23,7 +23,7 @@ export interface Around {
 export type Expect = (args: Args, a: Around) => Expected[];
 
 /** Those whose new thing is shown before the server has it, so its key has to be made on this side. */
-export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "start_thread", "open_poll", "forward", "create_list"]);
+export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "start_thread", "open_poll", "forward", "create_list", "add_media", "create_event"]);
 
 export const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
 export const key = (v: Json | undefined): Key => (typeof v === "string" ? v : "");
