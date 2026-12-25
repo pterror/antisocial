@@ -95,7 +95,7 @@ const RULES: Rule[] = [
   { action: "role", label: "Create Role", did: ["made a role"], text: "{by} created the role {thing}" },
   { action: "pin", label: "Pin", did: ["pinned"], on: "channel", text: "{by} pinned a message in #{channel}" },
 ];
-const deed = (id: string, more: Partial<Deed> = {}): Deed => ({ id, at: Number(id) * 1000, by: who("priya"), did: "renamed", thing: "pond", name: "pond", on: "space", channel: "", why: "", ...more });
+const deed = (id: string, more: Partial<Deed> = {}): Deed => ({ id, at: Number(id) * 1000, by: who("priya"), did: "renamed", thing: "pond", name: "pond", on: "space", channel: "", why: "", other: "", ...more });
 
 test("a deed is worded by the first rule that fits it, those none fits are left out, and a run of one is one", () => {
   const deeds = [deed("9"), deed("8"), deed("7", { on: "thing", thing: "general" }), deed("2"), deed("1", { did: "removed" })];

@@ -7,28 +7,27 @@ import type { Args, Key, Row } from "./protocol.ts";
 
 /**
  * What a timeline is of: a view whose rows are newest first and that takes `before` and `count`. One
- * of several places' (`feed`, `feed_of`) can have a thing more than once, by the places it's in.
+ * of several places' (`feed`, `feed_of`) can have a thing more than once, by the places it's in. In
+ * `ranked` the best are first instead, by a score that takes the place of when they came.
  */
 export interface Line {
-  view: "place" | "feed" | "feed_of";
+  view: "place" | "feed" | "feed_of" | "ranked";
   args: Args;
 }
 
 export const placeLine = (place: Key): Line => ({ view: "place", args: { place } });
+export const rankedLine = (place: Key, ranking: string): Line => ({ view: "ranked", args: { place, ranking } });
 
 interface Page {
   count: number;
   view: Opened;
   /** Rows shown for it until it has been answered: those the newest view let go. */
   had: Rows;
-  /** The position of the row it has to go back to, for none to be left out before the page after it. */
+  /** Where the row is that it has to go back to, for none to be left out before the page after it. */
   to: number;
 }
 
-interface Before {
-  before: number;
-  before_thing?: Key;
-}
+type Before = { before: number; before_thing?: Key } | { after: number; after_thing: Key };
 
 /** Rows by the ids their view gives them: a thing's key, or in a line of several places its place's too. */
 type Rows = readonly (readonly [string, Row])[];
@@ -88,7 +87,7 @@ export class Timeline {
     if (this.whole || !this.settled || !this.newest.current) return;
     const last = [...this.rows().values()].at(-1);
     if (last === undefined) return;
-    this.page(this.beyond(last), count, [], last.pos, this.pages.length);
+    this.page(this.beyond(last), count, [], this.at(last), this.pages.length);
   }
 
   watch(fn: (rows: ReadonlySet<string> | null, order: boolean) => void): () => void {
@@ -113,11 +112,17 @@ export class Timeline {
   }
 
   private id(r: Row): string {
-    return this.line.view === "place" ? r.thing : `${r.place ?? ""}/${r.thing}`;
+    return this.line.view === "place" || this.line.view === "ranked" ? r.thing : `${r.place ?? ""}/${r.thing}`;
+  }
+
+  /** Where a row is in the line, which goes from the highest down. */
+  private at(r: Row): number {
+    return this.line.view === "ranked" ? (r.score ?? 0) : r.pos;
   }
 
   /** What comes after a row. Things in several places can be as old as each other. */
   private beyond(r: Row): Before {
+    if (this.line.view === "ranked") return { after: this.at(r), after_thing: r.thing };
     return { before: r.pos, ...(this.line.view === "place" ? {} : { before_thing: r.thing }) };
   }
 
@@ -129,7 +134,7 @@ export class Timeline {
     const oldest = this.last.at(-1)?.[1];
     if (this.pages.length === 0 || oldest === undefined || this.last.length < this.count) return;
     const now = new Set(this.last.map(([id]) => id));
-    this.fill(was.filter(([id, r]) => !now.has(id) && r.pos < oldest.pos), this.beyond(oldest));
+    this.fill(was.filter(([id, r]) => !now.has(id) && this.at(r) < this.at(oldest)), this.beyond(oldest));
   }
 
   /** The rows that the newest view no longer has go on being shown, by a page that follows them; it's `before` what the newest has. */
@@ -145,7 +150,7 @@ export class Timeline {
       this.pages.shift();
       at.view.close();
       this.page(before, had.length, had, at.to, 0);
-    } else this.page(before, rows.length, rows, last[1].pos, 0);
+    } else this.page(before, rows.length, rows, this.at(last[1]), 0);
   }
 
   private page(before: Before, count: number, had: Rows, to: number, at: number): void {
@@ -155,15 +160,17 @@ export class Timeline {
     this.stops.add(view.watch(() => { this.reach(page); }));
     this.listen(view);
     this.byId = null;
+    // One somebody else has open, or had a moment ago, is there already and says nothing.
+    if (view.state !== "waiting") for (const fn of [...this.watchers]) fn(null, true);
   }
 
   /** More may have come at once than the page is long, leaving some out between it and the next, which are asked for too. */
   private reach(p: Page): void {
     const at = this.pages.indexOf(p);
     const last = rowsOf(p.view).at(-1)?.[1];
-    if (at < 0 || !p.view.current || last === undefined || p.view.ids.length < p.count || last.pos <= p.to) return;
+    if (at < 0 || !p.view.current || last === undefined || p.view.ids.length < p.count || this.at(last) <= p.to) return;
     const { to } = p;
-    p.to = last.pos;
+    p.to = this.at(last);
     this.page(this.beyond(last), p.count, p.had, to, at + 1);
   }
 }

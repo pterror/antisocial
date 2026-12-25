@@ -37,6 +37,8 @@ function read(v: Json | undefined): Sanction[] {
 export const moderationOptions = options({
   /** The dialog's name, after which comes the space's: "Remove people from". */
   title: opt.text("Remove people from"),
+  /** What it's called as a page of the space's settings, if it's one there. */
+  page: opt.textOrNone(),
   actions: opt.json<Sanction[]>([REMOVE], read),
 });
 
@@ -47,17 +49,46 @@ export interface ModerationNeeds {
   members: () => readonly Shown[];
   sendAway: (person: Key, ban: boolean) => Promise<Answered>;
   confirm: ((q: Question) => Promise<boolean>) | null;
+}
+
+interface DialogNeeds extends ModerationNeeds {
   name: () => string;
   isOpen: () => boolean;
   close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
-export function moderation(o: ModerationOptions, n: ModerationNeeds) {
+export function moderation(o: ModerationOptions, n: DialogNeeds) {
   return { draw: () => <Show when={n.isOpen()}><Moderating o={o} n={n} /></Show> };
 }
 
-function Moderating(props: { o: ModerationOptions; n: ModerationNeeds }) {
+function Moderating(props: { o: ModerationOptions; n: DialogNeeds }) {
+  const { o, n } = props;
+  return (
+    <Modal label={`${o.title} ${n.name()}`} class="remove-people-dialog" onClose={n.close}>
+      <div class="remove-people-body">
+        <h2>
+          {o.title} {n.name()}
+        </h2>
+        <Members o={o} n={n} />
+        <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
+          {n.icon("close")}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ModerationPage(props: { o: ModerationOptions; n: ModerationNeeds }) {
+  return (
+    <>
+      <h1>{props.o.page}</h1>
+      <Members o={props.o} n={props.n} />
+    </>
+  );
+}
+
+function Members(props: { o: ModerationOptions; n: ModerationNeeds }) {
   const { o, n } = props;
   const [said, setSaid] = createSignal<{ who: Key; text: string } | null>(null);
   const [tried, setTried] = createSignal<Key | null>(null);
@@ -71,41 +102,33 @@ function Moderating(props: { o: ModerationOptions; n: ModerationNeeds }) {
     setSaid(out.ok ? { who: id, text: fill(a.done) } : null);
   };
   return (
-    <Modal label={`${o.title} ${n.name()}`} class="remove-people-dialog" onClose={n.close}>
-      <div class="remove-people-body">
-        <h2>
-          {o.title} {n.name()}
-        </h2>
-        <ul class="remove-people-list">
-          <For each={n.members()} fallback={<li class="empty">Nobody else is a member.</li>}>
-            {(m) => (
-              <li data-member={m.name}>
-                <span>{m.name}</span>
-                <For each={o.actions}>
-                  {(a) => (
-                    <button type="button" data-does={a.does === "ban" ? "deny" : "remove"} onClick={() => void run(a, m)}>
-                      {a.label}
-                    </button>
-                  )}
-                </For>
-                <Show when={tried() === m.id}>
-                  <Failed reason={acting.failed()} />
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-        <Said text={said()?.text ?? null}>
-          {(t) => (
-            <p class="remove-people-note" data-said-for={said()?.who}>
-              {t}
-            </p>
+    <>
+      <ul class="remove-people-list">
+        <For each={n.members()} fallback={<li class="empty">Nobody else is a member.</li>}>
+          {(m) => (
+            <li data-member={m.name}>
+              <span>{m.name}</span>
+              <For each={o.actions}>
+                {(a) => (
+                  <button type="button" data-does={a.does === "ban" ? "deny" : "remove"} onClick={() => void run(a, m)}>
+                    {a.label}
+                  </button>
+                )}
+              </For>
+              <Show when={tried() === m.id}>
+                <Failed reason={acting.failed()} />
+              </Show>
+            </li>
           )}
-        </Said>
-        <button type="button" class="close" aria-label="Close" onClick={() => { n.close(); }}>
-          {n.icon("close")}
-        </button>
-      </div>
-    </Modal>
+        </For>
+      </ul>
+      <Said text={said()?.text ?? null}>
+        {(t) => (
+          <p class="remove-people-note" data-said-for={said()?.who}>
+            {t}
+          </p>
+        )}
+      </Said>
+    </>
   );
 }

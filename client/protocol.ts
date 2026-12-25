@@ -40,6 +40,8 @@ export interface Row {
   until?: string | null;
   /** Where it is, in a feed. */
   place?: Key;
+  /** What it's ordered by, in a ranking. */
+  score?: number;
   item?: Item;
   /** Only on this side: the request that will have put it here, while the server has not said so. */
   waiting?: string;

@@ -17,6 +17,11 @@ export const shareToOptions = options({
   /** The field for a note sent with it, by its placeholder; empty for none. */
   note: opt.text(""),
   many: opt.int(1),
+  /**
+   * Instead of a copy, a post of the viewer's own in another community, under a title they write, that
+   * quotes the item: whoever may not see the item there doesn't see it here either.
+   */
+  crosspost: opt.bool(false),
   search: opt.text("Search"),
   send: opt.text("Send"),
 });
@@ -41,6 +46,7 @@ export interface ShareToNeeds {
   close: () => void;
   forward: (item: Key, into: Key) => Promise<Answered>;
   say: (into: Key, text: string) => Promise<Answered>;
+  crosspost: (item: Key, into: Key, title: string) => Promise<Answered>;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -65,6 +71,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: Key }) {
   const source = n.thing(props.item);
   const [query, setQuery] = createSignal("");
   const [chosen, setChosen] = createSignal<readonly Key[]>([]);
+  const [title, setTitle] = createSignal("");
   const [note, setNote] = createSignal("");
   const [done, setDone] = createSignal<string | null>(null);
   const sharing = useFailure();
@@ -83,7 +90,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: Key }) {
     const sent: string[] = [];
     const say = note().trim();
     for (const p of n.places().filter((x) => chosen().includes(x.id))) {
-      const r = await n.forward(props.item, p.id);
+      const r = await (o.crosspost ? n.crosspost(props.item, p.id, title().trim()) : n.forward(props.item, p.id));
       if (!r.ok) return r;
       setChosen(chosen().filter((x) => x !== p.id));
       sent.push(p.within === null ? p.name : `#${p.name} · ${p.within.name}`);
@@ -101,6 +108,12 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: Key }) {
     <Modal label={heading} class="share-to-dialog" onClose={n.close}>
       <form class="share-to-body" onSubmit={(e) => { e.preventDefault(); void sharing.attempt(send()); }}>
         <h2>{heading}</h2>
+        <Show when={o.crosspost}>
+          <label class="share-to-title">
+            <span>Title</span>
+            <input value={title()} maxLength={300} onInput={(e) => setTitle(e.currentTarget.value)} />
+          </label>
+        </Show>
         <label class="share-to-search">
           {n.icon("search")}
           <input type="search" placeholder={o.search} aria-label={o.search} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
@@ -146,7 +159,7 @@ function Dialog(props: { o: ShareToOptions; n: ShareToNeeds; item: Key }) {
         <div class="share-to-bar">
           <Show when={done()}>{(d) => <p class="share-to-done" role="status">{d()}</p>}</Show>
           <Failed reason={sharing.failed()} />
-          <button type="submit" class="primary share-to-send" disabled={chosen().length === 0}>
+          <button type="submit" class="primary share-to-send" disabled={chosen().length === 0 || (o.crosspost && title().trim() === "")}>
             {o.send}
           </button>
         </div>

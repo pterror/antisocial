@@ -429,10 +429,11 @@ export function pollPart(o: PollOptions, n: PollComposeNeeds): ComposerPart {
       setActive(false);
       reset();
     },
-    say: (into, text, more) => {
+    say: (into, text, { name, ...more }) => {
       const list = filled();
       return n.make(into, {
-        ...(o.question === null ? { question: text } : { question: question().trim(), text }),
+        // Under a title of its own, that's what's asked, and the words are what more there is to say.
+        ...(o.question !== null ? { question: question().trim(), text } : typeof name === "string" ? { question: name, text } : { question: text }),
         options: list.map((a) => a.text.trim()),
         emojis: list.map((a) => a.emoji),
         answers: multiple() ? list.length : 1,

@@ -39,7 +39,11 @@ export default async function roomful({ people: { priya, tomek, dae }, act, make
   await say(priya, general, 4 * HOUR - 1, "we can stay in and draw herons badly");
   for (const [p, emoji] of [[priya, "👍"], [dae, "👍"], [tomek, "🐸"]] as const) await act(p, "emoji", { thing: plans, emoji });
   await say(priya, games, 6 * HOUR, "rematch. now. i've been practising");
-  await say(dae, music, 3 * DAY, "made us a roadtrip playlist, add stuff");
+  const playlist = await make(dae, "create_list", { name: "road trip" });
+  await act(dae, "allow", { thing: playlist, act: "enter", stand: "member", who: pond });
+  for (const [p, name, text] of [[dae, "frog went a-courting", "the slow version"], [tomek, "running up that hill", null]] as const) await act(p, "say", { place: playlist, name, ...(text === null ? {} : { text }) });
+  const shared = await say(dae, music, 3 * DAY, "made us a roadtrip playlist, add stuff");
+  await act(dae, "refer_to", { thing: shared, target: playlist, how: "embed" });
   await act(priya, "pin", { place: general, thing: plans });
   await act(priya, "add_emoji", { place: pond, name: "frogwave", picture: await media(priya, svgFile(picture(120, "circle"), "frogwave.svg"), { width: 400, height: 400 }) });
   await say(dae, general, 3 * HOUR, "@pri.ya bring the good thermos :frogwave:", { mentions: [priya.key] });

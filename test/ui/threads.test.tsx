@@ -221,8 +221,8 @@ test("the channel list's threads: open ones the viewer is in and the one shown; 
 test("a forum's order: by when something was last said, or by when it was posted", () => {
   const rows = [thread("new", "new", "a", 3000), thread("old", "old", "a", 1000)];
   const last: Record<string, number> = { new: 3000, old: 9000 };
-  expect(sorted(rows, "active", (r) => last[r.thing] ?? 0, 10_000).map((r) => r.thing)).toEqual(["old", "new"]);
-  expect(sorted(rows, "newest", () => 0, 10_000).map((r) => r.thing)).toEqual(["new", "old"]);
+  expect(sorted(rows, "active", (r) => last[r.thing] ?? 0).map((r) => r.thing)).toEqual(["old", "new"]);
+  expect(sorted(rows, "newest", () => 0).map((r) => r.thing)).toEqual(["new", "old"]);
 });
 
 test("the label filter narrows to chosen labels and clears", async () => {

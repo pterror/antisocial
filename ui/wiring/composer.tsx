@@ -3,6 +3,7 @@ import { module } from "../compose.tsx";
 import { createThing } from "../live.ts";
 import { composer, composerCommands, composerOptions, type ComposerPart } from "../modules/composer.tsx";
 import { makeMedia } from "../parts/files.ts";
+import { createMayNot } from "../parts/may.ts";
 import { signedName, whoIn } from "../parts/names.ts";
 import { mentionedIn, suggestIn } from "../parts/suggest.ts";
 import { openFor } from "../parts/surfaces.ts";
@@ -33,12 +34,14 @@ export default module({
   make: (o, app, of) => {
     const answered = createThing(app.client, app.replying.get);
     const typing = of.lent("typing", app)[0] ?? null;
+    // A community can be read by people who aren't in it, and written in by those who are.
+    const outside = createMayNot(app, () => (o.into === "own" || app.shown?.item?.is?.community === undefined ? null : app.shown.thing), "add");
     return composer(o, {
       say: (into, what) => app.act("say", { place: into, ...what }),
       named: mentionedIn(app, of),
       provide: app.provide,
       editor: app.editor,
-      into: () => (o.into === "own" ? app.me : (app.shown?.thing ?? null)),
+      into: () => (o.into === "own" ? app.me : outside() ? null : (app.shown?.thing ?? null)),
       name: () => (app.shown === null ? "" : signedName(app)(app.shown)),
       focused: () => app.focus !== null,
       keyed: true,

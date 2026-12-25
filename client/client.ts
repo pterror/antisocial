@@ -4,6 +4,7 @@
  * a reload; and what passes by. There is nothing of any screen in it.
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
+import { EXPECTED_DETAILS } from "./expected-details.ts";
 import { EXPECTED_LISTS } from "./expected-lists.ts";
 import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
@@ -86,7 +87,7 @@ export interface Said {
 }
 
 /** Views whose rows are kept in the store, to be there at once next time. Those that are only true for a moment aren't. */
-const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text"]);
+const KEEP = new Set(["place", "holds", "arranged", "my_places", "members", "mine", "person", "unread", "feed", "notices", "facts", "thing", "layout", "poll", "requests", "text", "ranked", "labels", "events"]);
 /** How long a view stays open after the last who had it open is done, in ms: moving about closes and opens the same ones. */
 const LINGER_MS = 5_000;
 /** How many people are asked about at once. */
@@ -138,7 +139,7 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS }));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS, ...EXPECTED_DETAILS }));
   private pending: Pending[] = [];
   private next = 1;
   private lastN = 0;
@@ -389,7 +390,7 @@ export class Client {
     const made = h;
     this.held.set(key, h);
     this.numbers.set(h.n, h);
-    if (KEEP.has(name) && args.before === undefined) {
+    if (KEEP.has(name) && args.before === undefined && args.after === undefined) {
       const kept = Promise.all([this.store.view(key).catch(() => undefined), this.left]).then(([v]) => {
         if (v === undefined || made.view.state !== "waiting") return;
         this.learn(v.people, true);
@@ -502,7 +503,7 @@ export class Client {
     const { over } = this;
     this.over = [];
     for (const h of this.held.values()) {
-      if (!h.dirty || !KEEP.has(h.view.name) || h.view.args.before !== undefined) continue;
+      if (!h.dirty || !KEEP.has(h.view.name) || h.view.args.before !== undefined || h.view.args.after !== undefined) continue;
       h.dirty = false;
       written.push(h);
       if (h.view.state === "waiting") continue;

@@ -14,7 +14,7 @@ const dialog = () => {
   const forward = calls<[string, string]>();
   const say = calls<[string, string]>();
   const o = shareToOptions.decode({ label: "Forward", heading: "Forward To", note: "Add an optional message...", many: 2 });
-  const host = draw(() => shareTo(o, { places: () => places, sharing: () => "src", thing: () => () => source, open: () => undefined, close: () => undefined, forward: forward.run, say: say.run, icon }).draw());
+  const host = draw(() => shareTo(o, { places: () => places, sharing: () => "src", thing: () => () => source, open: () => undefined, close: () => undefined, forward: forward.run, say: say.run, crosspost: say.run, icon }).draw());
   return { host, forward, say };
 };
 const names = (host: HTMLElement) => texts(host, ".share-to-place-words");

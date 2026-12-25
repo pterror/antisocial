@@ -17,6 +17,7 @@ interface DeedRow {
   thing: Key | null;
   thing_name: string | null;
   why: string | null;
+  other_name: string | null;
   at: string;
 }
 
@@ -37,7 +38,7 @@ export default module({
         // The same object for the same deed, so its entry stays the same element.
         const deed = (r: DeedRow, on: Deed["on"], channel: () => string): Deed => {
           let d = drawn.get(r);
-          if (d === undefined) drawn.set(r, (d = { id: String(r.id), at: Date.parse(r.at), get by() { return who(r.who); }, did: r.did, thing: r.thing, name: r.thing_name ?? "", on, get channel() { return channel(); }, why: r.why ?? "" }));
+          if (d === undefined) drawn.set(r, (d = { id: String(r.id), at: Date.parse(r.at), get by() { return who(r.who); }, did: r.did, thing: r.thing, name: r.thing_name ?? "", on, get channel() { return channel(); }, why: r.why ?? "", other: r.other_name ?? "" }));
           return d;
         };
         const space = deedsIn(app.space.thing);

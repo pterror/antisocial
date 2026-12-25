@@ -20,7 +20,7 @@ export default module({
     const named = mentionedIn(app, of);
     const talk: Discussion = {
       all: under.all,
-      to: (item) => sorted(under.to(item), o.order, () => 0, Date.now()),
+      to: (item) => sorted(under.to(item), o.order, () => 0),
       reply: async (to, text) => under.reply(to, { text, ...(await named(text)) }),
     };
     return thread(o, {

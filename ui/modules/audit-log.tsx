@@ -27,12 +27,14 @@ export interface Deed {
   channel: string;
   /** What else is said of it, which goes by the deed: the name before, a reason. */
   why: string;
+  /** What was done with it is called: the role that was given. */
+  other: string;
 }
 
 /** In place of the name of what's gone. */
 const GONE = "(deleted)";
 
-/** How one kind of deed is worded; `{by}`, `{thing}`, `{channel}` and `{why}` stand for what the deed says. */
+/** How one kind of deed is worded; `{by}`, `{thing}`, `{other}`, `{channel}` and `{why}` stand for what the deed says. */
 export interface Rule {
   /** What the filter knows it by, and what's merged. */
   action: string;
@@ -40,6 +42,8 @@ export interface Rule {
   /** The deeds it's about. */
   did: string[];
   on?: Deed["on"];
+  /** Only where it was done with something called this: a role by its name. */
+  other?: string;
   text: string;
   detail?: string;
 }
@@ -52,7 +56,7 @@ function rules(v: Json | undefined): Rule[] {
     if (typeof r !== "object" || r === null || Array.isArray(r) || typeof r.action !== "string" || !Array.isArray(r.did) || typeof r.text !== "string") throw new Bad(`rule ${String(i)} needs an action, the deeds it words and its text`);
     const on = ON.find((o) => o === r.on);
     if (r.on !== undefined && on === undefined) throw new Bad(`rule ${String(i)} is on one of ${ON.join(", ")}`);
-    return { action: r.action, label: typeof r.label === "string" ? r.label : r.action, did: r.did.filter((d): d is string => typeof d === "string"), text: r.text, ...(on === undefined ? {} : { on }), ...(typeof r.detail === "string" ? { detail: r.detail } : {}) };
+    return { action: r.action, label: typeof r.label === "string" ? r.label : r.action, did: r.did.filter((d): d is string => typeof d === "string"), text: r.text, ...(on === undefined ? {} : { on }), ...(typeof r.other === "string" ? { other: r.other } : {}), ...(typeof r.detail === "string" ? { detail: r.detail } : {}) };
   });
 }
 
@@ -84,7 +88,7 @@ export function entriesOf(all: readonly Rule[], deeds: readonly Deed[], merge: n
   const out: Entry[] = [];
   const last = new Map<string, number>();
   for (const deed of deeds) {
-    const rule = all.find((r) => r.did.includes(deed.did) && (r.on === undefined || r.on === deed.on));
+    const rule = all.find((r) => r.did.includes(deed.did) && (r.on === undefined || r.on === deed.on) && (r.other === undefined || r.other === deed.other));
     if (rule === undefined) continue;
     const same = JSON.stringify([rule.action, rule.detail, deed.by.id, deed.thing, deed.channel]);
     const before = last.get(same);
@@ -96,7 +100,7 @@ export function entriesOf(all: readonly Rule[], deeds: readonly Deed[], merge: n
 
 /** A rule's words about a deed, with the names in it marked. */
 export function wordsOf(template: string, d: Deed): { text: string; name: boolean }[] {
-  const fill: Readonly<Record<string, { text: string; name: boolean }>> = { by: { text: d.by.name, name: true }, thing: { text: d.name === "" ? GONE : d.name, name: d.name !== "" }, channel: { text: d.channel, name: true }, why: { text: d.why, name: false } };
+  const fill: Readonly<Record<string, { text: string; name: boolean }>> = { by: { text: d.by.name, name: true }, thing: { text: d.name === "" ? GONE : d.name, name: d.name !== "" }, channel: { text: d.channel, name: true }, other: { text: d.other === "" ? GONE : d.other, name: d.other !== "" }, why: { text: d.why, name: false } };
   return template.split(/(\{\w+\})/).filter((p) => p !== "").map((p) => fill[p.slice(1, -1)] ?? { text: p, name: false });
 }
 

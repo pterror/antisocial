@@ -1,5 +1,5 @@
 /** Replies to an item: counted, with a way to them, or in full under an item opened on its own. */
-import { createEffect, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { Key, Row } from "../../client/index.ts";
 import { Failed, useFailure, type Answered } from "../../public/failure.tsx";
 import { sendDraft } from "../../public/space/draft.ts";
@@ -7,7 +7,7 @@ import { opt, options } from "../../public/space/options.ts";
 import { Writer, type Drafts } from "../../public/space/writer.tsx";
 import type { EditorCommands, Suggest } from "../../public/text/editor.tsx";
 import { count } from "../item.ts";
-import type { PlaceList } from "../live.ts";
+import { takeAll, type PlaceList } from "../live.ts";
 
 export const threadOptions = options({
   /** How deep replies nest before they're only linked. */
@@ -96,7 +96,7 @@ function Nested(props: { o: ThreadOptions; n: ThreadNeeds; talk: Discussion; ite
   const [replying, setReplying] = createSignal(false);
   const replies = () => talk.to(props.item);
   // All of it is drawn, so all of it is asked for.
-  if (depth === 0) createEffect(() => { if (talk.all.ready() && !talk.all.whole()) talk.all.older(200); });
+  if (depth === 0) takeAll(talk.all);
   return (
     <div role="group" class="replies" aria-label="Replies">
       <Switch>
