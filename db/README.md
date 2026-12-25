@@ -49,7 +49,10 @@ Whoever runs a place can change its rules, so `oversee` with no keeps out only a
 - **`detail`** holds whatever is said about something under a heading: pronouns, flair and its colors, a poll answer's emoji, a table's values. `set_detail_here` and `be_known_as` say it for one place.
 - **What goes along with a thing.** `rows_of` gives a thing's kinds, and `facts_of` the facts registered with `travels`: labels, details, where it was forwarded from. A kind or fact registered as copied goes with a `copy`.
 - **Threads** are channels that whoever writes in them joins. Closing one lasts until something is said in it. `is_closed` works that out, also after `idle`, so nothing has to run for it.
-- **`hear`** says what reaches someone: from a place, a thing, a group (`call`), or by a person. The nearest one decides. `mute` of a person or place comes before all of them.
+- **`hear`** says what reaches someone: from a place, a thing, a group (`call`), or by a person. The nearest one decides. `mute` of a person or place comes before all of them. Of a community it covers the channels, and the threads they're in; `hear(me, 'in')` stands for all of one's conversations and groups.
+- **Ranks.** Nobody does anything to a role at or above their own highest one, or to a person or their rules if they stand as high, in the place or anything in it. A role stays in the place it was made in.
+- **What a message has** (`words.has`: a link, pictures, a poll, anything of a maker's kind) is kept with its words, so a search can ask for it by index.
+- **`change` with `mentions`** says all whom it mentions from now on; without, they stay as they are.
 - **`restrict`** holds back what someone puts in my things, for me to let stay, without telling them. `ignore` hides a request.
 - **Announcements that others' channels take over** are `publish`, and `when_then` on `published` doing `forward`. **What an answer gives a newcomer** is `include(role, answer, 'chose')`.
 - **Events** repeat by an RRULE of RFC 5545, which clients work out. The database only knows when the last is over.
