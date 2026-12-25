@@ -7,6 +7,8 @@ create table board.game (
   winner text check (winner in ('x', 'o', 'nobody'))
 );
 select add_kind('board.game');
+-- Who plays is told as people are, and not as our numbers for them.
+select holds_thing('board.game', 'x'), holds_thing('board.game', 'o');
 create table board.move (
   game bigint not null references board.game on delete cascade,
   n int not null,

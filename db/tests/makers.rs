@@ -456,3 +456,123 @@ async fn the_server_needs_no_more_than_its_own_role(db: PgPool) {
         .run(format!("drop owned by {login}; drop role {login}"))
         .await;
 }
+
+/// A maker knows nothing of what our own code calls things inside, so no name for a column may break anything.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_column_can_have_any_name(db: PgPool) {
+    let w = World::new(db);
+    let [ada, bo] = [w.person("ada").await, w.person("bo").await];
+    let (server, general) = w.community(ada, true).await;
+    w.act(bo, "join_in", json!({"place": server})).await;
+    let names = "x t r me got m a b old new w k n key what said id who o q p i j s counted c d e f g h l y z v u place kind fact row_ name body at tg_op added removed \
+        mine more words has job is_ was total only on select from user rows things thing_ person_ marks_of n_ o_ theirs_ row_number"
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let columns = names
+        .iter()
+        .map(|n| format!(", \"{n}\" text not null default 'its {n}'"))
+        .collect::<String>();
+    let sql = format!(
+        "create table odd.kind (thing bigint primary key {columns});
+         select add_kind('odd.kind', false, 'x', 'mine', 'old', 'k', 'more');
+         create table odd.fact (thing bigint not null, nth int not null {columns}, primary key (thing, nth));
+         select add_fact('odd.fact', 'thing'), travels('odd.fact'), remembers('odd.fact', 'thing');
+         create table odd.mark (thing bigint not null, person bigint not null {columns}, primary key (thing, person));
+         select add_fact('odd.mark', 'thing'), counts('odd.mark', 'thing'), tells('odd.mark', 'person', 'thing');
+         create function odd.make(place bigint) returns bigint language plpgsql security definer set search_path = odd, public, pg_temp as $$
+         #variable_conflict use_variable
+         declare made bigint := new_thing(); begin
+           perform put(made, place);
+           insert into kind (thing) values (made);
+           insert into fact (thing, nth) values (made, 1);
+           return made;
+         end $$;
+         create function odd.say_so(about bigint) returns void language plpgsql security definer set search_path = odd, public, pg_temp as $$
+         begin insert into mark (thing, person) values (about, need('react', about)); end $$;
+         create function odd.all_there_is() returns setof odd.kind language sql stable security definer set search_path = odd, public, pg_temp as $$ select * from odd.kind $$;
+         select add_act('odd.make', 'odd.make', '{{add}}'), add_act('odd.say_so', 'odd.say_so', '{{react}}'), add_read('odd.all_there_is', 'odd.all_there_is');"
+    );
+    w.maker(ada, "odd")
+        .await
+        .execute(sqlx::AssertSqlSafe(sql))
+        .await
+        .unwrap();
+    let thing = w.make(ada, "odd.make", json!({"place": general})).await;
+    w.act(bo, "odd.say_so", json!({"about": thing})).await;
+
+    let all = |v: &serde_json::Value, what: &str| {
+        for n in &names {
+            assert_eq!(v[n], format!("its {n}"), "{what}: {v}");
+        }
+    };
+    let one = |sql: String| {
+        let db = w.db.clone();
+        async move {
+            sqlx::query_scalar::<_, serde_json::Value>(sqlx::AssertSqlSafe(sql))
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    all(
+        &one(format!(
+            "select row_ from rows_of(array[{thing}]::bigint[]) where kind = 'odd.kind'"
+        ))
+        .await,
+        "a kind",
+    );
+    all(
+        &one(format!(
+            "select row_ from facts_of(array[{thing}]::bigint[]) where fact = 'odd.fact'"
+        ))
+        .await,
+        "a fact",
+    );
+    let marks = one(format!("select marks_of({bo}, {thing}, '{{odd.mark}}')")).await;
+    assert_eq!(marks[0]["what"], "odd.mark", "{marks}");
+    for n in names.iter().filter(|n| **n != "what") {
+        assert_eq!(marks[0][n], format!("its {n}"), "a mark: {marks}");
+    }
+    all(
+        &one(format!(
+            "select said from marks where thing = {thing} and what = 'odd.mark'"
+        ))
+        .await,
+        "a mark",
+    );
+    all(
+        &one(format!(
+            "select r from read_as({ada}, 'odd.all_there_is') r"
+        ))
+        .await,
+        "a read",
+    );
+    assert_eq!(
+        one(format!("select counts_of({thing})")).await["odd.mark"],
+        1
+    );
+
+    // Copied, changed and gone.
+    let copy = w
+        .make(ada, "copy", json!({"thing": thing, "place": general}))
+        .await;
+    all(
+        &one(format!(
+            "select row_ from rows_of(array[{copy}]::bigint[]) where kind = 'odd.kind'"
+        ))
+        .await,
+        "a copy",
+    );
+    w.run(format!(
+        "update odd.fact set x = 'another' where thing = {thing}"
+    ))
+    .await;
+    all(
+        &one(format!(
+            "select was from history where thing = {thing} and tbl = 'odd.fact'::regclass"
+        ))
+        .await,
+        "what it was",
+    );
+    w.act(ada, "remove", json!({"thing": thing})).await;
+}
