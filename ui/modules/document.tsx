@@ -7,7 +7,7 @@
  * number); its text holds only its words. Markdown is an input shortcut: typing a type's shortcut at
  * a block's start turns the block into that type and isn't kept.
  */
-import { createEffect, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField, type Range } from "@codemirror/state";
@@ -272,7 +272,8 @@ function drawing(typeOf: (type: string) => BlockType | undefined) {
     const all = segmentsOf(state);
     const held = state.field(lifted);
     const marks: Range<Decoration>[] = [];
-    for (const { from, to } of view.visibleRanges) {
+    // There are none in an empty page.
+    for (const { from, to } of view.visibleRanges.length === 0 ? [view.viewport] : view.visibleRanges) {
       const start = indexAt(state, from);
       let number = 0;
       for (let i = start - 1; i >= 0 && typeOf(all[i]?.type ?? "")?.numbered === true; i--) number++;
@@ -320,6 +321,8 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
     if (p?.id === id) last = { id, name: p.name, daily: p.daily, writable: p.writable };
     return last;
   };
+  // Only when it's another name, as it's put in the field over what's being typed there.
+  const name = createMemo(() => page().name);
   const typeOf = (type: string) => o.types.find((t) => t.type === type);
   const [view, setView] = createSignal<EditorView | null>(null);
   let host!: HTMLDivElement;
@@ -500,7 +503,7 @@ function Page(props: { o: DocumentOptions; n: DocumentNeeds; id: string; writing
             class="page-title"
             aria-label="Title"
             placeholder="Untitled"
-            value={page().name}
+            value={name()}
             readOnly={!page().writable}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== "ArrowDown") return;

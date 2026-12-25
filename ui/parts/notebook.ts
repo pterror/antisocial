@@ -122,12 +122,25 @@ async function blocksOf(client: Client, words: Key) {
   return blocks;
 }
 
+/** The pages in a place, once they're known: as they were last where there's no connection. */
+async function pagesIn(client: Client, place: Key): Promise<Row[]> {
+  const v = client.open("holds", { place });
+  await new Promise<void>((yes) => {
+    const known = () => { if (v.state !== "waiting") yes(); };
+    v.watch(known);
+    known();
+  });
+  const rows = v.ids.flatMap((id) => (v.rows.get(id) as unknown as Row | undefined) ?? []);
+  v.close();
+  return rows.filter((r) => KINDS.has(styleOf(r.item)));
+}
+
 /**
  * Copies a page and what's in it into the notebook, as acts like any others: the server's own `copy`
  * leaves out what kinds of block a text is made of. Links among what's copied are among the copies.
  */
 export const copyPage = shared((app, of) => {
-  const all = leavesHere(app, of);
+  const item = pageItem(app, of);
   return async (page: Key): Promise<Answered & { page?: Key }> => {
     const acts: Act[] = [];
     const later: (() => Act[])[] = [];
@@ -142,10 +155,10 @@ export const copyPage = shared((app, of) => {
       const labels = facts(item, "labeled").map((l) => l.label).filter((l) => l !== undefined);
       if (labels.length > 0) acts.push(["label_it", { thing: copy, labels }]);
       later.push(() => (item?.refers ?? []).filter((r) => r.how === "link").map((r): Act => ["refer_to", { thing: copy, target: copies.get(r.to) ?? r.to, how: r.how }]));
-      for (const l of all().get(id)?.pages ?? []) await one(l.id, l.item, copy);
+      for (const inside of await pagesIn(app.client, id)) if (!copies.has(inside.thing)) await one(inside.thing, inside.item, copy);
       return copy;
     };
-    const copy = await one(page, pageItem(app, of)(page), app.space.thing);
+    const copy = await one(page, item(page), app.space.thing);
     const done = await doAll(app, [...acts, ...later.flatMap((l) => l())]);
     return done.ok ? { ...done, page: copy } : done;
   };

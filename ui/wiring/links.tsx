@@ -33,8 +33,9 @@ export default module({
     return links(o, {
       page,
       tags: () => { const s = app.shown; return s === null ? [] : labelsOn(s).flatMap((l) => labels.row(l)?.name ?? []); },
-      out: () => out().map((id) => ({ id, get name() { return called(item(id)); } })),
-      back: () => loadedOf(back, () => linking().map((id) => ({ id, get name() { return called(item(id)); }, get excerpt() { return begins()?.get(wordsOf(item(id)) ?? "") ?? ""; } }))),
+      // One that isn't known yet, or isn't theirs to see, has nothing to call it by.
+      out: () => out().filter((id) => item(id) !== undefined).map((id) => ({ id, get name() { return called(item(id)); } })),
+      back: () => loadedOf(back, () => linking().map((id) => ({ id, get name() { return called(item(id)) || (back.rows().find((b) => b.thing === id)?.name ?? ""); }, get excerpt() { return begins()?.get(wordsOf(item(id)) ?? "") ?? ""; } }))),
       pages,
       link: (from, to) => app.act("refer_to", { thing: from, target: to, how: LINK }),
       linkTo: (id) => app.links.sub(id),
