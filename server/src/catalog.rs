@@ -1,15 +1,19 @@
 //! What kinds, facts, rules and acts there are at the moment, read from the database, which is the only place
-//! that knows. Read again when the log shows that something was added.
+//! that knows. Read again when the log shows that something of it changed (`shaped`).
 
+use crate::db::Seen;
+use arc_swap::ArcSwap;
 use rustc_hash::FxHashMap;
 use sqlx::{PgPool, Row};
 use std::sync::Arc;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Table {
     pub oid: u32,
     /// As the schema's `short_name` has it.
     pub name: String,
+    /// All there are, with their numbers and types.
+    pub columns: Vec<(i16, String, u32)>,
     /// The columns whose values are things, and their numbers.
     pub things: Vec<(String, u16)>,
     /// The column naming the thing whose readers may read the row.
@@ -48,6 +52,9 @@ pub enum Answers {
 
 #[derive(Debug, Default)]
 pub struct Catalog {
+    /// The moment it's of, also as Postgres writes it.
+    pub seen: Seen,
+    pub snapshot: String,
     pub tables: FxHashMap<u32, Arc<Table>>,
     names: FxHashMap<String, Arc<Table>>,
     pub acts: FxHashMap<String, Act>,
@@ -63,11 +70,12 @@ impl Catalog {
     pub async fn read(db: &PgPool) -> sqlx::Result<Self> {
         let mut t = db.begin().await?;
         sqlx::query("set transaction isolation level repeatable read read only").execute(&mut *t).await?;
+        let snapshot: String = sqlx::query_scalar("select pg_current_snapshot()::text").fetch_one(&mut *t).await?;
         let mut tables: FxHashMap<u32, Table> = FxHashMap::default();
         let mut columns: FxHashMap<(u32, String), u16> = FxHashMap::default();
         for r in sqlx::query(
             "select c.oid, case when n.nspname = 'public' then c.relname else n.nspname || '.' || c.relname end as name,
-               array_agg(a.attname::text) as names, array_agg(a.attnum) as nums
+               array_agg(a.attname::text order by a.attnum) as names, array_agg(a.attnum order by a.attnum) as nums, array_agg(a.atttypid order by a.attnum) as types
              from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
              where c.relkind in ('r', 'p', 'v') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast') group by 1, 2",
         )
@@ -75,11 +83,11 @@ impl Catalog {
         .await?
         {
             let oid = r.get::<sqlx::postgres::types::Oid, _>(0).0;
-            let nums: Vec<i16> = r.get(3);
-            for (name, num) in r.get::<Vec<String>, _>(2).into_iter().zip(nums) {
-                columns.insert((oid, name), num as u16);
-            }
-            tables.insert(oid, Table { oid, name: r.get(1), ..Default::default() });
+            let names = r.get::<Vec<String>, _>(2).into_iter();
+            let types = r.get::<Vec<sqlx::postgres::types::Oid>, _>(4).into_iter();
+            let its: Vec<(i16, String, u32)> = r.get::<Vec<i16>, _>(3).into_iter().zip(names).zip(types).map(|((n, name), t)| (n, name, t.0)).collect();
+            columns.extend(its.iter().map(|(n, name, _)| ((oid, name.clone()), *n as u16)));
+            tables.insert(oid, Table { oid, name: r.get(1), columns: its, ..Default::default() });
         }
         let names: FxHashMap<String, u32> = tables.values().map(|t| (t.name.clone(), t.oid)).collect();
         let mut add = |oid: u32, col: String| {
@@ -128,6 +136,7 @@ impl Catalog {
         for name in ["may", "placed", "refuses", "mute"] {
             tables.entry(names[name]).and_modify(|t| t.until = Some("until".into()));
         }
+        tables.entry(names["poll"]).and_modify(|t| t.until = Some("ends".into()));
         for (name, oid, who, person, until) in sqlx::query_as::<_, (String, sqlx::postgres::types::Oid, String, String, Option<String>)>(
             "select name, tbl::oid, who_col::text, person_col::text, until_col::text from standing",
         )
@@ -175,7 +184,33 @@ impl Catalog {
         t.commit().await?;
         let tables: FxHashMap<u32, Arc<Table>> = tables.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
         let names = tables.values().map(|t| (t.name.clone(), t.clone())).collect();
-        Ok(Catalog { tables, names, acts, sees, notices })
+        Ok(Catalog { seen: Seen::parse(&snapshot, ""), snapshot, tables, names, acts, sees, notices })
+    }
+
+    /// One that has this transaction, which the log can bring a moment before others can see it: the one that's used,
+    /// or a new one, which is then used.
+    pub async fn after(used: &ArcSwap<Catalog>, db: &PgPool, xid: u32) -> sqlx::Result<Arc<Self>> {
+        loop {
+            let c = used.load_full();
+            if c.seen.has(xid) {
+                return Ok(c);
+            }
+            Arc::new(Self::read(db).await?).renew(used);
+            if used.load().seen.has(xid) {
+                continue;
+            }
+            tokio::time::sleep(std::time::Duration::from_micros(200)).await;
+        }
+    }
+
+    /// Makes this the one that's used, unless somebody has read a later one.
+    pub fn renew(self: Arc<Self>, used: &ArcSwap<Catalog>) {
+        used.rcu(|now| if now.seen.after(&self.seen) { now.clone() } else { self.clone() });
+    }
+
+    /// The tables that aren't in it as they were in an earlier one. New ones aren't among them.
+    pub fn changed_since(&self, was: &Catalog) -> Vec<u32> {
+        self.tables.iter().filter(|(oid, t)| was.tables.get(oid).is_some_and(|w| w != *t)).map(|(oid, _)| *oid).collect()
     }
 
     pub fn table(&self, name: &str) -> Option<&Arc<Table>> {

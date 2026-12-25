@@ -5,6 +5,7 @@
 //! allowed to rests on.
 
 use crate::catalog::Catalog;
+use crate::config::Config;
 use crate::db::Seen;
 use crate::keys::Keys;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -47,6 +48,8 @@ pub enum Kind {
     Int,
     Int4,
     Count,
+    /// How many of the newest are looked at to answer.
+    Among,
     Real,
     Time,
     /// Yes unless they say no.
@@ -168,6 +171,10 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
                 "select h.thing, p.rank, p.pos, p.actor, p.shares, p.quiet, p.plain, c.* from ({}\n) h join placed p on p.thing = h.thing and p.place = $2, lateral card($1, h.thing, $2) c order by p.rank nulls last, p.pos",
                 db::HOLDS), &[("place", Thing, true)], Live::In)
             .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE),
+        query("pages", format!("select g.*, c.* from ({}\n) g, lateral card($1, g.thing, g.place) c order by g.thing", db::PAGES),
+                &[("place", Thing, true), ("styles", Texts, false), ("after", Thing, false), count], Live::Again)
+            .items("q.place").things(&["place", "actor"]).right("see", 0, true).above(ALL_AND_ARG)
+            .when(&[("inner_place.place", Sql("array(select within(array[$2]))")), ("placed.thing", Row("thing"))]),
         query("feed", placed(db::FEED, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count], Live::Feed)
             .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
             .above("array(select f.place from follow f where f.person = $1) || array_remove(array[$1::bigint], null) || array(select q.thing from q_ q where not q.shares)")
@@ -183,7 +190,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .right("see", 0, true).above(ARG),
         query("people", "select p as thing from unnest($2::bigint[]) p where can($1, 'notice', p)", &[("people", Things, true)], Live::People)
             .above(NOTHING),
-        query("text", "select e.version, e.actor, e.format, encode(e.edit, 'base64') as edit from said_edit e where e.thing = $2 and e.version > coalesce($3, 0) and can($1, 'see', $2) order by e.version",
+        query("text", "select e.version, e.actor, e.format, translate(encode(e.edit, 'base64'), E'\\n', '') as edit from said_edit e where e.thing = $2 and e.version > coalesce($3, 0) and can($1, 'see', $2) order by e.version",
                 &[("thing", Thing, true), ("after", Int, false)], Live::Text)
             .ids(&["version"]).things(&["actor"]).right("see", 0, false).above(ARG),
 
@@ -209,6 +216,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("person", db::PERSON, &[("person", Thing, true), ("place", Thing, false)], Live::Again)
             .ids(&["id"]).things(&["id", "profile", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
             .when(&[("named.thing", Arg(0)), ("said.thing", Arg(0)), ("handle.thing", Arg(0)), ("pictured.thing", Arg(0)), ("detail.thing", Arg(0)),
+                ("amount_in.place", Arg(0)), ("may.thing", Arg(0)),
                 ("known_as.person", Arg(0)), ("follow.place", Arg(0)), ("follow.person", Arg(0)), ("approved.person", Arg(0)), ("approved.who", Arg(0)),
                 ("named.thing", Row("profile")), ("said.thing", Row("profile")), ("pictured.thing", Row("profile"))]),
         query("replies", db::REPLIES, &[("thing", Thing, true), ("each", Int4, true), ("deep", Int4, true)], Live::Again)
@@ -241,6 +249,8 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .ids(&["what", "person", "place"]).things(&["person", "place"])
             .when(&[("follow.place", Me), ("approved.who", Me), ("approved.person", Me), ("invited.person", Me),
                 ("asked.to", Sql("array(select m.of from member m where m.person = $1)"))]),
+        query("copying", db::COPYING, &[count], Live::Again)
+            .ids(&["key"]).things(&["what", "place", "lacks.needs", "lacks.thing"]).when(&[("copying.actor", Me)]),
         query("stories", db::STORIES, &[], Live::Again)
             .ids(&["person"]).things(&["person"])
             .above("array(select f.place from follow f where f.person = $1)")
@@ -259,11 +269,14 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         // As of when they're asked: something new doesn't come into them by itself, and what's in them is kept up to date.
         query("trends", db::TRENDS, &[("place", Thing, true), ("since", Time, true), count], Live::Again)
             .ids(&["tag"]).things(&["tag"]).right("see", 0, true).above(ARG),
+        query("trending", db::TRENDING, &[("since", Time, true), count, ("among", Among, false)], Live::Again).ids(&["word"]),
+        query("whom_to_follow", db::WHOM_TO_FOLLOW, &[count, ("among", Among, false)], Live::Again)
+            .items("null::bigint").things(&["followed_by"]).above(ALL),
         query("search", db::SEARCH, &[("words", Text, false), ("by", Thing, false), ("kind", KindName, false), ("before", Thing, false), count,
-                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false), ("best", Text, false), ("among", Among, false)], Live::Again)
             .items("null::bigint").things(&["places"]).above(ALL),
         query("search_in", db::SEARCH_IN, &[("words", Text, false), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count,
-                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false), ("best", Text, false), ("among", Among, false)], Live::Again)
             .items("q.place").things(&["place"]).above(ALL),
         // What a code leads to is for whoever has the code, so no right is asked.
         query("invite", db::INVITE, &[("code", Text, true)], Live::Again)
@@ -300,10 +313,11 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .when(&[("welcome.place", Arg(0)), ("guideline.place", Arg(0)), ("asks.place", Arg(0)), ("starts_with.place", Arg(0)), ("agreed.place", Arg(0))]),
         query("epochs", db::EPOCHS, &[("place", Thing, true)], Live::Again)
             .ids(&["epoch"]).things(&["actor", "readers"]).right("see", 0, true).above(ARG).when(&[("epoch_key.place", Arg(0))]),
-        query("feed_of", placed(db::FEED_OF, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count, ("list", Thing, true)], Live::Again)
+        query("feed_of", placed(db::FEED_OF, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count, ("list", Thing, true)], Live::Feed)
             .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
             .above("array(select l.thing from placed l where l.place = $5) || $5 || array(select q.thing from q_ q where not q.shares)")
-            .when(&[("placed.place", Sql("array(select l.thing from placed l where l.place = $5) || $5"))]),
+            .when(&[("placed.place", Arg(3)), ("mute.person", Me),
+                ("", Sql("array(select a from allowed($1, 'see', array(select l.thing from placed l where l.place = $5 and l.plain and (select can($1, 'see', $5, true))), true) a)"))]),
         query("made", db::MINE, &[("after", Thing, false), count], Live::Again)
             .items("null::bigint").things(&["places.place"]),
     ];
@@ -395,6 +409,15 @@ pub struct Asked {
     pub vals: Vec<Val>,
     /// Run in the person's name, since it's somebody else's code.
     pub theirs: bool,
+    /// What it was asked by, where the query goes by which tables there are, and the catalog that it was made from.
+    pub made: Option<std::sync::Arc<Made>>,
+}
+
+#[derive(Debug)]
+pub struct Made {
+    pub view: String,
+    pub args: Value,
+    pub from: std::sync::Arc<Catalog>,
 }
 
 pub fn uuid(v: &Value) -> Option<Uuid> {
@@ -402,7 +425,24 @@ pub fn uuid(v: &Value) -> Option<Uuid> {
 }
 
 impl Asked {
-    pub async fn read(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, max_rows: i64) -> Result<Asked, Refusal> {
+    pub async fn read(view: &str, args: &Value, catalog: &std::sync::Arc<Catalog>, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
+        let mut asked = Self::put(view, args, catalog, keys, config).await?;
+        if !QUERIES.contains_key(view) {
+            asked.made = Some(Made { view: view.to_owned(), args: args.clone(), from: catalog.clone() }.into());
+        }
+        Ok(asked)
+    }
+
+    /// The same by the tables there are now, if that can be another.
+    pub async fn renewed(&self, catalog: &std::sync::Arc<Catalog>, keys: &Keys, config: &Config) -> Result<Option<Asked>, Refusal> {
+        match self.made.as_ref().filter(|m| !std::sync::Arc::ptr_eq(&m.from, catalog)) {
+            Some(m) => Self::read(&m.view, &m.args, catalog, keys, config).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn put(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
+        let max_rows = config.max_rows;
         let empty = Map::new();
         let given = args.as_object().unwrap_or(&empty);
         let word = |k: &str| given.get(k).and_then(Value::as_str).ok_or_else(|| bad(format!("{view} needs \"{k}\"")));
@@ -413,7 +453,9 @@ impl Asked {
                 let (_, table, person, ids) = OWN.iter().find(|o| o.0 == of).ok_or_else(nothing)?;
                 wants.remove("of");
                 let t = catalog.table(table).ok_or_else(nothing)?;
-                let mut q = self::query("mine", format!("select x.* from \"{table}\" x where x.\"{person}\" = $1"), &[], Live::Again).ids(ids).unsorted();
+                let mut q = self::query("mine", format!("select to_jsonb(x.*) as theirs_ from \"{table}\" x where x.\"{person}\" = $1"), &[], Live::Again)
+                    .ids(ids)
+                    .unsorted();
                 q.things = t.things.iter().map(|c| c.0.clone().into()).collect();
                 q.when = vec![(format!("{table}.{person}").into(), Side::Me)];
                 q
@@ -438,7 +480,8 @@ impl Asked {
                 let about = fact.about.clone().unwrap_or_default();
                 let mut q = self::query(
                     "facts",
-                    format!("select x.* from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
+                    // Its columns can have any names, so they're kept apart from ours.
+                    format!("select to_jsonb(x.*) as theirs_ from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
                     &[("thing", Kind::Thing, true), ("count", Kind::Count, false)],
                     Live::Again,
                 )
@@ -461,6 +504,18 @@ impl Asked {
             found.extend(v.as_array().into_iter().flatten().filter_map(uuid));
         }
         let ids = keys.ids(&found).await?;
+        if let ("text", Some(page)) = (view, wants.remove("page").filter(|v| !v.is_null())) {
+            // What it says is a thing of its own: the oldest that it points at so, if several began at once. Whether
+            // that may be seen is asked of it, as if it had been given.
+            let page = uuid(&page).and_then(|k| ids.get(&k)).ok_or_else(nothing)?;
+            let text = keys.said_by(*page).await?.ok_or_else(nothing)?;
+            return Ok(Asked {
+                query: query.into(),
+                vals: vec![Val::Thing(Some(text)), Val::Int(given.get("after").and_then(Value::as_i64))],
+                theirs: false,
+                made: None,
+            });
+        }
         let mut vals = vec![];
         for (name, kind, need) in &query.args {
             let v = wants.remove(*name).filter(|v| !v.is_null());
@@ -493,6 +548,7 @@ impl Asked {
                 Kind::Int => Val::Int(take!(Value::as_i64)),
                 Kind::Int4 => Val::Int4(Some(take!(Value::as_i64).unwrap_or(0).clamp(0, max_rows) as i32)),
                 Kind::Count => Val::Int(Some(take!(Value::as_i64).unwrap_or(50).clamp(0, max_rows))),
+                Kind::Among => Val::Int(Some(take!(Value::as_i64).unwrap_or(config.look_at).clamp(1, config.look_at))),
                 Kind::Real => Val::Real(take!(Value::as_f64)),
                 Kind::Time => Val::Time(take!(|v: &Value| v.as_str()?.parse().ok())),
                 Kind::Yes => Val::Yes(take!(Value::as_bool).unwrap_or(true)),
@@ -505,7 +561,7 @@ impl Asked {
         if let Some(k) = wants.keys().next() {
             return Err(bad(format!("{view} has no \"{k}\"")));
         }
-        Ok(Asked { query: query.into(), vals, theirs: false })
+        Ok(Asked { query: query.into(), vals, theirs: false, made: None })
     }
 
     pub fn thing(&self, arg: usize) -> Option<i64> {
@@ -541,10 +597,10 @@ impl Asked {
     }
 }
 
-fn quoted(name: &str) -> String {
+pub fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
-fn dotted(name: &str) -> String {
+pub fn dotted(name: &str) -> String {
     match name.split_once('.') {
         Some((s, n)) => format!("{}.{}", quoted(s), quoted(n)),
         None => quoted(name),
@@ -588,7 +644,12 @@ async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, key
     // It may say something else once their rights to what it was asked about change.
     let above: Vec<i64> = params.iter().filter(|p| p.1 == crate::catalog::INT8).filter_map(|p| args.get(&p.0)?.as_i64()).collect();
     q.above = "$3::bigint[]";
-    Ok(Asked { query: q.into(), vals: vec![Val::Json(args), Val::Things(above), Val::Rows(max_rows.clamp(0, i32::MAX as i64) as i32)], theirs: true })
+    Ok(Asked {
+        query: q.into(),
+        vals: vec![Val::Json(args), Val::Things(above), Val::Rows(max_rows.clamp(0, i32::MAX as i64) as i32)],
+        theirs: true,
+        made: None,
+    })
 }
 
 /// Puts this database's numbers for the keys in an act's arguments: everywhere, or only in lists, which
@@ -652,7 +713,10 @@ impl RowId {
 pub struct Item {
     pub id: i64,
     pub key: Uuid,
+    /// Who wrote it.
     pub author: Option<i64>,
+    /// Whose it is, which is somebody else if they copied it: rights and refusals go by this.
+    pub owner: Option<i64>,
     /// It has rules of its own.
     pub ruled: bool,
     pub holds: bool,
@@ -701,6 +765,8 @@ pub struct Named {
 
 #[derive(Debug, Default)]
 pub struct Answer {
+    /// It was read from tables that had changed since the catalog it was put together by: it's of no use.
+    pub stale: bool,
     pub ok: bool,
     /// When not: whether they may at least know it is there.
     pub sees: bool,
@@ -715,7 +781,7 @@ pub struct Answer {
 const CARD: [&str; 12] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine", "profile", "edited_at"];
 
 /// The statement for a query: the query, and from the same snapshot everything else about its answer.
-pub fn statement(q: &Query, lsn: &str, parts: usize) -> String {
+pub fn statement(q: &Query, lsn: &str, parts: usize, catalog: &str) -> String {
     let mut s = format!("with recursive q_ as materialized (select row_number() over () as n_, q.* from ({}\n) q),\n", q.sql.trim());
     if q.items {
         // Pieces are placed when the thing is made, so they are the first in it and there's no need to look further.
@@ -728,7 +794,7 @@ p_ as materialized (select b.parent, b.part, b.pos, b.rank, c.* from i_, unnest(
   where not exists (select 1 from is_a a join kind k on k.id = a.kind and k.holds where a.thing = t.id)
     and (not exists (select 1 from may m where m.thing = t.id) or {pieces})),
 a_ as materialized (select array(select unnest(i_.a) from i_ union select p.part from p_ p where p.key is not null) as a),
-w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p) x(who, place) where x.who is not null),\n",
+w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor} union all select p.author, null::bigint from p_ p union all select c.actor, null::bigint from i_, copied c where c.thing = any (i_.a)) x(who, place) where x.who is not null),\n",
             w = q.within,
             pieces = q.pieces,
             actor = if q.things.iter().any(|t| t == "actor") { format!(" union all select q.actor, {} from q_ q", q.within) } else { String::new() },
@@ -737,8 +803,9 @@ w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor
     write!(
         s,
         "up_(t) as (select unnest({}) union select p.place from up_ u join placed p on p.thing = u.t and p.shares)
-select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers, (select array_agg(u.t) from up_ u) as above,
-  (select jsonb_agg(to_jsonb(q) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
+select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers,
+  exists (select 1 from shaped h where not pg_visible_in_snapshot(h.xid, '{catalog}')) as stale, (select array_agg(u.t) from up_ u) as above,
+  (select jsonb_agg(to_jsonb(q.*) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
         if q.above.is_empty() { NOTHING } else { q.above },
         match q.right {
             Some((act, arg, inside)) => format!("can($1, '{act}', ${}, {inside})", arg + 2),
@@ -760,6 +827,7 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
   (select jsonb_agg(to_jsonb(p) order by p.rank nulls last, p.pos) from p_ p) as parts,
   (select jsonb_agg(jsonb_build_array(r.thing, r.kind, r.row_)) from a_, rows_of(a_.a) r) as kinds,
   (select jsonb_agg(jsonb_build_array(f.thing, f.fact, f.row_)) from a_, facts_of(a_.a) f) as facts,
+  (select jsonb_agg(jsonb_build_array(c.thing, h.author, c.actor, c.at)) from a_, copied c join thing h on h.id = c.thing where c.thing = any (a_.a)) as copied,
   (select jsonb_agg(jsonb_build_array(r.thing, r.how, r.target) order by r.how, r.target) from a_, refers r where r.thing = any (a_.a)) as refers,
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
@@ -782,7 +850,15 @@ pub struct Asker<'a> {
 impl Asker<'_> {
     pub async fn ask(&self, me: Option<i64>, asked: &Asked) -> Result<Answer, Refusal> {
         let q = &asked.query;
-        let sql = statement(q, self.lsn, self.parts);
+        let mut inside = None;
+        if q.name == "search_in" {
+            // Looked up before, so that the search is planned for how many places these are.
+            let mut all = asked.clone();
+            all.vals[1] = Val::Things(sqlx::query_scalar("select within($1)").bind(asked.things(1)).fetch_all(self.db).await?);
+            inside = Some(all);
+        }
+        let asked = inside.as_ref().unwrap_or(asked);
+        let sql = statement(q, self.lsn, self.parts, &self.catalog.snapshot);
         let mut args = PgArguments::default();
         args.add(me).map_err(sqlx::Error::Encode)?;
         for v in &asked.vals {
@@ -823,6 +899,7 @@ impl Asker<'_> {
             })
         };
         let mut a = Answer {
+            stale: row.try_get("stale")?,
             ok: row.try_get::<Option<bool>, _>("ok")?.unwrap_or(false),
             sees: row.try_get::<Option<bool>, _>("sees")?.unwrap_or(false),
             seen: Seen::parse(row.try_get("snapshot")?, row.try_get("lsn")?),
@@ -830,7 +907,7 @@ impl Asker<'_> {
             above: ids("above")?,
             ..Default::default()
         };
-        if !a.ok {
+        if !a.ok || a.stale {
             return Ok(a);
         }
         for (n, (_, side)) in q.when.iter().enumerate() {
@@ -885,6 +962,12 @@ impl Asker<'_> {
                 let Some(media) = r[0].as_i64().and_then(|id| items.get_mut(&id)).and_then(|i| i.value["is"]["media"].as_object_mut()) else { continue };
                 if let Value::Object(file) = r[1].take() {
                     media.extend(file);
+                }
+            }
+            for r in list("copied")? {
+                if let Some(i) = r[0].as_i64().and_then(|id| items.get_mut(&id)) {
+                    i.owner = r[1].as_i64();
+                    i.value.insert("copied".into(), json!({"by": r[2], "at": r[3]}));
                 }
             }
             for id in ids("ruled")? {
@@ -1038,7 +1121,18 @@ impl Asker<'_> {
         if !r["mine"].is_null() {
             value.insert("mine".into(), r["mine"].clone());
         }
-        Item { id, key, author: r["author"].as_i64(), ruled: false, holds: false, value, parts: vec![], apart: vec![], fuller: vec![] }
+        Item {
+            id,
+            key,
+            author: r["author"].as_i64(),
+            owner: r["author"].as_i64(),
+            ruled: false,
+            holds: false,
+            value,
+            parts: vec![],
+            apart: vec![],
+            fuller: vec![],
+        }
     }
 
     /// Takes out of items what they point at that the asker may not see.
@@ -1101,6 +1195,9 @@ impl Asker<'_> {
     /// Everything in an item that is a thing.
     fn each_thing(&self, item: &mut Map<String, Value>, f: &mut dyn FnMut(&mut Value)) {
         if let Some(v) = item.get_mut("author") {
+            f(v);
+        }
+        if let Some(v) = item.get_mut("copied").and_then(|c| c.get_mut("by")) {
             f(v);
         }
         self.each_pointer(item, f);

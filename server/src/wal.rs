@@ -38,6 +38,8 @@ pub enum Op {
     New,
     Changed,
     Gone,
+    /// Of no row: the table itself is another than before.
+    Reshaped,
 }
 
 #[derive(Debug, Clone)]
@@ -56,8 +58,9 @@ pub const TEXTS: &[(&str, &[&str])] = &[
     ("may", &["act", "stand"]),
     ("placed", &["shares", "quiet"]),
     ("thing", &["key", "made_at"]),
-    ("said_edit", &["version"]),
+    ("said_edit", &["version", "whole"]),
     ("implies", &["also"]),
+    ("shaped", &["tbl"]),
     ("file", &["hash"]),
     ("acts_as", &["account"]),
     ("server.session", &["token"]),
@@ -139,14 +142,25 @@ fn cstr(b: &mut Bytes) -> String {
     s
 }
 
-/// Follows the log for as long as the receiver is there. When the connection to it is lost, so is the place in it:
-/// the slot is temporary, so that a server that's gone doesn't make Postgres keep the log for it.
-pub async fn follow(options: PgConnectOptions, db: PgPool, catalog: Arc<ArcSwap<Catalog>>, to: mpsc::Sender<Wal>, ready: tokio::sync::oneshot::Sender<()>) {
+/// Follows the log for as long as the receiver is there. When the connection to it is lost, what was committed until
+/// it's back is missed.
+///
+/// Postgres only gives out its log from a new place once every transaction that was open has ended, whosever it is. With
+/// `keep`, the place outlives this process, and whoever starts next goes on from it without waiting. Until then Postgres
+/// keeps the log and the old rows of its catalogs for it, so that's only for where something puts an end to that.
+pub async fn follow(
+    options: PgConnectOptions,
+    db: PgPool,
+    keep: Option<bool>,
+    catalog: Arc<ArcSwap<Catalog>>,
+    to: mpsc::Sender<Wal>,
+    ready: tokio::sync::oneshot::Sender<()>,
+) {
     let mut ready = Some(ready);
     let mut wait = Duration::from_millis(100);
     while !to.is_closed() {
         let began = std::time::Instant::now();
-        if let Err(e) = stream(&options, &db, &catalog, &to, &mut ready).await {
+        if let Err(e) = stream(&options, &db, keep, &catalog, &to, &mut ready).await {
             tracing::warn!("lost the log: {e}");
         }
         if began.elapsed() > Duration::from_secs(10) {
@@ -188,19 +202,64 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Whether somebody who never comes back to a slot costs only so much.
+const BOUNDED: &str =
+    "select current_setting('max_slot_wal_keep_size') <> '-1' or coalesce(current_setting('idle_replication_slot_timeout', true), '0') <> '0'";
+/// Slots of servers that aren't there, whose log is.
+const FREE: &str = "select slot_name::text from pg_replication_slots where slot_name like 'world\\_%' and plugin = 'pgoutput' and database = current_database()
+  and not temporary and not active and wal_status <> 'lost' and invalidation_reason is null order by confirmed_flush_lsn desc";
+
+/// Deletes slots that nobody has gone on from for an hour, or that Postgres has given up.
+pub async fn sweep(db: &PgPool) -> sqlx::Result<()> {
+    let mut t = db.begin().await?;
+    // The login may follow the log, and not the role it acts as.
+    sqlx::query("set local role none").execute(&mut *t).await?;
+    sqlx::query(
+        "select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name like 'world\\_%' and database = current_database()
+           and not temporary and not active and (wal_status = 'lost' or invalidation_reason is not null or inactive_since < now() - interval '1 hour')",
+    )
+    .execute(&mut *t)
+    .await?;
+    t.commit().await
+}
+
+async fn begin(options: &PgConnectOptions, db: &PgPool, keep: Option<bool>) -> Result<ReplicationClient, Error> {
+    let keep = match keep {
+        Some(k) => k,
+        None => sqlx::query_scalar(BOUNDED).fetch_one(db).await?,
+    };
+    if keep {
+        let now: String = sqlx::query_scalar("select pg_current_wal_flush_lsn()::text").fetch_one(db).await?;
+        for slot in sqlx::query_scalar::<_, String>(FREE).fetch_all(db).await? {
+            let mut log = ReplicationClient::connect_gated(config(options, &slot).with_start_lsn(Lsn::from_u64(crate::db::parse_lsn(&now)))).await?;
+            log.start().await?;
+            match log.wait_started().await {
+                Ok(_) => return Ok(log),
+                // Another was first, or it's of no use after all.
+                Err(e) => tracing::debug!("{slot}: {e}"),
+            }
+        }
+    }
+    let slot = format!("world_{}", uuid::Uuid::new_v4().simple());
+    let mut log = ReplicationClient::connect_gated(config(options, &slot)).await?;
+    log.simple_query(&format!("select pg_create_logical_replication_slot('{slot}', 'pgoutput', {})", !keep)).await?;
+    log.start().await?;
+    log.wait_started().await?;
+    Ok(log)
+}
+
 async fn stream(
     options: &PgConnectOptions,
     db: &PgPool,
+    keep: Option<bool>,
     catalog: &ArcSwap<Catalog>,
     to: &mpsc::Sender<Wal>,
     ready: &mut Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<(), Error> {
-    let slot = format!("world_{}", uuid::Uuid::new_v4().simple());
-    let mut log = ReplicationClient::connect_gated(config(options, &slot)).await?;
-    log.simple_query(&format!("select pg_create_logical_replication_slot('{slot}', 'pgoutput', true)")).await?;
-    log.start().await?;
-    log.wait_started().await?;
-    catalog.store(Arc::new(Catalog::read(db).await?));
+    let mut log = begin(options, db, keep).await?;
+    // What `catalog` has can be later than what the log has come to. This is what was last passed on.
+    let mut known = Arc::new(Catalog::read(db).await?);
+    known.clone().renew(catalog);
     match ready.take() {
         Some(r) => drop(r.send(())),
         None => to.send(Wal::Missed).await?,
@@ -208,26 +267,30 @@ async fn stream(
 
     let mut relations: FxHashMap<u32, Relation> = FxHashMap::default();
     let mut did: Option<Did> = None;
-    let mut stale = false;
+    // The tables that this transaction made other ones of, as far as it says; None if none of it is about that.
+    let mut shaped: Option<Vec<u32>> = None;
     while let Some(event) = log.recv().await? {
         match event {
             ReplicationEvent::Begin { xid, .. } => did = Some(Did { xid, end: 0, rows: vec![] }),
             ReplicationEvent::Commit { end_lsn, .. } => {
                 log.update_applied_lsn(end_lsn);
-                if std::mem::take(&mut stale) {
-                    // The rows of this transaction that came before what it registered are read again below.
-                    catalog.store(Arc::new(Catalog::read(db).await?));
-                    let now = catalog.load();
+                if let (Some(mut tables), Some(d)) = (shaped.take(), &mut did) {
+                    let now = Catalog::after(catalog, db, d.xid).await?;
                     for (oid, r) in &mut relations {
                         *r = Relation::new(*oid, std::mem::take(&mut r.columns), &now);
                     }
-                    if let Some(d) = &mut did {
-                        for r in &mut d.rows {
-                            if let Some(t) = now.tables.get(&r.table.oid) {
-                                r.table = t.clone();
-                            }
+                    for r in &mut d.rows {
+                        if let Some(t) = now.tables.get(&r.table.oid) {
+                            r.table = t.clone();
                         }
                     }
+                    tables.extend(now.changed_since(&known));
+                    tables.sort_unstable();
+                    tables.dedup();
+                    // Rows of these from before it are told of again after this.
+                    let tables = tables.iter().filter(|t| known.tables.contains_key(t)).filter_map(|t| now.tables.get(t));
+                    d.rows.extend(tables.map(|t| Row { table: t.clone(), op: Op::Reshaped, things: SmallVec::new(), texts: SmallVec::new(), until: None }));
+                    known = now;
                 }
                 if let Some(mut d) = did.take() {
                     d.end = end_lsn.as_u64();
@@ -255,8 +318,9 @@ async fn stream(
                             name
                         })
                         .collect();
-                    if !catalog.load().tables.contains_key(&oid) {
-                        catalog.store(Arc::new(Catalog::read(db).await?));
+                    // A table that's new, or that this transaction has just changed.
+                    if let Some(d) = did.as_ref().filter(|_| shaped.is_some() || !catalog.load().tables.contains_key(&oid)) {
+                        Catalog::after(catalog, db, d.xid).await?;
                     }
                     relations.insert(oid, Relation::new(oid, columns, &catalog.load()));
                     continue;
@@ -269,9 +333,7 @@ async fn stream(
                     continue;
                 }
                 let (Some(d), Some(r)) = (&mut did, relations.get(&b.get_u32())) else { continue };
-                if let Some(t) = &r.table {
-                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies" | "travels" | "points_at");
-                }
+
                 let mut before = None;
                 if what == b'U' && b[0] != b'N' {
                     b.advance(1);
@@ -284,6 +346,9 @@ async fn stream(
                     _ => Op::Gone,
                 };
                 let row = r.row(op, &mut b);
+                if let Some(r) = row.as_ref().filter(|r| &*r.table.name == "shaped" && op == Op::New) {
+                    shaped.get_or_insert_default().extend(r.text("tbl").and_then(|t| t.parse::<u32>().ok()).filter(|t| *t != 0));
+                }
                 // A changed row that names other things than before is one gone and one new.
                 if let (Some(old), Some(new)) = (before, &row)
                     && old.things.iter().any(|t| !new.things.contains(t))

@@ -70,12 +70,15 @@ pub async fn new(db: &mut PgConnection, world: &World, account: Uuid, way: Optio
 
 pub async fn find(world: &World, headers: &HeaderMap) -> sqlx::Result<Option<Session>> {
     let Some(token) = token(headers) else { return Ok(None) };
+    by_hash(world, &hash(&token)).await
+}
+pub async fn by_hash(world: &World, hash: &[u8]) -> sqlx::Result<Option<Session>> {
     sqlx::query_as(
         "select s.account, s.token, extract(epoch from s.until - now())::float8 as left, s.proved_at > now() - make_interval(secs => $2) as fresh,
            coalesce(p.limited, false) as limited, coalesce(p.governs, true) as governs
          from server.session s left join server.program p on p.session = s.token where s.token = $1 and s.until > now()",
     )
-    .bind(hash(&token))
+    .bind(hash)
     .bind(FRESH.as_secs_f64())
     .fetch_optional(&world.reads)
     .await

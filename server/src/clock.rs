@@ -41,10 +41,12 @@ pub async fn later(world: Arc<World>) {
         let next = async {
             // What one did can be what others wait for. Each call is a portion of its own, as long as `bound` says.
             while sqlx::query_scalar::<_, i32>("select run_later()").fetch_one(&db).await? > 0 {}
-            // What's due and still there is being done by another.
-            sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later where at > now()")
-                .fetch_one(&world.reads)
-                .await
+            // What's due and still there is being done by another, who may die of it.
+            sqlx::query_scalar::<_, Option<f64>>(
+                "select least((select extract(epoch from min(at) - clock_timestamp()) from later where at > now()), (select 5 from later where at <= now() limit 1))::float8",
+            )
+            .fetch_one(&world.reads)
+            .await
         };
         let wait = match next.await {
             Ok(None) => Duration::from_secs(86400),
@@ -225,9 +227,14 @@ pub async fn sweep(world: Arc<World>) {
         if let Err(e) = dead(&world).await {
             tracing::warn!("looking for servers that died: {e}");
         }
+        // Those that others are about to settle are left to them.
+        if let Err(e) = crate::text::left_behind(&world, if n == 0 { Duration::ZERO } else { Duration::from_secs(60) }).await {
+            tracing::warn!("looking for texts to settle: {e}");
+        }
         if n.is_multiple_of(hour) {
             let old = async {
                 sqlx::query("delete from done where at < now() - make_interval(days => $1)").bind(world.config.request_days).execute(&world.reads).await?;
+                crate::wal::sweep(&world.reads).await?;
                 crate::signin::sweep(&world).await
             };
             if let Err(e) = old.await {

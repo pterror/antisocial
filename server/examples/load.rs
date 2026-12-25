@@ -202,8 +202,8 @@ async fn main() {
     let run = Uuid::new_v4().simple().to_string();
     // Each has a session, whose token is their number after the run's name.
     let people: Vec<(i64, Uuid)> = sqlx::query_as(
-        "with n as (select n, gen_random_uuid() a from generate_series(0, $1 - 1) n), acc as (insert into account select a from n returning id),
-           s as (insert into server.session (token, account, until) select sha256(convert_to($2 || n, 'utf8')), acc.id, now() + interval '1 day' from n join acc on acc.id = n.a returning 1)
+        "with n as (select n, gen_random_uuid() a from generate_series(0, $1 - 1) n), acc as (insert into account select a from n returning id), i as (insert into server.signed_in select id from acc returning account),
+           s as (insert into server.session (token, account, until) select sha256(convert_to($2 || n, 'utf8')), i.account, now() + interval '1 day' from n join i on i.account = n.a returning 1)
          select n, a from n where (select count(*) from s) >= 0 order by n",
     )
     .bind(a.people as i32)

@@ -96,6 +96,11 @@ pub async fn sign_in(world: &World, way: Uuid) -> Result<Entered, No> {
     let account: Option<Uuid> = sqlx::query_scalar("select account from server.way where id = $1 for key share").bind(way).fetch_optional(&mut *t).await?;
     let Some(account) = account else { return no(NOT_RECOGNIZED) };
     let token = session::new(&mut t, world, account, Some(way)).await?;
+    // Whoever suspends locks the account, so by now they have or they'll end this session.
+    let kept_out: Option<Option<String>> = sqlx::query_scalar("select why from server.suspension($1)").bind(account).fetch_optional(&mut *t).await?;
+    if let Some(why) = kept_out {
+        return may_not(format!("this account is suspended{}", why.map(|w| format!(": {w}")).unwrap_or_default()));
+    }
     let (being, owner): (Option<Uuid>, bool) = sqlx::query_as(
         "select (select t.key from acts_as a join thing t on t.id = a.person where a.account = $1 order by t.id limit 1),
            exists (select 1 from server.keeper where account = $1 and owner)",

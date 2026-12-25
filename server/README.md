@@ -53,6 +53,10 @@ How long everything lasts, and what says so, is in `accounts/lifetimes.rs`.
 
 **A change goes out once it's in the log.** An act is only a call to `perform_as`. What it did is heard from Postgres's log like everything else, so what's changed by a trigger, by `run_later`, by another server or in `psql` reaches people the same way, and so do kinds and facts that didn't exist when the server started. The log says which things a row is about; what clients get is read from the tables, once for everyone who gets it, however many they are.
 
+**What tables there are can change at any time**, by a registration or a plain `alter table`. Each such transaction has a row of `shaped` in the log. Then the catalog is read again, everything open that has a row in that table is told of it as it is now, and views made from what the table was are made anew. An answer read from tables that are newer than the catalog it was put together by, before the log has said so, is thrown away and asked for again: every statement asks whether there's such a change in its own snapshot. Only a change of what a Postgres role is, such as making one a superuser, goes unnoticed until the next.
+
+**The log can bring a commit before anybody can see it.** So whatever is read or started because of a transaction waits until a snapshot has it.
+
 **What a change costs** goes by who it concerns. The hub keeps, for every thing and place that somebody has open, who that is, and looks up the ids in each row of the log. A row about something nobody has open costs a few lookups.
 
 **Nobody gets what they may not see.** What's read about a change is as of some moment after it, and the rights may have changed by then. So before anything goes out, the hub reads the log up to that same moment. Views whose rights are touched are set aside, asked about (one question for all who have the same place open), and only then get what they missed. What has rules of its own is asked about for each viewer. A right that ends at a time is treated as a change at that time.
@@ -73,7 +77,7 @@ How long everything lasts, and what says so, is in `accounts/lifetimes.rs`.
 
 With `examples/load.rs`, on a Ryzen 9 9900X (12 cores, 24 threads), 60 GB of memory, NVMe with btrfs, Linux 7.3.5, PostgreSQL 18.7 with its default settings, migrations to 0016. The people, Postgres and the server were all on that one machine, which was busy with other programs (load average 14 to 34), and there was no network in between. One run each. Confirming a write takes this disk 4 to 7 ms, which is most of an act's time.
 
-These were with 16 `--act-connections`, which was the default until then; what that did is below. Everyone is in a room of 50, and has four things open: the room, who is there, what's new, and their places. Milliseconds from sending an act until another has what it did:
+These were with 16 `--act-connections`, which was the default until then; what more of them do is below. Everyone is in a room of 50, and has four things open: the room, who is there, what's new, and their places. Milliseconds from sending an act until another has what it did:
 
 | connected | acts a second | messages out a second | median | 90 % | 99 % | processor, of one core |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -88,16 +92,25 @@ These were with 16 `--act-connections`, which was the default until then; what t
 
 The server adds about 1 ms to the act itself at the median, and up to 4 ms at 2,000 a second. The slow ones were slow in Postgres: whoever acted waited just as long.
 
-**Why some were slow.** They waited for the disk. An act holds its connection until the disk has confirmed it, about 3.6 ms here for one small write and up to 240 ms at worst. All that wait at the same moment are confirmed by one write, but only as many can wait as there are connections, so 16 of them do at most about 2,000 acts a second and stand in line after each hiccup. While it was slow, all 16 were in Postgres' `WALWrite` or `WalSync`, and next to none waited for a lock. The same machine, on another day and busier (load average 25 to 50), migrations to 0018, one run each, 20,000 connected, milliseconds until an act is done for who did it:
+**What an act waits for is the disk.** Its connection is taken until the disk has confirmed it. All that wait at the same moment are confirmed by one write, but whoever comes while one is going on has to wait for the next, so an act takes about 2 ms and then one and a half to two and a half of the disk's writes. And only as many can wait as there are connections: 16 of them do at most 16 acts in two writes, and once more than that come in, a line forms and only gets longer. More connections cost those who are there nothing. So: at least the acts a second times two and a half writes, and 64 is the default.
 
-| connections for acts | waits for the disk | 1,000 a second: median, 90 %, 99 % | 2,000 a second: median, 90 %, 99 % |
-| --- | --- | --- | --- |
-| 16 | yes | 8.6, 38, 249 | 291, 561, 777 |
-| 32 | yes | 13, 26, 47 | 214, 432, 547 |
-| 64 | yes | 8.9, 20, 65 | 17, 47, 87 |
-| 16 | no (`synchronous_commit` off) | 3.7, 8.8, 25 | 6.9, 15, 30 |
+Measured by turns, three times 16, 32 and 64 in this order, each with a database of its own, 6,000 connected, migrations to 0025, 25 December 2026. The machine was shared with other programs, and the disk was busy: in every run something waited for it 61 to 83 % of the time (`/proc/pressure/io`), and for a processor 4 to 36 %. How long one write of 4 KB took to be confirmed was measured beside it, ten times a second. Milliseconds until an act is done for who did it, median and 99 %:
 
-So 64 is the default now. With it and 60,000 connected, 1,000 acts a second reach another in 24, 45 and 378 ms; the disk's worst moment in that run took 238 ms. What's left of the slow ones is the disk itself: one that confirms faster, or that has a battery and confirms from memory, takes them away. To repeat it: `examples/load.rs --people 20000 --rates 100,1000,2000` against `serve --act-connections …`, on a database of its own.
+| connections for acts | one write, median | 300 a second | 1,000 a second | 2,000 a second |
+| --- | --- | --- | --- | --- |
+| 16 | 4.4 | 5.9, 31 | 8.0, 102 | 140, 268 |
+| 16 | 4.9 | 6.2, 18 | 30, 210 | 274, 623 |
+| 16 | 9.5 | 23, 62 | 306, 533 | 763, 1,231 |
+| 32 | 5.0 | 9.5, 230 | 11, 31 | 20, 108 |
+| 32 | 6.0 | 9.6, 21 | 7.8, 322 | 13, 42 |
+| 32 | 12.7 | 28, 122 | 78, 440 | 105, 493 |
+| 64 | 6.4 | 13, 139 | 13, 82 | 22, 198 |
+| 64 | 7.8 | 13, 30 | 14, 70 | 9.7, 120 |
+| 64 | 8.4 | 16, 134 | 14, 113 | 24, 60 |
+| 16, the disk not waited for (`fsync` off), twice | | 2.3, 5.5 and 1.7, 3.2 | 2.8, 11 and 2.0, 5.4 | |
+| 64, the disk not waited for, twice | | 2.1, 4.0 and 1.9, 4.2 | 2.2, 6.1 and 2.3, 23 | |
+
+So it isn't a trade between the median and the slowest: an earlier median of 24 ms with 64 connections against 7 with 16 was the disk of another day. Of what was active, nearly all were in Postgres' `WALWrite` (waiting for the write before) and one in `WalSync` (the write), and next to none waited for a lock. `wal_recycle` and `wal_init_zero` off, as is advised for file systems that copy on write like btrfs, and `wal_sync_method = open_datasync` made no difference that could be told from the disk's own ups and downs. What's left is the disk: one that confirms faster, or from memory with a battery, takes both down to 2 ms. To repeat it: `examples/load.rs --people 6000 --rates 300,1000,2000` against `serve --act-connections …`, on a database of its own.
 
 | connected | memory each, nothing open | with the four open | everyone opening them at once |
 | --- | --- | --- | --- |
@@ -116,4 +129,4 @@ So 64 is the default now. With it and 60,000 connected, 1,000 acts a second reac
 - Limit how fast one person acts, beyond how many acts may wait.
 - Delete the bytes of files that nothing points at any more.
 - Say which database something is in. `AN307` is in the schema and nothing here uses it.
-- Start while a transaction of somebody's is still open: Postgres only gives out its log once those that were there have ended. It gives up after 30 s.
+- Start for the first time while a transaction of somebody's is still open: Postgres only gives out its log once those that were there have ended. It gives up after 30 s. After that, a server goes on from where the last one was in the log, however it ended, and starts at once. For that Postgres has to keep the log until then, so it's only done where `max_slot_wal_keep_size` or `idle_replication_slot_timeout` puts an end to that, or `--keep-slot true` says so. A server that never comes back then leaves a slot, which another deletes after an hour; if there is none, `select pg_drop_replication_slot(slot_name) from pg_replication_slots` does.

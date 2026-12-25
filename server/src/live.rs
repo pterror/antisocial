@@ -190,6 +190,7 @@ struct Live {
     socket: WebSocket,
     conn: usize,
     person: Option<(i64, Uuid)>,
+    token: Option<Arc<[u8]>>,
     /// Acts not begun, in the order they came.
     acts: VecDeque<Job>,
     /// The line those that are begun wait in, and how many there are. Others wait until it's done, so that nothing
@@ -222,7 +223,17 @@ impl Live {
             world.now.send(now::Cmd::Online { conn, id, who })?;
         }
         let (done, dones) = mpsc::unbounded_channel();
-        let mut live = Live { world: world.clone(), socket, conn, person: me, acts: VecDeque::new(), line: Uuid::nil(), begun: 0, done };
+        let mut live = Live {
+            world: world.clone(),
+            socket,
+            conn,
+            person: me,
+            token: found.as_ref().map(|f| f.0.token[..].into()),
+            acts: VecDeque::new(),
+            line: Uuid::nil(),
+            begun: 0,
+            done,
+        };
         // The hub lets them go if the session ends from here on. It may have ended just before.
         let ended = match who(&world, &headers, person).await {
             Ok(again) if again.is_some() == found.is_some() => live.live(id, found.map(|f| f.0.left), waiting, dones, &kill).await,
@@ -247,7 +258,7 @@ impl Live {
         let c = self.world.config.clone();
         let hello = json!({"hello": {
             "connection": id, "person": self.person.map(|p| p.1), "now": now::micros(), "request_days": c.request_days,
-            "keep": c.keep, "max_rows": c.max_rows, "max_message": c.max_message, "max_views": c.max_views, "max_now": c.max_now, "max_file": c.max_file,
+            "keep": c.keep, "max_rows": c.max_rows, "look_at": c.look_at, "max_message": c.max_message, "max_views": c.max_views, "max_now": c.max_now, "max_file": c.max_file,
             "now_every": c.now_every.as_millis() as u64, "ping_every": c.ping_every.as_millis() as u64,
         }});
         let late = c.ping_every * 2;
@@ -298,7 +309,7 @@ impl Live {
                     let ok = m.get("done").is_some();
                     self.send(m.to_string().into(), late, kill).await?;
                     if ok {
-                        self.world.hub.send(hub::Cmd::Acted { conn: self.conn, request: d.request, lsn: d.lsn }).await?;
+                        self.world.hub.send(hub::Cmd::Acted { conn: self.conn, request: d.request, lsn: d.lsn, xid: d.xid }).await?;
                     }
                     self.begin();
                 }
@@ -344,7 +355,7 @@ impl Live {
         };
         if let Some(n) = said.open {
             let view = said.view.unwrap_or_default();
-            let asked = Asked::read(&view, &said.args, &self.world.catalog.load(), &self.world.keys, self.world.config.max_rows).await;
+            let asked = Asked::read(&view, &said.args, &self.world.catalog.load_full(), &self.world.keys, &self.world.config).await;
             let have = said.have.map(|h| h.iter().map(|(k, v)| (RowId::parse(k), u64::from_str_radix(v.as_str().unwrap_or("x"), 16).unwrap_or(0))).collect());
             match asked {
                 Ok(asked) => self.world.hub.send(hub::Cmd::Open { conn: self.conn, n, asked, have }).await?,
@@ -363,7 +374,7 @@ impl Live {
                 return Ok(Some(json!({"refused": request, "code": "AN403", "why": "nobody is signed in"})));
             };
             let args = if said.args.is_null() { json!({}) } else { said.args };
-            self.acts.push_back(Job { person, act, args, request, done: self.done.clone() });
+            self.acts.push_back(Job { person, act, args, request, token: self.token.clone(), done: self.done.clone() });
             self.begin();
         } else if let Some(place) = said.now {
             let (Some(what), Some(value)) = (said.what, said.value) else { return wrong("\"now\" needs \"what\" and \"value\"") };

@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use std::sync::Arc;
 use world_server::config::Config;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -338,5 +339,137 @@ async fn shown_comes_after_lists_that_are_read_again() {
         let there = |m: &Value| m["view"] == roles && m["rows"].as_array().is_some_and(|r| r.iter().any(|r| r[0] == json!(role)));
         assert!(ada.log.iter().any(there), "role {n} was said to be shown before it was");
     }
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shown_comes_after_counts_that_were_put_off() {
+    let t = Test::new("again_counts").await;
+    let mut config = t.config();
+    config.counts_every = std::time::Duration::from_millis(1500);
+    let s = world_server::start(config).await.unwrap();
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let said = ada.say(room, "liked twice").await;
+    bo.open("place", json!({"place": room})).await;
+    for (who, n) in [(&mut ada, 1), (&mut bo, 2)] {
+        let request = who.ask("like", json!({"thing": said})).await;
+        who.answer(request).await;
+        who.find("shown", |m| m["shown"] == json!(request)).await;
+        if n == 2 {
+            let counted = |m: &Value| m["thing"] == json!(said) && m["counts"]["liked"] == 2;
+            assert!(who.log.iter().any(counted), "shown before the count: {:#?}", who.log);
+            // What has nothing to do with it isn't waited with.
+            let request = who.ask("like", json!({"thing": said, "yes": false})).await;
+            who.answer(request).await;
+            let since = std::time::Instant::now();
+            let request = who.ask("say", json!({"place": room, "text": "at once"})).await;
+            who.find("shown", |m| m["shown"] == json!(request)).await;
+            assert!(since.elapsed() < std::time::Duration::from_millis(1000));
+        }
+    }
+    s.stop().await;
+}
+
+/// While others keep opening a place, what they missed meanwhile is passed on together with what's new to everyone, and
+/// what's read for that is often newer than what the rest have heard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn what_some_are_told_early_is_told_to_everyone() {
+    let t = Test::new("again_early").await;
+    let s = Arc::new(t.serve().await);
+    let (mut ada, mut bo) = (t.person(&s, "ada").await, t.person(&s, "bo").await);
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    let (n, _) = bo.open("place", json!({"place": room})).await;
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut others = vec![];
+    for i in 0..16 {
+        let mut c = t.person(&s, &format!("c{i}")).await;
+        c.act("join_in", json!({"place": place})).await;
+        let done = done.clone();
+        others.push(tokio::spawn(async move {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let (n, _) = c.open("place", json!({"place": room})).await;
+                c.send(json!({"close": n})).await;
+                c.log.clear();
+            }
+        }));
+    }
+    for _ in 0..150 {
+        let hidden = ada.say(room, "to be hidden").await;
+        let reply = ada.make("say", json!({"place": room, "text": "reply", "reply_to": hidden})).await;
+        ada.act("allow", json!({"thing": hidden, "act": "see", "stand": "anyone", "yes": false, "weight": 1})).await;
+        // Bo has the reply again, or for the first time, and not what it replies to.
+        let has = |m: &Value| m["view"] == n && row(m, reply).is_object() || m["in"] == json!(room) && m["thing"] == json!(reply);
+        bo.find("the reply by itself", |m| has(m) && !m.to_string().contains(&hidden.to_string())).await;
+        bo.log.clear();
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    for o in others {
+        o.await.unwrap();
+    }
+    Arc::into_inner(s).unwrap().stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_crashed_starts_while_others_have_transactions_open() {
+    let t = Test::new("again_slot").await;
+    let mut config = t.config();
+    config.keep_slot = Some(true);
+    let s = world_server::start(config.clone()).await.unwrap();
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    let who = ada.who.clone();
+    s.abandon();
+
+    // Whatever else is in this Postgres.
+    let mut open = t.db.begin().await.unwrap();
+    sqlx::query("create table something (n int)").execute(&mut *open).await.unwrap();
+    while t.one::<bool>("select exists (select 1 from pg_replication_slots where database = current_database() and active)").await {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let before = std::time::Instant::now();
+    let s = world_server::start(config.clone()).await.unwrap();
+    assert!(before.elapsed() < std::time::Duration::from_secs(5));
+    let mut ada = who.connect(&s).await;
+    ada.open("place", json!({"place": room})).await;
+    let said = ada.say(room, "still here").await;
+    ada.find("it", |m| m["thing"] == json!(said)).await;
+    assert_eq!(t.one::<i64>("select count(*) from pg_replication_slots where database = current_database()").await, 1);
+    open.rollback().await.unwrap();
+    s.stop().await;
+
+    // One that isn't kept would keep this database from being deleted.
+    let slots = "select count(*) from pg_replication_slots where database = current_database() and active";
+    while t.one::<i64>(slots).await > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    t.run("select pg_drop_replication_slot(slot_name) from pg_replication_slots where database = current_database()").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_put_elsewhere_points_at_what_may_be_seen_there() {
+    let t = Test::new("again_put").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let mut cy = t.person(&s, "cy").await;
+    let (place, room) = ada.community(&t, true).await;
+    for p in [&mut bo, &mut cy] {
+        p.act("join_in", json!({"place": place})).await;
+    }
+    let first = ada.say(room, "first").await;
+    let answer = bo.make("say", json!({"place": room, "text": "answer", "reply_to": first})).await;
+    ada.act("block", json!({"who": cy.key(), "shared": true})).await;
+    let (n, m) = cy.open("place", json!({"place": room})).await;
+    assert_eq!(ids(&m), [answer]);
+    let refers = |m: &Value| m["rows"].as_array().is_some_and(|r| r.iter().any(|r| r[2]["thing"] == json!(answer) && r[2]["item"].get("refers").is_some()));
+    assert!(refers(&m), "{m}");
+
+    // Now it's also where the other isn't.
+    bo.act("put", json!({"thing": answer, "place": bo.key()})).await;
+    let m = cy.find("it as it is there", |m| m["view"] == n).await;
+    assert!(ids(&m) == [answer] && !refers(&m), "{m}");
     s.stop().await;
 }

@@ -83,6 +83,7 @@ impl Running {
     pub async fn stop(self) {
         self.world.stop.cancel();
         let _ = self.done.await;
+        text::settle_all(&self.world).await;
         if let Err(e) = sqlx::query("delete from connection where server = $1").bind(&*self.world.server).execute(&self.world.reads).await {
             tracing::warn!("clearing who was here: {e}");
         }
@@ -112,7 +113,7 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     let (wal_to, wal) = mpsc::channel(4096);
     let (ready_to, ready) = oneshot::channel();
     let hub_db = db::pool(options.clone(), 4, None);
-    let following = tokio::spawn(wal::follow(options.clone(), hub_db.clone(), catalog.clone(), wal_to, ready_to));
+    let following = tokio::spawn(wal::follow(options.clone(), hub_db.clone(), config.keep_slot, catalog.clone(), wal_to, ready_to));
     tokio::time::timeout(Duration::from_secs(30), ready).await.map_err(|_| "Postgres doesn't give out its log")??;
 
     let (now_to, now_cmds) = mpsc::unbounded_channel();
@@ -163,6 +164,7 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     let hub = tasks.spawn(hub::Hub::new(world.clone(), hub_to, wal).run(hub_cmds)).id();
     for _ in 0..world.config.later_connections {
         tasks.spawn(clock::later(world.clone()));
+        tasks.spawn(text::settling(world.clone()));
     }
     tasks.spawn(clock::rank(world.clone()));
     tasks.spawn(clock::until(world.clone(), until));
