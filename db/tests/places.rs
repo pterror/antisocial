@@ -542,3 +542,79 @@ async fn what_never_ends_is_not_tried_for_ever(db: PgPool) {
         1
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn somebodys_own_page_is_shared(db: PgPool) {
+    let w = World::new(db);
+    let [ada, bo, cy] = [
+        w.person("ada").await,
+        w.person("bo").await,
+        w.person("cy").await,
+    ];
+    let before = w.say(ada, ada, "from before").await;
+    assert_eq!(
+        w.try_act(bo, "say", json!({"place": ada, "text": "x"}))
+            .await,
+        Err("AN403".into())
+    );
+    w.act(ada, "share_profile", json!({"people": [bo]})).await;
+    // Not before they've agreed to it.
+    assert_eq!(
+        w.try_act(bo, "appear_as", json!({"profile": ada})).await,
+        Err("AN403".into())
+    );
+    w.act(bo, "join_in", json!({"place": ada})).await;
+    w.act(bo, "appear_as", json!({"profile": ada, "place": ada}))
+        .await;
+    let post = w.say(bo, ada, "by both of us").await;
+    let page = w.ask(PLACE, vec![Id(cy), Id(ada), NoId, Count(10)]).await;
+    let names: Vec<_> = page
+        .iter()
+        .map(|r| {
+            (
+                r["thing"].as_i64().unwrap(),
+                r["author_name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(names, [(post, "ada"), (before, "ada")]);
+    w.act(bo, "rename", json!({"thing": ada, "name": "ada & bo"}))
+        .await;
+    // It stays hers: he can't let others in, nor read or change what else is hers.
+    for (act, args) in [
+        ("share_profile", json!({"people": [cy]})),
+        ("say", json!({"place": bo, "text": "still his own"})),
+    ] {
+        w.act(bo, act, args).await;
+    }
+    assert!(
+        !w.may(bo, "invite", ada).await
+            && !w.may(bo, "manage", ada).await
+            && !w.may(bo, "write", before).await
+    );
+    assert_eq!(
+        w.try_act(cy, "join_in", json!({"place": ada})).await,
+        Err("AN403".into())
+    );
+    w.act(ada, "share_profile", json!({"people": [bo], "yes": false}))
+        .await;
+    assert_eq!(
+        w.try_act(bo, "say", json!({"place": ada, "text": "x"}))
+            .await,
+        Err("AN403".into())
+    );
+    let page = w.ask(PLACE, vec![Id(cy), Id(ada), NoId, Count(10)]).await;
+    assert_eq!(page[0]["author_name"], "bo");
+    // Whoever leaves by themselves doesn't appear as it any more either.
+    w.act(ada, "share_profile", json!({"people": [cy]})).await;
+    w.act(cy, "join_in", json!({"place": ada})).await;
+    w.act(cy, "appear_as", json!({"profile": ada})).await;
+    w.act(cy, "leave", json!({"place": ada})).await;
+    assert_eq!(
+        w.one(format!(
+            "select to_jsonb(count(*)) from known_as where person = {cy} and profile is not null"
+        ))
+        .await,
+        0
+    );
+}

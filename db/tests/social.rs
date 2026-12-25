@@ -314,9 +314,25 @@ async fn a_poll_keeps_its_own_rules(db: PgPool) {
     ))
     .await;
     assert!(
-        w.ask(WHO, vec![Id(priya), Id(poll), Text("chose"), Count(10)])
-            .await
-            .is_empty()
+        w.ask(
+            WHO,
+            vec![Id(priya), Id(options[2]), Text("chose"), Count(10)]
+        )
+        .await
+        .is_empty()
+    );
+    w.run(format!(
+        "update poll set secret = false where thing = {poll}"
+    ))
+    .await;
+    assert_eq!(
+        w.ask(
+            WHO,
+            vec![Id(priya), Id(options[2]), Text("chose"), Count(10)]
+        )
+        .await
+        .len(),
+        1
     );
 }
 
@@ -1055,4 +1071,53 @@ async fn the_rest_of_the_queries_answer(db: PgPool) {
 async fn a_list(w: &World, person: i64, id: i64) -> i64 {
     w.run(format!("insert into thing (id, author) values ({id}, {person}); insert into placed (thing, place, actor) values ({id}, {person}, {person})")).await;
     id
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_hidden_poll_tells_those_who_voted(db: PgPool) {
+    let w = World::new(db);
+    let [a, b, c] = [
+        w.person("a").await,
+        w.person("b").await,
+        w.person("c").await,
+    ];
+    let args = json!({"place": a, "question": "which?", "options": ["tea", "milk"], "hidden": true, "ends": "2100-01-01"});
+    let poll = w.make(a, "open_poll", args).await;
+    let options = ids(&w.ask(POLL, vec![Id(b), Id(poll)]).await, "answer");
+    let chosen = async |me: i64| {
+        let rows = w.ask(POLL, vec![Id(me), Id(poll)]).await;
+        let who = w
+            .ask(WHO, vec![Id(me), Id(options[0]), Text("chose"), Count(10)])
+            .await
+            .len();
+        assert!(
+            rows[0]["hidden"] == true
+                && who
+                    == if rows[0]["chosen"].is_null() {
+                        0
+                    } else {
+                        rows[0]["chosen"].as_i64().unwrap() as usize
+                    }
+        );
+        [rows[0]["chosen"].clone(), rows[1]["chosen"].clone()]
+    };
+    w.act(b, "choose", json!({"poll": poll, "answers": [options[0]]}))
+        .await;
+    assert_eq!(chosen(a).await, [Value::Null, Value::Null]);
+    assert_eq!(chosen(b).await, [json!(1), json!(0)]);
+    // Nothing that others get along with the poll says so.
+    assert_eq!(
+        w.one(format!("select counts_of({})", options[0])).await,
+        Value::Null
+    );
+    w.act(c, "choose", json!({"poll": poll, "answers": [options[1]]}))
+        .await;
+    w.act(b, "choose", json!({"poll": poll, "answers": [options[1]]}))
+        .await;
+    assert_eq!(chosen(c).await, [json!(0), json!(2)]);
+    w.act(b, "choose", json!({"poll": poll, "answers": []}))
+        .await;
+    assert_eq!(chosen(b).await, [Value::Null, Value::Null]);
+    w.act(a, "end_poll", json!({"poll": poll})).await;
+    assert_eq!(chosen(a).await, [json!(0), json!(1)]);
 }
