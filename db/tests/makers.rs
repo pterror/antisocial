@@ -131,7 +131,7 @@ async fn a_new_kind_gets_everything_any_other_has(db: PgPool) {
             .filter(|n| n["about"] == soup)
             .map(|n| n["why"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["kitchen.cooked", "reply", "reaction", "liked"]
+        ["kitchen.cooked", "repost", "reply", "reaction", "liked"]
     );
     // Ranked by an old ranking and by its own.
     w.run(format!(

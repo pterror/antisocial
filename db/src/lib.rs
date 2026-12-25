@@ -56,10 +56,12 @@ queries! {
     SEARCH_IN = "search_in",
     STORIES = "stories",
     THREADS = "threads",
+    TRENDING = "trending",
     TRENDS = "trends",
     UNREAD = "unread",
     VERSIONS = "versions",
     WELCOME = "welcome",
     WHENEVERS = "whenevers",
     WHO = "who",
+    WHOM_TO_FOLLOW = "whom_to_follow",
 }
