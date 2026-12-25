@@ -9,12 +9,12 @@ import { opt, options } from "../../public/space/options.ts";
 import type { Profile } from "../parts/profiles.ts";
 
 interface Count {
-  count: "following" | "followers";
+  count: "following" | "followers" | "posts";
   label: string;
 }
 
 const countsOf = (v: Json | undefined): Count[] =>
-  Array.isArray(v) ? v.flatMap((c) => (typeof c === "object" && c !== null && !Array.isArray(c) && (c.count === "following" || c.count === "followers") && typeof c.label === "string" ? [{ count: c.count, label: c.label }] : [])) : [];
+  Array.isArray(v) ? v.flatMap((c) => (typeof c === "object" && c !== null && !Array.isArray(c) && (c.count === "following" || c.count === "followers" || c.count === "posts") && typeof c.label === "string" ? [{ count: c.count, label: c.label }] : [])) : [];
 
 export const profileOptions = options({
   /** The tabs over it, each a label; the first shows everything, a second labelled "Media" only items with pictures. */
@@ -106,11 +106,11 @@ function Person(props: { o: ProfileOptions; n: ProfileNeeds; p: Profile }) {
       </p>
       <p class="profile-counts">
         <For each={o.counts}>
-          {(c) => (
-            <span class="profile-count" data-count={c.count}>
-              <b>{props.p[c.count]}</b> {c.label}
-            </span>
-          )}
+          {(c) => {
+            const { count } = c;
+            if (count !== "posts") return <span class="profile-count" data-count={count}><b>{props.p[count]}</b> {c.label}</span>;
+            return <Show when={n.posts()}>{(posts) => <span class="profile-count" data-count="posts"><b>{posts().n}{posts().more ? "+" : ""}</b> {posts().n === 1 && !posts().more ? c.label.replace(/s$/, "") : c.label}</span>}</Show>;
+          }}
         </For>
       </p>
       <nav class="profile-tabs" role="tablist" aria-label="Posts">

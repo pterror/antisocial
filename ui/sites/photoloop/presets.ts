@@ -79,7 +79,7 @@ export const PROFILE: Composition = {
   layout: r("space", "row", [
     NAV,
     r("main", "column", [
-      r("header", "column", [m("profile", { tabs: ["Posts", "Reels", "Tagged"], at: "", counts: [{ count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PERSON }), m("highlights")]),
+      r("header", "column", [m("profile", { tabs: ["Posts", "Reels", "Tagged"], at: "", counts: [{ count: "posts", label: "posts" }, { count: "followers", label: "followers" }, { count: "following", label: "following" }] }), m("person-actions", { label: "More", actions: PERSON }), m("highlights")]),
       r("items", "column", [m("gallery", {
         columns: 3, shape: "3/4",
         tabs: { reels: { types: ["video/"], shape: "9/16" }, tagged: { tagged: true } },

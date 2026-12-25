@@ -159,7 +159,7 @@ h2.byline { font: inherit; }
 .reactions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--density)); }
 .reaction { display: inline-flex; align-items: center; gap: calc(4px * var(--density)); padding: calc(2px * var(--density)) calc(8px * var(--density)); border: 1px solid var(--line); border-radius: calc(var(--radius) * 99); background: var(--surface); font-size: .9em; }
 .reaction[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
-.reaction[data-prop="like"] { border: 0; background: transparent; padding-inline: 0; }
+.reaction[data-prop="like"] { border: 0; background: transparent; padding-inline: 0; font-size: 1em; }
 .reaction[data-prop="like"][aria-pressed="true"] { color: var(--bad); background: transparent; }
 .reactions[data-show="score"] { flex-direction: column; gap: 0; }
 .reactions[data-show="score"] .reaction { border: 0; background: transparent; padding: 0 calc(6px * var(--density)); color: var(--text-quiet); }
@@ -177,8 +177,8 @@ button.thread-link { color: var(--accent-ink); font-weight: 600; font-size: .9em
 .replies-toggle, .reply-open { align-self: start; border: 0; background: transparent; padding: 0; color: var(--text-quiet); font-size: .85em; font-weight: 600; }
 .replies-toggle::before { content: "[–]"; }
 .replies-toggle[aria-expanded="false"]::before { content: "[+]"; }
-.repost { position: relative; }
-.repost-open { display: inline-flex; gap: calc(4px * var(--density)); border: 0; background: transparent; padding: 0; color: var(--text-quiet); }
+.repost { position: relative; display: inline-flex; }
+.repost-open { display: inline-flex; align-items: center; gap: calc(4px * var(--density)); border: 0; background: transparent; padding: 0; color: var(--text-quiet); }
 .repost-menu { border: 0; color: var(--text); padding: calc(4px * var(--density)) 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 4px 14px var(--shadow-ink); }
 .repost-menu:popover-open { display: grid; }
 .repost-menu button { padding: calc(6px * var(--density)) calc(16px * var(--density)); border: 0; background: transparent; text-align: start; }
@@ -782,7 +782,7 @@ button.title-name:hover { background: color-mix(in srgb, var(--text) 8%, transpa
 :where(.space[data-composition="notes"]) .note-search input { inline-size: calc(100% - 16px); margin: 10px 8px 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .tree-home { flex: none; display: flex; align-items: center; gap: 6px; }
 :where(.space[data-composition="photos"]) .space-lead { padding-block-end: 16px; }
-:where(.space[data-composition="photos"]) .item-foot { align-items: start; margin: 0; gap: 4px; }
+:where(.space[data-composition="photos"]) .item-foot { margin: 0; gap: 4px; }
 :where(.space[data-composition="photos"]) .item-head { padding-block: 8px; }
 
 /* --- Marked for the layout editor ---------------------------------------------------------------- */
@@ -967,6 +967,10 @@ li[data-day-start] .item[data-depth="0"] { margin-block-start: 0; }
 .attach-choose[data-full] { opacity: .4; cursor: default; }
 .attach-choose:focus-within { outline: 2px solid var(--accent); }
 .attach-input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+/* Drawn only once it has lasted: mostly it's sent in no time. */
+.item-waiting { margin: calc(4px * var(--density)) 0 0; color: var(--text-quiet); font-size: .85em; animation: item-waiting 0s 1s both; }
+@keyframes item-waiting { from { visibility: hidden; } to { visibility: visible; } }
+.item-take-back { padding: 0; border: 0; background: transparent; color: var(--accent-ink, var(--accent)); font: inherit; text-decoration: underline; cursor: pointer; }
 .attach-tray { display: grid; gap: 6px; padding-block: 6px; }
 .attach-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
 .attach-list:empty { display: none; }
@@ -1217,7 +1221,10 @@ button.edited:hover { text-decoration: underline; }
 :where(.space[data-composition="photo-profile"]) :is(.profile-edit, .profile-head > .following) { grid-area: actions; justify-self: start; margin: 0; }
 :where(.space[data-composition="photo-profile"]) .profile-edit { padding: 7px 16px; border-radius: 8px; }
 :where(.space[data-composition="photo-profile"]) .profile-handle { grid-area: handle; margin: 0; color: var(--text); font-size: 1.25em; }
-:where(.space[data-composition="photo-profile"]) .profile-bar-count { grid-area: posts; font-weight: 400; }
+:where(.space[data-composition="photo-profile"]) .profile-bar-count { grid-area: posts; padding-inline-start: 16px; font-weight: 400; }
+/* Counted with the others where the site says so. */
+:where(.space[data-composition="photo-profile"]) .profile:has(.profile-count[data-count="posts"]) .profile-bar-count { display: none; }
+:where(.space[data-composition="photo-profile"]) .profile:has(.profile-count[data-count="posts"]) .profile-counts { grid-column: posts / counts; }
 :where(.space[data-composition="photo-profile"]) .profile-counts { grid-area: counts; display: flex; gap: 40px; margin: 0; }
 :where(.space[data-composition="photo-profile"]) .profile-name { grid-area: name; margin: 0; font-size: 1em; }
 :where(.space[data-composition="photo-profile"]) .profile-bio { grid-area: bio; margin: 0; }
@@ -1819,12 +1826,20 @@ button.site-nav-item[aria-expanded="true"] { font-weight: 700; }
 .following-privacy-note { margin: 0; color: var(--text-quiet); font-size: .85em; }
 
 /* Photoloop's post: the comment button beside the like, and "View all N comments" under the caption, both opening the post. */
-:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .thread-link { display: inline-grid; place-items: center; padding: 6px; color: var(--text); font-size: 1.15em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .thread-link { align-items: center; padding: 6px; color: var(--text); font-size: 1.15em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .reaction[data-prop="like"] { padding: 6px 6px 6px 0; font-size: 1.15em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .reaction[data-prop="like"][aria-pressed="false"] { color: var(--text); }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .reaction-count { font-size: .8em; }
 :where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-more .thread-link { padding-block: 4px; color: var(--text-quiet); text-decoration: none; }
-:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .saved { margin-inline-start: auto; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .saved { margin-inline-start: auto; font-size: 1.15em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item-foot .saved-toggle { font-size: 1em; }
 
 :where(.space[data-composition="photo-profile"]) .profile-tabs button[aria-selected="true"] { box-shadow: none; }
 :where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item .item :is(.item-foot .thread-link, .item-more) { display: none; }
+/* A comment's like is small, as its words are what matters there. */
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item .item .item-foot .reaction[data-prop="like"] { padding: 2px 0; color: var(--text-quiet); font-size: .9em; }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item .item .item-foot .reaction[data-prop="like"][aria-pressed="true"] { color: var(--bad); }
+:where(.space[data-composition|="photo"], .space[data-composition="photos"]) .item .item .item-foot .saved { font-size: 1em; }
 /* Round 20 (server): the bell's mute, Forward, pins, the space's emoji, invites and audit log. */
 .notify-mute { margin: 0; }
 .notify-mute-open, .notify-unmute { display: grid; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; list-style: none; }

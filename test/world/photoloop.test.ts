@@ -143,7 +143,7 @@ describe.skipIf(!canBrowse)("Photoloop", () => {
   test("a profile is a grid of photos, each opening over the page, stepped with arrows", async () => {
     const priya = await as(PRIYA, `${id("dae")}/`);
     await so(priya, `tiles().length === 3 && tiles()[0].includes("sketchbook dump")`);
-    await so(priya, `space().querySelector(".profile-bar-count").textContent === "3 posts"`);
+    await so(priya, `space().querySelector(".profile-count[data-count=posts]")?.textContent === "3 posts"`);
     await so(priya, `space().querySelector(".gallery-mark[data-mark=album]") !== null && loaded(space().querySelector(".gallery-image"))`);
     await priya.evaluate(`${tile("sunset")}.click()`);
     await so(priya, `modal()?.textContent.includes("sunset over the reservoir") && loaded(modal().querySelector(".attachment-image"))`);
@@ -268,18 +268,16 @@ describe.skipIf(!canBrowse)("Photoloop", () => {
     await so(priya, `photo("heron study")?.querySelector(".reaction")?.getAttribute("aria-pressed") === "true"`);
     await comment(priya, `photo("heron study")`, "from a tunnel");
     await so(priya, `photo("heron study")?.querySelector(".item-more .thread-link")?.textContent.includes("View 1 comment")`);
-    // Sharing a photo needs the server there, and says so with the photo still chosen.
+    // What a photo needs is all here, so it's shared as at any other time (`offline-files.test.ts`).
     await press(priya, ".site-nav button", "Create");
     await choose(priya, ".composer-dialog input[type=file]", "p1.svg");
     await so(priya, `${SHARE}.disabled === false`);
     await priya.evaluate(`${SHARE}.click()`);
-    await so(priya, `space().querySelector(".composer-dialog [role=alert]") !== null && space().querySelector(".composer-dialog .attach-file") !== null`);
+    await so(priya, `space().querySelector(".composer-dialog") === null`);
     expect(await dae.evaluate(`${tile("heron study")}.querySelector("[data-count=comments]").textContent.trim()`)).toBe("0");
     await priya.setOfflineMode(false);
     await so(dae, `${tile("heron study")}.querySelector("[data-count=likes]").textContent.trim() === "1" && ${tile("heron study")}.querySelector("[data-count=comments]").textContent.trim() === "1"`, 20_000);
-    await priya.evaluate(`${SHARE}.click()`);
     await so(dae, `tiles().length >= 3`);
-    await so(priya, `space().querySelector(".composer-dialog") === null`, 20_000);
     await done(priya, dae);
   });
 
