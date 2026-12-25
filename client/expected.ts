@@ -160,6 +160,7 @@ export const EXPECTED: Record<string, Expect> = {
       personRow(key(args.thing), (r) => ({ ...r, pictures: next(r.pictures) })),
     ];
   },
+  go_private: (args, a) => [personRow(a.me, (r) => ({ ...r, private: yes(args) }))],
   take_handle: (args) => (args.within === undefined ? [personRow(key(args.thing), (r) => ({ ...r, handle: key(args.name) }))] : []),
   set_detail: (args) => {
     const [label, value] = [key(args.label), str(args.value)];

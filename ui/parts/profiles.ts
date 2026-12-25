@@ -19,6 +19,8 @@ interface PersonRow {
   both_know: readonly Key[];
   /** Whether the viewer sees what's on their page. */
   open: boolean;
+  /** Whether what's on their page is only for whom they let in. */
+  private: boolean;
   i_follow: boolean;
   follows_me: boolean;
   followers: number;
@@ -45,6 +47,7 @@ export interface Profile {
   bothIn: readonly Key[];
   bothKnow: readonly Key[];
   follow: FollowState;
+  isPrivate: boolean;
   followers: number;
   following: number;
 }
@@ -64,7 +67,7 @@ export function profileOf(r: PersonRow): Profile {
     id: r.key, name: r.name ?? "Someone", handle: r.handle ?? "", about: r.about ?? "", pronouns: detail(PRONOUNS),
     avatar: picture("avatar"), banner: picture("banner"), chosenColor, bannerColor: chosenColor ?? `hsl(${String(hueOf(r.key))} 45% 42%)`,
     bothIn: r.both_in, bothKnow: r.both_know,
-    follow: r.i_follow ? (r.open ? "following" : "requested") : r.follows_me ? "back" : "follow", followers: r.followers, following: r.following,
+    follow: r.i_follow ? (r.open ? "following" : "requested") : r.follows_me ? "back" : "follow", isPrivate: r.private, followers: r.followers, following: r.following,
   };
 }
 

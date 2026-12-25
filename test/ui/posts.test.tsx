@@ -91,7 +91,7 @@ test("a list is made with a name, private if it's to be, and gone to", async () 
 });
 
 test("a profile offers editing to its owner and following to others, and says when there are more posts than it counted", () => {
-  const p = (id: string) => profileOf({ key: id, handle: "dae", name: "dae", about: "herons", pictures: [], details: [], both_in: [], both_know: [], open: true, i_follow: false, follows_me: false, followers: 3, following: 1 });
+  const p = (id: string) => profileOf({ key: id, handle: "dae", name: "dae", about: "herons", pictures: [], details: [], both_in: [], both_know: [], open: true, private: false, i_follow: false, follows_me: false, followers: 3, following: 1 });
   const drawn = (id: string) => draw(() => profile(profileOptions.decode({}), { me: () => "me", profile: () => p(id), joined: () => null, posts: () => ({ n: 50, more: true }), follow: () => <button class="follow-me" />, tab: { get: () => null, set: () => undefined }, edit: () => undefined, back: () => null, icon }).draw());
   expect([drawn("me").querySelector(".profile-edit") !== null, drawn("me").querySelector(".follow-me") !== null]).toEqual([true, false]);
   const other = drawn("dae");

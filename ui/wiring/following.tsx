@@ -15,9 +15,6 @@ declare module "../compose.tsx" {
   }
 }
 
-/** Whether the viewer said their page is private. Nothing the server gives says how it is now, so it's kept as a setting beside doing it. */
-const PRIVATE = "private";
-
 function Button(props: { o: FollowingOptions; app: App; of: Of; who: Key }) {
   const { app, who } = props;
   const profile = createProfile(app.client, () => who);
@@ -52,15 +49,12 @@ export default module({
     noticeList: (o, app, of) => ({ name: "follow-requests", draw: () => <FollowRequests o={o} n={asking(app, of)} /> }),
   },
   make: (o, app, of) => {
-    const kept = app.setting(PRIVATE);
+    const profile = createProfile(app.client, () => (app.me === NOBODY ? null : app.me));
     return following(o, {
       ...asking(app, of),
       button: () => (app.space.item?.author == null ? <Button o={o} app={app} of={of} who={app.space.thing} /> : null),
-      isPrivate: () => (app.me === NOBODY ? null : kept.get() === true),
-      setPrivate: async (yes) => {
-        const done = await app.act("go_private", { yes });
-        return done.ok ? kept.set(yes ? true : null) : done;
-      },
+      isPrivate: () => readyValue(profile())?.isPrivate ?? null,
+      setPrivate: (yes) => app.act("go_private", { yes }),
     });
   },
 });
