@@ -45,6 +45,8 @@ pub struct Table {
     pub mark: bool,
     /// Ways to stand to something that its rows are: the name, the something's column, the person's.
     pub stands: Vec<(String, String, String)>,
+    /// A fact whose rows go along with the thing they're about.
+    pub shown: bool,
     /// When what a row says someone may, or what stands in a place, ends.
     pub until: Option<String>,
 }
@@ -165,6 +167,9 @@ impl Catalog {
         }
         for oid in sqlx::query_scalar::<_, sqlx::postgres::types::Oid>("select tbl::oid from mark").fetch_all(&mut *t).await? {
             tables.entry(oid.0).and_modify(|t| t.mark = true);
+        }
+        for oid in sqlx::query_scalar::<_, sqlx::postgres::types::Oid>("select tbl::oid from travels where shown").fetch_all(&mut *t).await? {
+            tables.entry(oid.0).and_modify(|t| t.shown = true);
         }
         for name in ["may", "placed", "refuses", "mute"] {
             tables.entry(names[name]).and_modify(|t| t.until = Some("until".into()));

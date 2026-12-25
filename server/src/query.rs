@@ -260,6 +260,40 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("search_in", db::SEARCH_IN, &[("words", Text, true), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count], Live::Again)
             .items("null::bigint").above(ALL),
         query("find", db::FIND, &[("start", Text, true), count], Live::Again),
+
+        query("pins", db::PINS, &[("place", Thing, true)], Live::Again)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(ALL_AND_ARG).when(&[("pinned.place", Arg(0))]),
+        query("invites", db::INVITES, &[("place", Thing, true)], Live::Again)
+            .ids(&["code"]).things(&["actor", "roles"]).right("invite", 0, false).above(ARG).when(&[("invite.to", Arg(0)), ("invites_paused.place", Arg(0))]),
+        query("roles", db::ROLES, &[("place", Thing, true)], Live::Again)
+            .ids(&["role"]).things(&["role", "includes.who"]).right("members", 0, false).above(ARG)
+            .when(&[("placed.place", Arg(0)), ("role.thing", Row("role")), ("named.thing", Row("role")), ("member.of", Row("role")), ("includes.of", Row("role")), ("may.thing", Arg(0))]),
+        query("emojis", db::EMOJIS, &[("places", Things, true)], Live::Again)
+            .ids(&["emoji"]).things(&["emoji", "place", "actor"]).above("$2::bigint[]").when(&[("emoji.place", Arg(0))]),
+        query("banned", db::BANNED, &[("place", Thing, true)], Live::Again)
+            .ids(&["person"]).things(&["person", "deed.who"]).right("expel", 0, false).above(ARG).when(&[("may.thing", Arg(0))]),
+        query("lists", db::LISTS, &[("person", Thing, true), ("thing", Thing, false)], Live::Again)
+            .ids(&["list"]).things(&["list"]).right("see", 0, false).above(ARG)
+            .when(&[("member.person", Arg(0)), ("placed.place", Row("list")), ("named.thing", Row("list")), ("list.thing", Row("list"))]),
+        query("labels", db::LABELS, &[("place", Thing, true)], Live::Again)
+            .ids(&["label"]).things(&["label"]).right("see", 0, true).above(ARG)
+            .when(&[("placed.place", Arg(0)), ("label.thing", Row("label")), ("named.thing", Row("label")), ("label_limit.place", Arg(0))]),
+        query("labeled", placed(db::LABELED, "$2", "p.rank"), &[("place", Thing, true), ("label", Thing, true), ("before", Int, false), count], Live::Again)
+            .items("$2::bigint").things(&["actor"]).right("see", 0, true).above(IN_PLACE).when(&[("labeled.label", Arg(1))]),
+        query("threads", db::THREADS, &[("place", Thing, true), ("closed", Yes, false), count], Live::Again)
+            .things(&["actor", "on"]).right("see", 0, true).above(ALL_AND_ARG)
+            .when(&[("placed.place", Arg(0)), ("channel.under", Arg(0)), ("placed.place", Row("thing")), ("member.of", Row("thing")), ("named.thing", Row("thing"))]),
+        query("follows", db::FOLLOWS, &[("person", Thing, true), ("they", Yes, false), ("before", Time, false), count], Live::Again)
+            .ids(&["person"]).things(&["person"]).right("see", 0, true).above(ARG).when(&[("follow.person", Arg(0)), ("follow.place", Arg(0))]),
+        query("welcome", db::WELCOME, &[("place", Thing, true)], Live::Again)
+            .ids(&[]).things(&["channels", "asks.poll", "asks.options.answer", "asks.options.roles"]).right("see", 0, false).above(ARG)
+            .when(&[("welcome.place", Arg(0)), ("guideline.place", Arg(0)), ("asks.place", Arg(0)), ("starts_with.place", Arg(0)), ("agreed.place", Arg(0))]),
+        query("epochs", db::EPOCHS, &[("place", Thing, true)], Live::Again)
+            .ids(&["epoch"]).things(&["actor", "readers"]).right("see", 0, true).above(ARG).when(&[("epoch_key.place", Arg(0))]),
+        query("feed_of", placed(db::FEED_OF, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count, ("list", Thing, true)], Live::Again)
+            .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
+            .above("array(select l.thing from placed l where l.place = $5) || $5 || array(select q.thing from q_ q where not q.shares)")
+            .when(&[("placed.place", Sql("array(select l.thing from placed l where l.place = $5) || $5"))]),
         query("made", db::MINE, &[("after", Thing, false), count], Live::Again)
             .items("null::bigint").things(&["places.place"]),
     ];
@@ -290,6 +324,8 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
     ("invited", "invited", "person", &["to"]),
     ("asked", "asked", "person", &["to"]),
     ("known_as", "known_as", "person", &["place"]),
+    ("known_detail", "known_detail", "person", &["place", "label"]),
+    ("ignored", "ignored", "person", &["who"]),
     ("later", "later", "person", &["id"]),
     ("part_mine", "part_mine", "person", &["part"]),
     ("amount", "amount", "holder", &["unit"]),
@@ -653,7 +689,7 @@ pub struct Answer {
     pub people: Vec<Named>,
 }
 
-const CARD: [&str; 11] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine", "profile"];
+const CARD: [&str; 12] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine", "profile", "edited_at"];
 
 /// The statement for a query: the query, and from the same snapshot everything else about its answer.
 pub fn statement(q: &Query, lsn: &str, parts: usize) -> String {
@@ -700,6 +736,7 @@ select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::tex
         s.push_str(",
   (select jsonb_agg(to_jsonb(p) order by p.rank nulls last, p.pos) from p_ p) as parts,
   (select jsonb_agg(jsonb_build_array(r.thing, r.kind, r.row_)) from a_, rows_of(a_.a) r) as kinds,
+  (select jsonb_agg(jsonb_build_array(f.thing, f.fact, f.row_)) from a_, facts_of(a_.a) f) as facts,
   (select jsonb_agg(jsonb_build_array(r.thing, r.how, r.target) order by r.how, r.target) from a_, refers r where r.thing = any (a_.a)) as refers,
   (select jsonb_agg(jsonb_build_array(x.thing, x.part, jsonb_build_object('epoch', x.epoch, 'format', x.format, 'cipher', encode(x.cipher, 'base64')))) from a_, sealed x where x.thing = any (a_.a)) as sealed,
   (select jsonb_agg(jsonb_build_array(m.thing, jsonb_build_object('type', f.type, 'size', f.size, 'arrived', f.arrived))) from a_, media m join file f on f.hash = m.file where m.thing = any (a_.a)) as files,
@@ -801,6 +838,13 @@ impl Asker<'_> {
                 row.remove("thing");
                 item.holds |= table.is_some_and(|t| t.holds);
                 item.value["is"][&name] = Value::Object(std::mem::take(row));
+            }
+            for mut f in list("facts")? {
+                let Some(item) = f[0].as_i64().and_then(|id| items.get_mut(&id)) else { continue };
+                let Some(name) = f[1].as_str().map(str::to_owned) else { continue };
+                if let Some(rows) = item.value["is"].as_object_mut().map(|is| is.entry(name).or_insert_with(|| json!([]))).and_then(Value::as_array_mut) {
+                    rows.push(f[2].take());
+                }
             }
             for (name, column) in [("refers", "refers"), ("sealed", "sealed")] {
                 for mut r in list(column)? {
@@ -948,6 +992,9 @@ impl Asker<'_> {
                 is[kind] = json!({column: r[column]});
             }
         }
+        if !r["body"].is_null() && !r["edited_at"].is_null() {
+            is["said"]["edited_at"] = r["edited_at"].clone();
+        }
         value.insert("author".into(), r["author"].clone());
         value.insert("made_at".into(), r["made_at"].clone());
         value.insert("is".into(), is);
@@ -972,7 +1019,10 @@ impl Asker<'_> {
         }
         if let Some(is) = item.get_mut("is").and_then(Value::as_object_mut) {
             for (kind, row) in is {
-                self.of_table(kind, row, f);
+                match row {
+                    Value::Array(rows) => rows.iter_mut().for_each(|r| self.of_table(kind, r, f)),
+                    row => self.of_table(kind, row, f),
+                }
             }
         }
         if let Some(m) = item.get_mut("mine") {
@@ -983,6 +1033,11 @@ impl Asker<'_> {
     pub fn marks(&self, marks: &mut Value, f: &mut dyn FnMut(&mut Value)) {
         for m in marks.as_array_mut().into_iter().flatten() {
             let what = m["what"].as_str().unwrap_or("").to_owned();
+            // A place they point at it from, which isn't a table of its own.
+            if what == "kept" {
+                f(&mut m["place"]);
+                continue;
+            }
             self.of_table(&what, m, f);
         }
     }
@@ -1012,29 +1067,23 @@ pub fn called<'a>(person: Option<&Uuid>, place: Option<&Uuid>, v: &Value, key: &
 
 /// Every value at these places in a row.
 fn at_paths(r: &mut Map<String, Value>, paths: &[Cow<'static, str>], f: &mut dyn FnMut(&mut Value)) {
-    fn one(v: &mut Value, f: &mut dyn FnMut(&mut Value)) {
+    fn at(v: &mut Value, path: &str, f: &mut dyn FnMut(&mut Value)) {
         match v {
-            Value::Array(a) => a.iter_mut().for_each(|v| one(v, f)),
-            Value::Number(_) => f(v),
+            Value::Array(a) => a.iter_mut().for_each(|v| at(v, path, f)),
+            Value::Object(o) if !path.is_empty() => {
+                let (outer, inner) = path.split_once('.').unwrap_or((path, ""));
+                if let Some(v) = o.get_mut(outer) {
+                    at(v, inner, f);
+                }
+            }
+            Value::Number(_) if path.is_empty() => f(v),
             _ => {}
         }
     }
     for p in paths {
-        match p.split_once('.') {
-            None => {
-                if let Some(v) = r.get_mut(&**p) {
-                    one(v, f);
-                }
-            }
-            Some((outer, inner)) => match r.get_mut(outer) {
-                Some(Value::Object(o)) => {
-                    if let Some(v) = o.get_mut(inner) {
-                        one(v, f);
-                    }
-                }
-                Some(Value::Array(a)) => a.iter_mut().filter_map(|v| v.get_mut(inner)).for_each(|v| one(v, f)),
-                _ => {}
-            },
+        let (outer, inner) = p.split_once('.').unwrap_or((p, ""));
+        if let Some(v) = r.get_mut(outer) {
+            at(v, inner, f);
         }
     }
 }

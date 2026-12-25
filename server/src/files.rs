@@ -139,7 +139,7 @@ async fn append(State(world): State<Arc<World>>, Path(h): Path<String>, headers:
     Ok(told(at, StatusCode::NO_CONTENT))
 }
 
-/// A media thing's bytes, for whoever may see the thing as any of the people they are.
+/// A media thing's bytes, for whoever may see it, or what it's the picture of, as any of the people they are.
 async fn read(State(world): State<Arc<World>>, Path(thing): Path<Uuid>, request: Request) -> Result<Response, Fault> {
     let account = session::find(&world, request.headers()).await?.map(|s| s.account);
     let nothing = || Fault(StatusCode::NOT_FOUND, "AN404", "there is nothing here".into());
@@ -148,7 +148,7 @@ async fn read(State(world): State<Arc<World>>, Path(thing): Path<Uuid>, request:
     }
     let found: Option<(Vec<u8>, String)> = sqlx::query_as(
         "select f.hash, f.type from thing t join media m on m.thing = t.id join file f on f.hash = m.file
-         where t.key = $1 and case when $2::uuid is null then can(null, 'see', t.id) else exists (select 1 from acts_as a where a.account = $2 and can(a.person, 'see', t.id)) end",
+         where t.key = $1 and case when $2::uuid is null then may_look(null, t.id) else exists (select 1 from acts_as a where a.account = $2 and may_look(a.person, t.id)) end",
     )
     .bind(thing)
     .bind(account)
