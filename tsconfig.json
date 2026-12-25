@@ -25,5 +25,5 @@
       "@lezer/*": ["./node_modules/@lezer/*"]
     }
   },
-  "include": ["src/**/*", "public/**/*.ts", "public/**/*.tsx", "test/**/*", "scripts/**/*"]
+  "include": ["client/**/*", "ui/**/*", "src/**/*", "public/**/*.ts", "public/**/*.tsx", "test/**/*", "scripts/**/*"]
 }

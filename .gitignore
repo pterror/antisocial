@@ -4,3 +4,4 @@ screenshots/
 dist/
 result*
 deps/
+.world/

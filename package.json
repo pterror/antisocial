@@ -60,7 +60,8 @@
     "babel-preset-solid": "1.9.16",
     "jose": "6",
     "oauth4webapi": "3",
-    "solid-js": "1.9.17"
+    "solid-js": "1.9.17",
+    "yjs": "13"
   },
   "version": "0.7.0",
   "bin": {

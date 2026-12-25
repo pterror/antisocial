@@ -1,0 +1,121 @@
+/** Where a client keeps what has to outlive it: acts not yet answered, and rows to start from next time. */
+import type { Args, Json, Key, Person } from "./protocol.ts";
+
+/** An act as it was done, until the server has answered it. */
+export interface Queued {
+  request: string;
+  person: Key;
+  act: string;
+  args: Args;
+  /** When it was done, in ms. */
+  at: number;
+  /** Counts up over all of a store's acts, whichever client put them there. */
+  n: number;
+}
+
+export interface KeptView {
+  /** Row ids with the version each was given as; without one it has changed since. */
+  rows: readonly (readonly [string, string | undefined, Readonly<Record<string, Json>>])[];
+  people: readonly Person[];
+  places?: readonly Key[];
+  /** Whether it was at the end of its place, where what's new goes. */
+  tail?: boolean;
+  /** When it was last written, in ms. */
+  at: number;
+}
+
+export interface Store {
+  acts(person: Key): Promise<Queued[]>;
+  putAct(q: Queued): Promise<void>;
+  dropAct(request: string): Promise<void>;
+  view(key: string): Promise<KeptView | undefined>;
+  putViews(views: readonly (readonly [string, KeptView | null])[]): Promise<void>;
+  /** Forgets everything of one person. */
+  forget(person: Key): Promise<void>;
+}
+
+/** Keeps nothing past the program's end. */
+export function memoryStore(): Store {
+  const acts = new Map<string, Queued>();
+  const views = new Map<string, KeptView>();
+  return {
+    acts: (person) => Promise.resolve([...acts.values()].filter((a) => a.person === person).sort((a, b) => a.n - b.n)),
+    putAct: (q) => {
+      acts.set(q.request, q);
+      return Promise.resolve();
+    },
+    dropAct: (request) => {
+      acts.delete(request);
+      return Promise.resolve();
+    },
+    view: (key) => Promise.resolve(views.get(key)),
+    putViews: (list) => {
+      for (const [k, v] of list) {
+        if (v === null) views.delete(k);
+        else views.set(k, v);
+      }
+      return Promise.resolve();
+    },
+    forget: (person) => {
+      for (const [k, a] of acts) if (a.person === person) acts.delete(k);
+      for (const k of views.keys()) if (k.startsWith(`${person} `)) views.delete(k);
+      return Promise.resolve();
+    },
+  };
+}
+
+const asked = <T>(r: IDBRequest<T>): Promise<T> =>
+  new Promise((yes, no) => {
+    r.onsuccess = () => { yes(r.result); };
+    r.onerror = () => { no(r.error ?? new Error("the browser's database failed")); };
+  });
+const finished = (t: IDBTransaction): Promise<void> =>
+  new Promise((yes, no) => {
+    t.oncomplete = () => { yes(); };
+    t.onabort = t.onerror = () => { no(t.error ?? new Error("the browser's database failed")); };
+  });
+
+/** How many views are kept, the last written ones. */
+const VIEWS = 300;
+
+/** In the browser's IndexedDB, shared by its tabs. */
+export async function browserStore(name = "world"): Promise<Store> {
+  const open = indexedDB.open(name, 1);
+  open.onupgradeneeded = () => {
+    open.result.createObjectStore("acts", { keyPath: "request" }).createIndex("person", "person");
+    open.result.createObjectStore("views").createIndex("at", "at");
+  };
+  const db = await asked(open);
+  // Another tab may bring a newer shape of it; holding on would keep that tab waiting.
+  db.onversionchange = () => { db.close(); };
+  const write = (store: string, fn: (s: IDBObjectStore) => void): Promise<void> => {
+    const t = db.transaction(store, "readwrite", { durability: "relaxed" });
+    fn(t.objectStore(store));
+    return finished(t);
+  };
+  const prune = async () => {
+    const at = db.transaction("views").objectStore("views").index("at");
+    const extra = (await asked(at.count())) - VIEWS;
+    if (extra <= 0) return;
+    const keys = await asked(at.getAllKeys(null, extra));
+    await write("views", (s) => { for (const k of keys) s.delete(k); });
+  };
+  void prune().catch(() => undefined);
+  return {
+    acts: async (person) => ((await asked(db.transaction("acts").objectStore("acts").index("person").getAll(person))) as Queued[]).sort((a, b) => a.n - b.n),
+    putAct: (q) => write("acts", (s) => { s.put(q); }),
+    dropAct: (request) => write("acts", (s) => { s.delete(request); }),
+    view: (key) => asked(db.transaction("views").objectStore("views").get(key) as IDBRequest<KeptView | undefined>),
+    putViews: (list) => write("views", (s) => {
+      for (const [k, v] of list) {
+        if (v === null) s.delete(k);
+        else s.put(v, k);
+      }
+    }),
+    forget: async (person) => {
+      await write("views", (s) => { s.delete(IDBKeyRange.bound(`${person} `, `${person} \uffff`)); });
+      const mine = await asked(db.transaction("acts").objectStore("acts").index("person").getAllKeys(person));
+      await write("acts", (s) => { for (const k of mine) s.delete(k); });
+    },
+  };
+}
