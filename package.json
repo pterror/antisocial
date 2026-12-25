@@ -7,7 +7,7 @@
   },
   "scripts": {
     "world": "bun run ui/serve.ts",
-    "check": "tsc --noEmit -p . && eslint --max-warnings 0 .",
+    "check": "bun --bun tsc --noEmit -p . && bun --bun eslint --max-warnings 0 .",
     "test": "bun test",
     "icons": "bun run scripts/icons.ts"
   },
