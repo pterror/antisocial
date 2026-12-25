@@ -633,6 +633,8 @@ export class Client {
       const direct = h.view.rows.get(thing) as unknown as Row | undefined;
       if (direct?.item != null) return direct.item;
     }
+    // Where rows aren't by their thing's key: a feed's.
+    for (const h of this.held.values()) for (const r of h.view.rows.values()) if (r.thing === thing && r.item != null) return r.item as unknown as Item;
     for (const h of this.held.values()) {
       for (const r of h.view.rows.values()) for (const p of (r as unknown as Row).item?.parts ?? []) if (p.thing === thing && p.item != null) return p.item;
     }
@@ -642,7 +644,7 @@ export class Client {
   private newest(place: Key): number {
     let n = 0;
     for (const h of this.held.values()) {
-      if (h.view.name === "place" && h.view.args.place === place && h.view.args.before === undefined) n = Math.max(n, h.view.last);
+      if (((h.view.name === "place" && h.view.args.place === place) || h.view.places?.has(place) === true) && h.view.args.before === undefined) n = Math.max(n, h.view.last);
     }
     return n;
   }

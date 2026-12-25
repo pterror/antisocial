@@ -1,3 +1,4 @@
+import { placeLine } from "../../client/index.ts";
 import { module } from "../compose.tsx";
 import { createThing, createTimeline } from "../live.ts";
 import { threadView, threadViewCommands, threadViewOptions } from "../modules/thread-view.tsx";
@@ -16,7 +17,7 @@ export default module({
       open: (id) => {
         const { thing, live } = createThing(app.client, () => id);
         const about = createThing(app.client, () => { const on = threads.row(id)?.on ?? null; return on === channel() ? null : on; });
-        return { thread: thing, refused: () => live.refused() !== null || (live.current() && thing() === null), closed: () => threads.row(id)?.closed === true, about: about.thing, said: createTimeline(app.client, () => id, () => COUNTED) };
+        return { thread: thing, refused: () => live.refused() !== null || (live.current() && thing() === null), closed: () => threads.row(id)?.closed === true, about: about.thing, said: createTimeline(app.client, () => placeLine(id), COUNTED) };
       },
       say: async (place, text) => app.act("say", { place, text, ...(await mentionedIn(app, of)(text)) }),
       provide: app.provide,

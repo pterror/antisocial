@@ -1,5 +1,5 @@
 import { createMemo } from "solid-js";
-import type { Key, Row } from "../../client/index.ts";
+import { placeLine, type Key, type Row } from "../../client/index.ts";
 import { speak } from "../../public/live.ts";
 import { module } from "../compose.tsx";
 import { called, isThread, words } from "../item.ts";
@@ -28,8 +28,8 @@ const threads = (r: Row) => isThread(r.item);
 
 /** A list with only some of its rows. */
 const only = (list: PlaceList, keep: (r: Row) => boolean): PlaceList => {
-  const rows = createMemo(() => list.rows().filter(keep));
-  return { ...list, rows, ids: createMemo(() => rows().map((r) => r.thing)) };
+  const ids = createMemo(() => list.ids().filter((id) => { const r = list.row(id); return r !== undefined && keep(r); }));
+  return { ...list, ids, rows: createMemo(() => ids().flatMap((id) => list.row(id) ?? [])) };
 };
 
 export default module({
@@ -38,7 +38,7 @@ export default module({
   commands: feedCommands,
   make: (o, app, of) => {
     const place = () => app.shown?.thing ?? null;
-    const source = of.lent("source", app).find((s) => s.name === o.source)?.open() ?? { list: createTimeline(app.client, place, () => FIRST), of: place };
+    const source = of.lent("source", app).find((s) => s.name === o.source)?.open() ?? { list: createTimeline(app.client, () => { const p = place(); return p === null ? null : placeLine(p); }, FIRST), of: place };
     const arrange = of.lent("arrange", app);
     const read = of.lent("reading", app)[0];
     const reacting = of.lent("reacting", app)[0];

@@ -4,7 +4,7 @@
  */
 import { batch, createComputed, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import { Timeline, type Args, type Client, type Fields, type Key, type Refusal, type Row } from "../client/index.ts";
+import { Timeline, type Args, type Client, type Fields, type Key, type Line, type Refusal, type Row } from "../client/index.ts";
 import type { Loaded } from "../public/space/read.ts";
 
 export interface Live<T> {
@@ -109,24 +109,23 @@ export interface PlaceList extends Live<Row> {
   whole: Accessor<boolean>;
 }
 
-/** What's in a place from its newest back, as far as somebody has gone; `count` at first. */
-export function createTimeline(client: Client, place: () => Key | null, count: (place: Key) => number): PlaceList {
+/** What's in a line from its newest back, as far as somebody has gone; `count` at first. */
+export function createTimeline(client: Client, of: () => Line | null, count: number): PlaceList {
   const [held, setHeld] = createStore<Held>({});
   const [ids, setIds] = createSignal<readonly string[]>([]);
   const [state, setState] = createSignal<{ ready: boolean; current: boolean; whole: boolean; refused: Refusal | null }>({ ready: false, current: false, whole: false, refused: null }, { equals: (a, b) => a.ready === b.ready && a.current === b.current && a.whole === b.whole && a.refused === b.refused });
   let line: Timeline | null = null;
-  const at = createMemo(place);
+  const at = createMemo(of, null, { equals: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) });
   createComputed(() => {
     const p = at();
-    const t = p === null ? null : new Timeline(client, p, untrack(() => count(p)));
+    const t = p === null ? null : new Timeline(client, p, count);
     line = t;
     const all = () => {
-      const rows = t?.rows() ?? [];
-      const now = new Set(rows.map((r) => r.thing));
+      const rows: ReadonlyMap<string, Row> = t?.rows() ?? new Map<string, Row>();
       batch(() => {
-        for (const id of Object.keys(held)) if (!now.has(id)) put(setHeld, held, id, undefined);
-        for (const r of rows) if (held[r.thing] === undefined) put(setHeld, held, r.thing, r as unknown as Fields);
-        setIds(rows.map((r) => r.thing));
+        for (const id of Object.keys(held)) if (!rows.has(id)) put(setHeld, held, id, undefined);
+        for (const [id, r] of rows) if (held[id] === undefined) put(setHeld, held, id, r as unknown as Fields);
+        setIds([...rows.keys()]);
         setState(t === null ? { ready: false, current: false, whole: false, refused: null } : { ready: t.state === "ready", current: t.current, whole: t.whole, refused: t.refusal });
       });
     };
@@ -134,7 +133,7 @@ export function createTimeline(client: Client, place: () => Key | null, count: (
     if (t === null) return;
     t.watch((rows, order) => {
       batch(() => {
-        for (const id of rows ?? []) if (held[id] !== undefined) { const r = t.row(id); if (r !== undefined) put(setHeld, held, id, r as unknown as Fields); }
+        for (const id of rows ?? []) if (held[id] !== undefined) { const r = t.rows().get(id); if (r !== undefined) put(setHeld, held, id, r as unknown as Fields); }
         if (order || state().current !== t.current || state().refused !== t.refusal || state().whole !== t.whole || !state().ready) all();
       });
     });

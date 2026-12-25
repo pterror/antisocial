@@ -1,6 +1,6 @@
 /** Several clients of the real server: what each shows is what is so, also after being away. */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Timeline, memoryStore, newKey, type Client, type Key, type Opened, type Row } from "../../client/index.ts";
+import { placeLine, Timeline, memoryStore, newKey, type Client, type Key, type Opened, type Row } from "../../client/index.ts";
 import { declare, mediaArgs, mediaPath } from "../../client/files.ts";
 import { openText } from "../../client/text.ts";
 import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
@@ -198,29 +198,67 @@ describe.skipIf(!canRun)("the client", () => {
     va.close();
   }, 20_000);
 
+  const said = (t: Timeline) => words([...t.rows().values()]);
+
   test("a timeline has no gaps, however much arrives", async () => {
     const at = await channel("long");
     for (let i = 0; i < 30; i++) a.act("say", { place: at, text: String(i), key: newKey() });
     await until(() => a.waiting === 0, "said", 10_000);
-    const t = new Timeline(b, at, 10);
+    const t = new Timeline(b, placeLine(at), 10);
     await until(() => t.settled, "open");
-    expect(words(t.rows())).toEqual(Array.from({ length: 10 }, (_, i) => String(29 - i)));
+    expect(said(t)).toEqual(Array.from({ length: 10 }, (_, i) => String(29 - i)));
     t.older(10);
     await until(() => t.settled, "more");
-    expect(words(t.rows()).length).toBe(20);
+    expect(said(t).length).toBe(20);
     expect(t.whole).toBe(false);
     for (let i = 30; i < 260; i++) a.act("say", { place: at, text: String(i), key: newKey() });
-    await until(() => a.waiting === 0 && words(t.rows())[0] === "259", "the rest", 30_000);
+    await until(() => a.waiting === 0 && said(t)[0] === "259", "the rest", 30_000);
     await until(() => t.settled, "gathered");
-    expect(words(t.rows())).toEqual(Array.from({ length: 250 }, (_, i) => String(259 - i)));
+    expect(said(t)).toEqual(Array.from({ length: 250 }, (_, i) => String(259 - i)));
     t.older(50);
     await until(() => t.whole, "to the start");
-    expect(words(t.rows())).toEqual(Array.from({ length: 260 }, (_, i) => String(259 - i)));
+    expect(said(t)).toEqual(Array.from({ length: 260 }, (_, i) => String(259 - i)));
     // An old one, that the server's newest no longer has, still changes where it's shown.
-    const old = t.rows().find((r) => r.item?.is?.said?.body === "55");
+    const old = [...t.rows().values()].find((r) => r.item?.is?.said?.body === "55");
     await ok(a, "change", { thing: old?.thing ?? "", text: "fifty-five" });
-    await until(() => words(t.rows()).includes("fifty-five"), "the change arrives");
+    await until(() => said(t).includes("fifty-five"), "the change arrives");
     t.close();
+  }, 60_000);
+
+  test("neither does one of several people's, where a thing is there for each who passed it on", async () => {
+    const cy = await someone(server, "Cy");
+    const c = cy.client();
+    const list = newKey();
+    await ok(c, "create_list", { key: list, name: "them", open: false });
+    for (const who of [ana.person, ben.person]) {
+      await ok(c, "follow", { place: who });
+      await ok(c, "put", { thing: who, place: list, shares: false });
+    }
+    const post = async (n: number) => { const by = n % 2 === 0 ? a : b; await ok(by, "say", { place: by.person, text: String(n), key: newKey() }); };
+    for (let i = 0; i < 25; i++) await post(i);
+    const down = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => String(from - i));
+    for (const line of [{ view: "feed", args: {} }, { view: "feed_of", args: { list } }] as const) {
+      const start = line.view === "feed" ? 25 : 40;
+      const t = new Timeline(c, line, 10);
+      await until(() => t.settled && t.current, "open");
+      expect(said(t)).toEqual(down(start - 1, start - 10));
+      t.older(5);
+      await until(() => t.settled, "more");
+      expect(said(t)).toEqual(down(start - 1, start - 15));
+      for (let i = start; i < start + 15; i++) await post(i);
+      await until(() => said(t)[0] === String(start + 14) && t.settled, "the rest");
+      // It may have gone further back than was asked, to be sure that nothing's left out.
+      expect(said(t).length).toBeGreaterThanOrEqual(30);
+      expect(said(t)).toEqual(down(start + 14, start + 15 - said(t).length));
+      t.close();
+    }
+    const t = new Timeline(c, { view: "feed", args: {} }, 10);
+    await until(() => t.current, "open");
+    const [first] = t.rows().values();
+    await ok(b, "put", { thing: first?.thing ?? "", place: b.person, shares: false });
+    await until(() => said(t)[1] === said(t)[0], "passed on");
+    t.close();
+    await c.close();
   }, 60_000);
 
   test("unread counts, mentions, and being read elsewhere", async () => {

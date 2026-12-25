@@ -286,6 +286,7 @@ export class View {
     switch (this.name) {
       case "place":
       case "from":
+      case "feed":
         return this.tail || e.rows.has(id);
       case "arranged":
         return row.rank != null;
