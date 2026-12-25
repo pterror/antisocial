@@ -39,8 +39,7 @@ async fn a_change_reaches_those_who_have_it_open_as_what_it_is() {
     bo.act("like", json!({"thing": first})).await;
     let m = ada.find("the like", |m| m["thing"] == json!(first) && m.get("counts").is_some()).await;
     assert_eq!(m["counts"]["liked"], 1);
-    let m = bo.find("mine", |m| m["mine"] == json!(first)).await;
-    assert_eq!(m["marks"][0]["what"], "liked");
+    bo.find("mine", |m| m["mine"] == json!(first) && m["marks"][0]["what"] == "liked").await;
     assert!(!ada.settle().await.iter().any(|m| m.get("mine").is_some()), "nobody is told whose like it is this way");
 
     // No act lets people change their own name: `rename` needs `write`, which nobody has over a person.
@@ -106,6 +105,10 @@ async fn someone_appears_as_what_they_choose_to_be_in_a_place() {
     assert_eq!((&entry["person"], &entry["place"], &entry["profile"]), (&json!(ada.key()), &json!(room), &json!(fox)));
     ada.act("rename", json!({"thing": fox, "name": "the red fox"})).await;
     bo.find("the fox's new name", |m| is(m, "the red fox")).await;
+
+    // Their own name is theirs to change.
+    ada.act("rename", json!({"thing": ada.key(), "name": "ada l."})).await;
+    bo.find("their new name", |m| is(m, "ada l.")).await;
 
     // Only there.
     let (_, m) = bo.open("place", json!({"place": elsewhere})).await;
