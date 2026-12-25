@@ -24,6 +24,7 @@ import { useCommand, useCommands } from "../public/use-command.ts";
 import type { People } from "./people.ts";
 import { pictureOf } from "./people.ts";
 import { Page, type PageProps } from "./page.tsx";
+import { searchAddress } from "./parts/sites.ts";
 import type { Settings } from "./settings.ts";
 import type { Site } from "./site.ts";
 import { SiteInfo } from "./site-info.tsx";
@@ -33,14 +34,20 @@ export const SITES: readonly Site[] = Object.values(sites).sort((a, b) => a.rank
 const homeOf = (s: Site): string => `https://${s.host}/`;
 const siteOf = (url: string): Site | null => (URL.canParse(url) ? (SITES.find((s) => s.host === new URL(url).host) ?? null) : null);
 
-/** What the address bar would load for what was typed: a URL, a bare host, or a site's name. */
+/** A host, with or without a path: no spaces, and a dot or a port. Anything else typed is searched for. */
+const looksLikeAddress = (t: string): boolean => !/\s/.test(t) && (/^[^/]+\.[a-z0-9-]{2,}(\/|:|$)/i.test(t) || /^localhost(:\d+)?(\/|$)/.test(t));
+
+/** What the address bar would load for what was typed: a URL, a bare host, a site's name, or else a search. */
 function resolveTyped(typed: string): string {
   const t = typed.trim();
   if (t === "" || t === NEW_TAB) return NEW_TAB;
   if (t === KEYS_PAGE) return KEYS_PAGE;
   const site = SITES.find((s) => s.name.toLowerCase() === t.toLowerCase() || s.host === t.toLowerCase().replace(/\/$/, ""));
   if (site !== undefined) return homeOf(site);
-  const url = /^https?:\/\//.test(t) ? t : `https://${t}`;
+  const address = /^https?:\/\//.test(t);
+  const found = address || looksLikeAddress(t) ? null : searchAddress(t);
+  if (found !== null) return found;
+  const url = address ? t : `https://${t}`;
   return URL.canParse(url) ? new URL(url).href : url;
 }
 

@@ -22,6 +22,10 @@ export interface Links {
   invite?: (code: string) => string;
   /** A page of the site by name (`home`, `explore`, …), or null where it has none. */
   named: (name: string) => string | null;
+  /** Results on this site for some words, under one of the results' tabs. Absent where searching leads to another site. */
+  search?: (words: string, tab: string | null) => string;
+  /** What the address asks to be found, if it does. */
+  asked?: { words: string; tab: string | null };
 }
 
 /** What one address shows. */
@@ -42,6 +46,8 @@ export interface Plan {
   /** An item for the list to go to, and mark. */
   at?: Key | null;
   page: string | null;
+  /** Whether a page that's the viewer's own (`me`) is drawn for a visitor too, who has nothing on it: one that leads to what others made. */
+  visitors?: boolean;
   links: Links;
   title: (space: string, shown: string) => string;
 }
@@ -53,6 +59,13 @@ export interface Site {
   /** Where it is among the sites on a new tab, lowest first. */
   rank: number;
   settings?: string;
-  /** What's at an address of it; null for one that isn't. */
+  /** What's at an address of it; null for one that isn't. `me` is `NOBODY` for a visitor. */
   at: (url: URL, me: Key) => Plan | null;
+  /**
+   * The address where it shows something, by that thing and what it's in, nearest first; null for
+   * what it doesn't show. Whoever leads to things of any kind (a search over everything) asks each site.
+   */
+  shows?: (chain: readonly Row[]) => string | null;
+  /** The address of what it finds everywhere for some words, for a site that searches; other sites and the address bar lead there. */
+  search?: (words: string) => string;
 }

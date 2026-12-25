@@ -4,6 +4,7 @@
  * a reload; and what passes by. There is nothing of any screen in it.
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
+import { EXPECTED_LISTS } from "./expected-lists.ts";
 import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
 import { memoryStore, type KeptView, type Queued, type Store } from "./store.ts";
@@ -127,7 +128,7 @@ export class Client {
   private readonly held = new Map<string, Held>();
   private readonly numbers = new Map<number, Held>();
   private readonly known = new Map<string, Person>();
-  private readonly expects = new Map<string, Expect>(Object.entries(EXPECTED));
+  private readonly expects = new Map<string, Expect>(Object.entries({ ...EXPECTED, ...EXPECTED_LISTS }));
   private pending: Pending[] = [];
   private next = 1;
   private lastN = 0;
@@ -634,6 +635,8 @@ export class Client {
       const direct = h.view.rows.get(thing) as unknown as Row | undefined;
       if (direct?.item != null) return direct.item;
     }
+    // Where rows aren't by their thing's key: a feed's.
+    for (const h of this.held.values()) for (const r of h.view.rows.values()) if (r.thing === thing && r.item != null) return r.item as unknown as Item;
     for (const h of this.held.values()) {
       for (const r of h.view.rows.values()) for (const p of (r as unknown as Row).item?.parts ?? []) if (p.thing === thing && p.item != null) return p.item;
     }
@@ -643,7 +646,7 @@ export class Client {
   private newest(place: Key): number {
     let n = 0;
     for (const h of this.held.values()) {
-      if (h.view.name === "place" && h.view.args.place === place && h.view.args.before === undefined) n = Math.max(n, h.view.last);
+      if (((h.view.name === "place" && h.view.args.place === place) || h.view.places?.has(place) === true) && h.view.args.before === undefined) n = Math.max(n, h.view.last);
     }
     return n;
   }

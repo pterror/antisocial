@@ -12,7 +12,7 @@ const { moderation, moderationOptions } = await import("../../ui/modules/moderat
 const { friends, friendsOptions } = await import("../../ui/modules/friends.tsx");
 const { EXPECTED } = await import("../../client/expected.ts");
 
-const person = (more: Partial<Parameters<typeof profileOf>[0]> = {}) => profileOf({ key: "dae", handle: "daedraws", name: "dae", about: "herons", pictures: [], details: [], both_in: [], both_know: [], ...more });
+const person = (more: Partial<Parameters<typeof profileOf>[0]> = {}) => profileOf({ key: "dae", handle: "daedraws", name: "dae", about: "herons", pictures: [], details: [], both_in: [], both_know: [], open: true, i_follow: false, follows_me: false, followers: 0, following: 0, ...more });
 
 test("a profile takes its pronouns and banner's color from the person's details, and a color of its own where theirs isn't one", () => {
   const p = person({ details: [{ label: "pronouns", value: "they/them" }, { label: "banner color", value: "#5865f2" }], pictures: [{ use: "avatar", picture: "pic" }] });

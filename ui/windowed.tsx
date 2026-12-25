@@ -6,7 +6,7 @@
  * (selection, grouping) and `reveal`; `move` steps the selection. Rank 0 is the newest item; with
  * `fromEnd` it's drawn at the bottom and the view starts there, as a chat does.
  */
-import { arrayCount, arrayKeysAt, arrayList, arrayLocate, arrayStep, cell, flowMount, mark, measure, measuredRows, move, place, posInSet, render, reveal, sizer, viewport, visibleRanks, windowing } from "@pterror/interact-list";
+import { arrayCount, arrayKeysAt, arrayList, arrayLocate, arrayStep, bottomIn, cell, flowMount, keepInPlace, mark, measure, measuredRows, move, place, posInSet, render, reveal, sizer, topIn, viewFrom, viewFromBottom, viewport, visibleRanks, windowing } from "@pterror/interact-list";
 import { componentItems } from "@pterror/interact-solid";
 import { createEffect, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import type { Key, Row as Item } from "../client/index.ts";
@@ -26,20 +26,14 @@ interface Watched<T> {
   watch: (listener: () => void) => () => void;
 }
 
-/** What a scroll container shows, measured from its bottom: the shape `viewport` gives, for lists drawn bottom up. */
-function fromBottom(element: HTMLElement): Watched<{ start: number; end: number }> & { scrollBy: (px: number) => void; stop: () => void } {
-  const inner = viewport(element);
-  return {
-    get: () => {
-      const start = element.scrollHeight - element.scrollTop - element.clientHeight;
-      return { start, end: start + element.clientHeight };
-    },
-    watch: inner.watch,
-    scrollBy: (px) => {
-      element.scrollTop -= px;
-    },
-    stop: inner.stop,
-  };
+/** What an element scrolls in: itself where the stylesheet has it scroll (a chat's column), else the page or whatever of it scrolls. */
+function scrollerOf(element: Element): Element {
+  for (let at: Element | null = element; at !== null; ) {
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+    const root: Node = at.getRootNode();
+    at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return document.scrollingElement ?? document.documentElement;
 }
 
 /** A layout counted from the list's bottom, placed from its top: where `place` puts a row of a list drawn bottom up. */
@@ -141,7 +135,7 @@ const START_SETTLE = 300;
  */
 export function Windowed(props: WindowedProps) {
   const { list: held, place: here, fromEnd, group, motion } = props;
-  let scroller!: HTMLDivElement;
+  let box!: HTMLDivElement;
   let list!: HTMLOListElement;
   const row = (id: string) => held.row(id);
   let live: { by: (n: number) => void; selected: () => Item | undefined } | null = null;
@@ -151,13 +145,21 @@ export function Windowed(props: WindowedProps) {
   }
 
   onMount(() => {
+    const scroller = scrollerOf(box);
     const keys = arrayList<string>(untrack(held.ids));
     const source = { ...arrayKeysAt(keys), locate: arrayLocate(keys.keys), count: arrayCount(keys), step: arrayStep(keys.keys) };
     const layout = measuredRows<string>(ESTIMATE);
-    const shown = fromEnd ? fromBottom(scroller) : viewport(scroller);
+    const visible = viewport(scroller);
+    const top = topIn(list, scroller);
+    const shown = fromEnd ? viewFromBottom({ visible, bottom: bottomIn(list, scroller) }) : viewFrom({ visible, top });
     const selected = cell<string | undefined>(undefined);
+    /** The item kept where it is on the screen. */
+    const steady = cell<string | undefined>(undefined);
     const windowed = windowing({
-      keep: { get: () => { const k = selected.get(); return k === undefined ? [] : [k]; }, watch: (listener) => selected.watch(() => { listener(); }) },
+      keep: {
+        get: () => [...new Set([selected.get(), steady.get()].filter((k) => k !== undefined))],
+        watch: (listener) => { const stops = [selected, steady].map((c) => c.watch(() => { listener(); })); return () => { for (const stop of stops) stop(); }; },
+      },
       keysAt: source,
       locate: source.locate,
       ranks: visibleRanks({ count: source.count, layout, visible: shown }),
@@ -233,16 +235,16 @@ export function Windowed(props: WindowedProps) {
         arrived?.(t);
         return;
       }
+      if (!fromEnd) return;
       stopStart();
       started = true;
-      scroller.scrollTop = fromEnd ? scroller.scrollHeight : 0;
+      scroller.scrollTop = scroller.scrollHeight;
       fromEndPx = 0;
     };
     const seen = () => {
       const t = newest();
       if (reading === null || !started || t === undefined || t.waiting !== undefined || document.visibilityState !== "visible") return;
-      const gap = fromEnd ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight : scroller.scrollTop;
-      if (gap <= AT_END) reading.reached(here, t.pos);
+      if (shown.get().start <= AT_END) reading.reached(here, t.pos);
     };
     /** Asks for more once what's held ends less than two screens from what's in view. */
     const more = () => {
@@ -268,6 +270,24 @@ export function Windowed(props: WindowedProps) {
       scroller.addEventListener("scroll", keepEnd);
       resized.observe(list);
       resized.observe(scroller);
+    }
+    // Drawn from the newest down, what's being read stays where it is while others arrive above it or are measured; with the newest in view, what arrives is seen to.
+    else {
+      // Near the page's end, the scroll that keeps it can stop short until the list has grown to its new height; that isn't the reader scrolling, so the item held stays the same and is put right once it has.
+      let ours = false;
+      stops.push(keepInPlace({
+        visible: { get: shown.get, watch: (listener) => shown.watch(() => { if (ours) ours = false; else listener(); }) },
+        scrollBy: (px) => {
+          if (shown.get().start <= 0) return;
+          const before = scroller.scrollTop;
+          shown.scrollBy(px);
+          ours = scroller.scrollTop !== before;
+        },
+        layout,
+        drawn: windowed,
+        prefer: selected.get,
+        hold: (k) => { steady.set(k); },
+      }));
     }
     // The rows are drawn after what's placed them, so what they hold is known first.
     createEffect(on([held.ids, held.whole], ([ids]) => {
@@ -346,7 +366,7 @@ export function Windowed(props: WindowedProps) {
           else if (pending === null && rank >= 0) {
             // Placed where the layout estimates, which draws it, and then exactly.
             pending = all[rank] ?? null;
-            scroller.scrollTop = fromEnd ? fromTop(layout, source.count).place(rank).y : layout.place(rank).y;
+            scroller.scrollTop = top.get() + (fromEnd ? fromTop(layout, source.count).place(rank).y : layout.place(rank).y);
           }
           if (reachedIt && (rank < 0 || place())) {
             const at = all[rank];
@@ -371,7 +391,7 @@ export function Windowed(props: WindowedProps) {
       for (const stop of stops) stop();
       rendered.stop();
       stopSizer();
-      shown.stop();
+      visible.stop();
       list.replaceChildren();
     });
   });
@@ -389,7 +409,7 @@ export function Windowed(props: WindowedProps) {
   }, () => props.keys && live?.selected() !== undefined);
 
   return (
-    <div class="items-scroll" data-from={fromEnd ? "end" : "start"} ref={scroller}>
+    <div class="items-scroll" data-from={fromEnd ? "end" : "start"} ref={box}>
       <ol class="items" aria-label={props.label} aria-busy={!held.ready()} ref={list} />
       <Show when={held.ready() && held.whole() && held.ids().length === 0}>{props.empty}</Show>
     </div>

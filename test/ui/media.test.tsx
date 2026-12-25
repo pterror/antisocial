@@ -22,7 +22,7 @@ test("files are read from the parts, in order; one whose bytes aren't all there 
 });
 
 test("each file is drawn by its type: a picture at its size, a video with its frame, a sound, anything else by name", () => {
-  const host = draw(() => attachments(attachmentsOptions.decode({}), { src, players: [], slides: null, icon }).item(message(file("a", "image/png", { width: 400, height: 300 }), file("b", "video/webm", { poster: "p" }), file("c", "audio/ogg"), file("d", "text/plain"))));
+  const host = draw(() => attachments(attachmentsOptions.decode({}), { src, players: [], slides: null, like: null, icon }).item(message(file("a", "image/png", { width: 400, height: 300 }), file("b", "video/webm", { poster: "p" }), file("c", "audio/ogg"), file("d", "text/plain"))));
   const img = host.querySelector("img.attachment-image");
   expect(["src", "width", "height"].map((x) => img?.getAttribute(x))).toEqual(["/media/a", "400", "300"]);
   expect(host.querySelector(".attachment")?.getAttribute("style")).toContain("--media-shape: 400 / 300");
@@ -36,7 +36,7 @@ test("the first player that takes a file draws it; what places slides is given t
   let slides: readonly Slide[] = [];
   const row = message(file("a", "image/png"), file("b", "video/webm"), file("c", "audio/ogg"));
   const [item, setItem] = createSignal(row.item);
-  const host = draw(() => attachments(attachmentsOptions.decode({}), { src, players, icon, slides: (s) => { slides = s; return <div class="arranged">{s.map((x) => x.view())}</div>; } }).item({ thing: "m", pos: 1, get item() { return item(); } }));
+  const host = draw(() => attachments(attachmentsOptions.decode({}), { src, players, icon, like: null, slides: (s) => { slides = s; return <div class="arranged">{s.map((x) => x.view())}</div>; } }).item({ thing: "m", pos: 1, get item() { return item(); } }));
   await settled();
   expect(slides.map((s) => [s.key, s.video])).toEqual([["a", false], ["b", true]]);
   const drawn = host.querySelector(".arranged .took-video");

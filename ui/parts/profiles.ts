@@ -17,7 +17,16 @@ interface PersonRow {
   details: readonly { label: string; value: string }[];
   both_in: readonly Key[];
   both_know: readonly Key[];
+  /** Whether the viewer sees what's on their page. */
+  open: boolean;
+  i_follow: boolean;
+  follows_me: boolean;
+  followers: number;
+  following: number;
 }
+
+/** How the viewer stands to somebody they can follow: they do, they asked to, that person follows them, or neither. */
+export type FollowState = "follow" | "back" | "following" | "requested";
 
 export interface Profile {
   id: Key;
@@ -35,6 +44,9 @@ export interface Profile {
   /** The communities the viewer is in too, and the friends they both have. */
   bothIn: readonly Key[];
   bothKnow: readonly Key[];
+  follow: FollowState;
+  followers: number;
+  following: number;
 }
 
 /** The headings under which someone's details keep what profiles here draw in places of their own. */
@@ -52,6 +64,7 @@ export function profileOf(r: PersonRow): Profile {
     id: r.key, name: r.name ?? "Someone", handle: r.handle ?? "", about: r.about ?? "", pronouns: detail(PRONOUNS),
     avatar: picture("avatar"), banner: picture("banner"), chosenColor, bannerColor: chosenColor ?? `hsl(${String(hueOf(r.key))} 45% 42%)`,
     bothIn: r.both_in, bothKnow: r.both_know,
+    follow: r.i_follow ? (r.open ? "following" : "requested") : r.follows_me ? "back" : "follow", followers: r.followers, following: r.following,
   };
 }
 
