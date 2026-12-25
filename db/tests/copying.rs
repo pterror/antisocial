@@ -544,3 +544,60 @@ async fn said(w: &World, me: i64, place: i64) -> Vec<Value> {
     rows.retain(|r| r["body"].is_string());
     rows
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn whoever_wrote_it_decides_as_well(db: PgPool) {
+    let w = World::new(db);
+    let [ada, bo, cy] = [
+        w.person("ada").await,
+        w.person("bo").await,
+        w.person("cy").await,
+    ];
+    let post = w.say(ada, ada, "ada's words").await;
+    let copy = w
+        .make(bo, "copy", json!({"thing": post, "place": bo}))
+        .await;
+    w.finish_copying().await;
+    let all = async |me: i64| {
+        let one = w.may(me, "see", copy).await;
+        assert_eq!(
+            w.one(format!(
+                "select to_jsonb(exists (select 1 from allowed({me}, 'see', array[{copy}]) x))"
+            ))
+            .await,
+            json!(one)
+        );
+        assert_eq!(said(&w, me, bo).await.len(), one as usize);
+        one
+    };
+    assert!(all(cy).await && all(bo).await);
+    w.act(ada, "block", json!({"who": cy})).await;
+    assert!(!all(cy).await && all(bo).await);
+    // Milder, she lets them see it where both are, which isn't bo's page.
+    w.act(ada, "block", json!({"who": cy, "shared": false}))
+        .await;
+    assert!(!all(cy).await);
+    let (place, room) = w.community(bo, true).await;
+    for p in [ada, cy] {
+        w.act(p, "join_in", json!({"place": place})).await;
+    }
+    w.act(bo, "put", json!({"thing": copy, "place": room}))
+        .await;
+    assert!(w.may(cy, "see", copy).await);
+    assert_eq!(
+        w.one(format!(
+            "select to_jsonb(count(*)) from allowed({cy}, 'see', array[{copy}])"
+        ))
+        .await,
+        1
+    );
+    // Whoever copied it doesn't see it either then, and can still take it away.
+    w.act(ada, "block", json!({"who": bo})).await;
+    assert!(!w.may(bo, "see", copy).await && w.may(bo, "manage", copy).await);
+    w.act(ada, "block", json!({"who": cy})).await;
+    assert!(!w.may(cy, "react", copy).await);
+    // Other words are bo's.
+    w.act(bo, "change", json!({"thing": copy, "text": "bo's words"}))
+        .await;
+    assert!(w.may(cy, "see", copy).await && w.may(bo, "see", copy).await);
+}
