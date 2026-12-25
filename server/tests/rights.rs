@@ -189,7 +189,7 @@ async fn a_session_that_ends_takes_the_connection_along() {
     let http = reqwest::Client::new();
     let me: Value = http.get(format!("http://{}/me", s.addr)).bearer_auth(&who.token).send().await.unwrap().json().await.unwrap();
     assert_eq!(me["people"], json!([{"person": who.key, "name": "ada", "picture": null}]));
-    http.post(format!("http://{}/sign-out", s.addr)).bearer_auth(&who.token).send().await.unwrap();
+    http.post(format!("http://{}/account/api/sign-out", s.addr)).bearer_auth(&who.token).json(&json!({})).send().await.unwrap();
     assert!(one.closed().await && other.closed().await);
     assert!(who.try_connect(&s).await.is_err());
 

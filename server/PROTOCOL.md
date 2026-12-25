@@ -10,18 +10,19 @@ Things are named by their **key**, a UUID, which never changes. Times are RFC 33
 
 | request | |
 | --- | --- |
-| `GET /sign-in` | `{"ways": [...]}`, the names of the ways there are, each with its routes under `/sign-in/<name>` |
-| `POST /sign-out?everywhere=true` | ends this session, or all of the account's |
+| `GET /sign-in` | `{"ways": ["passkey", "device-key", "recovery", "email", "oidc", …]}`, the ways this server has |
 | `GET /me` | `null`, or `{"account", "people": [{"person", "name", "picture"}]}`: an account can be several people |
 | `POST /people` `{"name", "handle"?, "key"}` | makes a person of the account. The client makes the key (UUIDv7), so asking twice makes one |
 
-Every way ends in a session: a cookie (`HttpOnly`), or with `?token=true` a `token` to send as `Authorization: Bearer`. In debug builds started with `--dev-sign-in`, `POST /sign-in/dev` `{"account"?}` makes or takes any account.
+What's refused in these is `{"refused": {"code", "why"}}`. Everything else about accounts is under [Accounts](#accounts).
 
-What's refused in a plain request is `{"refused": {"code", "why"}}`.
+Every way ends in a session: a cookie (`HttpOnly`, `SameSite=Lax`), or, for programs, a token to send as `Authorization: Bearer`. A session lasts 30 days from signing in, unless the server is set otherwise.
 
 ## Connecting
 
-`GET /live?as=<person>` as a WebSocket. `as` can be left out if the account is only one person. Someone who is two people at once has two connections. Without a session it's refused, unless the server was started with `--signed-out`; then there's a connection that can only look.
+`GET /live?as=<person>` as a WebSocket. `as` can be left out if the account is only one person. Someone who is two people at once has two connections.
+
+Without `as` and without a session, the connection is a visitor's: it opens views and gets what the rules let anyone see, and every act is refused. `/media/<key>` answers visitors the same way. A server can be set to refuse visitors (`401`). With `as`, a session that's over is always `401`, so nobody is taken for a visitor without noticing.
 
 First comes
 
@@ -236,6 +237,132 @@ To catch up, open `text` with `after`, the last version there is without a gap. 
 3. The act `add_media` `{file: "<hash>", width?, height?, seconds?, key?}` makes a thing of it, to go `with` something said. It can come before the bytes have. `is.media.arrived` says how far they are.
 
 `GET /media/<thing>` gives the bytes to whoever may see the thing, also in ranges.
+
+## Accounts
+
+For the pages under `/account`, which somebody else serves (see [The pages](#the-pages)). An account is known by the ways to sign in to it; the people it can act as are its beings.
+
+### Requests
+
+Everything is `POST /account/api/<path>` with a JSON body (`{}` if it has nothing to say) and `Content-Type: application/json`, apart from `GET /account/api/me`. Answers are `{"ok": true, …}`, or `{"ok": false, "reason": "words for people"}` with status 400, 401 (nobody is signed in), 403, 404, 429, 502 or 503. What's refused before it's looked at is `{"error"}`: 403 if it isn't JSON or comes from another site, 404 for a path there isn't, 405 for another method, 429 with `Retry-After`.
+
+A request with the cookie needs an `Origin` header that is this server's, which browsers send by themselves. One with a token needs none. A client (an address, or a /64 of IPv6) may ask 30 times at once and then once every 2 seconds.
+
+Times are milliseconds since 1970, and lengths of time milliseconds.
+
+`GET /account/api/me` says what the pages need, without a session too:
+
+```
+{"signedIn", "signups": "open"|"invite", "mail": whether links can be sent, "providers": [{"id", "name"}],
+ // and when signed in:
+ "owner", "admin", "mayInvite", "beings": [key], "names": [text, in the same order],
+ "methods": [{"id", "kind", "added", …}], "session": {"method": id or null, "expires"}}
+```
+
+`methods` are the ways into the account, each with more by its `kind`: `passkey` has `backedUp`, `email` has `address`, `oidc` has `issuer`, `recovery` has `left`, `device-key` nothing. A token that's only for some beings gets none.
+
+### Coming in
+
+Whatever the way, the request that proves it takes `signup?`: `{"name", "invite"?, "setup"?}`, for making an account if the way belongs to none; `link?`: true, to add the way to the account that's signed in; and `bearer?`: true, for a `token` in the answer and no cookie. It answers
+
+```
+{"ok", "being": key, "owner": bool, "granted": ["member@<place>", "<role>@<place>"], "refused": [likewise], "existing"?: true, "token"?}
+```
+
+or just `{"ok": true}` for `link`. `granted` and `refused` are what an invite did. A way nobody knows, without `signup`, is `not recognized`. Without an invite where one is needed: `this node signs up by invite only`.
+
+| path | body | |
+| --- | --- | --- |
+| `passkey/register-options` | `name?` | what to give `navigator.credentials.create`, as `PublicKeyCredentialCreationOptionsJSON` |
+| `passkey/register` | `response`, and `signup` or `link` | `response` is the credential's `toJSON()` |
+| `passkey/options` | | for `navigator.credentials.get` |
+| `passkey` | `response` | signs in |
+| `device-key/challenge` | | a `challenge`, for 5 minutes and once |
+| `device-key` | `publicKey`, `challenge`, `signature`, and `signup` or `link` | an ECDSA key on P-256 as a JWK. It signs, with SHA-256, `antisocial device key v1\n<origin>\n<challenge>`; `signature` is what Web Crypto gives, as base64url |
+| `magic/request` | `address`, `link?` | sends a link. Always the same answer, `{"ok", "said"}`, for any address; if no mail can be sent at all, `{"ok": false, "reason", "fix": "email"}` with 503 |
+| `magic/use` | `token`, `signup?` | the link is `<origin>/account/magic#<token>`, good once and for 10 minutes. One asked for with `link` only works for the account that asked |
+| `recovery/codes` | | ten new `codes`, in place of any before. This is the only time they're shown |
+| `recovery` | `code` | signs in, once for each code. 5 tries, then one a minute |
+| `unlink` | `method` | removes a way in and ends the sessions it began. The last one stays |
+| `sign-out` | | ends this session |
+| `sign-out-everywhere` | | ends all of the account's, its programs' and what apps were given |
+
+Adding or removing a way needs a sign-in no longer than 10 minutes ago; otherwise it's 403, `sign in again to change how you sign in`.
+
+**With another provider** the browser goes there: `GET /account/oidc/start/<id>?name=…&invite=…&setup=…`, or `?link=1` from a page of this server. It comes back to `/account#signed-in`, `/account#linked` or `/account#error=<words>`. What to register at the provider as the redirect URI is `<origin>/account/oidc/callback/<id>`.
+
+In debug builds started with `--dev-sign-in`, `POST /sign-in/dev` `{"account"?}` makes or takes any account; with `?token=true` it answers with a `token`.
+
+### Invites
+
+| path | body | |
+| --- | --- | --- |
+| `invite` | `as`, `maxUses?` (1), `lasts?` (7 days), `grants?`: `[{"scope": place, "role"?, "until"?}]` | `{"token", "link", "id"}`; the link is `<origin>/account#invite=<token>` |
+| `invite/about` | `token` | `{"live", "to": names of the places or null}`, without using it |
+| `invite/accept` | `token`, `as?` | for an account that's already here: `{"granted", "refused"}` |
+| `invite/revoke` | `token` | by whoever made it |
+| `place/invites` | `place` | `{"invites": […], "paused": until or null}` |
+| `place/invite/revoke` | `place`, `id` | |
+| `place/invites/pause` | `place`, `until` or null | nobody comes into the place by any invite until then |
+
+An invite with `grants` brings whoever uses it into those places, as if whoever made it let them in at that moment: what they may no longer do by then is in `refused`. Making one needs `invite` in the place, and `roles` for a role. One without `grants` only lets somebody have an account, and who may make those is a setting. The three for a place need `expel` there.
+
+A listed invite is `{"id", "by", "made", "expires", "uses", "maxUses", "to", "state": "live"|"used up"|"expired"|"revoked"}`.
+
+### Tokens for programs
+
+| path | body | |
+| --- | --- | --- |
+| `tokens` | | `{"tokens": [{"id", "label", "admin", "created", "expires", "beings": [key] or null for all}]}` |
+| `tokens/make` | `label?`, `beings?`, `lasts?` (90 days, at most a year), `admin?` | `{"token", "id", "expires"}`; the token is shown only now |
+| `tokens/revoke` | `id` | |
+
+A token can't do more than what it was made with. Only with `admin` has it the account's say over the server. One for some beings can't change anything about the account.
+
+### Who runs the server
+
+For the owner and the admins they name, except where it says otherwise.
+
+| path | body | |
+| --- | --- | --- |
+| `node/settings` | | `{"settings", "origin", "version", "update": null}` |
+| `node/change` | `change` | one of those below |
+| `node/smtp/test` | `to` | sends a message; 502 and why, if it couldn't |
+| `node/provider/test` | `id` | whether the provider can be found |
+| `node/invites`, `node/invite/revoke` | `id` | every invite |
+| `node/members` | | `{"members": [{"id", "names", "role": "owner"\|"admin"\|"member", "joined", "you"}]}` |
+| `node/remove` | `account` | removes it, and takes its people out of the places that invites brought them into: `{"revoked": [{"role", "scope", "name"}], "refused": [the same with "reason"]}`. An admin only by the owner |
+| `node/admin` | `account`, `admin` | only by the owner |
+
+`settings` is
+
+```
+{"signups": F, "invites": F, "smtp": {"host": F, "port": F, "tls": F, "user": F, "password": F of whether there is one, "from": F},
+ "providers": [{"id", "name", "issuer", "clientId", "scopes", "insecure", "secret": bool, "env"}],
+ "clients": [{"id", "name", "redirectUris", "confidential", "env"}]}
+```
+
+where `F` is `{"value", "env"}`. `env` is the variable that sets it, or null. What has one can't be changed here. A `change` is one of
+
+```
+{"set": "signups", "value": "open"|"invite"}              {"set": "invites", "value": "members"|"admins"|"owner"}
+{"set": "smtp", "value": {any of the fields}}             {"set": "provider", "value": {"id", "name", "issuer", "clientId", "clientSecret"?, "scopes"?}}
+{"remove": "provider"|"client", "id"}                     {"add": "client", "value": {"name", "redirectUris", "confidential"}}
+```
+
+A password or secret that's left out stays as it was, and an empty one is taken away. Adding a client answers `{"id", "secret"?}`, and the secret is shown only then.
+
+### For other apps
+
+The server is an OpenID provider: `GET /.well-known/openid-configuration` says where everything is. Authorization code only, with PKCE (`S256`) for everyone; scope `openid`; ID tokens signed with ES256; answers to the app carry `iss` (RFC 9207); `/oauth/revoke` is RFC 7009. `sub` is another one for each app, and nothing else is told of whoever signs in. An access token lasts 10 minutes and only opens `/oauth/userinfo`.
+
+`GET /oauth/authorize` asks on a page of its own. If nobody is signed in, it goes to `<origin>/account?next=<path>`; that page should go to `next`, if it begins with `/oauth/authorize?`, once they are.
+
+### The pages
+
+This server has only what's above. `/account`, `/account/magic`, `/account/node` and what's under it are for whoever serves the pages, at the same origin. Send them with `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: no-referrer`, since what comes after `#` there is as good as a password. Links into them are `/account#invite=…`, `/account#setup=…`, `/account/magic#<token>`, `/account#signed-in`, `/account#linked`, `/account#error=…` and `/account?next=…`.
+
+What differs from the pages' old server: `me` has no `custody` and no `session.idleUntil`; `invite` grants name places and roles by key; what's granted reads `member@<place>`; `not recognized` is spelled so; and some refusals that came with status 200 have one that says so now.
 
 ## Acts there are now
 

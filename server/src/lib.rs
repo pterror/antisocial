@@ -2,6 +2,7 @@
 //!
 //! What clients say and hear is in `PROTOCOL.md`; how it fits together is in `README.md`.
 
+pub mod accounts;
 pub mod acts;
 pub mod bus;
 pub mod catalog;
@@ -27,7 +28,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// One database and everything this process keeps for it. Nothing is outside of one, so a process can have several.
 pub struct World {
@@ -35,6 +36,11 @@ pub struct World {
     /// Names this process to others on the same database, for as long as it runs.
     pub server: Arc<str>,
     pub about: db::About,
+    /// Where people reach it, with no slash at the end.
+    pub origin: String,
+    pepper: String,
+    /// What plugs in to its accounts.
+    pub parts: Vec<Arc<dyn signin::Part>>,
     pub acts_db: sqlx::PgPool,
     pub reads: sqlx::PgPool,
 
@@ -51,6 +57,16 @@ pub struct World {
     pub hub: mpsc::Sender<hub::Cmd>,
     pub clock: clock::Clock,
     pub stop: CancellationToken,
+}
+
+impl World {
+    /// The HMAC of something under the pepper.
+    pub fn keyed(&self, what: &str) -> Vec<u8> {
+        use hmac::{Hmac, Mac};
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(self.pepper.as_bytes()).expect("a key of any length will do");
+        mac.update(what.as_bytes());
+        mac.finalize().into_bytes().to_vec()
+    }
 }
 
 pub struct Running {
@@ -82,6 +98,7 @@ impl Running {
 }
 
 pub async fn start(config: Config) -> Result<Running, Error> {
+    let parts = signin::parts(&config)?;
     let options = db::options(&config.database_url)?;
     let reads = db::pool(options.clone(), config.read_connections, None);
     let about = db::check(&reads, &config).await?;
@@ -103,9 +120,23 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     let (until_to, until) = mpsc::unbounded_channel();
     let lease = clock::Lease::take(&options, &server, bus.alone(), now_to.clone()).await?;
 
+    let pepper = match &config.accounts_pepper {
+        Some(p) => p.clone(),
+        None => {
+            sqlx::query("insert into server.pepper (value) values ($1) on conflict do nothing").bind(session::secret()).execute(&reads).await?;
+            sqlx::query_scalar("select value from server.pepper").fetch_one(&reads).await?
+        }
+    };
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    let addr = listener.local_addr()?;
+    let origin = config.origin.clone().unwrap_or_else(|| format!("http://localhost:{}", addr.port()));
+
     let world = Arc::new(World {
         server,
         about,
+        origin: config::origin(&origin)?,
+        pepper,
+        parts,
         makers_db: db::pool(options.clone(), config.maker_connections, None),
         acts_db: db::pool(options, config.act_connections, Some(config.act_time)),
         keys: keys::Keys::new(reads.clone(), config.known),
@@ -122,8 +153,6 @@ pub async fn start(config: Config) -> Result<Running, Error> {
         stop: stop.clone(),
         config,
     });
-    let listener = tokio::net::TcpListener::bind(world.config.listen).await?;
-    let addr = listener.local_addr()?;
 
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(now::Now::new(world.clone(), now_cmds, heard, hub_to.clone()).run());
@@ -139,7 +168,7 @@ pub async fn start(config: Config) -> Result<Running, Error> {
     tasks.spawn(clock::mind(world.clone(), "measure_makers", world.config.measure_every));
 
     use axum::serve::ListenerExt;
-    let app = live::router(world.clone());
+    let app = live::router(world.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let serving = axum::serve(
         listener.tap_io(|io| {
             let _ = io.set_nodelay(true);

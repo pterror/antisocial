@@ -1,3 +1,8 @@
+use crate::accounts::keepers::{Signups, WhoInvites};
+use crate::accounts::lifetimes::SESSION_DAYS;
+use crate::signin;
+use rustls_pki_types::CertificateDer;
+use rustls_pki_types::pem::PemObject;
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 /// What whoever runs it decides. Every limit is here; the ones without a default aren't limited.
@@ -17,11 +22,32 @@ pub struct Config {
     /// Origins besides this server's own whose pages may use someone's session, e.g. https://example.org
     #[arg(long, env = "ORIGINS", value_delimiter = ',')]
     pub origins: Vec<String>,
-    /// Whether people reach this over HTTPS, so that cookies are never sent without it
-    #[arg(long, env = "HTTPS")]
-    pub https: bool,
+    /// Where people reach this, e.g. https://example.org. Passkeys, links in mail and other apps are bound to it, and with
+    /// https cookies are never sent without it. If it isn't set, http://localhost with the port
+    #[arg(long, env = "ORIGIN")]
+    pub origin: Option<String>,
+    /// What this server is called where someone's device keeps a passkey for it
+    #[arg(long, env = "SERVER_NAME", default_value = "antisocial")]
+    pub name: String,
+    /// Whether a proxy in front of this adds the address of whoever asks to X-Forwarded-For, for limits on tries
+    #[arg(long, env = "TRUST_PROXY", default_value_t = false, action = clap::ArgAction::Set, value_parser = clap::builder::FalseyValueParser::new())]
+    pub trust_proxy: bool,
+    /// Certificates of authorities to trust besides the public ones, for mail servers and OpenID providers, as a PEM file
+    #[arg(long, env = "CA_CERTS")]
+    pub ca_certs: Option<PathBuf>,
+    /// Keys what is kept of recovery codes, and what other apps know people by. If it isn't set, the database keeps one
+    #[arg(long, env = "ACCOUNTS_PEPPER", hide_env_values = true)]
+    pub accounts_pepper: Option<String>,
+    /// Who may sign up. If it's set, the settings page can't change it
+    #[arg(long, env = "SIGNUPS")]
+    pub signups: Option<Signups>,
+    /// Who may invite people to this server. If it's set, the settings page can't change it
+    #[arg(long, env = "INVITES")]
+    pub invites: Option<WhoInvites>,
+    #[command(flatten)]
+    pub signin: signin::Options,
     /// Whether what's open to anyone can be read without signing in
-    #[arg(long, env = "SIGNED_OUT")]
+    #[arg(long, env = "SIGNED_OUT", default_value_t = true, action = clap::ArgAction::Set)]
     pub signed_out: bool,
     /// Lets anybody be anybody. Exists only in debug builds, and only on a loopback address
     #[cfg(debug_assertions)]
@@ -109,7 +135,7 @@ pub struct Config {
     #[arg(long, env = "TEXTS", default_value_t = 1000)]
     pub texts: usize,
     /// How many days a session lasts
-    #[arg(long, env = "SESSION_DAYS", default_value_t = 90)]
+    #[arg(long, env = "SESSION_DAYS", default_value_t = SESSION_DAYS)]
     pub session_days: i32,
     /// How many days a request is remembered, which is how long an unsent act can wait and still be done just once
     #[arg(long, env = "REQUEST_DAYS", default_value_t = 90)]
@@ -130,6 +156,13 @@ impl Config {
         }
         <Only as clap::Parser>::parse_from(["", "--database-url", database_url]).config
     }
+    /// The authorities in `ca_certs`.
+    pub fn ca_certs(&self) -> Result<Vec<CertificateDer<'static>>, crate::Error> {
+        let Some(file) = &self.ca_certs else { return Ok(vec![]) };
+        let read = CertificateDer::pem_file_iter(file).and_then(|c| c.collect());
+        read.map_err(|e| format!("CA_CERTS, {}: {e}", file.display()).into())
+    }
+
     #[cfg(debug_assertions)]
     pub fn dev_sign_in(&self) -> bool {
         self.dev_sign_in
@@ -138,4 +171,10 @@ impl Config {
     pub fn dev_sign_in(&self) -> bool {
         false
     }
+}
+
+/// An origin as browsers write it: scheme, host, and the port if it isn't the scheme's own.
+pub fn origin(given: &str) -> Result<String, crate::Error> {
+    let origin = url::Url::parse(given).ok().filter(|u| matches!(u.scheme(), "http" | "https")).map(|u| u.origin().ascii_serialization());
+    origin.ok_or_else(|| format!("ORIGIN is where people reach this, like https://example.org, and not \"{given}\"").into())
 }
