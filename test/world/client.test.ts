@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { placeLine, Timeline, memoryStore, newKey, type Client, type Key, type Opened, type Row } from "../../client/index.ts";
 import { declare, mediaArgs, mediaPath } from "../../client/files.ts";
 import { openText } from "../../client/text.ts";
-import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
+import { CLEANUP_MS, canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 setDefaultTimeout(20_000);
 const words = (rows: Iterable<unknown>) => [...rows].map((r) => (r as Row).item?.is?.said?.body);
@@ -43,7 +43,7 @@ describe.skipIf(!canRun)("the client", () => {
     await a.close();
     await b.close();
     await server.close();
-  });
+  }, CLEANUP_MS);
 
   test("what's said shows at once here, then there, and stays one row", async () => {
     const at = await channel("one");

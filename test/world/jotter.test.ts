@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import puppeteer, { type Browser, type BrowserContext, type KeyInput, type Page } from "puppeteer-core";
 import { makeDemo, type Demo } from "../../ui/demo.ts";
 import { servePages } from "../../ui/serve.ts";
-import { canRun, startServer, type Server } from "./server.ts";
+import { CLEANUP_MS, canRun, startServer, type Server } from "./server.ts";
 
 setDefaultTimeout(30_000);
 const HERE = `
@@ -136,7 +136,7 @@ describe.skipIf(!canRun || process.env.BROWSER_PATH === undefined)("Jotter", () 
     await pages.stop();
     await server.close();
     expect(problems).toEqual([]);
-  });
+  }, CLEANUP_MS);
 
   test("a page left while its store was still opening doesn't keep the next from storing", async () => {
     const page = await (await own()).newPage();

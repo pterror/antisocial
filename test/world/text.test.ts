@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as Y from "yjs";
 import { memoryStore, newKey, type Client, type Key } from "../../client/index.ts";
 import { editOf, openText } from "../../client/text.ts";
-import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
+import { CLEANUP_MS, canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 describe.skipIf(!canRun)("a text written together", () => {
   let server: Server;
@@ -36,7 +36,7 @@ describe.skipIf(!canRun)("a text written together", () => {
   afterAll(async () => {
     await Promise.all([a.close(), b.close()]);
     await server.close();
-  });
+  }, CLEANUP_MS);
 
   test("an empty one can be written in by two at once", async () => {
     const thing = await words();

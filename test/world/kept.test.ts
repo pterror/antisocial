@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { memoryStore, newKey, type Client, type Key, type Row, type Store } from "../../client/index.ts";
 import { openText, type Together } from "../../client/text.ts";
-import { canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
+import { CLEANUP_MS, canRun, someone, startServer, until, type Server, type Someone, type Wire } from "./server.ts";
 
 setDefaultTimeout(60_000);
 
@@ -57,7 +57,7 @@ describe.skipIf(!canRun)("what's kept here", () => {
   afterAll(async () => {
     await a.close();
     await server.close();
-  });
+  }, CLEANUP_MS);
 
   test("a page made and written on is all there after any end, with a connection or without, and is never shown with less", async () => {
     const seeds = Number(process.env.SEEDS ?? 12);

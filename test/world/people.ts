@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { makeDemo, type Demo } from "../../ui/demo.ts";
 import { servePages } from "../../ui/serve.ts";
-import { canRun, startServer, type Server } from "./server.ts";
+import { CLEANUP_MS, canRun, startServer, type Server } from "./server.ts";
 
 export const canBrowse = canRun && process.env.BROWSER_PATH !== undefined;
 
@@ -46,7 +46,7 @@ export function together(more = ""): Here {
     await pages.stop();
     await server.close();
     expect(problems).toEqual([]);
-  });
+  }, CLEANUP_MS);
   return {
     get server() { return server; },
     get demo() { return demo; },
