@@ -39,8 +39,8 @@ pub async fn later(world: Arc<World>) {
     let db = crate::db::pool((*world.reads.connect_options()).clone(), 1, None);
     loop {
         let next = async {
-            // What one did can be what others wait for. A few at a time, as all of a call is one transaction.
-            while sqlx::query_scalar::<_, i32>("select run_later(10)").fetch_one(&db).await? > 0 {}
+            // What one did can be what others wait for. Each call is a portion of its own, as long as `bound` says.
+            while sqlx::query_scalar::<_, i32>("select run_later()").fetch_one(&db).await? > 0 {}
             // What's due and still there is being done by another.
             sqlx::query_scalar::<_, Option<f64>>("select extract(epoch from min(at) - clock_timestamp())::float8 from later where at > now()")
                 .fetch_one(&world.reads)
@@ -61,15 +61,12 @@ pub async fn later(world: Arc<World>) {
 pub async fn rank(world: Arc<World>) {
     let db = crate::db::pool((*world.reads.connect_options()).clone(), 1, None);
     loop {
-        let more = async {
-            sqlx::query("select rank_again(1000)").execute(&db).await?;
-            sqlx::query_scalar::<_, bool>("select exists (select 1 from rank_due)").fetch_one(&world.reads).await
-        };
-        match more.await {
-            Ok(true) => {}
-            Ok(false) => world.clock.rank.notified().await,
+        match sqlx::query_scalar::<_, i32>("select rank_again()").fetch_one(&db).await {
+            Ok(n) if n > 0 => continue,
+            Ok(_) => world.clock.rank.notified().await,
             Err(e) => tracing::warn!("ranking: {e}"),
         }
+        // What's popular changes many times in this, and is ranked once.
         sleep(world.config.rank_every).await;
     }
 }

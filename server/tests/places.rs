@@ -22,8 +22,8 @@ async fn a_change_reaches_those_who_have_it_open_as_what_it_is() {
 
     // Something new comes whole.
     let second = ada.make("say", json!({"place": room, "text": "hello?", "reply_to": first, "mentions": [bo.key()]})).await;
-    let m = bo.find("the message", |m| m["in"] == json!(room)).await;
-    assert_eq!(m["thing"], json!(second));
+    // What was in the answer already may come once more.
+    let m = bo.find("the message", |m| m["in"] == json!(room) && m["thing"] == json!(second)).await;
     assert_eq!(m["item"]["is"]["said"]["body"], "hello?");
     let refers = m["item"]["refers"].as_array().unwrap();
     assert!(refers.contains(&json!({"how": "reply", "to": first})), "{m}");

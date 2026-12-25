@@ -239,7 +239,7 @@ To catch up, open `text` with `after`, the last version there is without a gap. 
 
 ## Acts there are now
 
-Things are given by key; `?` can be left out. `key` is the new thing's.
+Things are given by key; `?` can be left out. `key` is the new thing's. `remove_mine` and `delete_me` are answered when a first portion is done, and what remains goes soon after, a portion at a time.
 
 ```
 add_filter(place thing, what text, does? text, how? text, why? text, spares? text)
