@@ -1123,12 +1123,28 @@ end $$;
 create trigger repost_added after insert on placed for each row when (not new.shares and new.place = new.actor) execute function repost_counted();
 create trigger repost_removed after delete on placed for each row when (not old.shares and old.place = old.actor) execute function repost_counted();
 insert into tally (thing, what, slot, n) select thing, 'repost', 0, count(*) from placed where not shares and place = actor group by thing;
--- Where someone put a pointer to a thing, for `card`.
+-- Where someone put a pointer to a thing: their own page (a repost), a list of theirs. It's one more thing they said about it.
 create index placed_by on placed (actor, thing) include (place) where not shares;
+create or replace function marks_again() returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare body text; names text[]; bodies text[];
+begin
+  select string_agg(format('select %L::text as what, x.%I as thing, x.person, to_jsonb(x) - %3$L - ''person'' as said from %4$s x', m.what, m.about, m.about, m.tbl), ' union all ' order by m.what)
+    into body from mark m;
+  execute 'create or replace view public.marks as ' || body;
+  select array_agg(m.what order by m.what), array_agg(format($f$select got || coalesce(jsonb_agg(to_jsonb(x) - %L - 'person' || jsonb_build_object('what', %L)), '[]') into got from %s x where x.%I = thing_ and x.person = me;$f$,
+      m.about, m.what, (select format('%I.%I', n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = m.tbl), m.about) order by m.what)
+    into names, bodies from mark m;
+  execute format('create or replace function public.marks_of(me bigint, thing_ bigint, counted text[]) returns jsonb language plpgsql stable parallel safe as %L',
+    'declare got jsonb; w text; begin if me is null then return null; end if;
+     select coalesce(jsonb_agg(jsonb_build_object(''what'', ''kept'', ''place'', p.place)), ''[]'') into got from public.placed p where p.actor = me and p.thing = thing_ and not p.shares;
+     for w in select unnest(counted) union select k.what from public.marked k where k.thing = thing_ order by 1 loop ' || coalesce(by_halves('w', names, bodies), 'null;') || ' end loop;
+     return nullif(got, ''[]''); end');
+end $$;
+select marks_again();
 
 drop function card(bigint, bigint, bigint);
 create function card(me bigint, thing_ bigint, place_ bigint)
-returns table (key uuid, author bigint, author_name text, made_at timestamptz, dated timestamptz, name text, body text, kinds int[], counts jsonb, mine jsonb, profile bigint, edited_at timestamptz, kept_in bigint[])
+returns table (key uuid, author bigint, author_name text, made_at timestamptz, dated timestamptz, name text, body text, kinds int[], counts jsonb, mine jsonb, profile bigint, edited_at timestamptz)
 language sql stable parallel safe as $$
   -- How its author is known is looked up here and not joined: with more tables in one `from` than `join_collapse_limit`,
   -- Postgres stops looking for the order that starts with the few things a list is about, and reads all there are.
@@ -1139,9 +1155,7 @@ language sql stable parallel safe as $$
     public.counts_of(t.id),
     public.marks_of(me, t.id, array(select distinct y.what from public.tally y where y.thing = t.id)),
     coalesce((select k.profile from public.known_as k where k.person = t.author and k.place = place_), (select w.profile from public.known_as w where w.person = t.author and w.place = 1)),
-    s.edited_at,
-    -- Where `me` points at it from: their own page (a repost), a list of theirs.
-    (select array_agg(p.place) from public.placed p where p.actor = me and p.thing = t.id and not p.shares)
+    s.edited_at
   from public.thing t
     left join public.named n on n.thing = t.id
     left join public.said s on s.thing = t.id
