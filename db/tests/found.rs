@@ -213,6 +213,7 @@ async fn what_holds_things_is_said(db: PgPool) {
             "copying_lacks.job",
             "copying_of.job",
             "copying_of.laid",
+            "deed_in.deed",
             "fade_walk.after",
             "fade_walk.gone_after",
             "fade_walk.job",
@@ -221,6 +222,7 @@ async fn what_holds_things_is_said(db: PgPool) {
             "part_mine.part",
             "part_mine.within",
             "passed.exchange",
+            "ranks_by.below",
             "removal.after",
             "whenever_done.whenever"
         ])
@@ -441,12 +443,15 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         ("backlinks", BACKLINKS, "T, null, 50"),
         ("banned", BANNED, "T"),
         ("copying", COPYING, "50"),
+        ("counts", COUNTS, "A, 1000"),
         ("deeds", DEEDS, "T, null, 50"),
         ("emojis", EMOJIS, "A"),
         ("epochs", EPOCHS, "T"),
         ("events", EVENTS, "A, '2020-01-01', 50"),
-        ("feed", FEED, "null, null, 50"),
-        ("feed_of", FEED_OF, "null, null, 50, T"),
+        ("feed", FEED, "null, null, 50, null"),
+        ("feed", FEED, "null, null, 50, '{link|poll}'"),
+        ("feed_of", FEED_OF, "null, null, 50, T, null"),
+        ("feed_of", FEED_OF, "null, null, 50, T, '{link|poll}'"),
         ("filters", FILTERS, "T"),
         ("find", FIND, "'', 50"),
         ("follows", FOLLOWS, "T, true, null, 50"),
@@ -467,10 +472,13 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         ("notices", NOTICES, "null, 50"),
         ("person", PERSON, "T, null"),
         ("pins", PINS, "T"),
-        ("place", PLACE, "T, null, 50"),
+        ("place", PLACE, "T, null, 50, null"),
+        ("place", PLACE, "T, null, 50, '{link|poll}'"),
         ("place_from", PLACE_FROM, "T, 0, 50"),
+        ("pages", PAGES, "T, null, null, 50, true"),
         ("poll", POLL, "T"),
-        ("ranked", RANKED, "T, 'top', null, null, 50, null"),
+        ("ranked", RANKED, "T, 'top', null, null, 50, null, 1000"),
+        ("ranked", RANKED, "T, 'liked', null, null, 50, null, 1000"),
         ("replies", REPLIES, "T, 50, 3"),
         ("requests", REQUESTS, ""),
         ("roles", ROLES, "T"),
@@ -478,17 +486,17 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         (
             "search_in",
             SEARCH_IN,
-            "'frog', A, null, null, 50, null, null, null, null, null, null",
+            "'frog', A, null, null, 50, null, null, null, null, null, null, null",
         ),
         (
             "search_in all",
             SEARCH_IN,
-            "null, A, null, null, 50, null, null, null, null, null, null",
+            "null, A, null, null, 50, null, null, null, null, null, null, null",
         ),
         (
             "search all",
             SEARCH,
-            "null, null, null, null, 50, null, null, null, null, null, null",
+            "null, null, null, null, 50, null, null, null, null, null, null, null",
         ),
         ("roles_of", ROLES_OF, "T, 3"),
         ("invite", INVITE, "'nothing'"),
@@ -500,7 +508,7 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         (
             "search best",
             SEARCH,
-            "'frog', null, null, null, 50, null, null, null, null, 'popular', 100",
+            "'frog', null, null, null, 50, null, null, null, null, 'popular', 100, null",
         ),
         ("unread", UNREAD, "A, null"),
         ("versions", VERSIONS, "T"),
@@ -520,7 +528,7 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         .unwrap();
         for (name, sql, args) in &queries {
             let args = if *name == "search" {
-                "'frog', null, null, null, 50, null, null, null, null, null, null"
+                "'frog', null, null, null, 50, null, null, null, null, null, null, null"
             } else {
                 args
             };

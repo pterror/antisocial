@@ -326,6 +326,8 @@ async fn everything_i_wrote_can_go(db: PgPool) {
     let (mine, _) = w.community(priya, false).await;
     // In one place first.
     w.act(priya, "remove_mine", json!({"place": channel})).await;
+    // On a busy machine some of it is left for later.
+    while w.one("select run_later()").await != json!(0) {}
     assert_eq!(texts(&w, sam, channel).await.len(), 0);
     assert_eq!(texts(&w, sam, answered).await, ["a reply"]);
     assert_eq!(texts(&w, sam, priya).await.len(), 2);
@@ -367,6 +369,7 @@ async fn someone_can_go_and_leave_their_words(db: PgPool) {
     let w = World::new(db);
     let [priya, sam, channel, alone, _, _, page, theirs, _] = wrote(&w).await;
     w.act(priya, "delete_me", json!({})).await;
+    while w.one("select run_later()").await != json!(0) {}
     let mut there = texts(&w, sam, channel).await;
     there.sort();
     assert_eq!(there, ["alone, still", "answered"]);
@@ -409,6 +412,7 @@ async fn someone_can_go_with_all_their_words(db: PgPool) {
         .await;
     w.act(priya, "delete_me", json!({"words_stay": false}))
         .await;
+    while w.one("select run_later()").await != json!(0) {}
     assert_eq!(texts(&w, sam, channel).await.len(), 0);
     assert_eq!(w.one(format!("select jsonb_agg(id order by id) from thing where id in ({alone}, {answered}, {reply}, {page}, {theirs})")).await, json!([answered, reply, theirs]));
     assert_eq!(texts(&w, sam, answered).await, ["a reply"]);
@@ -466,6 +470,7 @@ async fn a_makers_act_cannot_end_someone(db: PgPool) {
     let as_them = m;
     drop(as_them);
     w.act(cook, "delete_me", json!({})).await;
+    while w.one("select run_later()").await != json!(0) {}
     w.act(priya, "kitchen.cook", json!({"recipe": r, "stars": 5}))
         .await;
     assert_eq!(

@@ -1,14 +1,14 @@
 -- As search.sql, in these places and at any depth in what's in them: a channel, all of a server's, someone's page, a saved list. Plan it for its values too.
 -- What isn't asked for is left out when it's planned, which is why each condition says so itself.
 -- $1 me, $2 words (null: whatever it says), $3 places and all those in them (`within`), $4 by (null: anyone), $5 before this thing (null: from the newest), $6 how many,
--- $7 what it has (see `what_it_has`; null: anything), $8 whom it mentions (null: anyone or none), $9 put there since, $10 put there before
--- $11 the best by this ranking (null: the newest) of $12, the newest there are of them
+-- $7 what it has (see `what_it_has` and `has_all`; null: anything), $8 whom it mentions (null: anyone or none), $9 put there since, $10 put there before
+-- $11 the best by this ranking (null: the newest) of $12, the newest there are of them, $13 at most so many pieces around the words (null: 2)
 with mine as materialized (select array(select x from allowed($1, 'see', $3, true) x) as places),
 found as materialized (
   select x.thing from (
     -- What's shared in these places, and then what they only point at, which `words` doesn't know.
     (select w.thing from words w where ($2::text is not null or cardinality($7::text[]) > 0) and ($2::text is null or w.tsv @@ looking_for($2))
-      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has @> $7)
+      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has && has_any_of($7) and w.has @> has_each_of($7) and has_all(w.has, $7))
       and w.places && $3::bigint[] and ($5::bigint is null or w.thing < $5)
       and ($4::bigint is null or exists (select 1 from thing t left join copied c on c.thing = t.id where t.id = w.thing and case when c.thing is null then t.author else c.author end = $4)) and ($8::bigint is null or exists (select 1 from refers r where r.thing = w.thing and r.how = 'mention' and r.target = $8))
     --   Having it elsewhere as well doesn't tell anyone that it's waiting to be let in here, or was here once. Not `exists`, which
@@ -19,7 +19,7 @@ found as materialized (
       order by w.thing desc limit (case when $11::text is null then $6::int else $12::int end) * 4)
     union all
     (select w.thing from words w where ($2::text is not null or cardinality($7::text[]) > 0) and ($2::text is null or w.tsv @@ looking_for($2))
-      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has @> $7)
+      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has && has_any_of($7) and w.has @> has_each_of($7) and has_all(w.has, $7))
       and not w.places && $3::bigint[] and w.thing in (select p.thing from placed p where p.place = any ($3) and not p.shares) and ($5::bigint is null or w.thing < $5)
       and ($4::bigint is null or exists (select 1 from thing t left join copied c on c.thing = t.id where t.id = w.thing and case when c.thing is null then t.author else c.author end = $4)) and ($8::bigint is null or exists (select 1 from refers r where r.thing = w.thing and r.how = 'mention' and r.target = $8))
       and coalesce((select true from placed p where p.thing = w.thing and p.place = any ((select places from mine)::bigint[])
@@ -57,7 +57,7 @@ found as materialized (
 rest as materialized (
   select x.thing from (
     (select w.thing from words w where ($2::text is not null or cardinality($7::text[]) > 0) and ($2::text is null or w.tsv @@ looking_for($2))
-      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has @> $7)
+      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has && has_any_of($7) and w.has @> has_each_of($7) and has_all(w.has, $7))
       and w.places && $3::bigint[] and w.thing < (select min(thing) from found) and (select count(*) from found) = (case when $11::text is null then $6::int else $12::int end) * 4
       and ($4::bigint is null or exists (select 1 from thing t left join copied c on c.thing = t.id where t.id = w.thing and case when c.thing is null then t.author else c.author end = $4)) and ($8::bigint is null or exists (select 1 from refers r where r.thing = w.thing and r.how = 'mention' and r.target = $8))
       and coalesce((select true from placed p where p.thing = w.thing and p.place = any ((select places from mine)::bigint[])
@@ -66,7 +66,7 @@ rest as materialized (
       order by w.thing desc)
     union all
     (select w.thing from words w where ($2::text is not null or cardinality($7::text[]) > 0) and ($2::text is null or w.tsv @@ looking_for($2))
-      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has @> $7)
+      and (coalesce(cardinality($7::text[]), 0) = 0 or w.has <> '{}' and w.has && has_any_of($7) and w.has @> has_each_of($7) and has_all(w.has, $7))
       and not w.places && $3::bigint[] and w.thing in (select p.thing from placed p where p.place = any ($3) and not p.shares) and w.thing < (select min(thing) from found) and (select count(*) from found) = (case when $11::text is null then $6::int else $12::int end) * 4
       and ($4::bigint is null or exists (select 1 from thing t left join copied c on c.thing = t.id where t.id = w.thing and case when c.thing is null then t.author else c.author end = $4)) and ($8::bigint is null or exists (select 1 from refers r where r.thing = w.thing and r.how = 'mention' and r.target = $8))
       and coalesce((select true from placed p where p.thing = w.thing and p.place = any ((select places from mine)::bigint[])
@@ -104,12 +104,15 @@ hits as (
   limit case when $11::text is null then $6::int else $12::int end)
 select h.thing, h.score, w.place, w.pos, c.key, c.author, c.author_name, c.made_at, c.dated, c.name,
   case when e.cut then translate(e.excerpt, E'\x02\x03', '') else c.body end as body,
-  c.kinds, c.counts, c.mine, c.profile, c.edited_at, e.excerpt, e.cut
+  c.kinds, c.counts, c.mine, c.profile, c.edited_at, e.excerpt, e.cut, a.quiet, a.until
 from (select x.thing, x.score from (select t.thing, case when $11::text is not null then score_by($11, t.thing) end as score from hits t) x order by x.score desc nulls last, x.thing desc limit $6) h, lateral card($1, h.thing, null) c,
   lateral (select x.place, x.pos from ((select p.place, p.pos, 1 as far from placed p where p.thing = h.thing and p.place = any ((select places from mine)::bigint[])
     and (p.plain or ((not p.held or p.actor = $1) and (p.until is null or p.until > now()))) and ($9::timestamptz is null or p.pos >= extract(epoch from $9) * 1000000) and ($10::timestamptz is null or p.pos < extract(epoch from $10) * 1000000)
     order by p.shares desc, p.pos limit 1)
     union all select f.place, f.pos, 2 from found_in($1, h.thing, (select places from mine)::bigint[], $9, $10) f order by far limit 1) x) w,
+  -- Whether it was put quietly where it was found, or in what's in there, and until when it's there (null: for good).
+  lateral (select coalesce(bool_and(p.quiet), false) as quiet, case when not bool_or(p.until is null) then max(p.until) end as until
+    from placed p where p.thing = h.thing and (p.place = w.place or p.shares and not exists (select 1 from placed o where o.thing = h.thing and o.place = w.place))) a,
   -- Of something long only what it says around the words, which is all of it that a list of what was found shows.
-  lateral (select case when $2::text is not null and c.body is not null then excerpt(c.body, looking_for($2)) end as excerpt, $2::text is not null and length(c.body) > 500 as cut) e
+  lateral (select case when $2::text is not null and c.body is not null then excerpt(c.body, looking_for($2), coalesce(nullif($13::int, 0), 2)) end as excerpt, $2::text is not null and length(c.body) > 500 as cut) e
 order by h.score desc nulls last, h.thing desc
