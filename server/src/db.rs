@@ -19,7 +19,8 @@ pub fn options(url: &str) -> sqlx::Result<PgConnectOptions> {
     Ok(PgConnectOptions::from_str(url)?
         .application_name("world-server")
         // `world_server` may pass by row security, which is an attribute of the role itself: being in it isn't enough.
-        .options([("role", "world_server"), ("timezone", "UTC"), ("jit", "off")]))
+        // A plan kept from when a table was nearly empty would go on reading all of it.
+        .options([("role", "world_server"), ("timezone", "UTC"), ("jit", "off"), ("enable_seqscan", "off")]))
 }
 
 pub fn pool(options: PgConnectOptions, size: u32, statement: Option<Duration>) -> PgPool {

@@ -28,12 +28,6 @@ impl Keys {
         }
     }
 
-    pub fn forget(&self, id: i64) {
-        if let Some((_, key)) = self.key.remove(&id) {
-            self.id.remove(&key);
-        }
-    }
-
     pub fn cached(&self, id: i64) -> Option<Uuid> {
         self.key.get(&id)
     }
