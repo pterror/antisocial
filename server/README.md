@@ -53,6 +53,10 @@ How long everything lasts, and what says so, is in `accounts/lifetimes.rs`.
 
 **A change goes out once it's in the log.** An act is only a call to `perform_as`. What it did is heard from Postgres's log like everything else, so what's changed by a trigger, by `run_later`, by another server or in `psql` reaches people the same way, and so do kinds and facts that didn't exist when the server started. The log says which things a row is about; what clients get is read from the tables, once for everyone who gets it, however many they are.
 
+**What tables there are can change at any time**, by a registration or a plain `alter table`. Each such transaction has a row of `shaped` in the log. Then the catalog is read again, everything open that has a row in that table is told of it as it is now, and views made from what the table was are made anew. An answer read from tables that are newer than the catalog it was put together by, before the log has said so, is thrown away and asked for again: every statement asks whether there's such a change in its own snapshot. Only a change of what a Postgres role is, such as making one a superuser, goes unnoticed until the next.
+
+**The log can bring a commit before anybody can see it.** So whatever is read or started because of a transaction waits until a snapshot has it.
+
 **What a change costs** goes by who it concerns. The hub keeps, for every thing and place that somebody has open, who that is, and looks up the ids in each row of the log. A row about something nobody has open costs a few lookups.
 
 **Nobody gets what they may not see.** What's read about a change is as of some moment after it, and the rights may have changed by then. So before anything goes out, the hub reads the log up to that same moment. Views whose rights are touched are set aside, asked about (one question for all who have the same place open), and only then get what they missed. What has rules of its own is asked about for each viewer. A right that ends at a time is treated as a change at that time.

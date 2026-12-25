@@ -96,6 +96,8 @@ pub struct Loaded {
     /// What it had before.
     had: Vec<(RowId, u64)>,
     whole: bool,
+    /// What was asked, made anew for tables that are others by now.
+    asked: Option<Asked>,
     /// Only some rows were asked for again; the rest of what's known stays.
     part: bool,
     lost: Vec<i64>,
@@ -380,6 +382,8 @@ struct Plan {
     late: FxHashSet<i64>,
     recount: Vec<(usize, Option<i64>)>,
     notice: FxHashSet<i64>,
+    /// Tables that are others than before.
+    reshaped: Vec<(Arc<crate::catalog::Table>, To)>,
 }
 
 pub struct Hub {
@@ -429,6 +433,8 @@ pub struct Hub {
     late: Vec<(i64, Aspects, To)>,
     count_due: VecDeque<(Instant, i64)>,
     due: BinaryHeap<std::cmp::Reverse<(Instant, usize, u64)>>,
+    /// Something was put off, or waits to be ranked, and those who do that are yet to be told.
+    wakes: (bool, bool),
 }
 
 static SHARED: LazyLock<Query> = LazyLock::new(|| {
@@ -523,6 +529,7 @@ impl Hub {
             loading: Default::default(),
             count_due: VecDeque::new(),
             due: BinaryHeap::new(),
+            wakes: (false, false),
         }
     }
 
@@ -590,6 +597,9 @@ impl Hub {
             Wal::Missed => {
                 // Whatever happened, everything open is looked at again, and only differences go out.
                 self.ahead.clear();
+                // It may have been about something that waits.
+                self.world.clock.later.notify_one();
+                self.world.clock.rank.notify_one();
                 let all: Vec<usize> = self.views.iter().map(|v| v.0).collect();
                 for v in all {
                     self.views[v].seen = Default::default();
@@ -963,6 +973,9 @@ impl Hub {
         }
         let v = &mut self.views[view];
         v.seen = got.seen.clone();
+        if let Some(a) = got.asked {
+            v.asked = Arc::new(a);
+        }
         v.has = got.has;
         v.known = true;
         v.owed.clear();
@@ -1297,9 +1310,36 @@ fn asker<'a>(world: &'a World, catalog: &'a Catalog, db: &'a sqlx::PgPool) -> As
     Asker { db, makers: &world.makers_db, keys: &world.keys, catalog, lsn: world.about.lsn, parts: world.config.parts }
 }
 
+/// The tables as they are now, when the log hasn't yet said that they changed.
+async fn fresher(world: &World) -> sqlx::Result<Arc<Catalog>> {
+    Arc::new(Catalog::read(&world.reads).await?).renew(&world.catalog);
+    Ok(world.catalog.load_full())
+}
+
+/// What's for everybody, by the tables as they are.
+async fn ask_now(world: &World, db: &sqlx::PgPool, asked: &Asked) -> Result<Answer, Refusal> {
+    let mut catalog = world.catalog.load_full();
+    loop {
+        let a = asker(world, &catalog, db).ask(None, asked).await?;
+        if !a.stale {
+            return Ok(a);
+        }
+        catalog = fresher(world).await?;
+    }
+}
+
 async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(RowId, u64)>, whole: bool) -> Result<Loaded, Refusal> {
-    let catalog = world.catalog.load_full();
-    let a = asker(world, &catalog, &world.reads).ask(me, asked).await?;
+    let mut catalog = world.catalog.load_full();
+    let mut renewed = asked.renewed(&catalog, &world.keys, &world.config).await?;
+    let a = loop {
+        let a = asker(world, &catalog, &world.reads).ask(me, renewed.as_ref().unwrap_or(asked)).await?;
+        if !a.stale {
+            break a;
+        }
+        catalog = fresher(world).await?;
+        renewed = asked.renewed(&catalog, &world.keys, &world.config).await?;
+    };
+    let asked = renewed.as_ref().unwrap_or(asked);
     let q = &asked.query;
     if !a.ok {
         return Err(if a.sees { Refusal::No("AN403", format!("you may not look at \"{}\" here", q.name)) } else { crate::query::nothing() });
@@ -1434,6 +1474,7 @@ async fn load(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec<(R
         has: if shares || matches!(kind, Live::Here) { vec![] } else { a.rows.into_iter().map(|r| (r.id, r.version)).collect() },
         had: has,
         whole: known,
+        asked: renewed,
         part: false,
         lost: vec![],
     })
@@ -1448,6 +1489,7 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
     let mut asked = asked.clone();
     let some = some.unwrap_or_default();
     asked.vals[0] = Val::Things(some.clone());
+    // It has nothing that goes by which tables there are.
     let a = asker(world, &catalog, &world.reads).ask(me, &asked).await?;
     let still: FxHashSet<i64> = a.rows.iter().filter_map(|r| r.place).collect();
     let lost: Vec<i64> = some.into_iter().filter(|p| !still.contains(p)).collect();
@@ -1479,6 +1521,7 @@ async fn recount(world: &World, me: Option<i64>, n: i64, asked: &Asked, has: Vec
         has,
         had,
         whole: true,
+        asked: None,
         part: true,
         lost,
     })
@@ -1530,6 +1573,17 @@ impl Hub {
     fn sort(&self, w: &Work, plan: &mut Plan) {
         let (r, xid) = (&w.row, w.xid);
         let connected = |p: i64| self.persons.contains_key(&p);
+        if r.op == Op::Reshaped {
+            let has = |c: &str| c == r.table.name || c.rsplit_once('.').is_some_and(|c| c.0 == r.table.name);
+            let goes_by = |v: &View| v.asked.query.when.iter().any(|(c, _)| has(c));
+            let views = self.views.iter().filter(|(n, v)| w.only.as_ref().is_none_or(|o| o.contains(n)) && goes_by(v));
+            plan.again.extend(views.map(|(n, _)| (xid, n)));
+            match plan.reshaped.iter_mut().find(|t| t.0.oid == r.table.oid) {
+                Some(t) => t.1.add(To::of(w)),
+                None => plan.reshaped.push((r.table.clone(), To::of(w))),
+            }
+            return;
+        }
         let dirty = |plan: &mut Plan, thing: i64, a: Aspects| {
             if self.watched(thing) {
                 let e = plan.dirty.entry(thing).or_insert_with(|| (Aspects::default(), To::Only(Default::default())));
@@ -1581,6 +1635,7 @@ impl Hub {
                     Op::New => {
                         plan.born.add(thing, To::of(w));
                     }
+                    Op::Reshaped => {}
                 }
             }
             // Whose name is on it.
@@ -1646,6 +1701,11 @@ impl Hub {
                 }
             }
             "file" => plan.files.extend(r.text("hash").map(str::to_owned)),
+            // What others' code reads can't be known.
+            "shaped" if r.op == Op::New => {
+                let views = self.views.iter().filter(|(n, v)| v.asked.theirs && w.only.as_ref().is_none_or(|o| o.contains(n)));
+                plan.again.extend(views.map(|(n, _)| (xid, n)));
+            }
             _ => {}
         }
         if (r.table.kind || r.table.shown)
@@ -1811,6 +1871,29 @@ impl Hub {
             }
         };
 
+        // Whoever looks for what waits, or asks who may be told, asks once. They're to find what the log has brought.
+        if self.wakes != (false, false) || !plan.notice.is_empty() {
+            let sql = "select pg_current_snapshot()::text";
+            let mut saw = |s: &str| xids.iter().all(|x| Seen::parse(s, "").has(*x));
+            loop {
+                match sqlx::query_scalar::<_, String>(sql).fetch_one(&self.world.hub_db).await {
+                    Ok(s) if !saw(&s) => tokio::time::sleep(Duration::from_micros(200)).await,
+                    Ok(_) => break,
+                    Err(e) => {
+                        tracing::warn!("waiting for what was committed: {e}");
+                        break;
+                    }
+                }
+            }
+            let (later, rank) = std::mem::take(&mut self.wakes);
+            if later {
+                self.world.clock.later.notify_one();
+            }
+            if rank {
+                self.world.clock.rank.notify_one();
+            }
+        }
+
         // Up to the moment that was read at, the log may hold something that took a right away.
         while self.read < upto {
             match self.wal.recv().await {
@@ -1862,8 +1945,8 @@ impl Hub {
     /// What isn't about anybody's views.
     fn housekeeping(&mut self, r: &Row) {
         match &*r.table.name {
-            "later" => self.world.clock.later.notify_one(),
-            "rank_due" if r.op == Op::New => self.world.clock.rank.notify_one(),
+            "later" => self.wakes.0 = true,
+            "rank_due" if r.op == Op::New => self.wakes.1 = true,
             "server.session" if r.op == Op::Gone => {
                 for c in r.text("token").and_then(|t| self.sessions.get(t)).into_iter().flat_map(|v| v.iter()) {
                     self.conns[c].kill.cancel();
@@ -2002,6 +2085,37 @@ impl Hub {
             }
         }
 
+        // Of whatever has a row in a table that's another now, nobody has it as it is.
+        for (table, to) in std::mem::take(&mut plan.reshaped) {
+            let Some(about) = table.about.as_ref().filter(|_| table.kind || table.shown || table.mark) else { continue };
+            let watched: Vec<i64> = self.things.keys().chain(self.tail_of.keys()).copied().collect();
+            let (tbl, about) = (crate::query::dotted(&table.name), crate::query::quoted(about));
+            let person = if table.mark { "x.person" } else { "null::bigint" };
+            let sql = format!(
+                "select pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, (select jsonb_agg(distinct jsonb_build_array(x.{about}, {person})) from {tbl} x where x.{about} = any ($1)) as those"
+            );
+            let (seen, those) = after!(xids, {
+                match crate::db::sql(&sql).bind(&watched).fetch_one(db).await {
+                    Ok(r) => (Seen::parse(r.get("snapshot"), r.get("lsn")), r.get::<Option<Value>, _>("those")),
+                    // It has changed again already, which the log will say.
+                    Err(sqlx::Error::Database(e)) if e.code().is_some_and(|c| c.starts_with("42")) => break (Seen::default(), None),
+                    Err(e) => return Err(e),
+                }
+            });
+            saw(&seen);
+            for r in those.iter().filter_map(Value::as_array).flatten() {
+                let Some(thing) = r[0].as_i64() else { continue };
+                if table.kind || table.shown {
+                    let e = plan.dirty.entry(thing).or_insert_with(|| (Aspects::default(), To::Only(Default::default())));
+                    e.0.add(Aspects { kinds: vec![table.name.as_str().into()], ..Default::default() });
+                    e.1.add(to.clone());
+                }
+                if let Some(p) = r[1].as_i64().filter(|p| self.persons.contains_key(p)) {
+                    plan.mine.insert((p, thing));
+                }
+            }
+        }
+
         // What points at something that others may see now is there otherwise for some of those who have it.
         // Those to whom it's new get what points at it after it, as it is now.
         let turned: Vec<i64> = plan.turned.0.keys().chain(plan.ruled.0.keys()).filter(|t| !plan.born.to_all(**t)).copied().collect();
@@ -2026,9 +2140,9 @@ impl Hub {
             let (mut things, mut places): (Vec<i64>, Vec<i64>) = plan.arrivals.keys().copied().unzip();
             things.extend(plan.dirty.keys());
             places.resize(things.len(), 0);
-            let asked = Asked { query: Arc::new(SHARED.clone()), vals: vec![Val::Things(things), Val::Things(places)], theirs: false };
+            let asked = Asked { query: Arc::new(SHARED.clone()), vals: vec![Val::Things(things), Val::Things(places)], theirs: false, made: None };
             let (seen, a) = after!(xids, {
-                let mut a: Answer = ask.ask(None, &asked).await.map_err(broken)?;
+                let mut a: Answer = ask_now(&world, db, &asked).await.map_err(broken)?;
                 (std::mem::take(&mut a.seen), a)
             });
             saw(&seen);
@@ -2072,9 +2186,9 @@ impl Hub {
             for (thing, place) in choosy {
                 let viewers: FxHashSet<i64> = self.places[&place].viewers.values().map(|v| self.conns[v.conn].person.unwrap_or(0)).collect();
                 let vals = vec![Val::Things(vec![thing]), Val::Things(vec![place]), Val::Things(viewers.into_iter().collect())];
-                let asked = Asked { query: Arc::new(CHOOSY.clone()), vals, theirs: false };
+                let asked = Asked { query: Arc::new(CHOOSY.clone()), vals, theirs: false, made: None };
                 let (seen, mut b) = after!(xids, {
-                    let mut a: Answer = ask.ask(None, &asked).await.map_err(broken)?;
+                    let mut a: Answer = ask_now(&world, db, &asked).await.map_err(broken)?;
                     (std::mem::take(&mut a.seen), a)
                 });
                 saw(&seen);

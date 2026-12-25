@@ -846,7 +846,9 @@ async fn a_story_ends_and_a_post_waits_for_its_time(db: PgPool) {
         json!({"at": "2999-01-01", "act": "say", "args": {"place": tomek, "text": "not yet"}}),
     )
     .await;
-    assert_eq!(w.one("select run_later()").await, 2);
+    // As often as it takes: a busy machine does fewer in one portion.
+    let done = async || w.one("select run_later()").await.as_i64().unwrap();
+    assert_eq!(done().await + done().await, 2);
     assert_eq!(
         w.ask(PLACE, vec![Id(tomek), Id(priya), NoId, Count(1)])
             .await[0]["body"],

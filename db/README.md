@@ -80,6 +80,8 @@ Whoever runs a place can change its rules, so `oversee` with no keeps out only a
 | `add_read` | something people can ask by name, with `read_as` |
 | `add_column`, `drop_column`, `add_index`, `add_check`, `drop_table` | changes after it's registered |
 
+All of this can be done, and any table altered, while servers run and people have its rows open. What a table is stands in Postgres's own catalogs, which no log has, so every transaction that changes them or a registration leaves a row in `shaped`, which is in the log in its place among the rows around it. Columns can have any name: whatever puts queries together says `x.*` for a row and never `x`, which would be the column of that name.
+
 The tables in `migrations/0006_social.sql` are registered by the same calls. `examples/kitchen.sql` and `examples/board.sql` are two that aren't ours, run by such roles in the tests while the world is up.
 
 **A maker can't read or change other people's private rows, of their own kind either.** Registering a table hands it to the role `keeper`, so nobody can switch off what guards it. After that:

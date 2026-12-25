@@ -123,7 +123,7 @@ async fn prepare(world: &World, job: &mut Job) -> Result<(), Refusal> {
             return Err(Refusal::No("AN404", "nobody knows how to do that".into()));
         }
         catalog = Arc::new(Catalog::read(&world.reads).await?);
-        world.catalog.store(catalog.clone());
+        catalog.clone().renew(&world.catalog);
     }
     let act = catalog.acts.get(&job.act).ok_or_else(nothing)?;
     if act.args.iter().any(|a| a.1 == INT8S) {

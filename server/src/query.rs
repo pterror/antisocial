@@ -409,6 +409,15 @@ pub struct Asked {
     pub vals: Vec<Val>,
     /// Run in the person's name, since it's somebody else's code.
     pub theirs: bool,
+    /// What it was asked by, where the query goes by which tables there are, and the catalog that it was made from.
+    pub made: Option<std::sync::Arc<Made>>,
+}
+
+#[derive(Debug)]
+pub struct Made {
+    pub view: String,
+    pub args: Value,
+    pub from: std::sync::Arc<Catalog>,
 }
 
 pub fn uuid(v: &Value) -> Option<Uuid> {
@@ -416,7 +425,23 @@ pub fn uuid(v: &Value) -> Option<Uuid> {
 }
 
 impl Asked {
-    pub async fn read(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
+    pub async fn read(view: &str, args: &Value, catalog: &std::sync::Arc<Catalog>, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
+        let mut asked = Self::put(view, args, catalog, keys, config).await?;
+        if !QUERIES.contains_key(view) {
+            asked.made = Some(Made { view: view.to_owned(), args: args.clone(), from: catalog.clone() }.into());
+        }
+        Ok(asked)
+    }
+
+    /// The same by the tables there are now, if that can be another.
+    pub async fn renewed(&self, catalog: &std::sync::Arc<Catalog>, keys: &Keys, config: &Config) -> Result<Option<Asked>, Refusal> {
+        match self.made.as_ref().filter(|m| !std::sync::Arc::ptr_eq(&m.from, catalog)) {
+            Some(m) => Self::read(&m.view, &m.args, catalog, keys, config).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn put(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
         let max_rows = config.max_rows;
         let empty = Map::new();
         let given = args.as_object().unwrap_or(&empty);
@@ -428,7 +453,9 @@ impl Asked {
                 let (_, table, person, ids) = OWN.iter().find(|o| o.0 == of).ok_or_else(nothing)?;
                 wants.remove("of");
                 let t = catalog.table(table).ok_or_else(nothing)?;
-                let mut q = self::query("mine", format!("select x.* from \"{table}\" x where x.\"{person}\" = $1"), &[], Live::Again).ids(ids).unsorted();
+                let mut q = self::query("mine", format!("select to_jsonb(x.*) as theirs_ from \"{table}\" x where x.\"{person}\" = $1"), &[], Live::Again)
+                    .ids(ids)
+                    .unsorted();
                 q.things = t.things.iter().map(|c| c.0.clone().into()).collect();
                 q.when = vec![(format!("{table}.{person}").into(), Side::Me)];
                 q
@@ -453,7 +480,8 @@ impl Asked {
                 let about = fact.about.clone().unwrap_or_default();
                 let mut q = self::query(
                     "facts",
-                    format!("select x.* from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
+                    // Its columns can have any names, so they're kept apart from ours.
+                    format!("select to_jsonb(x.*) as theirs_ from {} x where x.{} = $2 and can($1, 'see', $2) limit $3", dotted(&fact.name), quoted(&about)),
                     &[("thing", Kind::Thing, true), ("count", Kind::Count, false)],
                     Live::Again,
                 )
@@ -481,7 +509,12 @@ impl Asked {
             // that may be seen is asked of it, as if it had been given.
             let page = uuid(&page).and_then(|k| ids.get(&k)).ok_or_else(nothing)?;
             let text = keys.said_by(*page).await?.ok_or_else(nothing)?;
-            return Ok(Asked { query: query.into(), vals: vec![Val::Thing(Some(text)), Val::Int(given.get("after").and_then(Value::as_i64))], theirs: false });
+            return Ok(Asked {
+                query: query.into(),
+                vals: vec![Val::Thing(Some(text)), Val::Int(given.get("after").and_then(Value::as_i64))],
+                theirs: false,
+                made: None,
+            });
         }
         let mut vals = vec![];
         for (name, kind, need) in &query.args {
@@ -528,7 +561,7 @@ impl Asked {
         if let Some(k) = wants.keys().next() {
             return Err(bad(format!("{view} has no \"{k}\"")));
         }
-        Ok(Asked { query: query.into(), vals, theirs: false })
+        Ok(Asked { query: query.into(), vals, theirs: false, made: None })
     }
 
     pub fn thing(&self, arg: usize) -> Option<i64> {
@@ -564,10 +597,10 @@ impl Asked {
     }
 }
 
-fn quoted(name: &str) -> String {
+pub fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
-fn dotted(name: &str) -> String {
+pub fn dotted(name: &str) -> String {
     match name.split_once('.') {
         Some((s, n)) => format!("{}.{}", quoted(s), quoted(n)),
         None => quoted(name),
@@ -611,7 +644,12 @@ async fn function(view: &str, given: &Map<String, Value>, catalog: &Catalog, key
     // It may say something else once their rights to what it was asked about change.
     let above: Vec<i64> = params.iter().filter(|p| p.1 == crate::catalog::INT8).filter_map(|p| args.get(&p.0)?.as_i64()).collect();
     q.above = "$3::bigint[]";
-    Ok(Asked { query: q.into(), vals: vec![Val::Json(args), Val::Things(above), Val::Rows(max_rows.clamp(0, i32::MAX as i64) as i32)], theirs: true })
+    Ok(Asked {
+        query: q.into(),
+        vals: vec![Val::Json(args), Val::Things(above), Val::Rows(max_rows.clamp(0, i32::MAX as i64) as i32)],
+        theirs: true,
+        made: None,
+    })
 }
 
 /// Puts this database's numbers for the keys in an act's arguments: everywhere, or only in lists, which
@@ -727,6 +765,8 @@ pub struct Named {
 
 #[derive(Debug, Default)]
 pub struct Answer {
+    /// It was read from tables that had changed since the catalog it was put together by: it's of no use.
+    pub stale: bool,
     pub ok: bool,
     /// When not: whether they may at least know it is there.
     pub sees: bool,
@@ -741,7 +781,7 @@ pub struct Answer {
 const CARD: [&str; 12] = ["key", "author", "author_name", "made_at", "dated", "name", "body", "kinds", "counts", "mine", "profile", "edited_at"];
 
 /// The statement for a query: the query, and from the same snapshot everything else about its answer.
-pub fn statement(q: &Query, lsn: &str, parts: usize) -> String {
+pub fn statement(q: &Query, lsn: &str, parts: usize, catalog: &str) -> String {
     let mut s = format!("with recursive q_ as materialized (select row_number() over () as n_, q.* from ({}\n) q),\n", q.sql.trim());
     if q.items {
         // Pieces are placed when the thing is made, so they are the first in it and there's no need to look further.
@@ -763,8 +803,9 @@ w_ as (select distinct x.who, x.place from (select q.author, {w} from q_ q{actor
     write!(
         s,
         "up_(t) as (select unnest({}) union select p.place from up_ u join placed p on p.thing = u.t and p.shares)
-select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers, (select array_agg(u.t) from up_ u) as above,
-  (select jsonb_agg(to_jsonb(q) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
+select {} as ok, {} as sees, pg_current_snapshot()::text as snapshot, {lsn}::text as lsn, refusers($1) as refusers,
+  exists (select 1 from shaped h where not pg_visible_in_snapshot(h.xid, '{catalog}')) as stale, (select array_agg(u.t) from up_ u) as above,
+  (select jsonb_agg(to_jsonb(q.*) - '{{n_,o_}}'::text[] order by q.n_) from q_ q) as rows",
         if q.above.is_empty() { NOTHING } else { q.above },
         match q.right {
             Some((act, arg, inside)) => format!("can($1, '{act}', ${}, {inside})", arg + 2),
@@ -817,7 +858,7 @@ impl Asker<'_> {
             inside = Some(all);
         }
         let asked = inside.as_ref().unwrap_or(asked);
-        let sql = statement(q, self.lsn, self.parts);
+        let sql = statement(q, self.lsn, self.parts, &self.catalog.snapshot);
         let mut args = PgArguments::default();
         args.add(me).map_err(sqlx::Error::Encode)?;
         for v in &asked.vals {
@@ -858,6 +899,7 @@ impl Asker<'_> {
             })
         };
         let mut a = Answer {
+            stale: row.try_get("stale")?,
             ok: row.try_get::<Option<bool>, _>("ok")?.unwrap_or(false),
             sees: row.try_get::<Option<bool>, _>("sees")?.unwrap_or(false),
             seen: Seen::parse(row.try_get("snapshot")?, row.try_get("lsn")?),
@@ -865,7 +907,7 @@ impl Asker<'_> {
             above: ids("above")?,
             ..Default::default()
         };
-        if !a.ok {
+        if !a.ok || a.stale {
             return Ok(a);
         }
         for (n, (_, side)) in q.when.iter().enumerate() {

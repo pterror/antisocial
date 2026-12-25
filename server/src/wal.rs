@@ -38,6 +38,8 @@ pub enum Op {
     New,
     Changed,
     Gone,
+    /// Of no row: the table itself is another than before.
+    Reshaped,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +60,7 @@ pub const TEXTS: &[(&str, &[&str])] = &[
     ("thing", &["key", "made_at"]),
     ("said_edit", &["version", "whole"]),
     ("implies", &["also"]),
+    ("shaped", &["tbl"]),
     ("file", &["hash"]),
     ("acts_as", &["account"]),
     ("server.session", &["token"]),
@@ -254,7 +257,9 @@ async fn stream(
     ready: &mut Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<(), Error> {
     let mut log = begin(options, db, keep).await?;
-    catalog.store(Arc::new(Catalog::read(db).await?));
+    // What `catalog` has can be later than what the log has come to. This is what was last passed on.
+    let mut known = Arc::new(Catalog::read(db).await?);
+    known.clone().renew(catalog);
     match ready.take() {
         Some(r) => drop(r.send(())),
         None => to.send(Wal::Missed).await?,
@@ -262,26 +267,30 @@ async fn stream(
 
     let mut relations: FxHashMap<u32, Relation> = FxHashMap::default();
     let mut did: Option<Did> = None;
-    let mut stale = false;
+    // The tables that this transaction made other ones of, as far as it says; None if none of it is about that.
+    let mut shaped: Option<Vec<u32>> = None;
     while let Some(event) = log.recv().await? {
         match event {
             ReplicationEvent::Begin { xid, .. } => did = Some(Did { xid, end: 0, rows: vec![] }),
             ReplicationEvent::Commit { end_lsn, .. } => {
                 log.update_applied_lsn(end_lsn);
-                if std::mem::take(&mut stale) {
-                    // The rows of this transaction that came before what it registered are read again below.
-                    catalog.store(Arc::new(Catalog::read(db).await?));
-                    let now = catalog.load();
+                if let (Some(mut tables), Some(d)) = (shaped.take(), &mut did) {
+                    let now = Catalog::after(catalog, db, d.xid).await?;
                     for (oid, r) in &mut relations {
                         *r = Relation::new(*oid, std::mem::take(&mut r.columns), &now);
                     }
-                    if let Some(d) = &mut did {
-                        for r in &mut d.rows {
-                            if let Some(t) = now.tables.get(&r.table.oid) {
-                                r.table = t.clone();
-                            }
+                    for r in &mut d.rows {
+                        if let Some(t) = now.tables.get(&r.table.oid) {
+                            r.table = t.clone();
                         }
                     }
+                    tables.extend(now.changed_since(&known));
+                    tables.sort_unstable();
+                    tables.dedup();
+                    // Rows of these from before it are told of again after this.
+                    let tables = tables.iter().filter(|t| known.tables.contains_key(t)).filter_map(|t| now.tables.get(t));
+                    d.rows.extend(tables.map(|t| Row { table: t.clone(), op: Op::Reshaped, things: SmallVec::new(), texts: SmallVec::new(), until: None }));
+                    known = now;
                 }
                 if let Some(mut d) = did.take() {
                     d.end = end_lsn.as_u64();
@@ -309,8 +318,9 @@ async fn stream(
                             name
                         })
                         .collect();
-                    if !catalog.load().tables.contains_key(&oid) {
-                        catalog.store(Arc::new(Catalog::read(db).await?));
+                    // A table that's new, or that this transaction has just changed.
+                    if let Some(d) = did.as_ref().filter(|_| shaped.is_some() || !catalog.load().tables.contains_key(&oid)) {
+                        Catalog::after(catalog, db, d.xid).await?;
                     }
                     relations.insert(oid, Relation::new(oid, columns, &catalog.load()));
                     continue;
@@ -323,9 +333,7 @@ async fn stream(
                     continue;
                 }
                 let (Some(d), Some(r)) = (&mut did, relations.get(&b.get_u32())) else { continue };
-                if let Some(t) = &r.table {
-                    stale |= matches!(&*t.name, "kind" | "mark" | "standing" | "act" | "implies" | "travels" | "points_at");
-                }
+
                 let mut before = None;
                 if what == b'U' && b[0] != b'N' {
                     b.advance(1);
@@ -338,6 +346,9 @@ async fn stream(
                     _ => Op::Gone,
                 };
                 let row = r.row(op, &mut b);
+                if let Some(r) = row.as_ref().filter(|r| &*r.table.name == "shaped" && op == Op::New) {
+                    shaped.get_or_insert_default().extend(r.text("tbl").and_then(|t| t.parse::<u32>().ok()).filter(|t| *t != 0));
+                }
                 // A changed row that names other things than before is one gone and one new.
                 if let (Some(old), Some(new)) = (before, &row)
                     && old.things.iter().any(|t| !new.things.contains(t))

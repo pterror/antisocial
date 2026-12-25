@@ -120,3 +120,118 @@ async fn code_that_does_not_end_is_stopped_and_holds_up_nobody() {
     assert!(slowest < Duration::from_millis(900), "others go on meanwhile: {slowest:?}");
     assert!(took < Duration::from_secs(10), "{took:?}");
 }
+
+const TABLES: &str = "
+    create table hall.tables (thing bigint primary key, left_ bigint, seats int not null default 2);
+    select add_kind('hall.tables');
+    create table hall.waits (at_ bigint not null references hall.tables on delete cascade, n int not null, whom bigint, q text default 'q', n_ int, x text, primary key (at_, n));
+    select add_fact('hall.waits', 'at_');
+    create function hall.put_out(place bigint) returns bigint language plpgsql security definer set search_path = hall, public, pg_temp as $$
+    declare id bigint := new_thing();
+    begin perform put(id, place); insert into tables (thing) values (id); return id; end $$;
+    create function hall.sit(at_ bigint) returns void language plpgsql security definer set search_path = hall, public, pg_temp as $$
+    begin update tables set left_ = need('react', at_) where thing = at_; end $$;
+    create function hall.wait_for(at_ bigint) returns void language plpgsql security definer set search_path = hall, public, pg_temp as $$
+    begin insert into waits values (wait_for.at_, (select count(*) from waits w where w.at_ = wait_for.at_), need('react', wait_for.at_)); end $$;
+    create function hall.all_tables() returns setof hall.tables language sql stable security definer set search_path = hall, public, pg_temp as $$ select * from tables $$;
+    select add_act('hall.put_out', 'hall.put_out', '{add}'), add_act('hall.sit', 'hall.sit', '{react}'), add_act('hall.wait_for', 'hall.wait_for', '{react}');
+    select add_read('hall.all_tables', 'hall.all_tables')";
+
+/// What a table is can change with no row of what's registered changing: only Postgres's own tables say so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_that_changes_while_it_is_open_is_shown_as_it_is() {
+    let t = Test::new("reshaped").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    t.maker(ada.key(), "hall", TABLES).await;
+    let [one, two] = [ada.make("hall.put_out", json!({"place": room})).await, ada.make("hall.put_out", json!({"place": room})).await];
+    ada.act("hall.sit", json!({"at": two})).await;
+    ada.act("hall.wait_for", json!({"at": two})).await;
+
+    let (_, m) = bo.open("place", json!({"place": room})).await;
+    // Its maker hasn't said that it's a thing, so it's a number like any other.
+    assert!(row(&m, two)["item"]["is"]["hall.tables"]["left_"].is_number(), "{m}");
+    let (facts, _) = bo.open("facts", json!({"thing": two, "fact": "hall.waits"})).await;
+    let (theirs, m) = bo.open("hall.all_tables", json!({})).await;
+    assert_eq!(m["rows"].as_array().unwrap().len(), 2, "{m}");
+    ada.settle().await;
+    bo.settle().await;
+
+    // Said in a transaction of its own: whoever has it open is told, though no row changed.
+    t.run("select holds_thing('hall.tables', 'left_'), holds_thing('hall.waits', 'whom')").await;
+    let is = |m: &Value, thing| m["thing"] == json!(thing) && m["is"].get("hall.tables").is_some();
+    let m = bo.find("who sits there", |m| is(m, two)).await;
+    assert_eq!(m["is"]["hall.tables"], json!({"left_": ada.key(), "seats": 2}), "{m}");
+    let m = bo.find("who waits", |m| m["view"] == facts).await;
+    assert_eq!(m["rows"][0][2], json!({"at_": two, "n": 0, "whom": ada.key(), "q": "q", "n_": null, "x": null}), "{m}");
+    let m = bo.find("the tables", |m| m["view"] == theirs && m.to_string().contains(&ada.key().to_string())).await;
+    assert!(!m.to_string().contains("\"thing\":1"), "{m}");
+    // And a row that changes afterwards is right too.
+    ada.act("hall.sit", json!({"at": one})).await;
+    let m = bo.find("who sits at the other", |m| is(m, one) && m["is"]["hall.tables"]["left_"] == json!(ada.key())).await;
+    assert_eq!(m["is"]["hall.tables"]["left_"], json!(ada.key()), "{m}");
+    bo.settle().await;
+
+    // A column more, one by another name, and one less.
+    for (sql, now) in [
+        ("alter table hall.tables add column said text not null default 'taken'", json!({"left_": ada.key(), "seats": 2, "said": "taken"})),
+        ("alter table hall.tables rename column left_ to by_whom", json!({"by_whom": ada.key(), "seats": 2, "said": "taken"})),
+        (
+            "alter table hall.tables alter column seats type text using 'as many as ' || seats",
+            json!({"by_whom": ada.key(), "seats": "as many as 2", "said": "taken"}),
+        ),
+        ("alter table hall.tables drop column said", json!({"by_whom": ada.key(), "seats": "as many as 2"})),
+        (
+            "alter table hall.tables add column twice text generated always as (seats || seats) stored",
+            json!({"by_whom": ada.key(), "seats": "as many as 2", "twice": "as many as 2as many as 2"}),
+        ),
+    ] {
+        t.run(sql).await;
+        let m = bo.find(sql, |m| is(m, two)).await;
+        assert_eq!(m["is"]["hall.tables"], now, "{sql}: {m}");
+    }
+    // Whoever comes now gets the same as whoever was there, and nobody is sent a number for a thing.
+    let (_, m) = ada.open("place", json!({"place": room})).await;
+    assert_eq!(row(&m, two)["item"]["is"]["hall.tables"]["by_whom"], json!(ada.key()));
+
+    // What's opened at the very moment that it changes: its answer goes by what it was read from.
+    for n in 0..20 {
+        let sql = format!(
+            "alter table hall.tables add column more{n} bigint; update hall.tables set more{n} = {}; select holds_thing('hall.tables', 'more{n}')",
+            t.id(ada.key()).await
+        );
+        let change = t.run(sql);
+        let look = async {
+            for _ in 0..5 {
+                let (v, m) = bo.open("place", json!({"place": room})).await;
+                let got = &row(&m, one)["item"]["is"]["hall.tables"][format!("more{n}")];
+                assert!(got.is_null() || got == &json!(ada.key()), "{n}: {got}");
+                bo.send(json!({"close": v})).await;
+            }
+        };
+        tokio::join!(change, look);
+    }
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_game_is_shown_with_who_plays() {
+    let t = Test::new("board").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let mut bo = t.person(&s, "bo").await;
+    let (place, room) = ada.community(&t, true).await;
+    bo.act("join_in", json!({"place": place})).await;
+    bo.open("place", json!({"place": room})).await;
+    t.maker(ada.key(), "board", include_str!("../../db/examples/board.sql")).await;
+    let game = ada.make("board.start", json!({"place": room})).await;
+    let m = bo.find("the game", |m| m["thing"] == json!(game) && m.get("in").is_some()).await;
+    assert_eq!(m["item"]["is"]["board.game"], json!({"x": null, "o": null, "winner": null}), "{m}");
+    ada.act("board.sit", json!({"game": game, "side": "x"})).await;
+    let m = bo.find("who plays", |m| m["thing"] == json!(game) && m.get("is").is_some()).await;
+    assert_eq!(m["is"]["board.game"], json!({"x": ada.key(), "o": null, "winner": null}), "{m}");
+    s.stop().await;
+}

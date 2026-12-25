@@ -117,7 +117,7 @@ Rows of `place`, `from`, `arranged`, `holds` and `feed`:
    "copied": {"by": "<key>", "at": "…"}}}
 ```
 
-- `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that.
+- `is` has a row for each kind the thing is, by the kind's name, and a list of rows for each fact that goes along with things (`labeled`, `detail`, `pictured`, `field`, `label_limit`, `forwarded`, `published`, and any that somebody registers with `travels`). `said.edited_at` is there once it was edited. A kind this client doesn't know is still a thing with a name, words, an author and counts; show it as that. When a table is changed while people have its rows open (`holds_thing`, a column more or less), `is` comes again for what they have open, as the table is now.
 - `copied` is there when it was copied and still says what it did: `author` and `made_at` are then those of the words, `by` is who copied it and whose it is now. Once its words change, `copied` is gone and `author` is whoever copied it.
 - What's empty isn't there: no `counts` means none.
 - What it points at (in `refers`, or an event's `place_in`) and they may not see is left out, or `null`. People are always named. Live, the item comes without it for everyone, and whoever may see it is told right after with `{"thing": key, "refers", "is"}`.

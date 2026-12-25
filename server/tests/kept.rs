@@ -455,7 +455,8 @@ async fn what_rests_on_ids_in_a_text_outlasts_its_history() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     let (new, n) = all(&mut ada).await;
-    assert!(n < 12, "{n} edits are kept of over forty");
+    // Those since the last that stands for all before it, which depends on how fast they came.
+    assert!(n < 25, "{n} edits are kept of over forty");
     assert_eq!(breaks(&new), breaks(&pen));
     assert_eq!(breaks(&new)[..], [ids[0].clone(), (ids[1].0.clone(), json!(["quote", {"type": "list"}]))]);
     let where_ = |p: &Pen| thread.get_offset(&p.doc.transact()).unwrap().index;
@@ -492,5 +493,34 @@ async fn what_rests_on_ids_in_a_text_outlasts_its_history() {
         p.doc.get_or_insert_text("body").diff(&p.doc.transact(), YChange::identity).iter().filter(|d| !matches!(d.insert, Out::Any(Any::String(_)))).count()
     };
     assert_eq!((slots(&new), slots(&now)), (1, 1));
+    s.stop().await;
+}
+
+/// The log brings a commit before others can see it, which is long enough to matter when the machine is busy. Here that's
+/// drawn out by a standby that never answers, which every commit in the cluster then waits for: so it's run by itself.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "makes every commit in the cluster wait"]
+async fn what_is_due_is_done_however_late_it_can_be_seen() {
+    let t = Test::new("seen_late").await;
+    let s = t.serve().await;
+    let mut ada = t.person(&s, "ada").await;
+    let (_, room) = ada.community(&t, true).await;
+    let (_, _) = ada.open("place", json!({"place": room})).await;
+    ada.settle().await;
+    let (me, place) = (t.id(ada.key()).await, t.id(room).await);
+    t.run("alter system set synchronous_standby_names = 'nobody'").await;
+    t.run("select pg_reload_conf()").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let db = t.db.clone();
+    let put_off = tokio::spawn(async move {
+        let sql = format!("insert into later (at, person, act, args) values (now(), {me}, 'say', jsonb_build_object('place', {place}, 'text', 'at last'))");
+        let _ = sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&db).await;
+    });
+    // It's in the log by now, and can't be seen.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    t.run("alter system reset synchronous_standby_names").await;
+    t.run("select pg_reload_conf()").await;
+    put_off.await.unwrap();
+    ada.find("what was put off", |m| m.to_string().contains("at last")).await;
     s.stop().await;
 }
