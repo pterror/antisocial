@@ -1161,3 +1161,85 @@ async fn what_was_put_off_is_called_off(db: PgPool) {
         "us"
     );
 }
+
+/// A page that a site draws has no rows here, and people change it all the same.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_part_is_changed_by_its_key(db: PgPool) {
+    let w = World::new(db);
+    let [ada, bo] = [w.person("ada").await, w.person("bo").await];
+    let (place, _) = w.community(ada, true).await;
+    w.act(bo, "join_in", json!({"place": place})).await;
+    let mine = |key: &str, more: Value| {
+        let mut args = json!({"place": place, "layout": "forum", "key": key});
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    let layout = async |who| w.ask(LAYOUT, vec![Id(who), Id(place)]).await;
+    w.act(
+        bo,
+        "my_part",
+        mine(
+            "layout/main/feed",
+            json!({"inside": "layout/aside", "after": "", "options": {"most": 5, "title": null}}),
+        ),
+    )
+    .await;
+    w.act(
+        bo,
+        "my_part",
+        mine("layout/aside/people", json!({"hidden": true})),
+    )
+    .await;
+    let rows = layout(bo).await;
+    let of = |rows: &[Value], key: &str| rows.iter().find(|r| r["key"] == key).cloned().unwrap();
+    let feed = of(&rows, "layout/main/feed");
+    assert_eq!(
+        json!([
+            feed["id"],
+            feed["inside"],
+            feed["after"],
+            feed["changed"],
+            feed["options"]
+        ]),
+        json!([null, "layout/aside", "", true, {"most": 5, "title": null}])
+    );
+    assert_eq!(of(&rows, "layout/aside/people")["hidden"], true);
+    assert!(layout(ada).await.is_empty());
+
+    // Once the place has its own, the changes are over that, by the same keys.
+    let parts = json!([
+        {"module": "region", "key": "layout/main", "parts": [{"module": "feed", "key": "layout/main/feed", "options": {"title": "New", "sort": "hot"}}]},
+        {"module": "region", "key": "layout/aside", "parts": [{"module": "people", "key": "layout/aside/people"}]}
+    ]);
+    let set = json!({"place": place, "layout": "forum", "parts": parts});
+    w.act(ada, "set_layout", set.clone()).await;
+    let ids = |rows: &[Value]| rows.iter().map(|r| r["id"].clone()).collect::<Vec<_>>();
+    let before = ids(&layout(ada).await);
+    let rows = layout(bo).await;
+    assert_eq!(rows.len(), 3);
+    let feed = of(&rows, "layout/main/feed");
+    assert_eq!(feed["within"], of(&rows, "layout/aside")["id"]);
+    assert_eq!(feed["options"], json!({"sort": "hot", "most": 5}));
+    // Set again, they are the same parts.
+    w.act(ada, "set_layout", set).await;
+    assert_eq!(ids(&layout(ada).await), before);
+    assert_eq!(layout(bo).await, rows);
+    assert_eq!(
+        w.try_act(
+            ada,
+            "add_part",
+            json!({"place": place, "layout": "forum", "module": "x", "key": "layout/main"})
+        )
+        .await,
+        Err("AN409".into())
+    );
+    w.act(
+        bo,
+        "reset_layout",
+        json!({"place": place, "layout": "forum"}),
+    )
+    .await;
+    assert_eq!(ids(&layout(bo).await), before);
+}

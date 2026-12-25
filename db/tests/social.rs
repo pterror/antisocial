@@ -1028,7 +1028,7 @@ async fn the_rest_of_the_queries_answer(db: PgPool) {
         [true, false, true]
     );
     w.run(format!("insert into part (place, rank, module) values ({server}, 'a', 'feed'), ({server}, 'b', 'members')")).await;
-    w.run(format!("insert into part_mine (person, part, hidden) select {tomek}, id, true from part where module = 'members'")).await;
+    w.run(format!("insert into part_mine (person, place, key, hidden) select {tomek}, place, id::text, true from part where module = 'members'")).await;
     // One's own changes stay changes: what the place adds later is there for everyone.
     w.run(format!(
         "insert into part (place, rank, module) values ({server}, 'c', 'pins')"
