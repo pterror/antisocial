@@ -79,9 +79,19 @@ export type ComposerOptions = ReturnType<typeof composerOptions.decode>;
 
 export const composerCommands = [{ id: "feed.compose", label: "New post", category: "Timeline", keys: ["n"] }] as const;
 
-export interface ComposerNeeds {
+/** One post on its way, with what goes along with it. */
+export interface Posting {
+  /** Has things made of files, for `with`. */
+  make: (files: readonly Declared[]) => Promise<Key[]>;
   /** Says something in a place: `text`, `name`, `reply_to`, `mentions`, `with`. */
   say: (into: Key, what: Readonly<Record<string, Json>>) => Promise<Answered>;
+  /** What came of it. Without a connection that's as well as can be told: it's shown, and sent later. */
+  outcome: (said: Promise<Answered>) => Promise<Answered>;
+}
+
+export interface ComposerNeeds {
+  /** Starts a post into a place; `answers`: whether it's in answer to something. */
+  begin: (into: Key, answers: boolean) => Posting;
   /** Those named in a text, to be told of it. */
   named: (text: string) => Promise<Named>;
   provide: Provide;
@@ -106,8 +116,8 @@ export interface ComposerNeeds {
   isOpen: () => boolean;
   close: () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
-  /** Makes a thing of a chosen file. */
-  make: UploadNeeds["make"];
+  /** How the bytes of files that were sent are doing. */
+  uploads: Omit<UploadNeeds, "icon">;
   /** Told what's written into a place as it changes, to say the viewer is typing there; where the composition shows it. */
   typing: ((place: string, text: string) => void) | null;
   /** Parts other modules add, each made per composer drawn. */
@@ -139,7 +149,7 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   const [open, setOpen] = createSignal(o.collapsed === null);
   const [mention, setMention] = createSignal(true);
   const posting = useFailure();
-  const tray = createTray({ accepts: o.attach === "none" ? "files" : o.attach, max: o.attachMax, maxBytes: o.attachBytes, alt: o.alt }, { make: n.make, icon: n.icon });
+  const tray = createTray({ accepts: o.attach === "none" ? "files" : o.attach, max: o.attachMax, maxBytes: o.attachBytes, alt: o.alt }, { ...n.uploads, icon: n.icon });
   const answering = () => (o.replies ? n.replying.get() : null);
   const answeredBy = () => n.answered()?.item?.author ?? null;
   const answeredName = () => {
@@ -149,12 +159,15 @@ function Composer(props: { o: ComposerOptions; n: ComposerNeeds; into: string | 
   useCommand(n.provide, "feed.compose", () => { setOpen(true); setFocusKey((k) => k + 1); }, () => n.keyed && o.surface === "inline" && props.into !== null);
   const parts = n.parts.map((make) => make());
   const held = () => parts.map((p) => (p.active() ? p.problem() : null)).find((x) => x !== null) ?? tray.waiting() ?? (o.needsFile && !tray.any() ? "Add a photo or video first." : null);
-  /** Says it, with the files chosen: they're made things of first, and their bytes follow. */
+  /** Says it, with the files chosen: they're made things of first, and their bytes follow. Files that couldn't go are chosen again. */
   const post = async (into: Key, text: string, more: Record<string, Json>, by: ComposerPart["say"]) => {
-    const files = await tray.take();
+    const it = n.begin(into, "reply_to" in more);
+    const files = await tray.take(it.make);
     if (!files.ok) return posting.attempt(Promise.resolve(files));
     const all = { ...more, ...(files.things.length === 0 ? {} : { with: files.things }) };
-    return posting.attempt(by === null ? n.say(into, { ...(text === "" ? {} : { text }), ...all }) : by(into, text, all));
+    const out = await posting.attempt(it.outcome(by === null ? it.say(into, { ...(text === "" ? {} : { text }), ...all }) : by(into, text, all)));
+    if (!out.ok) files.putBack();
+    return out;
   };
   const done = (list: readonly ComposerPart[]) => {
     for (const p of list) if (p.active()) p.sent();

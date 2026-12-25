@@ -7,6 +7,7 @@ import { events, eventsOptions } from "../modules/events.tsx";
 import { whoIn } from "../parts/names.ts";
 import { sendPicture } from "../parts/pictures.ts";
 import { channelsHere } from "../parts/places.ts";
+import { together, type Together } from "../parts/sending.ts";
 
 /** How long after they're over events are still listed, in ms. */
 const LISTED = 30 * 86_400_000;
@@ -28,10 +29,8 @@ export default module({
     return events(o, {
       events: eventsHere(app, of),
       channels: () => channels.rows().map((c) => ({ id: c.thing, name: called(c.item) })),
-      make: async (e) => {
-        const cover = e.cover === null ? null : await sendPicture(app)(e.cover, () => undefined);
-        if (cover?.ok === false) return cover;
-        return app.act("create_event", {
+      make: (e) => {
+        const make = (by: Pick<Together, "act">, cover: Key | null) => by.act("create_event", {
           place: app.space.thing,
           name: e.name,
           starts: iso(e.start),
@@ -40,8 +39,12 @@ export default module({
           ...("channel" in e.where ? { place_in: e.where.channel } : { place_name: e.where.place }),
           ...(e.description === "" ? {} : { text: e.description }),
           ...(e.repeats === null ? {} : { repeats: e.repeats }),
-          ...(cover === null ? {} : { picture: cover.thing }),
-        });
+          ...(cover === null ? {} : { picture: cover }),
+        }, cover === null ? {} : { whole: [cover] });
+        const what = `The event “${e.name}”`;
+        if (e.cover !== null) return sendPicture(app, what, e.cover, make);
+        const by = together(app, what);
+        return by.outcome(make(by, null));
       },
       cancel: (event) => app.act("cancel_event", { event }),
       answer: (event, answer) => app.act("rsvp", { event, answer }),

@@ -5,6 +5,7 @@ import { composer, composerCommands, composerOptions, type ComposerPart } from "
 import { makeMedia } from "../parts/files.ts";
 import { createMayNot } from "../parts/may.ts";
 import { signedName, whoIn } from "../parts/names.ts";
+import { together } from "../parts/sending.ts";
 import { mentionedIn, suggestIn } from "../parts/suggest.ts";
 import { openFor } from "../parts/surfaces.ts";
 
@@ -36,13 +37,18 @@ export default module({
     const typing = of.lent("typing", app)[0] ?? null;
     // A community can be read by people who aren't in it, and written in by those who are.
     const outside = createMayNot(app, () => (o.into === "own" || app.shown?.item?.is?.community === undefined ? null : app.shown.thing), "add");
+    const name = () => (app.shown === null ? "" : signedName(app)(app.shown));
     return composer(o, {
-      say: (into, what) => app.act("say", { place: into, ...what }),
+      begin: (into, answers) => {
+        const to = into === app.me ? null : name();
+        const by = together(app, answers ? "Your reply" : to === null || to === "" ? "Your post" : `What you wrote in “${to}”`);
+        return { make: (files) => makeMedia(app, by, files), say: (place, what) => by.act("say", { place, ...what }), outcome: by.outcome };
+      },
       named: mentionedIn(app, of),
       provide: app.provide,
       editor: app.editor,
       into: () => (o.into === "own" ? app.me : outside() ? null : (app.shown?.thing ?? null)),
-      name: () => (app.shown === null ? "" : signedName(app)(app.shown)),
+      name,
       focused: () => app.focus !== null,
       keyed: true,
       replying: app.replying,
@@ -53,7 +59,16 @@ export default module({
       isOpen: () => openFor(app, COMPOSE) !== null,
       close: () => { if (openFor(app, COMPOSE) !== null) app.open.set(null); },
       icon: app.icon,
-      make: makeMedia(app),
+      uploads: {
+        sent: (thing) => {
+          const f = app.client.file(thing);
+          return f === undefined || f.whole || f.failed !== null || app.client.status !== "live" ? null : f.sent;
+        },
+        watch: (fn) => {
+          const stops = [app.client.onWaiting(fn), app.client.onStatus(fn)];
+          return () => { for (const s of stops) s(); };
+        },
+      },
       typing,
       parts: of.lent("composerPart", app),
     });

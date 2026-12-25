@@ -25,10 +25,7 @@ export default module({
       const may = mayHere(app, of);
       const draw = emojiSettings(o, {
         custom: emojiHere(app, of),
-        add: async (name, picture) => {
-          const sent = await sendPicture(app)(picture, () => undefined);
-          return sent.ok ? app.act("add_emoji", { place: app.space.thing, name, picture: sent.thing }) : sent;
-        },
+        add: (name, picture) => sendPicture(app, `The emoji :${name}:`, picture, (by, thing) => by.act("add_emoji", { place: app.space.thing, name, picture: thing }, { whole: [thing] })),
         rename: (id, name) => app.act("rename_emoji", { emoji: id, name }),
         remove: (id) => app.act("remove", { thing: id }),
         who: whoIn(app),

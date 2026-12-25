@@ -32,10 +32,11 @@ export default module({
     const known = createView<Known>(app.client, () => ({ view: "mine", args: { of: "known_as" } }));
     const here = () => known.rows().find((k) => k.place === app.space.thing);
     // The act says the whole of it, so what isn't being changed goes along.
-    const change = (to: Partial<Pick<Known, "name" | "picture">>) => {
+    const now = () => {
       const { name = null, picture = null, about = null } = here() ?? {};
-      return app.act("be_known_as", { place: app.space.thing, name, picture, about, ...to });
+      return { place: app.space.thing, name, picture, about };
     };
+    const change = (to: Partial<Pick<Known, "name" | "picture">>) => app.act("be_known_as", { ...now(), ...to });
     const mine = myCommunities(app, of);
     return spaceProfile(o, {
       member: () => mine().some((p) => p.place === app.space.thing),
@@ -44,7 +45,7 @@ export default module({
       here: () => ({ name: here()?.name ?? "", pictured: here()?.picture != null }),
       rename: (name) => change({ name: name === "" ? null : name }),
       picture: {
-        save: async (file, progress) => { const sent = await sendPicture(app)(file, progress); return sent.ok ? change({ picture: sent.thing }) : sent; },
+        save: (file, progress) => sendPicture(app, "The picture you chose", file, (by, picture) => by.act("be_known_as", { ...now(), picture }, { whole: [picture] }), progress),
         remove: () => change({ picture: null }),
       },
       flair: { now: flair, set: setFlair(app, flair) },

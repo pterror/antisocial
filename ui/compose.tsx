@@ -3,7 +3,7 @@
  * what they made is drawn where the composition places them. Modules never see each other or the
  * list of them (`plugin.ts`); only a module's own file in `wiring/` knows the app.
  */
-import { createMemo, createRoot, createSignal, getOwner, runWithOwner, untrack, type Accessor, type JSX, type Owner } from "solid-js";
+import { createMemo, createRoot, createSignal, getOwner, onCleanup, runWithOwner, untrack, type Accessor, type JSX, type Owner } from "solid-js";
 import type { Client, Json, Key, Row } from "../client/index.ts";
 import type { Commands } from "../public/commands.ts";
 import type { Answered } from "../public/failure.tsx";
@@ -290,6 +290,9 @@ export function Composed(props: ComposedProps) {
   const composition = createMemo(() => props.composition, undefined, { equals: sameJson });
   const loaded = createMemo(() => load(props.table, composition()));
 
+  const [waits, setWaits] = createSignal(0);
+  onCleanup(props.client.onWaiting(() => { setWaits((x) => x + 1); }));
+
   const made = createMemo(() => {
     const { entries, of } = loaded();
     const c = composition();
@@ -308,6 +311,11 @@ export function Composed(props: ComposedProps) {
             get overlays() { return [...byEntry.values()].flatMap((m) => (m.text === undefined ? [] : [m.text])); },
             get marks() { return props.marks === true; },
             muted: (row) => props.muted(row),
+            takeBack: (row) => {
+              if (row.waiting === undefined) return null;
+              waits();
+              return props.client.isUnsent(row.thing) ? () => { props.client.discard(row.thing); } : null;
+            },
           };
           trees.set(r, t);
         }

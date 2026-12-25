@@ -24,10 +24,10 @@ export const isSeen = (row: Row): boolean => mine(row.item, "viewed").length > 0
 
 /** The person's stories that are up now, oldest first, and none that ended while this is open. */
 export function createStories(app: App, person: Key): Live<Row> {
-  // A story is up for no longer than a day, so it can't have come before this.
-  const from = (Date.now() - LASTS_MS) * 1000;
+  // A story is up for no longer than a day, so it can't have come before this. To the day, so what's asked for later that day is what was, and is there offline.
+  const from = Math.floor(Date.now() / LASTS_MS - 1) * LASTS_MS * 1000;
   const live = createView(app.client, () => (person === NOBODY ? null : { view: "from", args: { place: person, from, count: MOST } }));
-  const ids = createMemo(() => live.ids().filter((id) => { const r = live.row(id); return r?.quiet === true && r.until != null && visualsOf(r).length > 0; }));
+  const ids = createMemo(() => live.ids().filter((id) => { const r = live.row(id); return r?.quiet === true && r.until != null && Date.parse(r.until) > Date.now() && visualsOf(r).length > 0; }));
   return { ...live, ids, rows: createMemo(() => ids().flatMap((id) => live.row(id) ?? [])) };
 }
 
@@ -49,18 +49,15 @@ export const createArchive = (app: App, of: Parameters<typeof archive>[1]): Live
 export const addStory = (app: App, of: Parameters<typeof archive>[1]) => {
   const kept = archive(app, of);
   return async (picture: Blob, text: string): Promise<Answered> => {
-    let place = kept();
+    const place = kept();
     if (place === undefined) return { ok: false, reason: "Your stories aren't here yet. Try again in a moment." };
-    const sent = await sendPicture(app)(picture, () => undefined);
-    if (!sent.ok) return sent;
-    if (place === null) {
-      place = newKey();
-      const made = await app.act("create_list", { key: place, name: "Stories", style: ARCHIVE, open: false });
-      if (!made.ok) return made;
-    }
-    const thing = newKey();
-    const said = await app.act("say", { key: thing, place, with: [sent.thing], ...(text === "" ? {} : { text }) });
-    return said.ok ? app.act("put", { thing, place: app.me, quiet: true, until: new Date(Date.now() + LASTS_MS).toISOString() }) : said;
+    return sendPicture(app, "Your story", picture, (by, sent) => {
+      const into = place ?? newKey();
+      if (place === null) void app.act("create_list", { key: into, name: "Stories", style: ARCHIVE, open: false });
+      const thing = newKey();
+      void by.act("say", { key: thing, place: into, with: [sent], ...(text === "" ? {} : { text }) }, { whole: [sent] });
+      return by.act("put", { thing, place: app.me, quiet: true, until: new Date(Date.now() + LASTS_MS).toISOString() }, { whole: [sent] });
+    });
   };
 };
 

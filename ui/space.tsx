@@ -194,6 +194,8 @@ export interface ItemTree {
   me: string;
   /** Whether what someone wrote is folded away for the viewer, who muted them. */
   muted: (row: Row) => boolean;
+  /** Takes an item back that hasn't been sent, while that can be; null when it can't. */
+  takeBack: (row: Row) => (() => void) | null;
 }
 
 /** One item, drawn from the inside tree with what each module placed there made. */
@@ -213,6 +215,18 @@ export function ItemView(props: { tree: ItemTree; row: Row; depth: number; focus
             <div class={`item-${n.region}`} data-region={n.region} data-dir={n.dir} data-sized={n.size === null ? undefined : ""} style={sizeOf(n)} data-path={marks() ? at : undefined}>
               {n.region === "body" && <Body text={words(props.row.item)} overlays={props.tree.overlays} />}
               {inside(n, at)}
+              {n.region === "body" && (
+                <Show when={props.tree.takeBack(props.row)}>
+                  {(back) => (
+                    <p class="item-waiting">
+                      Not sent yet{" "}
+                      <button type="button" class="item-take-back" onClick={() => { back()(); }}>
+                        Discard
+                      </button>
+                    </p>
+                  )}
+                </Show>
+              )}
             </div>
             </Show>
           );

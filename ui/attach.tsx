@@ -1,10 +1,10 @@
 /**
- * Files chosen to go with what's being written, and their uploads once it's sent. A thing is made of
- * each file before what it goes with is said, from its bytes' hash alone; the bytes follow, each
- * upload's progress, and its failure with a way to try again, said in the tray beside the composer
- * that sent it.
+ * Files chosen to go with what's being written, and how far their bytes are once it's sent. The
+ * client sends those by itself, also after the page is loaded again; a file it can't send is said
+ * for the whole page (`unsent.tsx`), as the composer may be long gone.
  */
-import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, Show, type Accessor, type JSX } from "solid-js";
+import { hashOf } from "../client/files.ts";
 import type { Key } from "../client/index.ts";
 import { probe } from "../public/space/probe.ts";
 
@@ -32,8 +32,10 @@ export interface Declared {
 }
 
 export interface UploadNeeds {
-  /** Makes a thing of a file, and says its key and what sends its bytes; why not, if it can't be. */
-  make: (file: Declared) => Promise<{ ok: true; thing: Key; send: (progress: (sent: number, total: number) => void) => Promise<void> } | { ok: false; reason: string }>;
+  /** How many bytes of a thing's file are sent while they are being, else null. */
+  sent: (thing: Key) => number | null;
+  /** Told when any of that is different. */
+  watch: (fn: () => void) => () => void;
   icon: (meaning: string, label?: string) => JSX.Element;
 }
 
@@ -51,16 +53,14 @@ interface Chosen {
 }
 
 interface Sending {
-  key: number;
+  thing: Key;
   file: File;
-  send: (progress: (sent: number, total: number) => void) => Promise<void>;
-  sent: number;
-  failed: string | null;
+  sent: Accessor<number | null>;
 }
 
 export interface Tray {
-  /** Makes things of the files chosen, clears the choice, and sends their bytes on; the keys, or why not, with the choice left as it was. */
-  take: () => Promise<{ ok: true; things: Key[] } | { ok: false; reason: string }>;
+  /** Has things made of the files chosen, which are then no longer chosen; the keys, or why not, with the choice left as it was. `putBack` chooses them again. */
+  take: (make: (files: readonly Declared[]) => Promise<Key[]>) => Promise<{ ok: true; things: Key[]; putBack: () => void } | { ok: false; reason: string }>;
   /** Whether anything is chosen, which is content enough to send without words. */
   any: () => boolean;
   /** Why what's chosen can't be sent yet (a video still being measured), or null. */
@@ -109,7 +109,8 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
     setChosen([...chosen(), ...added]);
     if (input) input.value = "";
     for (const c of added) {
-      void probe(c.file).then((p) => {
+      // What it's named by is worked out while it's being looked at, so that sending needn't wait for it.
+      void Promise.all([probe(c.file), hashOf(c.file).catch(() => null)]).then(([p]) => {
         const { poster } = p;
         setChosen(chosen().map((x) => (x.key === c.key ? { ...x, about: { ...declaredOf(p), ...x.about }, thumb: x.thumb ?? (poster === undefined ? null : URL.createObjectURL(poster)), ...(poster === undefined ? {} : { poster }), measured: true } : x)));
       });
@@ -122,35 +123,34 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
   };
   onCleanup(() => { unchoose(() => false); });
 
-  const start = (s: Sending) => {
-    const update = (patch: Partial<Sending>) => {
-      setSending(sending().map((x) => (x.key === s.key ? { ...x, ...patch } : x)));
-    };
-    update({ sent: 0, failed: null });
-    s.send((sent) => { update({ sent }); }).then(
-      () => { setSending(sending().filter((x) => x.key !== s.key)); },
-      (e: unknown) => { update({ failed: e instanceof Error ? e.message : "It couldn't be sent." }); },
-    );
-  };
+  const [told, setTold] = createSignal(0);
+  onCleanup(n.watch(() => {
+    if (sending().length > 0) setTold((x) => x + 1);
+  }));
 
   return {
-    take: async () => {
+    take: async (make) => {
       const now = chosen();
-      if (now.length === 0) return { ok: true, things: [] };
-      const made = await Promise.all(now.map((c) => n.make({ file: c.file, about: c.about, alt: c.alt, ...(c.poster === undefined ? {} : { poster: c.poster }) })));
-      const things: Key[] = [];
-      const on: Sending[] = [];
-      for (const [i, m] of made.entries()) {
-        const c = now[i];
-        if (!m.ok) return m;
-        if (c === undefined) continue;
-        things.push(m.thing);
-        on.push({ key: c.key, file: c.file, send: m.send, sent: 0, failed: null });
+      if (now.length === 0) return { ok: true, things: [], putBack: () => undefined };
+      let things: Key[];
+      try {
+        things = await make(now.map((c) => ({ file: c.file, about: c.about, alt: c.alt, ...(c.poster === undefined ? {} : { poster: c.poster }) })));
+      } catch {
+        return { ok: false, reason: now.length === 1 ? `“${now[0]?.file.name ?? ""}” couldn't be read.` : "One of the files couldn't be read." };
       }
       unchoose((c) => !now.includes(c));
-      setSending([...sending(), ...on]);
-      for (const s of on) start(s);
-      return { ok: true, things };
+      setSending([...sending().filter((s) => s.sent() !== null), ...now.flatMap((c, i): Sending[] => {
+        const thing = things[i];
+        return thing === undefined ? [] : [{ thing, file: c.file, sent: () => { told(); return n.sent(thing); } }];
+      })]);
+      return {
+        ok: true,
+        things,
+        putBack: () => {
+          setSending(sending().filter((s) => !things.includes(s.thing)));
+          setChosen([...now.map((c) => ({ ...c, thumb: c.file.type.startsWith("image/") ? URL.createObjectURL(c.file) : c.poster === undefined ? null : URL.createObjectURL(c.poster) })), ...chosen()]);
+        },
+      };
     },
     any: () => chosen().length > 0,
     waiting: () => (chosen().some((c) => !c.measured) ? "Getting the files ready…" : null),
@@ -167,7 +167,7 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
       </label>
     ),
     View: () => (
-      <Show when={chosen().length > 0 || sending().length > 0 || refused() !== null}>
+      <Show when={chosen().length > 0 || sending().some((s) => s.sent() !== null) || refused() !== null}>
         <div class="attach-tray">
           <ul class="attach-list" aria-label="Files to send">
             <For each={chosen()}>
@@ -197,31 +197,14 @@ export function createTray(o: { accepts: Exclude<Accepts, "none">; max: number; 
           <ul class="attach-list" aria-label="Uploading">
             <For each={sending()}>
               {(s) => (
-                <li class="attach-file" data-state={s.failed === null ? "uploading" : "failed"}>
-                  <span class="attach-name">{s.file.name}</span>
-                  <Show
-                    when={s.failed}
-                    fallback={
-                      <progress class="attach-progress" max={s.file.size || 1} value={s.sent} aria-label={`Uploading ${s.file.name}`}>
-                        {formatSize(s.sent)} of {formatSize(s.file.size)}
-                      </progress>
-                    }
-                  >
-                    {(why) => (
-                      <>
-                        <span class="problem" role="alert" data-failed="">
-                          {why()}
-                        </span>
-                        <button type="button" class="attach-retry" onClick={() => { start(s); }}>
-                          Try again
-                        </button>
-                        <button type="button" class="attach-remove" onClick={() => { setSending(sending().filter((x) => x.key !== s.key)); }}>
-                          {n.icon("close", `Stop trying ${s.file.name}`)}
-                        </button>
-                      </>
-                    )}
-                  </Show>
-                </li>
+                <Show when={s.sent() !== null}>
+                  <li class="attach-file" data-state="uploading">
+                    <span class="attach-name">{s.file.name}</span>
+                    <progress class="attach-progress" max={s.file.size || 1} value={s.sent() ?? 0} aria-label={`Uploading ${s.file.name}`}>
+                      {formatSize(s.sent() ?? 0)} of {formatSize(s.file.size)}
+                    </progress>
+                  </li>
+                </Show>
               )}
             </For>
           </ul>
