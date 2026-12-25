@@ -66,7 +66,11 @@ impl World {
     }
 
     /// The rows of one of `queries/`.
-    pub async fn ask(&self, query: &str, args: Vec<Arg>) -> Vec<Value> {
+    pub async fn ask(&self, query: &str, mut args: Vec<Arg>) -> Vec<Value> {
+        // Searches, for the newest unless a ranking is given.
+        if args.len() == 10 && query.contains("$12") {
+            args.extend([NoText, NoId]);
+        }
         let sql = format!("select to_jsonb(q) from ({}) q", query.trim());
         let mut q = sqlx::query_scalar::<_, Value>(AssertSqlSafe(sql));
         for a in args {

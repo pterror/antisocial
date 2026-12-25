@@ -247,7 +247,7 @@ impl Live {
         let c = self.world.config.clone();
         let hello = json!({"hello": {
             "connection": id, "person": self.person.map(|p| p.1), "now": now::micros(), "request_days": c.request_days,
-            "keep": c.keep, "max_rows": c.max_rows, "max_message": c.max_message, "max_views": c.max_views, "max_now": c.max_now, "max_file": c.max_file,
+            "keep": c.keep, "max_rows": c.max_rows, "look_at": c.look_at, "max_message": c.max_message, "max_views": c.max_views, "max_now": c.max_now, "max_file": c.max_file,
             "now_every": c.now_every.as_millis() as u64, "ping_every": c.ping_every.as_millis() as u64,
         }});
         let late = c.ping_every * 2;
@@ -344,7 +344,7 @@ impl Live {
         };
         if let Some(n) = said.open {
             let view = said.view.unwrap_or_default();
-            let asked = Asked::read(&view, &said.args, &self.world.catalog.load(), &self.world.keys, self.world.config.max_rows).await;
+            let asked = Asked::read(&view, &said.args, &self.world.catalog.load(), &self.world.keys, &self.world.config).await;
             let have = said.have.map(|h| h.iter().map(|(k, v)| (RowId::parse(k), u64::from_str_radix(v.as_str().unwrap_or("x"), 16).unwrap_or(0))).collect());
             match asked {
                 Ok(asked) => self.world.hub.send(hub::Cmd::Open { conn: self.conn, n, asked, have }).await?,

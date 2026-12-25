@@ -5,6 +5,7 @@
 //! allowed to rests on.
 
 use crate::catalog::Catalog;
+use crate::config::Config;
 use crate::db::Seen;
 use crate::keys::Keys;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -47,6 +48,8 @@ pub enum Kind {
     Int,
     Int4,
     Count,
+    /// How many of the newest are looked at to answer.
+    Among,
     Real,
     Time,
     /// Yes unless they say no.
@@ -213,6 +216,7 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         query("person", db::PERSON, &[("person", Thing, true), ("place", Thing, false)], Live::Again)
             .ids(&["id"]).things(&["id", "profile", "pictures.picture", "both_in", "both_know"]).right("see", 0, false).above(ARG)
             .when(&[("named.thing", Arg(0)), ("said.thing", Arg(0)), ("handle.thing", Arg(0)), ("pictured.thing", Arg(0)), ("detail.thing", Arg(0)),
+                ("amount_in.place", Arg(0)), ("may.thing", Arg(0)),
                 ("known_as.person", Arg(0)), ("follow.place", Arg(0)), ("follow.person", Arg(0)), ("approved.person", Arg(0)), ("approved.who", Arg(0)),
                 ("named.thing", Row("profile")), ("said.thing", Row("profile")), ("pictured.thing", Row("profile"))]),
         query("replies", db::REPLIES, &[("thing", Thing, true), ("each", Int4, true), ("deep", Int4, true)], Live::Again)
@@ -263,11 +267,14 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
         // As of when they're asked: something new doesn't come into them by itself, and what's in them is kept up to date.
         query("trends", db::TRENDS, &[("place", Thing, true), ("since", Time, true), count], Live::Again)
             .ids(&["tag"]).things(&["tag"]).right("see", 0, true).above(ARG),
+        query("trending", db::TRENDING, &[("since", Time, true), count, ("among", Among, false)], Live::Again).ids(&["word"]),
+        query("whom_to_follow", db::WHOM_TO_FOLLOW, &[count, ("among", Among, false)], Live::Again)
+            .items("null::bigint").things(&["followed_by"]).above(ALL),
         query("search", db::SEARCH, &[("words", Text, false), ("by", Thing, false), ("kind", KindName, false), ("before", Thing, false), count,
-                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false), ("best", Text, false), ("among", Among, false)], Live::Again)
             .items("null::bigint").things(&["places"]).above(ALL),
         query("search_in", db::SEARCH_IN, &[("words", Text, false), ("places", Things, true), ("by", Thing, false), ("before", Thing, false), count,
-                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false)], Live::Again)
+                ("has", Texts, false), ("mentions", Thing, false), ("since", Time, false), ("until", Time, false), ("best", Text, false), ("among", Among, false)], Live::Again)
             .items("q.place").things(&["place"]).above(ALL),
         // What a code leads to is for whoever has the code, so no right is asked.
         query("invite", db::INVITE, &[("code", Text, true)], Live::Again)
@@ -304,10 +311,11 @@ pub static QUERIES: LazyLock<FxHashMap<&'static str, Query>> = LazyLock::new(|| 
             .when(&[("welcome.place", Arg(0)), ("guideline.place", Arg(0)), ("asks.place", Arg(0)), ("starts_with.place", Arg(0)), ("agreed.place", Arg(0))]),
         query("epochs", db::EPOCHS, &[("place", Thing, true)], Live::Again)
             .ids(&["epoch"]).things(&["actor", "readers"]).right("see", 0, true).above(ARG).when(&[("epoch_key.place", Arg(0))]),
-        query("feed_of", placed(db::FEED_OF, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count, ("list", Thing, true)], Live::Again)
+        query("feed_of", placed(db::FEED_OF, "x.place", "p.rank"), &[("before", Int, false), ("before_thing", Thing, false), count, ("list", Thing, true)], Live::Feed)
             .items("q.place").ids(&["place", "thing"]).things(&["place", "actor"])
             .above("array(select l.thing from placed l where l.place = $5) || $5 || array(select q.thing from q_ q where not q.shares)")
-            .when(&[("placed.place", Sql("array(select l.thing from placed l where l.place = $5) || $5"))]),
+            .when(&[("placed.place", Arg(3)), ("mute.person", Me),
+                ("", Sql("array(select a from allowed($1, 'see', array(select l.thing from placed l where l.place = $5 and l.plain and (select can($1, 'see', $5, true))), true) a)"))]),
         query("made", db::MINE, &[("after", Thing, false), count], Live::Again)
             .items("null::bigint").things(&["places.place"]),
     ];
@@ -406,7 +414,8 @@ pub fn uuid(v: &Value) -> Option<Uuid> {
 }
 
 impl Asked {
-    pub async fn read(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, max_rows: i64) -> Result<Asked, Refusal> {
+    pub async fn read(view: &str, args: &Value, catalog: &Catalog, keys: &Keys, config: &Config) -> Result<Asked, Refusal> {
+        let max_rows = config.max_rows;
         let empty = Map::new();
         let given = args.as_object().unwrap_or(&empty);
         let word = |k: &str| given.get(k).and_then(Value::as_str).ok_or_else(|| bad(format!("{view} needs \"{k}\"")));
@@ -504,6 +513,7 @@ impl Asked {
                 Kind::Int => Val::Int(take!(Value::as_i64)),
                 Kind::Int4 => Val::Int4(Some(take!(Value::as_i64).unwrap_or(0).clamp(0, max_rows) as i32)),
                 Kind::Count => Val::Int(Some(take!(Value::as_i64).unwrap_or(50).clamp(0, max_rows))),
+                Kind::Among => Val::Int(Some(take!(Value::as_i64).unwrap_or(config.look_at).clamp(1, config.look_at))),
                 Kind::Real => Val::Real(take!(Value::as_f64)),
                 Kind::Time => Val::Time(take!(|v: &Value| v.as_str()?.parse().ok())),
                 Kind::Yes => Val::Yes(take!(Value::as_bool).unwrap_or(true)),

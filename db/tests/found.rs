@@ -201,7 +201,7 @@ async fn what_holds_things_is_said(db: PgPool) {
             "select coalesce(jsonb_agg(a.attrelid::regclass || '.' || a.attname order by a.attrelid::regclass::text, a.attname), '[]') from pg_attribute a join pg_class c on c.oid = a.attrelid
              where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace and a.attnum > 0 and a.atttypid in ('int8'::regtype, 'int8[]'::regtype)
                and not exists (select 1 from holds_things h where h.tbl = a.attrelid and h.col = a.attname)
-               and c.relname not like '_sqlx%' and a.attname not in ('id', 'n', 'total', 'pos', 'upto', 'size', 'arrived')",
+               and c.relname not like '_sqlx%' and a.attname not in ('id', 'n', 'total', 'points', 'pos', 'upto', 'size', 'arrived')",
         )
         .await;
     assert_eq!(
@@ -471,23 +471,30 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         (
             "search_in",
             SEARCH_IN,
-            "'frog', A, null, null, 50, null, null, null, null",
+            "'frog', A, null, null, 50, null, null, null, null, null, null",
         ),
         (
             "search_in all",
             SEARCH_IN,
-            "null, A, null, null, 50, null, null, null, null",
+            "null, A, null, null, 50, null, null, null, null, null, null",
         ),
         (
             "search all",
             SEARCH,
-            "null, null, null, null, 50, null, null, null, null",
+            "null, null, null, null, 50, null, null, null, null, null, null",
         ),
         ("roles_of", ROLES_OF, "T, 3"),
         ("invite", INVITE, "'nothing'"),
         ("stories", STORIES, ""),
         ("threads", THREADS, "T, true, 50"),
         ("trends", TRENDS, "T, '2020-01-01', 50"),
+        ("trending", TRENDING, "'2020-01-01', 50, 1000"),
+        ("whom_to_follow", WHOM_TO_FOLLOW, "50, 1000"),
+        (
+            "search best",
+            SEARCH,
+            "'frog', null, null, null, 50, null, null, null, null, 'popular', 100",
+        ),
         ("unread", UNREAD, "A, null"),
         ("versions", VERSIONS, "T"),
         ("welcome", WELCOME, "T"),
@@ -506,7 +513,7 @@ async fn no_query_tells_of_what_may_not_be_seen(db: PgPool) {
         .unwrap();
         for (name, sql, args) in &queries {
             let args = if *name == "search" {
-                "'frog', null, null, null, 50, null, null, null, null"
+                "'frog', null, null, null, 50, null, null, null, null, null, null"
             } else {
                 args
             };

@@ -52,6 +52,8 @@ Whoever runs a place can change its rules, so `oversee` with no keeps out only a
 - **`hear`** says what reaches someone: from a place, a thing, a group (`call`), or by a person. The nearest one decides. `mute` of a person or place comes before all of them. Of a community it covers the channels, and the threads they're in; `hear(me, 'in')` stands for all of one's conversations and groups.
 - **Ranks.** Nobody does anything to a role at or above their own highest one, or to a person or their rules if they stand as high, in the place or anything in it. A role stays in the place it was made in.
 - **What a message has** (`words.has`: a link, pictures, a poll, anything of a maker's kind) is kept with its words, so a search can ask for it by index.
+- **Pages in pages.** `inner_place` has which places are in which, at any depth (`within`, `queries/pages.sql`), and a search in places goes through all that's inside.
+- **Letting somebody follow** a private page is `approve` with `friend` false. Without it, one also asks them to be friends.
 - **`change` with `mentions`** says all whom it mentions from now on; without, they stay as they are.
 - **`restrict`** holds back what someone puts in my things, for me to let stay, without telling them. `ignore` hides a request.
 - **Announcements that others' channels take over** are `publish`, and `when_then` on `published` doing `forward`. **What an answer gives a newcomer** is `include(role, answer, 'chose')`.
@@ -103,7 +105,7 @@ The tables in `migrations/0006_social.sql` are registered by the same calls. `ex
 - Ask makers' reads with `read_as` in a transaction of their own, and roll it back.
 - Keep `connection` and `here` for the connections it holds, and clear its own at start. They're unlogged, so not in the publication: it announces presence itself. Cursors and typing go between connections and never reach a table.
 - Store file bytes by hash.
-- Merge text written together. Postgres has no merging text type, so `said_edit` keeps the edits as bytes, the server merges them with a library, and `take_edit` takes the result only if nobody was first (`AN409`: merge again). This is the one place where the schema departs from "a column whose type merges". An extension type could later replace it without other tables noticing.
+- Merge text written together. Postgres has no merging text type, so `said_edit` keeps the edits as bytes, the server merges them with a library, and `take_edit` takes one as it is, whatever the text is long. `text_due` says whose words are behind. For those, `settle_text` writes down what they say by now, and may put one edit in place of many, if nobody was first (`AN409`: again). In a place with filters, `take_edit` wants the words at once. This is the one place where the schema departs from "a column whose type merges". An extension type could later replace it without other tables noticing.
 - Plan the two searches for their values each time (`plan_cache_mode = force_custom_plan`, or an unnamed statement).
 
 ## How fast

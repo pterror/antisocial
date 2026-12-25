@@ -116,6 +116,9 @@ pub struct Config {
     /// Rows one view may ask for at once
     #[arg(long, env = "MAX_ROWS", default_value_t = 1000)]
     pub max_rows: i64,
+    /// Things a view looks at to say what's the best or the most of late: found by a search, said by anyone, followed
+    #[arg(long, env = "LOOK_AT", default_value_t = 5000)]
+    pub look_at: i64,
     /// Rows a view that follows a place keeps up to date as it grows
     #[arg(long, env = "KEEP", default_value_t = 200)]
     pub keep: usize,

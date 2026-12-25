@@ -27,7 +27,7 @@ Without `as` and without a session, the connection is a visitor's: it opens view
 First comes
 
 ```json
-{"hello": {"connection": "…", "person": "…", "now": 1798156498195132, "keep": 200, "max_rows": 1000, "max_message": 1048576,
+{"hello": {"connection": "…", "person": "…", "now": 1798156498195132, "keep": 200, "max_rows": 1000, "look_at": 5000, "max_message": 1048576,
   "max_views": null, "max_now": 4096, "max_file": null, "request_days": 90, "now_every": 33, "ping_every": 15000}}
 ```
 
@@ -168,10 +168,10 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `pages` | `place, styles?, after?, count?` | the places in a place at any depth, by when they were made: a notebook's pages, a server's channels and threads. `place` in a row is what each is directly in; `styles` is a list, for only those; `after` is the last one there is, for more. It follows along |
 | `text` | `thing` or `page`, `after?` | edits of a text written together; see below |
 | `thing` | `things` | these, as items |
-| `notices` | `before?, count?` | what concerns them; `place` is where it was, `within` what that is in |
+| `notices` | `before?, count?` | what concerns them; `place` is where it was, `page` whether that's somebody's page, `within` what it's in. `why` is `reply`, `mention`, `liked`, `follow` and so on, `repost` when somebody has it on their own page, `let_in` when somebody lets them follow a private page |
 | `my_places` | | the communities, groups and conversations they're in, with their `style` and `pictures` |
 | `members` | `place, after?, after_person?, count?` | |
-| `person` | `person, place?` | the page above someone's posts |
+| `person` | `person, place?` | the page above someone's posts. `posts` is how many are on it, `joined` when they came. `private`: what's on it is only for those they let in, and `i_let_in` says whether one did that. `approved_me` and `i_approved` are about being friends |
 | `replies` | `thing, each, deep` | a tree: the best `each` under each, `deep` deep |
 | `ranked` | `place, ranking, after?, after_thing?, count?, since?` | by a ranking the place keeps |
 | `backlinks` | `thing, before?, count?` | what refers to it |
@@ -181,7 +181,7 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `may` | `thing, acts` | which of these acts they may do with it, to show only those |
 | `have` | | things and amounts that are theirs |
 | `held` | `place` | waiting to be let in |
-| `requests` | | who waits for an answer from them |
+| `requests` | | who waits for an answer from them. To let somebody follow, `approve` with `"friend": false`; without that, one also asks them to be friends |
 | `stories` | | |
 | `deeds` | `place, before?, count?` | what was done by those who keep order, in its channels too: `place` is where, `other` what it was done with (a role given), and of what's gone `thing_name` and `whose` |
 | `filters` | `place` | |
@@ -191,9 +191,11 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `facts` | `thing, fact, count?` | rows of a fact that isn't anybody's |
 | `mine` | `of` | their own rows of `setting`, `mute`, `hears`, `seen`, `follow`, `approved`, `approved_me`, `refuses`, `member`, `invited`, `asked`, `known_as`, `known_detail`, `ignored`, `later`, `part_mine`, `amount` |
 | `made` | `after?, count?` | everything they made, for taking it with them |
-| `trends` | `place, since, count?` | as of when it's asked |
-| `search` | `words?, by?, kind?, before?, count?, has?, mentions?, since?, until?` | the same. `has` is a list, and all of it has to be there: `link`, `file`, `image`, `video`, `sound`, `poll`, `event`, or any other kind |
-| `search_in` | `places, words?, by?, before?, count?, has?, mentions?, since?, until?` | the same; `place` and `pos` say where it was found, to open `from` there. The dates are when it was put there |
+| `trends` | `place, since, count?` | tags and communities used most in a place, as of when it's asked |
+| `trending` | `since, count?, among?` | words that more people say since then than before, in all that the asker may read: `{word, people, n}`; the same. `among` is how many of the newest things are looked at, up to `look_at` in `hello` |
+| `whom_to_follow` | `count?, among?` | people, as items: first whom most of those they follow do (`known`, and some of them in `followed_by`), then whom most came to follow lately; the same |
+| `search` | `words?, by?, kind?, before?, count?, has?, mentions?, since?, until?, best?, among?` | the same. `has` is a list, and all of it has to be there: `link`, `file`, `image`, `video`, `sound`, `poll`, `event`, `person`, or any other kind. `best` puts the best first by a ranking of the server's, such as `popular`, `liked`, `top`, `hot`, or `followed` for people, out of the newest `among` that were found; for more, ask for a larger `count`. `{"has": ["person"], "best": "followed"}` finds people |
+| `search_in` | `places, words?, by?, before?, count?, has?, mentions?, since?, until?, best?, among?` | the same; `place` and `pos` say where it was found, to open `from` there. The dates are when it was put there |
 | `find` | `start, count?` | names being typed; the same |
 | `pins` | `place` | pinned things, as items |
 | `threads` | `place, closed?, count?` | side conversations in a place or about something said in it; without `closed: false`, the closed ones too. `under` is the place, `on` what it's about, `said` how much was said, `newest` the last of it |
@@ -207,7 +209,7 @@ A view only follows the newest `keep` rows of a place. What a client keeps beyon
 | `banned` | `place` | who is kept out, or quiet for a while |
 | `welcome` | `place` | one row: what it says to newcomers and asks them |
 | `lists` | `person, thing?` | the lists someone keeps; `has` says whether the thing is on it |
-| `feed_of` | `list, before?, before_thing?, count?` | as `feed`, of everyone and everything on a list |
+| `feed_of` | `list, before?, before_thing?, count?` | as `feed`, of everyone and everything on a list, and as live |
 | `follows` | `person, they?, before?, count?` | whom they follow, or with `"they": false` who follows them |
 | `epochs` | `place` | the keys of sealed content, wrapped to them |
 | any other name | its own | a read somebody added (`add_read`) |
@@ -413,7 +415,7 @@ add_part(place thing, module text, within? number, rank? text, options? json, la
 agree(place thing)
 allow(thing thing, act text, stand text, who? thing, yes? boolean, reach? text, until? time, weight? number)
 appear_as(profile thing, place? thing)
-approve(person thing, yes? boolean)
+approve(person thing, yes? boolean, friend? boolean)
 ask_in(place thing, words? text)
 ask_newcomers(place thing, poll thing, required? boolean, first? boolean, rank? text, yes? boolean)
 be_known_as(place thing, name? text, picture? thing, about? text, person? thing)
@@ -475,7 +477,7 @@ my_part(part number, hidden? boolean, within? number, rank? text, options? json)
 no_filter(id number)
 no_rule(thing thing, act text, stand text, who? thing, reach? text)
 no_when(id number)
-open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things)
+open_poll(place thing, question text, options text[], answers? number, ends? time, secret? boolean, key? uuid, text? text, emojis? text[], reply_to? thing, quotes? thing, mentions? things, with? things, dated? time)
 oversee(place thing, yes boolean)
 pause_invites(place thing, yes? boolean, until? time)
 pin(place thing, thing thing, yes? boolean, rank? text)

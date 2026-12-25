@@ -1,5 +1,5 @@
 -- What concerns someone, newest first: what was told to them, mentions of groups they're in, and anything new in places they asked to hear everything from.
--- `place` is where it was said, and `within` what that is in.
+-- `place` is where it was said, `page` whether that is somebody's page, and `within` what it is in.
 -- $1 me, $2 before (null: now), $3 how many
 with mine as materialized (
   select n.id, n.at, n.why, n.actor, n.about, n.item from notice n where n.person = $1 and n.at < coalesce($2, 'infinity'::timestamptz) order by n.id desc),
@@ -31,7 +31,7 @@ page(at, why, actor, about, item) as materialized (select * from told union all 
 at(place) as materialized (select distinct p.place from page g join placed p on p.thing = coalesce(g.item, g.about) and p.shares),
 open(place) as materialized (select x from allowed($1, 'see', array(select place from at union select p.place from at join placed p on p.thing = at.place and p.shares)) x)
 select x.at, x.why, x.actor, case when x.item is null or x.why = 'mention' or x.about in (select y from allowed($1, 'see', array(select about from page)) y) then x.about end as about,
-  x.item, a.name as by_name, i.name, s.body, w.place, (select o.name from named o where o.thing = w.place) as place_name, v.place as within, (select o.name from named o where o.thing = v.place) as within_name
+  x.item, a.name as by_name, i.name, s.body, w.place, (select o.name from named o where o.thing = w.place) as place_name, is_person(w.place) as page, v.place as within, (select o.name from named o where o.thing = v.place) as within_name
 from page x
   -- Where it happened, and what that's in: a channel and its community.
   left join lateral (select p.place from placed p where p.thing = coalesce(x.item, x.about) and p.shares and p.place in (select o.place from open o) order by p.pos limit 1) w on true
