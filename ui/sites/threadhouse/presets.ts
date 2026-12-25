@@ -29,7 +29,7 @@ const AUDIT: Obj[] = [
 ];
 
 const POST: Region = r("item", "row", [
-  r("side", "column", [m("reactions", { say: "vote" })], { size: 40 }),
+  r("side", "column", [m("reactions", { say: "vote", values: ["1", "-1"] })], { size: 40 }),
   r("content", "column", [
     r("head", "row", [
       m("byline", { time: "ago", avatar: true, prefix: "u/", flair: true }),
@@ -94,6 +94,7 @@ export const FORUM: Composition = {
       }),
       m("space-invites"),
       m("appearance", { note: "How this community looks to everyone: a stylesheet, edited on the live page." }),
+      m("appearance", { edits: "layout", title: "Developer", note: "What this community is made of: its parts and where each goes. Changing it changes the community for everyone.", open: "Edit the layout" }),
       m("audit-log", { title: "Mod log", rules: AUDIT, byUser: "Moderator", byAction: "Action", empty: "No mod actions yet." }),
       m("invite"),
       m("share-to", { label: "Crosspost", crosspost: true }),

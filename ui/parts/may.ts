@@ -16,4 +16,4 @@ export function createMayNot(app: App, thing: () => Key | null, act: string): ()
 }
 
 /** What the viewer may do with the space, where it's a community. */
-export const mayHere = shared((app) => createMay(app, () => (app.space.item?.is?.community === undefined ? null : app.space.thing), ["add", "edit", "expel", "invite", "manage", "moderate", "roles"]));
+export const mayHere = shared((app) => createMay(app, () => (app.space.item?.is?.community === undefined ? null : app.space.thing), ["add", "edit", "expel", "invite", "manage", "moderate", "roles", "style"]));

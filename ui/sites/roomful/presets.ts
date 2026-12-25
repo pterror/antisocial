@@ -169,7 +169,7 @@ export const SERVER: Composition = {
     rail,
     r("side", "column", [m("space-menu"), m("events"), m("onboarding"), r("channels", "column", [m("channels", { of: "space", label: "Text channels", icons: [{ style: "forum", icon: "forum" }, { style: "announce", icon: "announce" }] }), m("channel-threads")]), m("user-panel")], { size: 240, landmark: "navigation", label: "Channels" }),
     chatMain([m("title"), m("thread-join", { of: "shown" }), m("thread-archive", { of: "shown" }), m("follow-into", { note: "Get this channel's published messages in a channel of a server you manage.", count: "Channels following: {n}" }), m("threads-browser", { label: "Threads" }), bell("{name}", { shown: "Mute Channel", space: "Mute Server" }), m("pins"), m("toggle", { setting: "roomful.members", icon: "members", label: "Member list" }), m("message-search", { label: "Search" }), INBOX_TOGGLE], "space", [THREAD_SIDE]),
-    { ...overlay, children: [...overlay.children, m("create-channel", { types: CHANNEL_TYPES })] },
+    { ...overlay, children: [...overlay.children, m("appearance", { note: "How this server looks to everyone: a stylesheet, edited on the live page." }), m("appearance", { edits: "layout", title: "Developer", note: "What this server is made of: its parts and where each goes. Changing it changes the server for everyone.", open: "Edit the layout" }), m("create-channel", { types: CHANNEL_TYPES })] },
   ]),
   item: chatItem(THREADS),
 };
