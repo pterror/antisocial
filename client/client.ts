@@ -4,7 +4,7 @@
  * a reload; and what passes by. There is nothing of any screen in it.
  */
 import { Connection, type Socket, type Status } from "./connection.ts";
-import { EXPECTED, peopleIn, type Expect } from "./expected.ts";
+import { EXPECTED, MAKES, peopleIn, type Expect } from "./expected.ts";
 import { NOBODY, NOT_NOW, type Answer, type Args, type Change, type Hello, type Item, type Json, type Key, type Person, type Refusal, type Row } from "./protocol.ts";
 import { memoryStore, type KeptView, type Queued, type Store } from "./store.ts";
 import { View, type Expected, type Fields, type State } from "./view.ts";
@@ -529,7 +529,8 @@ export class Client {
 
   /**
    * Does an act: shown at once as it's expected to come out, sent as soon as it can be, and once only
-   * however often that takes. A new thing's `key` is made here if the arguments have none.
+   * however often that takes. The `key` of a new thing that's shown at once is made here if the
+   * arguments have none.
    */
   act(act: string, args: Args = {}): Act {
     if (this.person === NOBODY) {
@@ -538,7 +539,8 @@ export class Client {
       return { request: "", done: Promise.resolve({ ok: false, ...r }) };
     }
     const n = (this.lastN = Math.max(this.lastN + 1, Date.now()));
-    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)), at: Date.now(), n };
+    const given: Args = MAKES.has(act) ? { key: newKey(), ...args } : args;
+    const q: Queued = { request: crypto.randomUUID(), person: this.person, act, args: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)), at: Date.now(), n };
     let settle: (o: Outcome) => void = () => undefined;
     const done = new Promise<Outcome>((yes) => { settle = yes; });
     const p: Pending = { ...q, written: false, sent: false, settling: false, settle };

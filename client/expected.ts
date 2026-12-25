@@ -22,6 +22,9 @@ export interface Around {
 
 export type Expect = (args: Args, a: Around) => Expected[];
 
+/** Those whose new thing is shown before the server has it, so its key has to be made on this side. */
+export const MAKES: ReadonlySet<string> = new Set(["say", "create_channel", "open_poll", "forward"]);
+
 const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
 const key = (v: Json | undefined): Key => (typeof v === "string" ? v : "");
 const keys = (v: Json | undefined): Key[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
@@ -79,6 +82,23 @@ const arrives = (args: Args, a: Around, place: Key, is: Item["is"], more: Partia
   item: { author: a.me, made_at: new Date(a.at).toISOString(), ...(typeof args.dated === "string" ? { dated: args.dated } : {}), is, ...more },
 });
 
+/** The rows of a fact that goes along with a thing, which stand where a kind's one row does. */
+const rowsOf = (...rows: Fields[]): Fields => rows as unknown as Fields;
+
+/** One of a place's own emoji, wherever they're listed; null takes it out. */
+const emojiRow = (emoji: Key, next: (row: Fields) => Fields | null): Expected => ({
+  view: "emojis",
+  edit: (rows) => {
+    for (const id of [...rows.keys()]) {
+      const r = rows.get(id);
+      if (r?.emoji !== emoji) continue;
+      const now = next(r);
+      if (now === null) rows.delete(id);
+      else rows.set(id, now);
+    }
+  },
+});
+
 export const EXPECTED: Record<string, Expect> = {
   say: (args, a) => {
     const text = str(args.text);
@@ -94,9 +114,9 @@ export const EXPECTED: Record<string, Expect> = {
   create_channel: (args, a) => [
     arrives(args, a, key(args.place), { named: { name: key(args.name) }, channel: { topic: str(args.topic), style: str(args.style) ?? "chat" } }, {}, { quiet: true }),
   ],
-  change: (args) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, said: { ...item.is?.said, body: key(args.text) } } }) }],
+  change: (args, a) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, said: { ...item.is?.said, body: key(args.text), ...(item.is?.said === undefined ? {} : { edited_at: new Date(a.at).toISOString() }) } } }) }],
   rename: (args) => [{ thing: key(args.thing), alter: (item) => ({ ...item, is: { ...item.is, named: { ...item.is?.named, name: key(args.name) } } }) }],
-  remove: (args) => [{ gone: key(args.thing) }],
+  remove: (args) => [{ gone: key(args.thing) }, emojiRow(key(args.thing), () => null)],
   take_out: (args) => [{ out: key(args.place), thing: key(args.thing) }],
   move: (args, a) => {
     const item = a.item(key(args.thing));
@@ -111,9 +131,10 @@ export const EXPECTED: Record<string, Expect> = {
     thing: key(args.event),
     alter: (item) => {
       const was = item.mine?.find((m) => m.what === "going");
-      if (was?.answer === args.answer) return item;
+      if (str(was?.answer) === str(args.answer)) return item;
       const less = was === undefined ? item : count(item, `going ${str(was.answer) ?? ""}`, -1);
-      return count(marked(less, "going", () => true, { what: "going", answer: args.answer ?? "", at: new Date(a.at).toISOString() }), `going ${key(args.answer)}`, 1);
+      if (args.answer == null) return marked(less, "going", () => true, null);
+      return count(marked(less, "going", () => true, { what: "going", answer: args.answer, at: new Date(a.at).toISOString() }), `going ${key(args.answer)}`, 1);
     },
   }],
   vote: (args, a) => [{
@@ -126,29 +147,55 @@ export const EXPECTED: Record<string, Expect> = {
       return count(next, "vote", (now === 0 ? 0 : 1) - (was === 0 ? 0 : 1), now - was);
     },
   }],
-  choose: (args) => [{
-    view: "poll",
-    where: (v) => v.poll === args.poll,
-    edit: (rows) => {
-      const chosen = new Set(keys(args.answers));
-      for (const id of [...rows.keys()]) {
-        const r = rows.get(id);
-        if (r === undefined) continue;
-        const now = chosen.has(key(r.answer));
-        if (now !== (r.mine === true)) rows.set(id, { ...r, mine: now, chosen: Math.max(0, Number(r.chosen ?? 0) + (now ? 1 : -1)) });
-      }
-    },
-  }],
+  choose: (args, a) => {
+    const chosen = new Set(keys(args.answers));
+    const poll = key(args.poll);
+    return [
+      ...(a.item(poll)?.parts ?? []).filter((p) => p.rank != null).map((p) => mark(a, p.thing, "chose", () => true, chosen.has(p.thing), { poll })),
+      {
+        view: "poll",
+        where: (v) => v.poll === args.poll,
+        edit: (rows) => {
+          for (const id of [...rows.keys()]) {
+            const r = rows.get(id);
+            if (r === undefined) continue;
+            const now = chosen.has(key(r.answer));
+            if (now !== (r.mine === true)) rows.set(id, { ...r, mine: now, chosen: Math.max(0, Number(r.chosen ?? 0) + (now ? 1 : -1)) });
+          }
+        },
+      },
+    ];
+  },
+  open_poll: (args, a) => {
+    const text = str(args.text);
+    const question = key(args.question);
+    const emojis = Array.isArray(args.emojis) ? args.emojis : [];
+    const at = new Date(a.at).toISOString();
+    // The answers get keys of the server's making, so nobody can choose among these.
+    const answers = (Array.isArray(args.options) ? args.options : []).map((name, i): Row => ({ thing: `${key(args.key)}/${String(i)}`, pos: a.at * 1000 + i, rank: String(i).padStart(9, "0"), item: { author: a.me, made_at: at, is: { named: { name }, ...(key(emojis[i]) === "" ? {} : { detail: rowsOf({ label: "emoji", value: emojis[i] ?? "" }) }) } } }));
+    return [arrives(args, a, key(args.place), { said: { body: text ?? question }, ...(text === null ? {} : { named: { name: question } }), poll: { answers: args.answers ?? 1, ends: str(args.ends), secret: args.secret === true } }, { parts: answers })];
+  },
+  end_poll: (args, a) => [{ thing: key(args.poll), alter: (item) => (item.is?.poll === undefined ? item : { ...item, is: { ...item.is, poll: { ...item.is.poll, ends: typeof item.is.poll.ends === "string" && Date.parse(item.is.poll.ends) <= a.at ? item.is.poll.ends : new Date(a.at).toISOString() } } }) }],
+  cancel_event: (args) => [{ thing: key(args.event), alter: (item) => (item.is?.event === undefined ? item : { ...item, is: { ...item.is, event: { ...item.is.event, canceled: yes(args) } } }) }],
+  forward: (args, a) => {
+    const item = a.item(key(args.thing));
+    if (item === undefined) return [];
+    return [arrives(args, a, key(args.place), { ...item.is, forwarded: rowsOf({ source: null, at: item.dated ?? item.made_at }) }, { ...(item.parts === undefined ? {} : { parts: item.parts.filter((p) => p.item?.is?.channel === undefined) }), refers: [{ how: "forward", to: key(args.thing) }] })];
+  },
+  rename_emoji: (args) => [emojiRow(key(args.emoji), (r) => ({ ...r, name: key(args.name) }))],
   pin: (args, a) => [{
-    view: "facts",
-    where: (v) => v.fact === "pinned" && v.thing === args.place,
+    view: "pins",
+    where: (v) => v.place === args.place,
     edit: (rows) => {
-      const found = [...rows.keys()].find((k) => rows.get(k)?.thing === args.thing);
+      const thing = key(args.thing);
+      const found = [...rows.keys()].find((k) => rows.get(k)?.thing === thing);
+      const item = a.item(thing);
       if (!yes(args)) {
         if (found !== undefined) rows.delete(found);
-      } else if (found === undefined) rows.set(key(args.thing), { place: key(args.place), thing: key(args.thing), actor: a.me, at: new Date(a.at).toISOString(), rank: str(args.rank) });
+      } else if (found === undefined) rows.set(thing, { thing, actor: a.me, at: new Date(a.at).toISOString(), rank: str(args.rank), ...(item === undefined ? {} : { item: item as unknown as Json }) });
     },
   }],
+
   read_to: (args) => [{
     view: "unread",
     edit: (rows) => {
